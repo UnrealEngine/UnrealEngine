@@ -27,6 +27,7 @@
 #include "TattooBuilder/Widgets/SCharacterTattooBuilderLayerStack.h"
 #include "TattooBuilder/Widgets/SCharacterTattooBuilderPanel.h"
 #include "TattooBuilder/Widgets/SCharacterTattooBuilderUVCanvas.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "TextureResource.h"
 #include "Tools/CharacterEditAssetLock.h"
 #include "Tools/TattooBuilder/CharacterEditTattooBuilderTool.h"
@@ -2181,11 +2182,7 @@ bool FCharacterTattooBuilderBenchmarkCanvasPaintTest::RunTest(const FString& Par
 	};
 	TArray<FRow> Rows;
 	constexpr int32 Frames = 40;
-	auto Median = [](TArray<double>& InValues)
-	{
-		InValues.Sort();
-		return InValues.IsEmpty() ? 0.0 : InValues[InValues.Num() / 2];
-	};
+	using UE::CharacterEditTools::Tests::Median;
 
 	for (const FIntPoint Size : { FIntPoint(380, 520), FIntPoint(1920, 1080) })
 	{

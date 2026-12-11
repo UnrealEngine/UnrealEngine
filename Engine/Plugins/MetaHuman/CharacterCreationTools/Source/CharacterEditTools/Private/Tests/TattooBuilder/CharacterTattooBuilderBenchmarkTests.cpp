@@ -3,10 +3,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Algo/Sort.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "Tests/TattooBuilder/CharacterTattooBuilderTestGates.h"
 #include "Tests/TattooBuilder/CharacterTattooBuilderTestUtils.h"
 #include "Misc/DateTime.h"
@@ -31,47 +31,7 @@ namespace UE::CharacterEditTools::Tattoo::Benchmark
 	/** Decision rule: the GPU wins when it is at least this factor faster than the CPU. */
 	static constexpr double GpuWinFactor = 1.5;
 
-	struct FSeries
-	{
-		TArray<double> Values;
-
-		void Add(double InValue)
-		{
-			if (InValue >= 0.0)
-			{
-				Values.Add(InValue);
-			}
-		}
-		double Median() const
-		{
-			if (Values.IsEmpty())
-			{
-				return -1.0;
-			}
-			TArray<double> Sorted = Values;
-			Algo::Sort(Sorted);
-			const int32 Mid = Sorted.Num() / 2;
-			return (Sorted.Num() % 2) ? Sorted[Mid] : 0.5 * (Sorted[Mid - 1] + Sorted[Mid]);
-		}
-		double P95() const
-		{
-			if (Values.IsEmpty())
-			{
-				return -1.0;
-			}
-			TArray<double> Sorted = Values;
-			Algo::Sort(Sorted);
-			return Sorted[FMath::Clamp(FMath::CeilToInt32(0.95 * Sorted.Num()) - 1, 0, Sorted.Num() - 1)];
-		}
-		double Min() const
-		{
-			return Values.IsEmpty() ? -1.0 : FMath::Min(Values);
-		}
-		double Max() const
-		{
-			return Values.IsEmpty() ? -1.0 : FMath::Max(Values);
-		}
-	};
+	using UE::CharacterEditTools::Tests::FTimingSeries;
 
 	/** Row key: backend, surface, resolution, layers, operation, phase. */
 	struct FRow
@@ -83,7 +43,7 @@ namespace UE::CharacterEditTools::Tattoo::Benchmark
 		FString Operation;
 		FString Phase;
 		FString Source;
-		FSeries Series;
+		FTimingSeries Series;
 	};
 
 	struct FResults
@@ -416,7 +376,7 @@ bool FCharacterTattooBuilderBenchmarkCompositeTest::RunTest(const FString& Param
 	for (const FRow& Row : Results.Rows)
 	{
 		Csv += FString::Printf(TEXT("%s,%s,%d,%d,%s,%s,%d,%.3f,%.3f,%.3f,%.3f,\"%s\"\n"), *Row.Backend, *Row.Surface, Row.Resolution, Row.Layers, *Row.Operation, *Row.Phase,
-			Row.Series.Values.Num(), Row.Series.Median(), Row.Series.P95(), Row.Series.Min(), Row.Series.Max(), *Row.Source);
+			Row.Series.Num(), Row.Series.Median(), Row.Series.P95(), Row.Series.Min(), Row.Series.Max(), *Row.Source);
 	}
 
 	// Markdown summary with the verdict per operation (decision rule: GPU when >= 1.5x faster or when only it meets the budget).
@@ -511,7 +471,7 @@ bool FCharacterTattooBuilderBenchmarkCompositeTest::RunTest(const FString& Param
 	// Cross-check of the GPU timestamps against the timestamp-free GPU wall time: the difference should be a small constant
 	// (submit + block overhead) whatever the workload.
 	{
-		FSeries Overhead;
+		FTimingSeries Overhead;
 		for (const FRow& Row : Results.Rows)
 		{
 			if (Row.Backend == Gpu && Row.Operation == TEXT("gpu_wall") && Row.Phase == TEXT("warm"))
@@ -519,16 +479,16 @@ bool FCharacterTattooBuilderBenchmarkCompositeTest::RunTest(const FString& Param
 				const double Timestamps = Results.Median(Gpu, Row.Surface, Row.Resolution, Row.Layers, TEXT("gpu_total"));
 				if (Timestamps >= 0.0)
 				{
-					Overhead.Values.Add(Row.Series.Median() - Timestamps);
+					Overhead.AddUnfiltered(Row.Series.Median() - Timestamps);
 				}
 			}
 		}
-		const FString OverheadMin = Overhead.Values.IsEmpty() ? FString(TEXT("n/a")) : FString::Printf(TEXT("%.2f"), Overhead.Min());
-		const FString OverheadMedian = Overhead.Values.IsEmpty() ? FString(TEXT("n/a")) : FString::Printf(TEXT("%.2f"), Overhead.Median());
-		const FString OverheadMax = Overhead.Values.IsEmpty() ? FString(TEXT("n/a")) : FString::Printf(TEXT("%.2f"), Overhead.Max());
+		const FString OverheadMin = Overhead.IsEmpty() ? FString(TEXT("n/a")) : FString::Printf(TEXT("%.2f"), Overhead.Min());
+		const FString OverheadMedian = Overhead.IsEmpty() ? FString(TEXT("n/a")) : FString::Printf(TEXT("%.2f"), Overhead.Median());
+		const FString OverheadMax = Overhead.IsEmpty() ? FString(TEXT("n/a")) : FString::Printf(TEXT("%.2f"), Overhead.Max());
 		Md += FString::Printf(TEXT("\n## GPU timestamp check\n\nGPU wall - GPU timestamps over the %d GPU configurations: min %s, median %s, max %s ms (submit + block-until-idle overhead; "
 			"a constant offset means the timestamps track the work). Timestamp scale applied: %s (CharacterEditTools.TattooBuilder.GpuTimestampScale; see the Vulkan note in report.md).\n"),
-			Overhead.Values.Num(), *OverheadMin, *OverheadMedian, *OverheadMax,
+			Overhead.Num(), *OverheadMin, *OverheadMedian, *OverheadMax,
 			RHIGetInterfaceType() == ERHIInterfaceType::Vulkan ? *FString::Printf(TEXT("%.3f (Vulkan auto)"), 1.0e9 * FPlatformTime::GetSecondsPerCycle64()) : TEXT("1"));
 	}
 	Md += FString::Printf(TEXT("\nTotal benchmark time: %.1f s.\n"), FPlatformTime::Seconds() - BenchmarkStart);

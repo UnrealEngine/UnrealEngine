@@ -12,6 +12,7 @@
 #include "Misc/Paths.h"
 #include "Misc/AutomationTest.h"
 #include "TattooBuilder/CharacterTattooBuilderState.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "Tools/TattooBuilder/CharacterEditTattooBuilderTool.h"
 #include "Tools/TattooBuilder/CharacterTattooBuilderConfig.h"
 #include "Tools/TattooBuilder/CharacterTattooBuilderToolTestHooks.h"
@@ -663,12 +664,7 @@ bool FCharacterTattooBuilderBenchmarkViewportModelTest::RunTest(const FString& P
 		FString Note;
 	};
 	TArray<FRow> Rows;
-	auto Median = [](TArray<double>& InOutValues)
-	{
-		InOutValues.Sort();
-		return InOutValues.IsEmpty() ? -1.0 : InOutValues[InOutValues.Num() / 2];
-	};
-	auto Measure = [&Rows, &Median](const FString& InOperation, const FString& InCase, int32 InRuns, TFunctionRef<void(int32)> InBody, const FString& InNote = FString())
+	auto Measure = [&Rows](const FString& InOperation, const FString& InCase, int32 InRuns, TFunctionRef<void(int32)> InBody, const FString& InNote = FString())
 	{
 		TArray<double> Values;
 		for (int32 Run = 0; Run < InRuns; ++Run)
@@ -677,10 +673,10 @@ bool FCharacterTattooBuilderBenchmarkViewportModelTest::RunTest(const FString& P
 			InBody(Run);
 			Values.Add((FPlatformTime::Seconds() - Start) * 1000.0);
 		}
-		Rows.Add({ InOperation, InCase, Median(Values), InRuns, InNote });
+		Rows.Add({ InOperation, InCase, UE::CharacterEditTools::Tests::Median(Values), InRuns, InNote });
 	};
 	// Times InBody only; InPrepare (edits, waits) runs untimed before each run.
-	auto MeasurePrepared = [&Rows, &Median](const FString& InOperation, const FString& InCase, int32 InRuns, TFunctionRef<void(int32)> InPrepare, TFunctionRef<void()> InBody)
+	auto MeasurePrepared = [&Rows](const FString& InOperation, const FString& InCase, int32 InRuns, TFunctionRef<void(int32)> InPrepare, TFunctionRef<void()> InBody)
 	{
 		TArray<double> Values;
 		for (int32 Run = 0; Run < InRuns; ++Run)
@@ -690,7 +686,7 @@ bool FCharacterTattooBuilderBenchmarkViewportModelTest::RunTest(const FString& P
 			InBody();
 			Values.Add((FPlatformTime::Seconds() - Start) * 1000.0);
 		}
-		Rows.Add({ InOperation, InCase, Median(Values), InRuns, FString() });
+		Rows.Add({ InOperation, InCase, UE::CharacterEditTools::Tests::Median(Values), InRuns, FString() });
 	};
 
 	FText Error;

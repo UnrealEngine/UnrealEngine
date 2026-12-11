@@ -3,7 +3,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
-#include "Algo/Sort.h"
 #include "CharacterTattooBuilderTestGates.h"
 #include "CharacterTattooBuilderTestUtils.h"
 #include "HAL/FileManager.h"
@@ -15,6 +14,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Tests/AutomationCommon.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "Tools/TattooBuilder/CharacterTattooBuilderSurfaceData.h"
 #include "Tools/TattooBuilder/Compositor/CharacterTattooBuilderCompositorTestSupport.h"
 #include "Tools/TattooBuilder/Picking/CharacterTattooBuilderCPUPicker.h"
@@ -34,29 +34,7 @@ namespace UE::CharacterEditTools::Tattoo::PickingBenchmark
 	/** Backend choice rule: interactive -> per-frame cost; GPU if the CPU costs more than this per frame. */
 	static constexpr double CpuFrameBudgetMs = 2.0;
 
-	struct FSeries
-	{
-		TArray<double> Values;
-		void Add(double InValue)
-		{
-			if (InValue >= 0.0)
-			{
-				Values.Add(InValue);
-			}
-		}
-		double Percentile(double InFraction) const
-		{
-			if (Values.IsEmpty())
-			{
-				return -1.0;
-			}
-			TArray<double> Sorted = Values;
-			Algo::Sort(Sorted);
-			return Sorted[FMath::Clamp(FMath::CeilToInt32(InFraction * Sorted.Num()) - 1, 0, Sorted.Num() - 1)];
-		}
-		double Median() const { return Percentile(0.5); }
-		double P95() const { return Percentile(0.95); }
-	};
+	using UE::CharacterEditTools::Tests::FTimingSeries;
 
 	FString Fmt(double InValue)
 	{
@@ -307,10 +285,10 @@ bool FCharacterTattooBuilderBenchmarkPickingTest::RunTest(const FString& Paramet
 	};
 	TArray<TPair<FString, FVerdict>> Verdicts;
 	auto AddRow = [&Csv](const TCHAR* InRow, const TCHAR* InBackend, const FString& InCharacter, int32 InTriangles, const TCHAR* InPose, int32 InRays,
-		const TCHAR* InPhase, const TCHAR* InMetric, const FSeries& InSeries, const FString& InGpuPositions, const FString& InData)
+		const TCHAR* InPhase, const TCHAR* InMetric, const FTimingSeries& InSeries, const FString& InGpuPositions, const FString& InData)
 	{
 		Csv += FString::Printf(TEXT("%s,%s,%s,Body+Face,%d,%s,%d,%s,%s,%s,%s,%d,%s,%s\n"), InRow, InBackend, *InCharacter, InTriangles, InPose, InRays, InPhase, InMetric,
-			*Fmt(InSeries.Median()), *Fmt(InSeries.P95()), InSeries.Values.Num(), *InGpuPositions, *InData);
+			*Fmt(InSeries.Median()), *Fmt(InSeries.P95()), InSeries.Num(), *InGpuPositions, *InData);
 	};
 
 	static constexpr int32 NumWarm = 100;
@@ -359,7 +337,7 @@ bool FCharacterTattooBuilderBenchmarkPickingTest::RunTest(const FString& Paramet
 
 			// Warm hover samples (pose unchanged), 1 ray per frame.
 			{
-				FSeries CpuGame;
+				FTimingSeries CpuGame;
 				for (int32 Sample = 0; Sample < NumWarm; ++Sample)
 				{
 					FCharacterTattooBuilderSurfaceHit Hit;
@@ -378,11 +356,11 @@ bool FCharacterTattooBuilderBenchmarkPickingTest::RunTest(const FString& Paramet
 			}
 			if (Gpu)
 			{
-				FSeries Submit;
-				FSeries Render;
-				FSeries GpuTime;
-				FSeries Latency;
-				FSeries Blocking;
+				FTimingSeries Submit;
+				FTimingSeries Render;
+				FTimingSeries GpuTime;
+				FTimingSeries Latency;
+				FTimingSeries Blocking;
 				for (int32 Sample = 0; Sample < NumWarm; ++Sample)
 				{
 					// Async: submit + poll (game thread), then wait for this request's result (latency as seen by the hover).
@@ -426,7 +404,7 @@ bool FCharacterTattooBuilderBenchmarkPickingTest::RunTest(const FString& Paramet
 			// 100 rays per frame (warm).
 			UE_LOGF(LogTemp, Display, "Benchmark.Picking: %ls %ls 100 rays (%.1f s)", Body, Pose, FPlatformTime::Seconds() - BenchmarkStart);
 			{
-				FSeries CpuHundred;
+				FTimingSeries CpuHundred;
 				for (int32 Frame = 0; Frame < 20; ++Frame)
 				{
 					const double Start = FPlatformTime::Seconds();
@@ -441,8 +419,8 @@ bool FCharacterTattooBuilderBenchmarkPickingTest::RunTest(const FString& Paramet
 				AddRow(TEXT("Picking on posed skin"), TEXT("CPU"), Character, Triangles, Pose, 100, TEXT("warm"), TEXT("game_thread_frame"), CpuHundred, TEXT("-"), DataSource);
 				if (Gpu)
 				{
-					FSeries GpuHundred;
-					FSeries GpuHundredLatency;
+					FTimingSeries GpuHundred;
+					FTimingSeries GpuHundredLatency;
 					for (int32 Frame = 0; Frame < 20; ++Frame)
 					{
 						const double Start = FPlatformTime::Seconds();
@@ -469,15 +447,15 @@ bool FCharacterTattooBuilderBenchmarkPickingTest::RunTest(const FString& Paramet
 			// Animated: the pose changes every frame (cold samples). CPU: pose key + capture + launch on the game thread, the rebuild
 			// (skinning + normals + BVH) on a worker; a Pick right after the tick answers on the previous pose, PickNow waits for the new one.
 			UE_LOGF(LogTemp, Display, "Benchmark.Picking: %ls %ls cold (%.1f s)", Body, Pose, FPlatformTime::Seconds() - BenchmarkStart);
-			FSeries CpuTick;
-			FSeries CpuPickStale;
-			FSeries CpuRebuild;
-			FSeries CpuCold;
-			FSeries PoseKeyMs;
-			FSeries GpuCold;
-			FSeries GpuPoseUpload;
-			FSeries GpuColdGpu;
-			FSeries GpuColdRender;
+			FTimingSeries CpuTick;
+			FTimingSeries CpuPickStale;
+			FTimingSeries CpuRebuild;
+			FTimingSeries CpuCold;
+			FTimingSeries PoseKeyMs;
+			FTimingSeries GpuCold;
+			FTimingSeries GpuPoseUpload;
+			FTimingSeries GpuColdGpu;
+			FTimingSeries GpuColdRender;
 			for (int32 Frame = 2; Frame < NumFrames + 2; ++Frame)
 			{
 				SetAnimatedPose(BodyMesh, Frame);

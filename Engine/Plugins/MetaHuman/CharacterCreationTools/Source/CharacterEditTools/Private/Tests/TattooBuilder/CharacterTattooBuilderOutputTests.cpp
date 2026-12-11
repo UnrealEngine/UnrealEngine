@@ -5,7 +5,7 @@
 
 #include <atomic>
 
-#include "Algo/Sort.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "Tools/TattooBuilder/CharacterTattooBuilderUtils.h"
 #include "CharacterTattooBuilderTestUtils.h"
 #include "DynamicRHI.h"
@@ -443,47 +443,7 @@ namespace UE::CharacterEditTools::Tattoo::Tests::OutputTests
 		}
 	};
 
-	struct FSeries
-	{
-		TArray<double> Values;
-
-		void Add(double InValue)
-		{
-			if (InValue >= 0.0)
-			{
-				Values.Add(InValue);
-			}
-		}
-		double Median() const
-		{
-			if (Values.IsEmpty())
-			{
-				return -1.0;
-			}
-			TArray<double> Sorted = Values;
-			Algo::Sort(Sorted);
-			const int32 Mid = Sorted.Num() / 2;
-			return (Sorted.Num() % 2) ? Sorted[Mid] : 0.5 * (Sorted[Mid - 1] + Sorted[Mid]);
-		}
-		double P95() const
-		{
-			if (Values.IsEmpty())
-			{
-				return -1.0;
-			}
-			TArray<double> Sorted = Values;
-			Algo::Sort(Sorted);
-			return Sorted[FMath::Clamp(FMath::CeilToInt32(0.95 * Sorted.Num()) - 1, 0, Sorted.Num() - 1)];
-		}
-		double Min() const
-		{
-			return Values.IsEmpty() ? -1.0 : FMath::Min(Values);
-		}
-		double Max() const
-		{
-			return Values.IsEmpty() ? -1.0 : FMath::Max(Values);
-		}
-	};
+	using UE::CharacterEditTools::Tests::FTimingSeries;
 
 	FString Fmt(double InValue)
 	{
@@ -754,8 +714,8 @@ bool FCharacterTattooBuilderBenchmarkOutput4KTest::RunTest(const FString& Parame
 		FString Backend;
 		int32 Layers = 0;
 		FString Phase;
-		FSeries Ms;
-		FSeries GameThreadMs;
+		FTimingSeries Ms;
+		FTimingSeries GameThreadMs;
 		/** RDG/RT-pool high-water of one untimed call of this configuration (MeasurePoolPeakKB), MiB. */
 		double PoolPeakMiB = 0.0;
 		double GpuTexMiB = 0.0;
@@ -926,7 +886,7 @@ bool FCharacterTattooBuilderBenchmarkOutput4KTest::RunTest(const FString& Parame
 	for (const FRow& Row : Rows)
 	{
 		Csv += FString::Printf(TEXT("%s,%s,Face+Body,%d,%d,%d,%s,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.1f,%.1f,%.1f,%s\n"), *Row.Path, *Row.Backend, OutputResolution, Row.Layers, 2 * Row.Layers,
-			*Row.Phase, Row.Ms.Values.Num(), Row.Ms.Median(), Row.Ms.P95(), Row.Ms.Min(), Row.Ms.Max(), Row.GameThreadMs.Median(), Row.PoolPeakMiB, Row.GpuTexMiB, Row.CpuMemMiB,
+			*Row.Phase, Row.Ms.Num(), Row.Ms.Median(), Row.Ms.P95(), Row.Ms.Min(), Row.Ms.Max(), Row.GameThreadMs.Median(), Row.PoolPeakMiB, Row.GpuTexMiB, Row.CpuMemMiB,
 			Row.CpuPeakMiB, *Row.Timing);
 	}
 

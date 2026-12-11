@@ -9,7 +9,6 @@
 // (GT, RT, GPU, the resolve stage), target memory, render-target pool growth over the drag samples, and difference to Float16.
 // Writes output_targets.csv to the artifact dir.
 
-#include "Algo/Sort.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "HAL/IConsoleManager.h"
@@ -19,6 +18,7 @@
 #include "RenderingThread.h"
 #include "RenderTargetPool.h"
 #include "RHICommandList.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "TextureResource.h"
 #include "Tests/TattooBuilder/CharacterTattooBuilderTestGates.h"
 #include "Tests/TattooBuilder/CharacterTattooBuilderTestUtils.h"
@@ -44,24 +44,8 @@ namespace UE::CharacterEditTools::Tattoo::OutputTargetsBenchmark
 		return TEXT("?");
 	}
 
-	static double Median(TArray<double> In)
-	{
-		if (In.IsEmpty())
-		{
-			return -1.0;
-		}
-		Algo::Sort(In);
-		return (In.Num() % 2) ? In[In.Num() / 2] : 0.5 * (In[In.Num() / 2 - 1] + In[In.Num() / 2]);
-	}
-	static double P95(TArray<double> In)
-	{
-		if (In.IsEmpty())
-		{
-			return -1.0;
-		}
-		Algo::Sort(In);
-		return In[FMath::Clamp(FMath::CeilToInt32(0.95 * In.Num()) - 1, 0, In.Num() - 1)];
-	}
+	using UE::CharacterEditTools::Tests::Median;
+	using UE::CharacterEditTools::Tests::Percentile;
 
 	/** Live GPU texture + render target memory (MiB) from the RHI; render thread flushed first. */
 	static double QueryGpuTextureMiB()
@@ -449,7 +433,7 @@ bool FCharacterTattooBuilderOutputTargetsBenchmarkTest::RunTest(const FString& P
 						Diff = Compare(Reference, Readback);
 					}
 					const FString Row = FString::Printf(TEXT("%s,%s,%d,%s,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.0f,%.0f,%d,%d,%.6f,%.6f,%d,%lld,%.6f\n"),
-						ModeName(Mode), *Surface.Name, Resolution, Op, GpuMs.Num(), Median(Gt), Median(Rt), Median(GpuMs), P95(GpuMs), Median(Resolve), P95(Resolve), Median(Wall),
+						ModeName(Mode), *Surface.Name, Resolution, Op, GpuMs.Num(), Median(Gt), Median(Rt), Median(GpuMs), Percentile(GpuMs, 0.95), Median(Resolve), Percentile(Resolve, 0.95), Median(Wall),
 						Targets.PersistentBytes / (1024.0 * 1024.0), GpuTexturesCreated - GpuTexturesBefore, GpuTexturesWarm - GpuTexturesCreated, int32(PoolCount1) - int32(PoolCount0), int32(PoolKB1) - int32(PoolKB0),
 						Diff.MaxRgbLinear, Diff.MaxColorAlpha, Diff.MaxRgbSrgb8, Diff.PixelsOver1Lsb, Diff.MaxAlpha);
 					Csv += Row;

@@ -5,6 +5,7 @@
 
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "Tools/TattooBuilder/CharacterTattooBuilderUtils.h"
 #include "TattooBuilder/CharacterTattooBuilderEditorServices.h"
 #include "TattooBuilder/CharacterTattooBuilderOutputPasses.h"
@@ -19,7 +20,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -519,15 +519,7 @@ namespace UE::CharacterEditToolsEditor::Tattoo::Tests::AssemblyServicesTests
 		}
 	}
 
-	double Median(TArray<double> InValues)
-	{
-		if (InValues.IsEmpty())
-		{
-			return -1.0;
-		}
-		Algo::Sort(InValues);
-		return (InValues.Num() % 2 == 1) ? InValues[InValues.Num() / 2] : 0.5 * (InValues[InValues.Num() / 2 - 1] + InValues[InValues.Num() / 2]);
-	}
+	using UE::CharacterEditTools::Tests::Median;
 
 	/** Offline outputs of a white (bright) rotated layer over a half-transparent one on Face, at InSize, in InFormat, on the GPU. */
 	bool GenerateBrightOutputs(UCharacterTattooBuilderConfig* InConfig, UTexture2D* InArt, int32 InSize, ECharacterTattooBuilderOutputFormat InFormat,

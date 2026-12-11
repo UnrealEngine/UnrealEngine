@@ -3,7 +3,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Algo/Sort.h"
 #include "DynamicRHI.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/PlatformMisc.h"
@@ -12,6 +11,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "RHIGlobals.h"
+#include "Tests/CharacterEditToolsTimingSeries.h"
 #include "Tests/TattooBuilder/CharacterTattooBuilderTestGates.h"
 #include "Tests/TattooBuilder/CharacterTattooBuilderTestUtils.h"
 #include "Tools/TattooBuilder/CharacterTattooBuilderSurfaceData.h"
@@ -38,38 +38,7 @@ namespace UE::CharacterEditTools::Tattoo::ProjectionBenchmark
 	static constexpr double CommitBudgetMs = 100.0;
 	static constexpr double GpuWinFactor = 1.5;
 
-	struct FSeries
-	{
-		TArray<double> Values;
-		void Add(double InValue)
-		{
-			if (InValue >= 0.0)
-			{
-				Values.Add(InValue);
-			}
-		}
-		double Median() const
-		{
-			if (Values.IsEmpty())
-			{
-				return -1.0;
-			}
-			TArray<double> Sorted = Values;
-			Algo::Sort(Sorted);
-			const int32 Mid = Sorted.Num() / 2;
-			return (Sorted.Num() % 2) ? Sorted[Mid] : 0.5 * (Sorted[Mid - 1] + Sorted[Mid]);
-		}
-		double P95() const
-		{
-			if (Values.IsEmpty())
-			{
-				return -1.0;
-			}
-			TArray<double> Sorted = Values;
-			Algo::Sort(Sorted);
-			return Sorted[FMath::Clamp(FMath::CeilToInt32(0.95 * Sorted.Num()) - 1, 0, Sorted.Num() - 1)];
-		}
-	};
+	using UE::CharacterEditTools::Tests::FTimingSeries;
 
 	struct FRow
 	{
@@ -82,7 +51,7 @@ namespace UE::CharacterEditTools::Tattoo::ProjectionBenchmark
 		FString Phase;
 		FString Operation;
 		FString Source;
-		FSeries Series;
+		FTimingSeries Series;
 	};
 
 	struct FResults
@@ -410,8 +379,8 @@ bool FCharacterTattooBuilderBenchmarkProjectionTest::RunTest(const FString& Para
 				}
 				bReference &= bExactFromReference;
 				const FString PrepSource = bExactFromReference ? TEXT("S3-E CPU reference, CPU wall per edit") : TEXT("stand-in (footprint + analytic clip; needs S3-E), CPU wall");
-				FSeries Exact;
-				FSeries Flood;
+				FTimingSeries Exact;
+				FTimingSeries Flood;
 				double ExactSum = 0.0;
 				double FloodSum = 0.0;
 				for (const FPreparedStamp& Stamp : Prepared)
@@ -503,7 +472,7 @@ bool FCharacterTattooBuilderBenchmarkProjectionTest::RunTest(const FString& Para
 	for (const FRow& Row : Results.Rows)
 	{
 		Csv += FString::Printf(TEXT("%s,%s,%s,%d,%d,%d,%s,%s,%d,%.3f,%.3f,\"%s\"\n"), *Row.Row, *Row.Mode, *Row.Surface, Row.Resolution, Row.StampCm, Row.Stamps, *Row.Phase, *Row.Operation,
-			Row.Series.Values.Num(), Row.Series.Median(), Row.Series.P95(), *Row.Source);
+			Row.Series.Num(), Row.Series.Median(), Row.Series.P95(), *Row.Source);
 	}
 
 	// Summary + winner proposal (decision rule: GPU when >= 1.5x faster, or when only it meets the budget). An edit = re-project one stamp
@@ -606,7 +575,7 @@ bool FCharacterTattooBuilderBenchmarkProjectionTest::RunTest(const FString& Para
 		FTargets BodyTargets(2048);
 		FTargets FaceTargets(2048);
 		FCharacterTattooBuilderGPUCompositor Gpu;
-		FSeries EndToEnd;
+		FTimingSeries EndToEnd;
 		for (int32 Sample = 0; Sample <= NumWarmSamples; ++Sample)
 		{
 			FCharacterTattooBuilderCompositeRequest Request;
