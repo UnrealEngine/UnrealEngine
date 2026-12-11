@@ -43,7 +43,7 @@ ERHIFeatureLevel::Type GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, 
 
 // Brings the function call expressions nested in the layer and blend functions of the material up to date with the
 // functions they call, as the layers expression builds those functions without a call expression of its own that would.
-// Call it before the expression graph is built. Off the game thread it runs the update there and waits for it.
+// Call it on the game thread, before the expression graph is built.
 void UpdateMaterialLayerFunctions(const FMaterialModuleParams& Params);
 
 // Compatibility mode: replaces a primitive that a static switch yielding MaterialAttributes passed through from its active

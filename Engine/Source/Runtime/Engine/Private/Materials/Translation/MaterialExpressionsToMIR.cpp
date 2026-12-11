@@ -277,7 +277,6 @@
 #include "Materials/MaterialLayerSignature.h"
 #include "StaticParameterSet.h"
 #include "UObject/StrongObjectPtr.h"
-#include "Async/TaskGraphInterfaces.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
@@ -748,23 +747,11 @@ void MaterialTranslation::UpdateMaterialLayerFunctions(const FMaterialModulePara
 		return;
 	}
 
-	auto UpdateFunctions = [&Functions]()
-	{
-		for (UMaterialFunctionInterface* Function : Functions)
-		{
-			Function->UpdateFromFunctionResource();
-		}
-	};
-
 	// The update can write function call expressions, which is only safe on the game thread.
-	if (IsInGameThread())
+	checkf(IsInGameThread(), TEXT("The layer functions of %s would be brought up to date off the game thread."), *Params.MaterialInterface->GetPathName());
+	for (UMaterialFunctionInterface* Function : Functions)
 	{
-		UpdateFunctions();
-	}
-	else
-	{
-		FGraphEventRef Task = FFunctionGraphTask::CreateAndDispatchWhenReady(UpdateFunctions, TStatId(), nullptr, ENamedThreads::GameThread);
-		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
+		Function->UpdateFromFunctionResource();
 	}
 }
 
