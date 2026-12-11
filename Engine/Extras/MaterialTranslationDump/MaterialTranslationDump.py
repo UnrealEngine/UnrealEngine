@@ -23,6 +23,7 @@ import argparse
 import collections
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -241,6 +242,7 @@ def command_run(args):
     start = time.time()
     num_batches_left = run_workers(args, material_list, mounted_plugin_list, num_batches)
     print('Translated in %d seconds.' % (time.time() - start))
+    print_translation_time(args.output)
 
     results = collections.Counter(values[0] for values in load_index(args.output).values())
     for result, count in sorted(results.items()):
@@ -248,6 +250,29 @@ def command_run(args):
     if num_batches_left:
         sys.exit('%d batches were not translated; their files in %s do not end in done. The logs are worker_<worker>.<attempt>.log in %s' % (
             num_batches_left, os.path.join(args.output, QUEUE_NAME), args.output))
+
+
+def print_translation_time(output):
+    """Sums the material statistics each worker wrote to its log when it completed: the translations it made and the
+    time they took, without the time to boot, load the materials and write the index."""
+    patterns = {
+        'calls': re.compile(r'Materials Translated:\s+(\d+)'),
+        'total': re.compile(r'Material Total Translate Time:\s+([\d.]+) s'),
+        'translation': re.compile(r'Material Translation Only:\s+([\d.]+) s'),
+    }
+    totals = collections.Counter()
+    for path in glob.glob(os.path.join(output, 'worker_*.log')):
+        with open(path, encoding='utf-8', errors='replace') as log:
+            for line in log:
+                for name, pattern in patterns.items():
+                    match = pattern.search(line)
+                    if match:
+                        totals[name] += float(match.group(1))
+    if totals['calls']:
+        print('Translation time summed over the workers: %.1f seconds for %d translations, of which %.1f seconds in the translator alone.' % (
+            totals['total'], totals['calls'], totals['translation']))
+    else:
+        print('The worker logs hold no material statistics, so the time spent translating is unknown.')
 
 
 def command_compare(args):

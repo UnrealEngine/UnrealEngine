@@ -53,6 +53,7 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryImage.h"
 #include "Shader.h"
+#include "ShaderCompiler.h"
 #include "ShaderCore.h"
 #include "StaticParameterSet.h"
 #include "Templates/RefCounting.h"
@@ -1016,6 +1017,13 @@ namespace UE::MaterialTranslationDump::Private
 		IFileManager::Get().Delete(*CurrentMaterialPath);
 		UE_LOGF(LogMaterialTranslationDump, Display, "Complete. %d materials, %d translations succeeded, %d failed, %d materials not loaded. Output in '%ls'.",
 			NumProcessed, Context.Counts.NumSucceeded, Context.Counts.NumFailed, Context.Counts.NumNotLoaded, *Options.OutputDirectory);
+
+		// The material statistics hold the number of translations and the time they took, which nothing else writes to
+		// the log of a commandlet. The dump script sums them over its workers.
+		if (GShaderCompilerStats)
+		{
+			GShaderCompilerStats->WriteStatSummary();
+		}
 		return 0;
 	}
 
