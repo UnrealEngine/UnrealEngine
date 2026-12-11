@@ -34,7 +34,7 @@ static TAutoConsoleVariable<int32> CVarUsingUseNewMaterialTranslatorPrototype(
 	TEXT(" 0: Fully disabled\n")
 	TEXT(" 1: Defaults to off unless overridden by material\n")
 	TEXT(" 2: Defaults to on unless overridden by material"),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
 {
