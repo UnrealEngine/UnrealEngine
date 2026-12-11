@@ -5,7 +5,6 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Import/Private/MaterialX/MaterialExpressions/MaterialExpressionLuminance.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeManager.h"
@@ -27,10 +26,35 @@
 #include "InterchangeTextureFactoryNode.h"
 #include "InterchangeTextureNode.h"
 #include "InterchangeVolumeTextureNode.h"
+#include "Material/InterchangeMaterialFactory.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Nodes/InterchangeBaseNode.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "Templates/Function.h"
+#include "Templates/SubclassOf.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+
+#include <string_view>
+
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialInterfaceBuildData.h"
 #endif
+
+#if UE_BUILD_DEBUG
+#include "HAL/PlatformFileManager.h"
+#endif
+
+// Only the expression-graph code, which runs in the editor alone, names material expression classes
+#if WITH_EDITOR
+#include "Import/Private/MaterialX/MaterialExpressions/MaterialExpressionLuminance.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
@@ -64,29 +88,8 @@
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
-#include "Materials/MaterialInstanceConstant.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialX/MaterialExpressions/MaterialExpressionTextureSampleParameterBlur.h"
-#include "Misc/CoreMisc.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-#include "Nodes/InterchangeBaseNode.h"
-#include "Nodes/InterchangeBaseNodeContainer.h"
-#include "Nodes/InterchangeSourceNode.h"
-#include "Nodes/InterchangeUserDefinedAttribute.h"
-#include "Templates/Function.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/Object.h"
-#include "UObject/ObjectMacros.h"
-
-#if UE_BUILD_DEBUG
-#include "HAL/PlatformFileManager.h"
 #endif
-
-// Material Hash Utils
-#include "Material/InterchangeMaterialFactory.h"
-
-#include <string_view>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericMaterialPipeline)
 
@@ -157,6 +160,7 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 		return bRequiredPackagesLoaded;
 	}
 
+#if WITH_EDITOR
 	void UpdateBlendModeBasedOnOpacityAttributes(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialFactoryNode* MaterialFactoryNode)
 	{
 		// Opacity Clip Value
@@ -222,6 +226,7 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 
 		return Expression;
 	}
+#endif // WITH_EDITOR
 
 	UMaterialInterface* FindExistingMaterial(const FString& BasePath, const FString& MaterialFullName, const bool bRecursivePaths)
 	{
@@ -358,6 +363,8 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 	}
 }
 
+// Duplicate material detection only decides which expression graphs to build, so it is editor only too
+#if WITH_EDITOR
 namespace UE::Interchange::Materials::HashUtils
 {
 #if UE_BUILD_DEBUG
@@ -611,6 +618,7 @@ HashDebugData->PopNodeAddressesToLastPopIndex();\
 #define POP_NODE_ADDRESSES()
 
 #endif
+#endif // WITH_EDITOR
 
 UInterchangeGenericMaterialPipeline::UInterchangeGenericMaterialPipeline()
 {
@@ -820,12 +828,14 @@ void UInterchangeGenericMaterialPipeline::GetSupportAssetClassesFromTranslatedDa
 
 void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath)
 {
+#if WITH_EDITOR
 #if UE_BUILD_DEBUG
 	UE::Interchange::Materials::HashUtils::FMaterialHashDebugData HashDebugData(TEXT("InterchangeDebug/MaterialHashLogs/"));
 	UE::Interchange::Materials::HashUtils::FDuplicateMaterialHelper HashHelper(*this, &HashDebugData);
 #else
 	UE::Interchange::Materials::HashUtils::FDuplicateMaterialHelper HashHelper(*this);
 #endif
+#endif // WITH_EDITOR
 
 	if (!InBaseNodeContainer)
 	{
@@ -957,13 +967,20 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		bImportUnusedMaterial |= bImportMaterials ;
 	}
 
-	// Can't import materials at runtime, fall back to instances
 	UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities();
+#if WITH_EDITOR
+	// Can't import materials at runtime, fall back to instances
 	if ((EditorUtilities && EditorUtilities->IsRuntimeOrPIE()) && MaterialImport == EInterchangeMaterialImportOption::ImportAsMaterials)
 	{
 		MaterialImport = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
 	}
+#else
+	// Without the editor the manager's editor utilities are the base class, whose IsRuntimeOrPIE() is always true,
+	// so materials are always created as instances and the expression-graph code below is compiled out.
+	MaterialImport = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
+#endif
 
+#if WITH_EDITOR
 	if (MaterialImport == EInterchangeMaterialImportOption::ImportAsMaterials)
 	{
 		for (const UInterchangeShaderGraphNode* ShaderGraphNode : ShaderGraphNodes)
@@ -1001,7 +1018,9 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 			}
 		}
 	}
-	else if (MaterialImport == EInterchangeMaterialImportOption::ImportAsMaterialInstances)
+#endif // WITH_EDITOR
+
+	if (MaterialImport == EInterchangeMaterialImportOption::ImportAsMaterialInstances)
 	{
 		for (const UInterchangeShaderGraphNode* ShaderGraphNode : ShaderGraphNodes)
 		{
@@ -1435,6 +1454,8 @@ bool UInterchangeGenericMaterialPipeline::IsSurfaceUnlitModel(const UInterchange
 }
 
 
+// The Handle* and Create*Expression functions describe expression graphs, which only the editor builds
+#if WITH_EDITOR
 bool UInterchangeGenericMaterialPipeline::HandleSpecGlossModel(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialFactoryNode* MaterialFactoryNode)
 {
 	using namespace UE::Interchange::Materials;
@@ -3736,6 +3757,7 @@ UInterchangeMaterialFactoryNode* UInterchangeGenericMaterialPipeline::CreateMate
 
 	return MaterialFactoryNode;
 }
+#endif // WITH_EDITOR
 
 UInterchangeMaterialInstanceFactoryNode* UInterchangeGenericMaterialPipeline::CreateMaterialInstanceFactoryNode(const UInterchangeShaderGraphNode* ShaderGraphNode)
 {
@@ -4007,6 +4029,7 @@ FString UInterchangeGenericMaterialPipeline::CreateInputKey(const FString& Input
 	}
 }
 
+#if WITH_EDITOR
 bool UInterchangeGenericMaterialPipeline::HandleBxDFInput(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialFactoryNode* MaterialFactoryNode)
 {
 	using namespace UE::Interchange::Materials;
@@ -4054,6 +4077,7 @@ UInterchangeMaterialFunctionFactoryNode* UInterchangeGenericMaterialPipeline::Cr
 
 	return FactoryNode;
 }
+#endif // WITH_EDITOR
 
 bool UInterchangeGenericMaterialPipeline::IsUnlitModel(const UInterchangeShaderGraphNode* ShaderGraphNode) const
 {
@@ -4064,6 +4088,7 @@ bool UInterchangeGenericMaterialPipeline::IsUnlitModel(const UInterchangeShaderG
 	return bHasUnlitColorInput;
 }
 
+#if WITH_EDITOR
 bool UInterchangeGenericMaterialPipeline::HandleUnlitModel(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialFactoryNode* MaterialFactoryNode)
 {
 	using namespace UE::Interchange::Materials;
@@ -4798,6 +4823,7 @@ namespace UE::Interchange::Materials::HashUtils
 		return MaterialInstanceFactoryNode;
 	}
 }
+#endif // WITH_EDITOR
 
 #undef ADD_LOG_MESSAGE
 #undef ADD_NODE_ADDRESS_MESSAGE
