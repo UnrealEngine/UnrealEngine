@@ -187,6 +187,8 @@ void FReplicationConditionals::AddConnection(uint32 ConnectionId, ENetConnection
 
 void FReplicationConditionals::RemoveConnection(uint32 ConnectionId)
 {
+	IRIS_PROFILER_SCOPE(FReplicationConditionals_RemoveConnection);
+
 	// Reset connection info
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.ObjectConditionals.Empty();

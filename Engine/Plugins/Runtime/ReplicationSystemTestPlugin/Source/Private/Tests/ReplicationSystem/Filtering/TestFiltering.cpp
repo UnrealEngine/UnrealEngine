@@ -5,6 +5,7 @@
 #include "NetworkAutomationTestMacros.h"
 #include "Tests/ScopedCDOProperty.h"
 
+#include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "UObject/Class.h"
 #include "UObject/CoreNetTypes.h"
@@ -1185,6 +1186,56 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LateAddingToEnabledInclusionGroupDoes
 	UE_NET_ASSERT_NE(Clients[AllowedClientIndex]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
 	// Object should not have been created on the disallowed client
 	UE_NET_ASSERT_EQ(Clients[DisallowedOwningClientIndex]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+}
+
+// Connection ids are reused lowest first, here before the next update.
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, ExclusionGroupStatusIsNotInheritedByConnectionReusingRemovedId)
+{
+	TGuardConsoleVariable<bool> ClearOwnersOnConnectionRemovedGuard(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), true);
+
+	FReplicationSystemTestClient* RemovedClient = CreateClient();
+	const uint32 RemovedConnectionId = RemovedClient->ConnectionIdOnServer;
+
+	UReplicatedTestObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	FNetObjectGroupHandle ExclusionGroupHandle = Server->ReplicationSystem->CreateGroup(NAME_None);
+	Server->ReplicationSystem->AddToGroup(ExclusionGroupHandle, ServerObject->NetRefHandle);
+	Server->ReplicationSystem->AddExclusionFilterGroup(ExclusionGroupHandle);
+	Server->ReplicationSystem->SetGroupFilterStatus(ExclusionGroupHandle, RemovedConnectionId, ENetFilterStatus::Allow);
+	Server->UpdateAndSend({RemovedClient}, DeliverPacket);
+	UE_NET_ASSERT_NE(RemovedClient->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	DestroyClient(RemovedClient);
+	FReplicationSystemTestClient* Client = CreateClient();
+	UE_NET_ASSERT_EQ(Client->ConnectionIdOnServer, RemovedConnectionId);
+
+	Server->UpdateAndSend({Client}, DeliverPacket);
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+}
+
+// Connection ids are reused lowest first, here before the next update.
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, InclusionGroupStatusIsNotInheritedByConnectionReusingRemovedId)
+{
+	TGuardConsoleVariable<bool> ClearOwnersOnConnectionRemovedGuard(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), true);
+	SetDynamicFilterStatus(ENetFilterStatus::Disallow);
+
+	FReplicationSystemTestClient* RemovedClient = CreateClient();
+	const uint32 RemovedConnectionId = RemovedClient->ConnectionIdOnServer;
+
+	UReplicatedTestObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, MockFilterHandle);
+	FNetObjectGroupHandle InclusionGroupHandle = Server->ReplicationSystem->CreateGroup(NAME_None);
+	Server->ReplicationSystem->AddToGroup(InclusionGroupHandle, ServerObject->NetRefHandle);
+	Server->ReplicationSystem->AddInclusionFilterGroup(InclusionGroupHandle);
+	Server->ReplicationSystem->SetGroupFilterStatus(InclusionGroupHandle, RemovedConnectionId, ENetFilterStatus::Allow);
+	Server->UpdateAndSend({RemovedClient}, DeliverPacket);
+	UE_NET_ASSERT_NE(RemovedClient->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	DestroyClient(RemovedClient);
+	FReplicationSystemTestClient* Client = CreateClient();
+	UE_NET_ASSERT_EQ(Client->ConnectionIdOnServer, RemovedConnectionId);
+
+	Server->UpdateAndSend({Client}, DeliverPacket);
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
 }
 
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, LateEnablingInclusionGroupDoesOverrideDynamicFilter)

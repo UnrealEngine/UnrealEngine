@@ -4,6 +4,7 @@
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/Optional.h"
 #include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Conditionals/ReplicationCondition.h"
@@ -18,6 +19,18 @@ namespace UE::Net::Private
 class FTestRemovedConnectionOwnershipFixture : public FReplicationSystemServerClientTestFixture
 {
 protected:
+	virtual void SetUp() override
+	{
+		FReplicationSystemServerClientTestFixture::SetUp();
+		ClearOwnersOnConnectionRemovedGuard.Emplace(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), true);
+	}
+
+	virtual void TearDown() override
+	{
+		ClearOwnersOnConnectionRemovedGuard.Reset();
+		FReplicationSystemServerClientTestFixture::TearDown();
+	}
+
 	static UTestReplicatedIrisObject::FComponents GetConditionalComponents()
 	{
 		UTestReplicatedIrisObject::FComponents Components;
@@ -31,7 +44,8 @@ protected:
 	}
 
 private:
-	TGuardConsoleVariable<bool> ClearOwnersOnConnectionRemovedGuard{TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), true};
+	// Set in SetUp() as fixtures can outlive their tests.
+	TOptional<TGuardConsoleVariable<bool>> ClearOwnersOnConnectionRemovedGuard;
 };
 
 UE_NET_TEST_FIXTURE(FTestRemovedConnectionOwnershipFixture, OwnerIsClearedWhenOwningConnectionIsRemoved)

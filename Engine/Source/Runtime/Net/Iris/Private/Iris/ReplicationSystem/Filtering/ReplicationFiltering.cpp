@@ -14,6 +14,7 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisLogUtils.h"
 #include "Iris/Core/IrisProfiler.h"
+#include "Iris/ReplicationSystem/DirtyNetObjectTracker.h"
 #include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
@@ -42,7 +43,7 @@ bool bCVarRepFilterUpdateDependentObjectsOnRelevancyChange = true;
 static FAutoConsoleVariableRef CVarRepFilterUpdateDependentObjectsOnRelevancyChange(TEXT("Net.Iris.Filtering.UpdateDependentObjectsOnRelevancyChange"), bCVarRepFilterUpdateDependentObjectsOnRelevancyChange, TEXT("When enabled, only reevaluate dynamically filtered out dependent objects when they or their parents change. When disabled, all of them are reevaluated every frame."), ECVF_Default);
 
 bool bCVarClearOwnersOnConnectionRemoved = true;
-static FAutoConsoleVariableRef CVarClearOwnersOnConnectionRemoved(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), bCVarClearOwnersOnConnectionRemoved, TEXT("When enabled, a removed connection stops being the owning and autonomous connection of its objects and its autonomous as simulated setting is reset, so that a new connection that reuses its id does not inherit them."), ECVF_Default);
+static FAutoConsoleVariableRef CVarClearOwnersOnConnectionRemoved(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), bCVarClearOwnersOnConnectionRemoved, TEXT("When enabled, a removed connection stops being the owning and autonomous connection of its objects and its autonomous as simulated setting and group filter status are reset, so that a new connection that reuses its id does not inherit them. Objects whose owner changes are marked dirty so that prioritizers pick up the new owner."), ECVF_Default);
 
 FName GetStaticFilterName(FNetObjectFilterHandle Filter)
 {
@@ -542,6 +543,12 @@ void FReplicationFiltering::SetOwningConnection(FInternalNetRefIndex ObjectIndex
 			bHasDirtyOwnerFilter = 1;
 			ObjectsWithDirtyOwnerFilter.SetBit(ObjectIndex);
 		}
+
+		// Prioritizers only update their cached owner for dirty objects.
+		if (bCVarClearOwnersOnConnectionRemoved)
+		{
+			MarkNetObjectStateDirty(ReplicationSystem->GetId(), ObjectIndex);
+		}
 	}
 }
 
@@ -835,6 +842,8 @@ void FReplicationFiltering::AddConnection(uint32 ConnectionId, ENetConnectionTra
 
 void FReplicationFiltering::RemoveConnection(uint32 ConnectionId)
 {
+	IRIS_PROFILER_SCOPE(FReplicationFiltering_RemoveConnection);
+
 	bHasRemovedConnection = 1U;
 	ValidConnections.ClearBit(ConnectionId);
 	// If for whatever reason this connection is removed before we've done any new connection processing.
@@ -846,16 +855,33 @@ void FReplicationFiltering::RemoveConnection(uint32 ConnectionId)
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.Deinit();
 
-	// Connection ids are reused. Other connections are unaffected, so nothing is marked dirty.
+	// Connection ids are reused. Other connections are unaffected, so owner filtering needs no update.
 	if (bCVarClearOwnersOnConnectionRemoved)
 	{
-		for (uint16& OwningConnectionId : ObjectIndexToOwningConnection)
+		const uint32 ReplicationSystemId = ReplicationSystem->GetId();
+		const FNetBitArrayView SubObjectInternalIndices = NetRefHandleManager->GetSubObjectInternalIndicesView();
+		for (FInternalNetRefIndex ObjectIndex = 0, ObjectEndIndex = static_cast<FInternalNetRefIndex>(ObjectIndexToOwningConnection.Num()); ObjectIndex < ObjectEndIndex; ++ObjectIndex)
 		{
+			uint16& OwningConnectionId = ObjectIndexToOwningConnection[ObjectIndex];
 			if (OwningConnectionId == ConnectionId)
 			{
 				OwningConnectionId = UE::Net::InvalidConnectionId;
+
+				// Only root objects have prioritizers.
+				if (!SubObjectInternalIndices.GetBit(ObjectIndex))
+				{
+					MarkNetObjectStateDirty(ReplicationSystemId, ObjectIndex);
+				}
 			}
 		}
+
+		// ResetRemovedConnections() misses an id that is removed and reused before the next Filter().
+		auto ResetGroupFilterStatus = [this, ConnectionId](uint32 GroupIndex)
+		{
+			SetConnectionFilterStatus(*GetPerObjectInfo(GroupInfos[GroupIndex].ConnectionStateIndex), ConnectionId, ENetFilterStatus::Disallow);
+		};
+
+		FNetBitArray::ForAllSetBits(ExclusionFilterGroups, InclusionFilterGroups, FNetBitArrayBase::OrOp, ResetGroupFilterStatus);
 	}
 
 	for (FFilterInfo& Info : DynamicFilterInfos)

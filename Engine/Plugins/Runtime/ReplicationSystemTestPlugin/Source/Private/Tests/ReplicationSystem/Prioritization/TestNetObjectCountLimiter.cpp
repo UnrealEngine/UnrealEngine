@@ -3,6 +3,7 @@
 
 #include "Tests/ReplicationSystem/Prioritization/TestNetObjectCountLimiter.h"
 #include "Tests/ReplicationSystem/Prioritization/TestNetObjectPrioritizerFixture.h"
+#include "HAL/IConsoleManager.h"
 
 UNetObjectCountLimiterFillTestConfig::UNetObjectCountLimiterFillTestConfig()
 {
@@ -205,6 +206,9 @@ UE_NET_TEST_FIXTURE(FTestNetObjectCountLimiter, FillReplicatesTheLeastRecentlyRe
 
 UE_NET_TEST_FIXTURE(FTestNetObjectCountLimiter, FillAlwaysReplicatesOwnedObjectAndTheLeastRecentlyReplicatedOnes)
 {
+	// Also controls marking objects dirty on owner changes.
+	TGuardConsoleVariable<bool> ClearOwnersOnConnectionRemovedGuard(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), true);
+
 	const UNetObjectCountLimiterFillTestConfig* PrioritizerConfig = GetDefault<UNetObjectCountLimiterFillTestConfig>();
 	UE_NET_ASSERT_TRUE(PrioritizerConfig->bEnableOwnedObjectsFastLane);
 
@@ -220,8 +224,6 @@ UE_NET_TEST_FIXTURE(FTestNetObjectCountLimiter, FillAlwaysReplicatesOwnedObjectA
 	// Set an owner to an object
 	constexpr uint32 OwnedObjectIndex = 0;
 	Server->ReplicationSystem->SetOwningNetConnection(TestObjects.ServerObjects[OwnedObjectIndex]->NetRefHandle, Client->ConnectionIdOnServer);
-	// Owner changes doesn't mark object as dirty and thus won't propagate to prioritizer requiring it until something updates. So let's modify a property to make that happen.
-	TestObjects.ServerObjects[OwnedObjectIndex]->IntA++;
 
 	// Add a push based subobject to each object.
 	TArray<FNetRefHandle> ServerSubObjectNetRefHandles;
@@ -294,6 +296,75 @@ UE_NET_TEST_FIXTURE(FTestNetObjectCountLimiter, FillAlwaysReplicatesOwnedObjectA
 		}
 
 		UE_NET_ASSERT_EQ(UpdatedObjectCount, PrioritizerConfig->MaxObjectCount + 1U);
+	}
+}
+
+// Connection ids are reused lowest first, so the new client gets the removed owner's id.
+UE_NET_TEST_FIXTURE(FTestNetObjectCountLimiter, FillDoesNotUseOwnedObjectsFastLaneForConnectionReusingRemovedOwnerId)
+{
+	TGuardConsoleVariable<bool> ClearOwnersOnConnectionRemovedGuard(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), true);
+
+	const UNetObjectCountLimiterFillTestConfig* PrioritizerConfig = GetDefault<UNetObjectCountLimiterFillTestConfig>();
+	UE_NET_ASSERT_TRUE(PrioritizerConfig->bEnableOwnedObjectsFastLane);
+
+	FReplicationSystemTestClient* OwningClient = CreateClient();
+	const uint32 RemovedConnectionId = OwningClient->ConnectionIdOnServer;
+
+	FTestObjects TestObjects;
+	const uint32 ObjectsToCreateCount = 4U*PrioritizerConfig->MaxObjectCount;
+	const bool bWereObjectsCreated = CreateObjects(TestObjects, ObjectsToCreateCount, NetObjectCountLimiterInFillModeHandle);
+	UE_NET_ASSERT_TRUE(bWereObjectsCreated);
+
+	// Modifying the push based subobjects doesn't dirty the objects the prioritizer handles.
+	TArray<FNetRefHandle> NetRefHandles = TestObjects.ServerNetRefHandles;
+	TArray<UTestReplicatedIrisObject*> ServerSubObjects;
+	for (FNetRefHandle OwnerNetRefHandle : TestObjects.ServerNetRefHandles)
+	{
+		UTestReplicatedIrisObject* SubObject = Server->CreateSubObject(OwnerNetRefHandle, { .ObjectReferenceComponentCount = 1U });
+		NetRefHandles.Add(SubObject->NetRefHandle);
+		ServerSubObjects.Add(SubObject);
+	}
+
+	// Dirty the owned object so that the prioritizer has cached the owner.
+	constexpr uint32 OwnedObjectIndex = 0;
+	Server->ReplicationSystem->SetOwningNetConnection(TestObjects.ServerNetRefHandles[OwnedObjectIndex], RemovedConnectionId);
+	TestObjects.ServerObjects[OwnedObjectIndex]->IntA++;
+	Server->UpdateAndSend({ OwningClient });
+
+	DestroyClient(OwningClient);
+	FReplicationSystemTestClient* Client = CreateClient();
+	UE_NET_ASSERT_EQ(Client->ConnectionIdOnServer, RemovedConnectionId);
+
+	const bool bAreAllObjectsCreated = WaitForClientObjectCreation(NetRefHandles);
+	UE_NET_ASSERT_TRUE(bAreAllObjectsCreated);
+
+	TArray<const UTestReplicatedIrisObject*> ClientSubObjects;
+	for (const UTestReplicatedIrisObject* ServerSubObject : ServerSubObjects)
+	{
+		const UTestReplicatedIrisObject* ClientSubObject = Client->GetObjectAs<UTestReplicatedIrisObject>(ServerSubObject->NetRefHandle);
+		UE_NET_ASSERT_NE(ClientSubObject, nullptr);
+		ClientSubObjects.Add(ClientSubObject);
+	}
+
+	for (uint32 FrameIt = 0, FrameEndIt = 2U*ObjectsToCreateCount; FrameIt < FrameEndIt; ++FrameIt)
+	{
+		for (UTestReplicatedIrisObject* ServerSubObject : ServerSubObjects)
+		{
+			ServerSubObject->ObjectReferenceComponents[0]->ModifyIntA();
+		}
+
+		Server->UpdateAndSend({ Client });
+
+		uint32 UpdatedObjectCount = 0;
+		for (uint32 ObjectIndex = 0, ObjectEndIndex = static_cast<uint32>(ServerSubObjects.Num()); ObjectIndex < ObjectEndIndex; ++ObjectIndex)
+		{
+			if (ClientSubObjects[ObjectIndex]->ObjectReferenceComponents[0]->IntA == ServerSubObjects[ObjectIndex]->ObjectReferenceComponents[0]->IntA)
+			{
+				++UpdatedObjectCount;
+			}
+		}
+
+		UE_NET_ASSERT_EQ(UpdatedObjectCount, PrioritizerConfig->MaxObjectCount);
 	}
 }
 
