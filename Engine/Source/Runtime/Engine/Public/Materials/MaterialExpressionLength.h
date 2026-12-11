@@ -5,6 +5,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionLength.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionLength : public UMaterialExpression
 {
@@ -25,4 +26,5 @@ public:
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

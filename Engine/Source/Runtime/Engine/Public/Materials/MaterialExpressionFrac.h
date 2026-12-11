@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionFrac.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionFrac : public UMaterialExpression
 {
@@ -29,6 +30,7 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

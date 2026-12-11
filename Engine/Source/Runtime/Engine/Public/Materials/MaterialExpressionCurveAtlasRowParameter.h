@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "MaterialExpressionCurveAtlasRowParameter.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=(Object, MaterialExpressionScalarParameter), MinimalAPI)
 class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScalarParameter
 {
@@ -55,4 +56,5 @@ class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScal
 	}
 #endif
 };
+#endif // WITH_EDITOR
 

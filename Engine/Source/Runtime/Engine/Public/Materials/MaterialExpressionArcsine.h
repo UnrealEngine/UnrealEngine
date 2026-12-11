@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionArcsine.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionArcsine : public UMaterialExpression
 {
@@ -29,3 +30,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

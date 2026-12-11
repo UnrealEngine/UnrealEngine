@@ -6,6 +6,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionBindlessSwitch.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionBindlessSwitch : public UMaterialExpression
 {
@@ -31,3 +32,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

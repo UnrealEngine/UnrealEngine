@@ -29,6 +29,7 @@ struct FMaterialExpressionAggregateEntry
 	FExpressionInput Input;
 };
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, meta=(NewMaterialTranslator))
 class UMaterialExpressionAggregate : public UMaterialExpression
 {
@@ -89,3 +90,4 @@ private:
 	FPrevEditData PreEditData;
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR

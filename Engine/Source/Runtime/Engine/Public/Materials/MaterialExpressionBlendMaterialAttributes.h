@@ -31,6 +31,7 @@ namespace EMaterialAttributeBlendFunction
 	};
 }
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionBlendMaterialAttributes : public UMaterialExpression
 {
@@ -92,3 +93,4 @@ public:
 	UPROPERTY(EditAnywhere, Category = MaterialAttributes)
 	TEnumAsByte<EMaterialAttributeBlendFunction::Type> BlendFunctionType;
 };
+#endif // WITH_EDITOR

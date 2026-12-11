@@ -25,6 +25,7 @@ enum class EParameterCollectionTransformType : uint8
 	WorldToLocal UMETA(ToolTip = "LWC inverse matrix (float 4x4, pre tile offset, 5 vector elements, output float3 or float4 depending on input)")
 };
 
+#if WITH_EDITOR
 // Node that uses 3 to 5 consecutive vector elements of a Material Parameter Collection as a Transform matrix
 UCLASS(hidecategories = object, MinimalAPI)
 class UMaterialExpressionCollectionTransform : public UMaterialExpression
@@ -71,3 +72,4 @@ class UMaterialExpressionCollectionTransform : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

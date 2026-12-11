@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "MaterialExpressionChannelMaskParameter.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=(Object, MaterialExpressionVectorParameter), MinimalAPI)
 class UMaterialExpressionChannelMaskParameter : public UMaterialExpressionVectorParameter
 {
@@ -47,3 +48,4 @@ class UMaterialExpressionChannelMaskParameter : public UMaterialExpressionVector
 
 	virtual bool IsUsedAsChannelMask() const override {return true;}
 };
+#endif // WITH_EDITOR

@@ -10,6 +10,7 @@
 
 struct FPropertyChangedEvent;
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionDoubleVectorParameter : public UMaterialExpressionParameter
 {
@@ -53,3 +54,4 @@ class UMaterialExpressionDoubleVectorParameter : public UMaterialExpressionParam
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 };
+#endif // WITH_EDITOR

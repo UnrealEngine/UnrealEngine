@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionConstant2Vector.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionConstant2Vector : public UMaterialExpression
 {
@@ -32,6 +33,7 @@ class UMaterialExpressionConstant2Vector : public UMaterialExpression
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

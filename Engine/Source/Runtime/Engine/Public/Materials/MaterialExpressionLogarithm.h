@@ -7,6 +7,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionLogarithm.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionLogarithm : public UMaterialExpression
 {
@@ -28,3 +29,4 @@ public:
 	//~ End UMaterialExpression Interface
 
 };
+#endif // WITH_EDITOR

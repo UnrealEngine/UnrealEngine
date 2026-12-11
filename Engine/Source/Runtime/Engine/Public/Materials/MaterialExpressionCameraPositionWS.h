@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionCameraPositionWS.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionCameraPositionWS : public UMaterialExpression
 {
@@ -24,6 +25,7 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

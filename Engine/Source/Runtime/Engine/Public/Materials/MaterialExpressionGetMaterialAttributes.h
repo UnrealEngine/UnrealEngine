@@ -13,6 +13,7 @@
 
 struct FPropertyChangedEvent;
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionGetMaterialAttributes : public UMaterialExpression
 {
@@ -53,3 +54,4 @@ class UMaterialExpressionGetMaterialAttributes : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

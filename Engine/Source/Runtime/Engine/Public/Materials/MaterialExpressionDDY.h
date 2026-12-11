@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDDY.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionDDY : public UMaterialExpression
 {
@@ -28,6 +29,7 @@ class UMaterialExpressionDDY : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

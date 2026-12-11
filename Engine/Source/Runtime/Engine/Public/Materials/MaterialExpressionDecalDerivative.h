@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDecalDerivative.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionDecalDerivative : public UMaterialExpression
 {
@@ -22,3 +23,4 @@ class UMaterialExpressionDecalDerivative : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

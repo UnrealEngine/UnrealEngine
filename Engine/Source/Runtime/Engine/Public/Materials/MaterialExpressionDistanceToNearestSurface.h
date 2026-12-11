@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDistanceToNearestSurface.generated.h"
 
+#if WITH_EDITOR
 UCLASS()
 class UMaterialExpressionDistanceToNearestSurface : public UMaterialExpression
 {
@@ -36,3 +37,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

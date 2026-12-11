@@ -18,6 +18,7 @@ enum EClampMode : int
 	CMODE_ClampMax,
 };
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionClamp : public UMaterialExpression
 {
@@ -56,6 +57,7 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

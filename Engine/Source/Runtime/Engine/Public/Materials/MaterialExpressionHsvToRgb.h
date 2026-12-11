@@ -5,6 +5,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionHsvToRgb.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionHsvToRgb : public UMaterialExpression
 {
@@ -25,4 +26,5 @@ public:
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

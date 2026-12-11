@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionHairColor.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionHairColor : public UMaterialExpression
 {
@@ -35,3 +36,4 @@ class UMaterialExpressionHairColor : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

@@ -74,6 +74,14 @@ bool FMaterialExternalCodeReferencesHashTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Hash without editor-only data"), UE::Materials::Private::ComputeExternalCodeReferencesHash(NoEditorOnlyData),
 		UE::Materials::Private::ComputeExternalCodeReferencesHash(EmptyData));
 
+	// Builds with editor-only data but no editor load the WITH_EDITOR expression classes as null; the hash skips them
+	FMaterialCachedExpressionData WithNullClass;
+	TArray<TObjectPtr<UClass>>& ClassesWithNull = WithNullClass.EditorOnlyData->ReferencedExternalCodeExpressionClasses;
+	ClassesWithNull.Add(nullptr);
+	ClassesWithNull.Append(Classes);
+	ClassesWithNull.Add(nullptr);
+	TestEqual(TEXT("Hash skips null classes"), UE::Materials::Private::ComputeExternalCodeReferencesHash(WithNullClass), Hash);
+
 	return true;
 }
 

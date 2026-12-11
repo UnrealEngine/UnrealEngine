@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionActorPositionWS.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object)
 class UMaterialExpressionActorPositionWS : public UMaterialExpression
 {
@@ -27,6 +28,7 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

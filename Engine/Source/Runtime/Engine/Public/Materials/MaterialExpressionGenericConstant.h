@@ -8,6 +8,7 @@
 #include "Shader/ShaderTypes.h"
 #include "MaterialExpressionGenericConstant.generated.h"
 
+#if WITH_EDITOR
 UCLASS(abstract, MinimalAPI)
 class UMaterialExpressionGenericConstant : public UMaterialExpression
 {
@@ -36,3 +37,4 @@ class UMaterialExpressionConstantDouble : public UMaterialExpressionGenericConst
 
 	virtual UE::Shader::FValue GetConstantValue() const override { return Value; }
 };
+#endif // WITH_EDITOR

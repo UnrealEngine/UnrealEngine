@@ -21,6 +21,7 @@ enum ETextureColorChannel : int
 	TCC_MAX,
 };
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionAntialiasedTextureMask : public UMaterialExpressionTextureSampleParameter2D
 {
@@ -45,6 +46,7 @@ class UMaterialExpressionAntialiasedTextureMask : public UMaterialExpressionText
 	//~ End UMaterialExpression Interface
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR
 
 
 

@@ -15,6 +15,7 @@
 
 struct FPropertyChangedEvent;
 
+#if WITH_EDITOR
 UCLASS(hidecategories=object, MinimalAPI)
 class UMaterialExpressionCollectionParameter : public UMaterialExpression
 {
@@ -71,6 +72,7 @@ class UMaterialExpressionCollectionParameter : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

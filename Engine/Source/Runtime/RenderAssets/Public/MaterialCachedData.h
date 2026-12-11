@@ -479,23 +479,6 @@ public:
 	};
 	/** Stores Parameters to expresions and string values. Can be used for error logging duplicates.*/
 	TMap<FName, FParamExpressionsValues> ParameterExpressionsAndValues;
-
-	struct FParsedExpressionData
-	{
-		UMaterialExpression* Expression = nullptr;
-
-		// These are optional in case the expression is a Parameter
-		int32 ParameterIdx = INDEX_NONE;
-		FName ParameterName;
-		
-		// This could theoretically be gathered from Expression 
-		// but being in a Material Function can override values
-		FMaterialParameterMetadata ParameterMeta;
-	};
-
-	// Used for any post analyze checks
-	// Should be cleared after AnalyzeMaterial
-	TArray<FParsedExpressionData> ParsedExpressions;
 #endif
 };
 

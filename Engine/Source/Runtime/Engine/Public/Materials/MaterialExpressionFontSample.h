@@ -24,6 +24,7 @@ struct FTextureValue;
 }
 }
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionFontSample : public UMaterialExpression
 {
@@ -61,6 +62,7 @@ class UMaterialExpressionFontSample : public UMaterialExpression
 protected:
 	TTuple<bool, UTexture*, EMaterialSamplerType, FString> ValidateAndGetTextureSampler(EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform);
 };
+#endif // WITH_EDITOR
 
 
 

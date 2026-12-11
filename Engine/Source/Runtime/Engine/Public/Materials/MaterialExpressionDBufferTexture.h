@@ -19,6 +19,7 @@ enum EDBufferTextureId : int
 	DBT_C UMETA(DisplayName = "DBufferC (Roughness)"),
 };
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionDBufferTexture : public UMaterialExpression
 {
@@ -40,3 +41,4 @@ class UMaterialExpressionDBufferTexture : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

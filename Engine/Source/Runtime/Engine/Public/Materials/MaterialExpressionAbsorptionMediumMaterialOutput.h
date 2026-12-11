@@ -8,6 +8,7 @@
 #include "UObject/ObjectMacros.h"
 #include "MaterialExpressionAbsorptionMediumMaterialOutput.generated.h"
 
+#if WITH_EDITOR
 /** Material output expression for setting absorption properties of solid refractive glass (for the Path Tracer Only). */
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object)
 class UMaterialExpressionAbsorptionMediumMaterialOutput : public UMaterialExpressionCustomOutput
@@ -33,3 +34,4 @@ public:
 	virtual FString GetDisplayName() const override;
 	//~ End UMaterialExpressionCustomOutput Interface
 };
+#endif // WITH_EDITOR

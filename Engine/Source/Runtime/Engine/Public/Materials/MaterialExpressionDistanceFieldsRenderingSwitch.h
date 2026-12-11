@@ -9,6 +9,7 @@
 #include "UObject/ObjectMacros.h"
 #include "MaterialExpressionDistanceFieldsRenderingSwitch.generated.h"
 
+#if WITH_EDITOR
 /** Material output expression to switch logic according to whether distance fields renderering is supported on this project and feature level. */
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionDistanceFieldsRenderingSwitch : public UMaterialExpression
@@ -38,3 +39,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

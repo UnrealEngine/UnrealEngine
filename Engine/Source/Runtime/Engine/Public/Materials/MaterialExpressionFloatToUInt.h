@@ -18,6 +18,7 @@ enum class EFloatToIntMode : uint8
 	Ceil UMETA(DisplayName="Ceil")
 };
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionFloatToUInt : public UMaterialExpression
 {
@@ -62,3 +63,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

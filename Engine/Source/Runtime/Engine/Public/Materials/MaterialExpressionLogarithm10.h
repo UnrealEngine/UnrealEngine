@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionLogarithm10.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionLogarithm10 : public UMaterialExpression
 {
@@ -31,3 +32,4 @@ public:
 	//~ End UMaterialExpression Interface
 
 };
+#endif // WITH_EDITOR

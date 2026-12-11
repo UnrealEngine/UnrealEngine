@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDistanceFieldGradient.generated.h"
 
+#if WITH_EDITOR
 UCLASS()
 class UMaterialExpressionDistanceFieldGradient : public UMaterialExpression
 {
@@ -35,3 +36,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

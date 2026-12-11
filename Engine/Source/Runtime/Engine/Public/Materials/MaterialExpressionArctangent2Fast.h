@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionArctangent2Fast.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object)
 class UMaterialExpressionArctangent2Fast : public UMaterialExpression
 {
@@ -32,3 +33,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

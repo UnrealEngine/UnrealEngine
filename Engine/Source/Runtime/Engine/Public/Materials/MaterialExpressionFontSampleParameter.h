@@ -14,6 +14,7 @@
 class UFont;
 struct FMaterialParameterInfo;
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionFontSampleParameter : public UMaterialExpressionFontSample
 {
@@ -93,6 +94,7 @@ class UMaterialExpressionFontSampleParameter : public UMaterialExpressionFontSam
 	}
 #endif // WITH_EDITORONLY_DATA
 };
+#endif // WITH_EDITOR
 
 
 

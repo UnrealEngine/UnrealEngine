@@ -14,6 +14,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionAbs.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionAbs : public UMaterialExpression
 {
@@ -35,6 +36,7 @@ public:
 	//~ End UMaterialExpression Interface
 
 };
+#endif // WITH_EDITOR
 
 
 

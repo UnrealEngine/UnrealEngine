@@ -34,6 +34,7 @@ enum class EMaterialExpressionErrorType : uint8
 	MaterialAttributes,
 };
 
+#if WITH_EDITOR
 /** Emits an analysis error when translated by the new material translator. */
 UCLASS(MinimalAPI, CollapseCategories, HideCategories=Object, meta=(NewMaterialTranslator))
 class UMaterialExpressionError : public UMaterialExpression
@@ -56,4 +57,5 @@ public:
 	//~ End UMaterialExpression Interface
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR
 

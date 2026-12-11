@@ -11,6 +11,7 @@
 
 namespace MIR { struct FValueRef; }
 
+#if WITH_EDITOR
 // A loop with fold semantics. It runs Count iterations, each computing the value of the next iteration (Next) from the
 // current one, starting with Init, and outputs the value after the last iteration. The optional Condition, checked at
 // the end of each iteration, stops the loop when false.
@@ -110,3 +111,4 @@ class UMaterialExpressionLoopIteration : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

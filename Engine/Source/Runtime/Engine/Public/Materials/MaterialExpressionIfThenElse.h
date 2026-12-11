@@ -11,6 +11,7 @@
 #include "MaterialExpressionIfThenElse.generated.h"
 
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta=(NewMaterialTranslator))
 class UMaterialExpressionIfThenElse : public UMaterialExpression
 {
@@ -39,3 +40,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

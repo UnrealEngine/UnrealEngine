@@ -17,6 +17,7 @@ enum class EMaterialExpressionBlendMode : uint8
 	UseB,
 };
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, CollapseCategories, HideCategories = Object, meta=(NewMaterialTranslator))
 class UMaterialExpressionBlend : public UMaterialExpression
 {
@@ -48,3 +49,4 @@ public:
 	//~ End UMaterialExpression Interface
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR

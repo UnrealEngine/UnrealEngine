@@ -13,6 +13,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDepthFade.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object)
 class UMaterialExpressionDepthFade : public UMaterialExpression
 {
@@ -58,6 +59,7 @@ class UMaterialExpressionDepthFade : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface#endif
 };
+#endif // WITH_EDITOR
 
 
 

@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDistanceFieldApproxAO.generated.h"
 
+#if WITH_EDITOR
 UCLASS()
 class UMaterialExpressionDistanceFieldApproxAO : public UMaterialExpression
 {
@@ -58,3 +59,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

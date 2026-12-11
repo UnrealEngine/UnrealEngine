@@ -122,6 +122,7 @@ struct FMaterialExpressionConvertMapping
 	int32 OutputComponentIndex = 0;
 };
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionConvert : public UMaterialExpression
 {
@@ -174,5 +175,6 @@ private:
 	bool IsValidComponentIndex(int32 InComponentIndex, EMaterialExpressionConvertType InType) const;
 	#endif //WITH_EDITOR
 };
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionGIReplace.generated.h"
 
+#if WITH_EDITOR
 UCLASS()
 class UMaterialExpressionGIReplace : public UMaterialExpression
 {
@@ -38,6 +39,7 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

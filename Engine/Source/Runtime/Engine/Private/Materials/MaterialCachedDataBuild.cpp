@@ -75,6 +75,11 @@ uint64 ComputeExternalCodeReferencesHash(const FMaterialCachedExpressionData& Ca
 	FXxHash64Builder Hasher;
 	for (const TObjectPtr<UClass>& ExternalCodeExpressionClass : EditorOnlyData.ReferencedExternalCodeExpressionClasses)
 	{
+		// Builds with editor-only data but no editor load the classes as null: they're declared inside WITH_EDITOR
+		if (!ExternalCodeExpressionClass)
+		{
+			continue;
+		}
 		if (const UObject* DefaultExternalCodeExpression = ExternalCodeExpressionClass->GetDefaultObject())
 		{
 			const UMaterialExpressionExternalCodeBase* ExternalCodeExpressionBase = CastChecked<UMaterialExpressionExternalCodeBase>(DefaultExternalCodeExpression);
@@ -168,6 +173,21 @@ void ApplyFunctionParameterOverride(const FMaterialCachedExpressionContext& Cont
 struct FMaterialCachedExpressionDataBuilder
 {
 	FMaterialCachedExpressionData& Data;
+
+	/** An expression met during the analysis, with its parameter details if it is a parameter, for the checks after the analysis. */
+	struct FParsedExpressionData
+	{
+		UMaterialExpression* Expression = nullptr;
+
+		// These are optional in case the expression is a Parameter
+		int32 ParameterIdx = INDEX_NONE;
+		FName ParameterName;
+
+		// This could theoretically be gathered from Expression
+		// but being in a Material Function can override values
+		FMaterialParameterMetadata ParameterMeta;
+	};
+	TArray<FParsedExpressionData> ParsedExpressions;
 
 	explicit FMaterialCachedExpressionDataBuilder(FMaterialCachedExpressionData& InData)
 		: Data(InData)
@@ -393,13 +413,13 @@ struct FMaterialCachedExpressionDataBuilder
 			InsertParameterValue(ParameterMeta, Index, OutReferencedTexture, OutReferencedTextureCollection);
 		}
 
-		FMaterialCachedExpressionData::FParsedExpressionData ExpressionData;
+		FParsedExpressionData ExpressionData;
 		ExpressionData.ParameterIdx = Index;
 		ExpressionData.ParameterMeta = ParameterMeta;
 		ExpressionData.Expression = InExpression;
 		ExpressionData.ParameterName = ParameterInfo.Name;
 
-		Data.ParsedExpressions.Add(ExpressionData);
+		ParsedExpressions.Add(ExpressionData);
 	}
 
 	void UpdateForFunction(const FMaterialCachedExpressionContext& Context, UMaterialFunctionInterface* Function, EMaterialParameterAssociation Association, int32 ParameterIndex)
@@ -504,9 +524,9 @@ struct FMaterialCachedExpressionDataBuilder
 			}
 			else
 			{
-				FMaterialCachedExpressionData::FParsedExpressionData ExpressionData;
+				FParsedExpressionData ExpressionData;
 				ExpressionData.Expression = Expression;
-				Data.ParsedExpressions.Add(ExpressionData);
+				ParsedExpressions.Add(ExpressionData);
 			}
 
 			TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
@@ -882,7 +902,7 @@ struct FMaterialCachedExpressionDataBuilder
 			return;
 		}
 
-		for (const FMaterialCachedExpressionData::FParsedExpressionData& ParameterData : Data.ParsedExpressions)
+		for (const FParsedExpressionData& ParameterData : ParsedExpressions)
 		{
 			if (ParameterData.ParameterIdx == INDEX_NONE)
 			{
@@ -912,7 +932,6 @@ void AnalyzeMaterialCachedExpressionDataImpl(FMaterialCachedExpressionData& Cach
 	Builder.UpdateForExpressions(Context, Material.GetPartial<FMaterialBuildData>().GetExpressions(), EMaterialParameterAssociation::GlobalParameter, INDEX_NONE);
 
 	Builder.DoPostAnalyzeChecks(Material);
-	CachedData.ParsedExpressions.Empty();
 }
 
 void ValidateMaterialCachedExpressionDataImpl(FMaterialCachedExpressionData& CachedData, const UMaterialInterface& Material)

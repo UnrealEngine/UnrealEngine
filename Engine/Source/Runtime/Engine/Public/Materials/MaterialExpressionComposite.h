@@ -46,6 +46,7 @@
  *
  */
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionComposite : public UMaterialExpression
 {
@@ -93,6 +94,7 @@ class UMaterialExpressionComposite : public UMaterialExpression
 	bool ModifyCompositeOnly(bool bAlwaysMarkDirty = true);
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR
 
 
 

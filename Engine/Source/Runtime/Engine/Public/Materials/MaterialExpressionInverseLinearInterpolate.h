@@ -10,6 +10,7 @@
 
 #include "MaterialExpressionInverseLinearInterpolate.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionInverseLinearInterpolate : public UMaterialExpression
 {
@@ -53,3 +54,4 @@ public:
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
