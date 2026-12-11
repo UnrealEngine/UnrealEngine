@@ -14,8 +14,10 @@
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraDataInterfaceCurveTestTypes.h"
 #include "NiagaraTestVMFunctionContext.h"
+#include "Serialization/ArchiveObjectCrc32.h"
 #include "Serialization/ArchiveSavePackageData.h"
 #include "Serialization/ObjectWriter.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -23,6 +25,11 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include <atomic>
+
+namespace NiagaraDataInterfaceCurveBaseImpl
+{
+	bool& GetCookLockingForTestsOnThisThread();
+}
 
 namespace NiagaraDataInterfaceCurveTestsLocal
 {
@@ -206,6 +213,68 @@ void FNiagaraDataInterfaceCurveSpec::Define()
 		AddInfo(FString::Printf(TEXT("%d instance saves against %d archetype saves, %d diverged"), NumSaves, NumArchetypeSaves, NumDiverged));
 		TestTrue(TEXT("Fixture: both threads saved"), NumSaves > 0 && NumArchetypeSaves > 0);
 		TestEqual(TEXT("Every cook save of the instance writes the same bytes"), NumDiverged, 0);
+
+		Owner->MarkAsGarbage();
+	});
+
+	// RoutePresave checksums each archetype before and after PreSave with a saving archive that is not a cook archive, while workers cook save other packages.
+	It(TEXT("Checksums the same value while its archetype is cook saved on another thread"), [this]()
+	{
+		const ITargetPlatform* TargetPlatform = FindCookedGamePlatform();
+		if (!TestNotNull(TEXT("Fixture: a target platform that cooks without editor data is available"), TargetPlatform))
+		{
+			return;
+		}
+
+		UNiagaraDataInterfaceCurve* Archetype = GetDefault<UNiagaraDataInterfaceCurveTestOwner>()->Curve;
+		Archetype->Curve = MakeLinearCurve();
+		Archetype->UpdateLUT();
+
+		TStrongObjectPtr<UNiagaraDataInterfaceCurveTestOwner> Owner(NewObject<UNiagaraDataInterfaceCurveTestOwner>(GetTransientPackage(), NAME_None, RF_Transient));
+		UNiagaraDataInterfaceCurve* Instance = Owner->Curve;
+		if (!TestEqual(TEXT("Fixture: the instance's archetype is the class default's curve"), Instance->GetArchetype(), static_cast<UObject*>(Archetype)))
+		{
+			return;
+		}
+
+		auto Checksum = [Instance]()
+		{
+			FArchiveObjectCrc32 CrcArchive;
+			CrcArchive.ArIsFilterEditorOnly = true;
+			return CrcArchive.Crc32(Instance);
+		};
+
+		// The checksum only takes the cook save lock in a cook process, which an automation run is not.
+		TGuardValue<bool> CookLockingGuard(NiagaraDataInterfaceCurveBaseImpl::GetCookLockingForTestsOnThisThread(), true);
+		const uint32 Expected = Checksum();
+
+		std::atomic<bool> bStop = false;
+		TFuture<int32> ArchetypeSaves = Async(EAsyncExecution::Thread, [Archetype, TargetPlatform, &bStop]()
+		{
+			int32 NumSaves = 0;
+			while (!bStop.load())
+			{
+				CookSave(*Archetype, *TargetPlatform);
+				++NumSaves;
+				FPlatformProcess::Yield();
+			}
+			return NumSaves;
+		});
+
+		int32 NumChecksums = 0;
+		int32 NumDiverged = 0;
+		const double EndTime = FPlatformTime::Seconds() + ArchetypeRaceSeconds;
+		while (FPlatformTime::Seconds() < EndTime)
+		{
+			NumDiverged += Checksum() != Expected ? 1 : 0;
+			++NumChecksums;
+		}
+		bStop = true;
+		const int32 NumArchetypeSaves = ArchetypeSaves.Get();
+
+		AddInfo(FString::Printf(TEXT("%d instance checksums against %d archetype saves, %d diverged"), NumChecksums, NumArchetypeSaves, NumDiverged));
+		TestTrue(TEXT("Fixture: both threads ran"), NumChecksums > 0 && NumArchetypeSaves > 0);
+		TestEqual(TEXT("Every checksum of the instance is the same"), NumDiverged, 0);
 
 		Owner->MarkAsGarbage();
 	});

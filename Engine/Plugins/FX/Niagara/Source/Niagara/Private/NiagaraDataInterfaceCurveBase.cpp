@@ -17,6 +17,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "Async/RecursiveMutex.h"
+#include "CoreGlobals.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 
@@ -56,6 +57,16 @@ namespace NiagaraDataInterfaceCurveBaseImpl
 
 #if WITH_EDITORONLY_DATA
 static UE::FRecursiveMutex CookSaveMutex;
+
+/**
+ * Lets a test give curve serializes on its own thread the cook's locking. Tests cannot set the process-wide
+ * IsRunningCookCommandlet() instead, because render and worker threads read it concurrently.
+ */
+bool& GetCookLockingForTestsOnThisThread()
+{
+	thread_local bool bCookLocking = false;
+	return bCookLocking;
+}
 #endif
 
 static bool IsExtrapolationIgnoredByLUT(ERichCurveExtrapolation Extrapolation)
@@ -237,7 +248,7 @@ void UNiagaraDataInterfaceCurveBase::Serialize(FArchive& Ar)
 
 #if WITH_EDITORONLY_DATA
 UNiagaraDataInterfaceCurveBase::FCookSaveScope::FCookSaveScope(const FArchive& Ar)
-	: bLocked(Ar.IsCooking())
+	: bLocked(Ar.IsCooking() || IsRunningCookCommandlet() || NiagaraDataInterfaceCurveBaseImpl::GetCookLockingForTestsOnThisThread())
 {
 	if (bLocked)
 	{

@@ -171,6 +171,8 @@ protected:
 	/**
 	 * Hold across a curve's Serialize when cooking. A cook save rebuilds the lookup table and swaps the curves out in place,
 	 * while the cooker may be saving another package on another thread whose objects read this one as their archetype.
+	 * While a cook is running every Serialize takes the lock, including non-cooking archives (e.g. the PreSave checksum),
+	 * so no reader can observe the curves mid-swap.
 	 */
 	class FCookSaveScope
 	{
