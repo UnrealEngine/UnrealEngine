@@ -996,7 +996,20 @@ TArray<FVerseContentSource::FVerseAssetType> FVerseContentSource::FindVerseAsset
 
 bool FVerseContentSource::OnItemDoubleClicked(UE::Editor::DataStorage::RowHandle Row)
 {
-	VerseContentBrowser::OpenAssetEditorForRows({ Row });
+	UE::Editor::DataStorage::ICoreProvider* CurrentStorage =
+		UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+	if (!CurrentStorage || !CurrentStorage->IsRowAssigned(Row))
+	{
+		return true;
+	}
+	if (VerseContentBrowser::FindVerseAssetData(*CurrentStorage, Row).IsValid())
+	{
+		VerseContentBrowser::OpenAssetEditorForRows({ Row });
+	}
+	else
+	{
+		VerseContentBrowser::OpenClassPaths(VerseContentBrowser::GetClassPaths(*CurrentStorage, { Row }));
+	}
 	return true;
 }
 

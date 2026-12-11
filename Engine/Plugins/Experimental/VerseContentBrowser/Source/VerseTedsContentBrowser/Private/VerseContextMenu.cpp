@@ -4,9 +4,11 @@
 #include "VerseContextMenu.h"
 
 #include "VerseAssetUtils.h"
+#include "VerseContentBrowserClassOpener.h"
 
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "Features/IModularFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -83,11 +85,17 @@ namespace VerseContentBrowser
 			return FindVerseAssetData(Storage, Row).IsValid();
 		});
 
+		TArray<FString> ClassPaths = GetClassPaths(Storage, Rows);
+
 		// The section names are those of the asset menu of the Content Browser. Open keeps the Verse path of each selected row, also of
 		// a row with no asset yet, and finds the rows again on a click, because a compile can replace the rows while the menu is open
-		if (!RowsWithAsset.IsEmpty())
+		const bool bHasOpenEntry = !RowsWithAsset.IsEmpty() || !ClassPaths.IsEmpty();
+		if (bHasOpenEntry)
 		{
 			MenuBuilder.BeginSection("CommonAssetActions", LOCTEXT("CommonAssetActionsSection", "Common"));
+		}
+		if (!RowsWithAsset.IsEmpty())
+		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("Open", "Open"),
 				LOCTEXT("OpenToolTip", "Opens the selected assets in their editors."),
@@ -101,6 +109,21 @@ namespace VerseContentBrowser
 					}
 				})),
 				"Open");
+		}
+		if (!ClassPaths.IsEmpty())
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("OpenInVerseClassEditor", "Open in Verse Class Editor"),
+				LOCTEXT("OpenInVerseClassEditorToolTip", "Opens the selected classes and interfaces in the Verse Class Editor."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+				FUIAction(FExecuteAction::CreateLambda([ClassPaths = MoveTemp(ClassPaths)]()
+				{
+					OpenClassPaths(ClassPaths);
+				})),
+				"OpenInVerseClassEditor");
+		}
+		if (bHasOpenEntry)
+		{
 			MenuBuilder.EndSection();
 		}
 
@@ -117,6 +140,37 @@ namespace VerseContentBrowser
 		MenuBuilder.EndSection();
 
 		return true;
+	}
+
+	TArray<FString> GetClassPaths(UE::Editor::DataStorage::ICoreProvider& Storage, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (!IModularFeatures::Get().IsModularFeatureAvailable(IVerseContentBrowserClassOpener::GetModularFeatureName()))
+		{
+			return {};
+		}
+		TArray<RowHandle> ClassRows(Rows);
+		ClassRows.RemoveAll([&Storage](RowHandle Row)
+		{
+			const EVersePathKind Kind = GetVersePathKind(Storage, Row).GetValueOr(EVersePathKind::Undetermined);
+			return Kind != EVersePathKind::Class && Kind != EVersePathKind::Interface;
+		});
+		return Private::GetVersePaths(Storage, ClassRows);
+	}
+
+	void OpenClassPaths(TConstArrayView<FString> ClassPaths)
+	{
+		const FName FeatureName = IVerseContentBrowserClassOpener::GetModularFeatureName();
+		if (!IModularFeatures::Get().IsModularFeatureAvailable(FeatureName))
+		{
+			return;
+		}
+		IVerseContentBrowserClassOpener& Opener = IModularFeatures::Get().GetModularFeature<IVerseContentBrowserClassOpener>(FeatureName);
+		for (const FString& ClassPath : ClassPaths)
+		{
+			Opener.OpenClass(ClassPath);
+		}
 	}
 
 	FString GetVersePathsText(UE::Editor::DataStorage::ICoreProvider& Storage, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)

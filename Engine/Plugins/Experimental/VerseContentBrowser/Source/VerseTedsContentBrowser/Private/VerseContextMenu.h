@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
@@ -20,6 +21,12 @@ namespace VerseContentBrowser
 		FMenuBuilder& MenuBuilder,
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows);
+
+	/** Returns the Verse paths of the classes and interfaces of Rows, or none when no class opener is registered */
+	TArray<FString> GetClassPaths(UE::Editor::DataStorage::ICoreProvider& Storage, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows);
+
+	/** Opens each of ClassPaths with the class opener registered first, if one is */
+	void OpenClassPaths(TConstArrayView<FString> ClassPaths);
 
 	/** Returns the text which Copy Verse Path copies: the Verse path of each row which has one, other than the root, one per line */
 	FString GetVersePathsText(UE::Editor::DataStorage::ICoreProvider& Storage, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows);

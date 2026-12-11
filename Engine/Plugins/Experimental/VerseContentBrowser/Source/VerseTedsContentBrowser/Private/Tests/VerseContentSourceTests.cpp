@@ -7,6 +7,7 @@
 
 #include "VerseContentSource.h"
 #include "VerseContextMenu.h"
+#include "VerseContentBrowserClassOpener.h"
 #include "VerseReadOnlyDomains.h"
 
 #include "Algo/Count.h"
@@ -21,6 +22,7 @@
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Texture2D.h"
+#include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/AutomationTest.h"
@@ -34,6 +36,15 @@
 #include "VerseTileWidget.h"
 #include "VerseTooltipWidget.h"
 #include "VerseVM/VVMVerseClass.h"
+
+/** Records the Verse paths it is asked to open */
+class FVerseContentSourceTestClassOpener final : public IVerseContentBrowserClassOpener
+{
+public:
+	TArray<FString> OpenedPaths;
+
+	virtual void OpenClass(const FString& VersePath) override { OpenedPaths.Add(VersePath); }
+};
 
 /**
  * Checks the Verse content source on Verse path rows staged under a domain of their own. AfterEach removes the rows
@@ -50,6 +61,8 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "Editor.VerseContentBrowser.ContentSo
 	TArray<UE::Editor::DataStorage::RowHandle> StagedDataRows;
 	UE::Editor::ContentBrowser::FTableViewerInitParams InitParams;
 	TUniquePtr<FVerseContentSource> ContentSource;
+	TUniquePtr<FVerseContentSourceTestClassOpener> TestClassOpener;
+	TArray<IVerseContentBrowserClassOpener*> OtherClassOpeners;
 
 	/** Returns true if Badge is set and Row matches its conditions or its PassesFilter, as the view tests a badge */
 	bool MatchesFilter(TOptional<UE::Editor::ContentBrowser::FSearchBadge> Badge, UE::Editor::DataStorage::RowHandle Row) const
@@ -589,7 +602,9 @@ void FVerseContentSourceSpec::Define()
 			{
 				return;
 			}
-			TestEqual(TEXT("Only Copy Verse Path for rows with no asset"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("CopyVersePath") });
+			const TArray<FName> EntryNames = ReadMenuEntryNames(MenuBuilder);
+			TestFalse(TEXT("No Open for rows with no asset"), EntryNames.Contains(TEXT("Open")));
+			TestTrue(TEXT("Copy Verse Path"), EntryNames.Contains(TEXT("CopyVersePath")));
 			// The text which Copy Verse Path copies, read without the clipboard, which a test machine may not open
 			TestEqualSensitive(TEXT("The Verse paths, one per line"), VerseContentBrowser::GetVersePathsText(*Storage, { RootRow, ModuleRow, ClassRow }),
 				Domain + TEXT("/Mod") LINE_TERMINATOR + Domain + TEXT("/Mod/my_class"));
@@ -606,6 +621,79 @@ void FVerseContentSourceSpec::Define()
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			TestTrue(TEXT("A menu for a module and a field with an asset"), ContentSource->FillItemContextMenu(MenuBuilder, { ModuleRow, FieldRow }));
 			TestEqual(TEXT("Open and Copy Verse Path"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("CopyVersePath") });
+		});
+	});
+
+	Describe("ClassOpener", [this]()
+	{
+		// Each test has the test opener alone, so that nothing opens in the Verse Class Editor
+		BeforeEach([this]()
+		{
+			const FName FeatureName = IVerseContentBrowserClassOpener::GetModularFeatureName();
+			OtherClassOpeners = IModularFeatures::Get().GetModularFeatureImplementations<IVerseContentBrowserClassOpener>(FeatureName);
+			for (IVerseContentBrowserClassOpener* Opener : OtherClassOpeners)
+			{
+				IModularFeatures::Get().UnregisterModularFeature(FeatureName, Opener);
+			}
+			TestClassOpener = MakeUnique<FVerseContentSourceTestClassOpener>();
+			IModularFeatures::Get().RegisterModularFeature(FeatureName, TestClassOpener.Get());
+		});
+
+		AfterEach([this]()
+		{
+			const FName FeatureName = IVerseContentBrowserClassOpener::GetModularFeatureName();
+			IModularFeatures::Get().UnregisterModularFeature(FeatureName, TestClassOpener.Get());
+			TestClassOpener.Reset();
+			for (IVerseContentBrowserClassOpener* Opener : OtherClassOpeners)
+			{
+				IModularFeatures::Get().RegisterModularFeature(FeatureName, Opener);
+			}
+			OtherClassOpeners.Reset();
+		});
+
+		It("OpensAClassWithNoAssetOnADoubleClick", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			const RowHandle ClassRow = AddRow(EVersePathKind::Class, TEXT("/Mod/my_class"), ModuleRow);
+			const RowHandle InterfaceRow = AddRow(EVersePathKind::Interface, TEXT("/Mod/my_interface"), ModuleRow);
+
+			TestTrue(TEXT("The double-click on a class is handled"), ContentSource->OnItemDoubleClicked(ClassRow));
+			ContentSource->OnItemDoubleClicked(InterfaceRow);
+			ContentSource->OnItemDoubleClicked(ModuleRow);
+			TestEqual(TEXT("The class and the interface open, and not the module"), TestClassOpener->OpenedPaths,
+				TArray<FString>{ Domain + TEXT("/Mod/my_class"), Domain + TEXT("/Mod/my_interface") });
+		});
+
+		It("OffersOpenInVerseClassEditorForTheClassesOfTheSelection", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			const RowHandle ClassRow = AddRow(EVersePathKind::Class, TEXT("/Mod/my_class"), ModuleRow);
+
+			FMenuBuilder ClassMenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			ContentSource->FillItemContextMenu(ClassMenuBuilder, { ModuleRow, ClassRow });
+			TestEqual(TEXT("Open in Verse Class Editor and Copy Verse Path for a module and a class"), ReadMenuEntryNames(ClassMenuBuilder),
+				TArray<FName>{ TEXT("OpenInVerseClassEditor"), TEXT("CopyVersePath") });
+			TestEqual(TEXT("The class paths of the selection"), VerseContentBrowser::GetClassPaths(*Storage, { ModuleRow, ClassRow }),
+				TArray<FString>{ Domain + TEXT("/Mod/my_class") });
+
+			FMenuBuilder ModuleMenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			ContentSource->FillItemContextMenu(ModuleMenuBuilder, { ModuleRow });
+			TestEqual(TEXT("Only Copy Verse Path for a module"), ReadMenuEntryNames(ModuleMenuBuilder), TArray<FName>{ TEXT("CopyVersePath") });
+		});
+
+		It("OffersNoClassEntryWithoutAClassOpener", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			const RowHandle ClassRow = AddRow(EVersePathKind::Class, TEXT("/Mod/my_class"), ModuleRow);
+			IModularFeatures::Get().UnregisterModularFeature(IVerseContentBrowserClassOpener::GetModularFeatureName(), TestClassOpener.Get());
+
+			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			ContentSource->FillItemContextMenu(MenuBuilder, { ClassRow });
+			TestEqual(TEXT("Only Copy Verse Path"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("CopyVersePath") });
+			TestTrue(TEXT("A double-click on the class opens nothing"), ContentSource->OnItemDoubleClicked(ClassRow) && TestClassOpener->OpenedPaths.IsEmpty());
 		});
 	});
 
