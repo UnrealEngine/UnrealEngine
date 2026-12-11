@@ -69,10 +69,10 @@ namespace Jupiter.Implementation
 			_settings = settings.CurrentValue;
 			_jupiterSettings = jupiterSettings.CurrentValue;
 			// The client is absent when S3 storage is disabled.
-			if (_logger.IsEnabled(LogLevel.Information) && _amazonS3 != null)
+			if (_logger.IsEnabled(LogLevel.Information) && amazonS3 != null)
 			{
 				_logger.LogInformation("DataStore S3 reads use SDK retry mode {RetryMode}, max retries {MaxErrorRetry}, throttle retries {ThrottleRetries}; startup retries throttling until cancellation, runtime reads allow {MaxAttempts} SDK calls per page/download",
-					_amazonS3.Config.RetryMode, _amazonS3.Config.MaxErrorRetry, _amazonS3.Config.ThrottleRetries, MaxDataStoreReadAttempts);
+					amazonS3.Config.RetryMode, amazonS3.Config.MaxErrorRetry, amazonS3.Config.ThrottleRetries, MaxDataStoreReadAttempts);
 			}
 		}
 
