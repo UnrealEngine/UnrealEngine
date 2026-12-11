@@ -6,7 +6,12 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
+#include "Containers/Array.h"
+#include "Misc/NotNull.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+
+class UClass;
 
 namespace UE::ToolsetRegistry
 {
@@ -32,8 +37,15 @@ public:
 
 	UE::ToolsetRegistry::FToolsetRegistry* GetRegistry();
 
+	// Adds a registry made with EToolsetManifestBaking::Baked to the ones the cook bakes, for as long as it lives.
+	void AddRegistryToBake(const TSharedRef<UE::ToolsetRegistry::FToolsetRegistry>& RegistryToBake);
+
+	// Whether the shared registry or a live registry added with AddRegistryToBake has ToolsetClass's toolset registered.
+	bool IsRegisteredInRegistryToBake(TNotNull<const UClass*> ToolsetClass) const;
+
 private:
 	TUniquePtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+	TArray<TWeakPtr<UE::ToolsetRegistry::FToolsetRegistry>> RegistriesToBake;
 	TUniquePtr<UE::ToolsetRegistry::FToolsetRegistrarImpl> Registrar;
 	TUniquePtr<UE::ToolsetRegistry::Internal::FToolsetAsyncFunctionResultJsonConverter> JsonConverter;
 };

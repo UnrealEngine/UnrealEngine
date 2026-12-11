@@ -9,6 +9,7 @@
 #include "Algo/Sort.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
@@ -24,7 +25,6 @@
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetJsonSchema.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #if WITH_METADATA
 namespace UE::ToolsetRegistry
@@ -355,7 +355,9 @@ TArray<UClass*> CollectToolsetClassesForModule(FName ModuleName)
 {
 	TArray<UClass*> ToolsetClasses;
 
-	if (!UToolsetRegistry::IsAvailable())
+	const FToolsetRegistryModule* Module =
+		FModuleManager::GetModulePtr<FToolsetRegistryModule>(TEXT("ToolsetRegistry"));
+	if (!Module)
 	{
 		return ToolsetClasses;
 	}
@@ -382,7 +384,7 @@ TArray<UClass*> CollectToolsetClassesForModule(FName ModuleName)
 		{
 			continue;
 		}
-		if (!UToolsetRegistry::IsToolsetClassRegistered(Class))
+		if (!Module->IsRegisteredInRegistryToBake(Class))
 		{
 			continue;
 		}

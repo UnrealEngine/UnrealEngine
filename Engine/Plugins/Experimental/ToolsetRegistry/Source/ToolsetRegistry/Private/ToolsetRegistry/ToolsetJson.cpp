@@ -282,7 +282,7 @@ struct FConverterRejections
 // callers that do not ask for the failure reason.
 bool CustomImport(
 	const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value,
-	UObject* Outer, EJsonObjectImportFlags ImportFlags, bool bRaiseRejections,
+	UObject* Outer, EJsonObjectImportFlags ImportFlags, const TSet<FName>* NullableParams, bool bRaiseRejections,
 	TArray<FJsonImportDiagnostic>* OutDiagnostics, FConverterRejections& OutRejections)
 {
 	ensureAlways(JsonValue.IsValid());
@@ -298,6 +298,7 @@ bool CustomImport(
 			Context.Outer = Outer;
 			Context.OutDiagnostics = &ConverterDiagnostics;
 			Context.ImportFlags = ImportFlags;
+			Context.NullableParams = NullableParams;
 			const FToolsetJsonImportResult ImportResult = Converter->JsonDataToProperty(JsonValue, Property, Value, Context);
 			if (OutDiagnostics)
 			{
@@ -343,7 +344,7 @@ bool CustomImport(
 // The import callback shared by JsonDataToProperty and JsonDataToStruct; it records rejections in
 // OutRejections, which must outlive the import.
 FJsonObjectConverter::CustomImportCallback MakeImportCallback(
-	UObject* Outer, EJsonObjectImportFlags ImportFlags, bool bRaiseRejections,
+	UObject* Outer, EJsonObjectImportFlags ImportFlags, const TSet<FName>* NullableParams, bool bRaiseRejections,
 	TArray<FJsonImportDiagnostic>* OutDiagnostics, FConverterRejections& OutRejections)
 {
 	FJsonObjectConverter::CustomImportCallback ImportCallback;
@@ -352,10 +353,11 @@ FJsonObjectConverter::CustomImportCallback MakeImportCallback(
 	// This would require updating the actual FJsonObjectConverter::CustomImportCallback to have the
 	// current Outer as a parameter, which it could populate as it recurses.
 	ImportCallback.BindLambda(
-		[Outer, ImportFlags, bRaiseRejections, OutDiagnostics, &OutRejections](
+		[Outer, ImportFlags, NullableParams, bRaiseRejections, OutDiagnostics, &OutRejections](
 			const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 		{
-			return CustomImport(JsonValue, Property, Value, Outer, ImportFlags, bRaiseRejections, OutDiagnostics, OutRejections);
+			return CustomImport(
+				JsonValue, Property, Value, Outer, ImportFlags, NullableParams, bRaiseRejections, OutDiagnostics, OutRejections);
 		});
 	return ImportCallback;
 }
@@ -426,8 +428,8 @@ bool JsonDataToProperty(
 	// error, so the generic log noise just clutters output.
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);
 	FConverterRejections Rejections;
-	const FJsonObjectConverter::CustomImportCallback ImportCallback =
-		MakeImportCallback(Outer, ImportFlags, OutFailReason == nullptr, OutDiagnostics, Rejections);
+	const FJsonObjectConverter::CustomImportCallback ImportCallback = MakeImportCallback(
+		Outer, ImportFlags, /*NullableParams=*/nullptr, OutFailReason == nullptr, OutDiagnostics, Rejections);
 	const bool bImported = FJsonObjectConverter::JsonValueToUProperty(
 		JsonValue, Property, OutValue, 0, 0, false, OutFailReason, &ImportCallback, OutDiagnostics, ImportFlags);
 	return Rejections.Finish(bImported, OutFailReason);
@@ -486,14 +488,15 @@ TSharedPtr<FJsonObject> StructToJsonData(
 
 bool JsonDataToStruct(
 	const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition, TNotNull<void*> OutStruct,
-	TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer, EJsonObjectImportFlags ImportFlags, FText* OutFailReason)
+	TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer, EJsonObjectImportFlags ImportFlags, FText* OutFailReason,
+	const TSet<FName>* NullableParams)
 {
 	RequiredModules::EnsureLoaded();
 	// See note in JsonDataToProperty.
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);
 	FConverterRejections Rejections;
-	const FJsonObjectConverter::CustomImportCallback ImportCallback =
-		MakeImportCallback(Outer, ImportFlags, OutFailReason == nullptr, OutDiagnostics, Rejections);
+	const FJsonObjectConverter::CustomImportCallback ImportCallback = MakeImportCallback(
+		Outer, ImportFlags, NullableParams, OutFailReason == nullptr, OutDiagnostics, Rejections);
 	const bool bImported = FJsonObjectConverter::JsonObjectToUStruct(
 		JsonObject, StructDefinition, OutStruct, 0, 0, false, OutFailReason, &ImportCallback, OutDiagnostics, ImportFlags);
 	return Rejections.Finish(bImported, OutFailReason);

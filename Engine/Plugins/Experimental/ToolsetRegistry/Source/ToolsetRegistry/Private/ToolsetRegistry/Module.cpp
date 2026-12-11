@@ -9,6 +9,7 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResultJsonConverter.h"
 #include "ToolsetCore/ToolsetRegistrar.h"
+#include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ToolsetAsyncFunctionResultJsonConverter.h"
 #include "ToolsetRegistry/ToolsetRegistrarImpl.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
@@ -29,6 +30,7 @@ FToolsetRegistryModule::~FToolsetRegistryModule() = default;
 {
 	Registry = TUniquePtr<UE::ToolsetRegistry::FToolsetRegistry>(
 		new UE::ToolsetRegistry::FToolsetRegistry());
+	Registry->ManifestBaking = UE::ToolsetRegistry::EToolsetManifestBaking::Baked;
 
 	Registrar = MakeUnique<UE::ToolsetRegistry::FToolsetRegistrarImpl>();
 	IModularFeatures::Get().RegisterModularFeature(
@@ -58,6 +60,7 @@ FToolsetRegistryModule::~FToolsetRegistryModule() = default;
 		JsonConverter.Get());
 	JsonConverter.Reset();
 
+	RegistriesToBake.Reset();
 	Registry.Reset();
 }
 
@@ -65,6 +68,35 @@ FToolsetRegistryModule::~FToolsetRegistryModule() = default;
 UE::ToolsetRegistry::FToolsetRegistry* FToolsetRegistryModule::GetRegistry()
 {
 	return Registry.Get();
+}
+
+
+void FToolsetRegistryModule::AddRegistryToBake(const TSharedRef<UE::ToolsetRegistry::FToolsetRegistry>& RegistryToBake)
+{
+	RegistriesToBake.RemoveAll([](const TWeakPtr<UE::ToolsetRegistry::FToolsetRegistry>& WeakRegistry)
+	{
+		return !WeakRegistry.IsValid();
+	});
+	RegistriesToBake.Add(RegistryToBake);
+}
+
+
+bool FToolsetRegistryModule::IsRegisteredInRegistryToBake(TNotNull<const UClass*> ToolsetClass) const
+{
+	const FString ToolsetName = UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
+	if (Registry && Registry->Find(ToolsetName).IsValid())
+	{
+		return true;
+	}
+	for (const TWeakPtr<UE::ToolsetRegistry::FToolsetRegistry>& WeakRegistry : RegistriesToBake)
+	{
+		const TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> RegistryToBake = WeakRegistry.Pin();
+		if (RegistryToBake && RegistryToBake->Find(ToolsetName).IsValid())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

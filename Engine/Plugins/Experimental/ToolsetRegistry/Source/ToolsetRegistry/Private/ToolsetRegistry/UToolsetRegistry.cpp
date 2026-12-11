@@ -159,25 +159,7 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UObject> InToolsetClass)
 		return;
 	}
 
-	TSharedPtr<FFunctionLibraryToolset> Toolset =
-		FFunctionLibraryToolset::CreateForClass(InToolsetClass.Get());
-	if (!Toolset)
-	{
-		return;
-	}
-
-	const FString ToolsetName = Toolset->GetToolsetName();
-	if (Registry->RegisterToolset(Toolset))
-	{
-		UE_LOGF(LogToolsetRegistry, Display, "Registering Toolset %ls", *ToolsetName);
-#if WITH_EDITOR
-		UE::ToolsetRegistry::Private::ReportIfRuntimeToolset(InToolsetClass.Get());
-#endif
-	}
-	else
-	{
-		UE_LOGF(LogToolsetRegistry, Warning, "Unable to register Toolset %ls", *ToolsetName);
-	}
+	Registry->RegisterToolsetClass(InToolsetClass.Get());
 }
 
 void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UObject> InToolsetClass)
@@ -193,21 +175,13 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UObject> InToolsetClas
 		return;
 	}
 
-	// Deliberately not gated on IsToolsetClass: a class that registered and later stopped
-	// satisfying it, as happens while a class is torn down, would otherwise be stuck in the
-	// registry with no way out. An unrecognised name simply finds nothing below.
 	FToolsetRegistry* Registry = FToolsetRegistry::Get();
 	if (!Registry)
 	{
 		return;
 	}
 
-	const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
-	if (TSharedPtr<FToolset> Handler = Registry->Find(ToolsetName))
-	{
-		UE_LOGF(LogToolsetRegistry, Display, "Unregistering Toolset %ls", *ToolsetName);
-		Registry->UnregisterToolset(Handler);
-	}
+	Registry->UnregisterToolsetClass(InToolsetClass.Get());
 }
 
 bool UToolsetRegistry::IsToolsetClassRegistered(TSubclassOf<UObject> InToolsetClass)

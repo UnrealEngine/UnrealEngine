@@ -174,10 +174,19 @@ namespace UE::ToolsetRegistry
 		return nullptr;
 	}
 
-	TSharedRef<FToolsetRegistry> FToolsetRegistry::Create()
+	TSharedRef<FToolsetRegistry> FToolsetRegistry::Create(EToolsetManifestBaking ManifestBaking)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = MakeShareable(new FToolsetRegistry());
-		return Registry.ToSharedRef();
+		const TSharedRef<FToolsetRegistry> Registry = MakeShareable(new FToolsetRegistry());
+		if (ManifestBaking == EToolsetManifestBaking::Baked)
+		{
+			if (FToolsetRegistryModule* Module =
+					FModuleManager::GetModulePtr<FToolsetRegistryModule>(TEXT("ToolsetRegistry")))
+			{
+				Registry->ManifestBaking = ManifestBaking;
+				Module->AddRegistryToBake(Registry);
+			}
+		}
+		return Registry;
 	}
 
 	FString FToolDescriptor::MakeQualifiedName(FStringView ToolsetName, FStringView ToolName)
@@ -358,7 +367,10 @@ namespace UE::ToolsetRegistry
 				UE_LOGF(LogToolsetRegistry, Display,
 					"Re-registered Toolset %ls after its class was reinstanced", *ToolsetName);
 #if WITH_EDITOR
-				Private::ReportIfRuntimeToolset(NewClass);
+				if (ManifestBaking == EToolsetManifestBaking::Baked)
+				{
+					Private::ReportIfRuntimeToolset(NewClass);
+				}
 #endif
 			}
 			else
@@ -433,6 +445,52 @@ namespace UE::ToolsetRegistry
 		}
 		OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::Unregistered, MakeArrayView(&ToolsetName, 1));
 		return true;
+	}
+
+	bool FToolsetRegistry::RegisterToolsetClass(TNotNull<UClass*> ToolsetClass)
+	{
+		const TSharedPtr<FFunctionLibraryToolset> Toolset = FFunctionLibraryToolset::CreateForClass(ToolsetClass);
+		if (!Toolset)
+		{
+			return false;
+		}
+
+		const FString ToolsetName = Toolset->GetToolsetName();
+		if (!RegisterToolset(Toolset))
+		{
+			UE_LOGF(LogToolsetRegistry, Warning, "Unable to register Toolset %ls", *ToolsetName);
+			return false;
+		}
+
+		UE_LOGF(LogToolsetRegistry, Display, "Registering Toolset %ls", *ToolsetName);
+#if WITH_EDITOR
+		if (ManifestBaking == EToolsetManifestBaking::Baked)
+		{
+			Private::ReportIfRuntimeToolset(ToolsetClass);
+		}
+#endif
+		return true;
+	}
+
+	bool FToolsetRegistry::UnregisterToolsetClass(TNotNull<UClass*> ToolsetClass)
+	{
+		if (!UObjectInitialized())
+		{
+			return false;
+		}
+
+		// Deliberately not gated on IsToolsetClass: a class that registered and later stopped
+		// satisfying it, as happens while a class is torn down, would otherwise be stuck in the
+		// registry with no way out. An unrecognised name simply finds nothing below.
+		const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
+		const TSharedPtr<FToolset> Toolset = Find(ToolsetName);
+		if (!Toolset)
+		{
+			return false;
+		}
+
+		UE_LOGF(LogToolsetRegistry, Display, "Unregistering Toolset %ls", *ToolsetName);
+		return UnregisterToolset(Toolset);
 	}
 
 	bool FToolsetRegistry::RegisterToolsetForPlugin(

@@ -18,12 +18,9 @@
 #define UE_API TOOLSETREGISTRY_API
 
 struct FToolsetManifestEntry;
-class UFunction;
 
 namespace UE::ToolsetRegistry
 {
-	bool IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
-
 	/// Base class for toolsets.
 	class FToolset
 	{
@@ -110,9 +107,8 @@ namespace UE::ToolsetRegistry
 		virtual FToolsetJsonSchema GetJsonSchemaInternal() const = 0;
 
 		/// Returns the baked manifest entry for this toolset, or null if the toolset isn't manifest-driven.
-		/// Only accessible to the runtime null-check helper; callers outside the registry should not
-		/// reach in directly. That helper finds the toolset by name, so a toolset registered in place
-		/// of another one it forwards calls to must return the other's entry (see GetManifestEntryOf).
+		/// A toolset registered in place of another one it forwards calls to must return the other's
+		/// entry (see GetManifestEntryOf).
 		virtual const FToolsetManifestEntry* GetManifestEntry() const { return nullptr; }
 
 		/// Returns Other's manifest entry, for a toolset that forwards to Other.
@@ -120,8 +116,6 @@ namespace UE::ToolsetRegistry
 		{
 			return Other.GetManifestEntry();
 		}
-
-		friend bool UE::ToolsetRegistry::IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
 
 	private:
 		friend class FToolsetRegistry;

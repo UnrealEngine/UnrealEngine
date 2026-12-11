@@ -569,7 +569,8 @@ namespace UE::ToolsetRegistry
 		Function(InFunction),
 		FunctionName(InFunction->GetName()),
 		WorldContextParamName(InToolEntry.WorldContextParamName),
-		bTakesInstanceArgument(InToolEntry.bTakesInstanceArgument)
+		bTakesInstanceArgument(InToolEntry.bTakesInstanceArgument),
+		NullableParams(InToolEntry.NullableParams)
 	{
 		FunctionSchemaJsonObject = InToolEntry.JsonSchema.Get().GetJsonObject();
 		if (!FunctionSchemaJsonObject)
@@ -707,7 +708,7 @@ namespace UE::ToolsetRegistry
 				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory,
 				&ConversionDiagnostics, /*Outer=*/nullptr,
 				EJsonObjectImportFlags::StrictForImmutableStructs | EJsonObjectImportFlags::ValidateValues,
-				&ConversionFailReason);
+				&ConversionFailReason, &NullableParams);
 
 		// Prefer a script error raised during the conversion (specific, e.g. "X is not a valid Y for
 		// property 'Z'") over the generic conversion-failure path below. A param converter that

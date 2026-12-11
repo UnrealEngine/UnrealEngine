@@ -109,6 +109,10 @@ namespace UE::ToolsetRegistry
 		// Whether each call runs on the object its "instance" argument names instead of InstanceObject.
 		bool bTakesInstanceArgument = false;
 
+		// Parameters that may receive null, from the baked manifest entry. The conversion of a call's
+		// arguments takes them from here rather than from a registry, so a toolset in any registry gets them.
+		TSet<FName> NullableParams;
+
 		// Shared with the baked manifest entry this call was created from, so read it and never
 		// write through it.
 		TSharedPtr<FJsonObject> FunctionSchemaJsonObject;

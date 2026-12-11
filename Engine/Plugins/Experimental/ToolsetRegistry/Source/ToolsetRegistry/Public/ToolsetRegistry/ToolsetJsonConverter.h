@@ -4,11 +4,13 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "JsonObjectConverter.h"
 #include "Misc/NotNull.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/NameTypes.h"
 
 #define UE_API TOOLSETREGISTRY_API
 
@@ -33,6 +35,9 @@ namespace UE::ToolsetRegistry
 		/// Import options, e.g. StrictForImmutableStructs when a converter is filling a fresh value that has no
 		/// existing one to keep omitted members from (a function parameter), so it should require them.
 		EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None;
+		/// When the value is an argument of a tool call, the parameters of the tool that may receive null, from its
+		/// baked manifest entry. Null otherwise, and then every object parameter of a function is required.
+		const TSet<FName>* NullableParams = nullptr;
 	};
 
 	/// What FToolsetJsonConverter::JsonDataToProperty did with a JSON value.

@@ -7,6 +7,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "GameFramework/Actor.h"
 #include "UObject/Package.h"
@@ -19,6 +20,7 @@
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/ModuleManifestBaker.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "ToolsetRegistryEditor/Module.h"
@@ -146,6 +148,62 @@ void FManifestBakerSpec::Define()
 				}
 				TestNotNull(TEXT("GetInterfaceOnlyValue entry"),
 					Entry->Tools.Find(FName("GetInterfaceOnlyValue")));
+			});
+		});
+
+		Describe(TEXT("with the test toolset registered only in a registry of its own"), [this]()
+		{
+			It(TEXT("bakes it when the registry is made with EToolsetManifestBaking::Baked"), [this]()
+			{
+				if (!TestFalse(TEXT("Fixture not in the shared registry"),
+					UToolsetRegistry::IsToolsetClassRegistered(UManifestBakerTestToolset::StaticClass())))
+				{
+					return;
+				}
+				const TSharedRef<FToolsetRegistry> Registry = FToolsetRegistry::Create(EToolsetManifestBaking::Baked);
+				if (!TestTrue(TEXT("Registered"), Registry->RegisterToolsetClass(UManifestBakerTestToolset::StaticClass())))
+				{
+					return;
+				}
+				const TStrongObjectPtr<UToolsetRegistryManifest> OwnManifest(
+					BakeManifestForModule(TestModuleName, GetTransientPackage()));
+				TestTrue(TEXT("Entry baked"), OwnManifest.IsValid() && OwnManifest->Toolsets.Contains(TestToolsetKey));
+			});
+
+			It(TEXT("does not bake it when the registry is made without baking"), [this]()
+			{
+				if (!TestFalse(TEXT("Fixture not in the shared registry"),
+					UToolsetRegistry::IsToolsetClassRegistered(UManifestBakerTestToolset::StaticClass())))
+				{
+					return;
+				}
+				const TSharedRef<FToolsetRegistry> Registry = FToolsetRegistry::Create();
+				if (!TestTrue(TEXT("Registered"), Registry->RegisterToolsetClass(UManifestBakerTestToolset::StaticClass())))
+				{
+					return;
+				}
+				const TStrongObjectPtr<UToolsetRegistryManifest> OwnManifest(
+					BakeManifestForModule(TestModuleName, GetTransientPackage()));
+				TestFalse(TEXT("Entry baked"), OwnManifest.IsValid() && OwnManifest->Toolsets.Contains(TestToolsetKey));
+			});
+
+			It(TEXT("stops baking it once the registry is destroyed"), [this]()
+			{
+				if (!TestFalse(TEXT("Fixture not in the shared registry"),
+					UToolsetRegistry::IsToolsetClassRegistered(UManifestBakerTestToolset::StaticClass())))
+				{
+					return;
+				}
+				{
+					const TSharedRef<FToolsetRegistry> Registry = FToolsetRegistry::Create(EToolsetManifestBaking::Baked);
+					if (!TestTrue(TEXT("Registered"), Registry->RegisterToolsetClass(UManifestBakerTestToolset::StaticClass())))
+					{
+						return;
+					}
+				}
+				const TStrongObjectPtr<UToolsetRegistryManifest> OwnManifest(
+					BakeManifestForModule(TestModuleName, GetTransientPackage()));
+				TestFalse(TEXT("Entry baked"), OwnManifest.IsValid() && OwnManifest->Toolsets.Contains(TestToolsetKey));
 			});
 		});
 
@@ -493,6 +551,24 @@ void FManifestBakerSpec::Define()
 		{
 			FScopedRegistration RuntimeRegistration(UManifestBakerTestToolset::StaticClass());
 			TestEqual(TEXT("Reported modules"), ReportedModules, TArray<FName>{TestModuleName});
+		});
+
+		It(TEXT("reports the toolset's module when it registers in a registry made to be baked"), [this]()
+		{
+			const TSharedRef<FToolsetRegistry> Registry = FToolsetRegistry::Create(EToolsetManifestBaking::Baked);
+			if (TestTrue(TEXT("Registered"), Registry->RegisterToolsetClass(UManifestBakerTestToolset::StaticClass())))
+			{
+				TestEqual(TEXT("Reported modules"), ReportedModules, TArray<FName>{TestModuleName});
+			}
+		});
+
+		It(TEXT("does not report the toolset's module when it registers in a registry not baked"), [this]()
+		{
+			const TSharedRef<FToolsetRegistry> Registry = FToolsetRegistry::Create();
+			if (TestTrue(TEXT("Registered"), Registry->RegisterToolsetClass(UManifestBakerTestToolset::StaticClass())))
+			{
+				TestTrue(TEXT("No module reported"), ReportedModules.IsEmpty());
+			}
 		});
 
 		It(TEXT("does not report a toolset with only AICallable tools"), [this]()

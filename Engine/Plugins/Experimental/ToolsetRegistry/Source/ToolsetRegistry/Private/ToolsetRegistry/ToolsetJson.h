@@ -91,11 +91,15 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs to reject a partial FVector, FQuat, ... for a fresh value.
 	 * @param OutFailReason If non-null, receives why the import failed. If null, a converter's rejection is raised as a
 	 *        script error instead.
+	 * @param NullableParams When StructDefinition is the function a tool call runs, the parameters that may receive
+	 *        null, from the tool's baked manifest entry. Threaded into converters'
+	 *        FToolsetJsonImportContext::NullableParams.
 	 * @return True if the data was applied successfully.
 	 */
 	TOOLSETREGISTRY_API bool JsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
 		TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
 		UObject* Outer = nullptr,
-		EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None, FText* OutFailReason = nullptr);
+		EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None, FText* OutFailReason = nullptr,
+		const TSet<FName>* NullableParams = nullptr);
 }  // namespace UE::ToolsetRegistry::Internal::ToolsetJson

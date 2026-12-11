@@ -9,6 +9,7 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Misc/NotNull.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -56,6 +57,16 @@ namespace UE::ToolsetRegistry
 			const FString& ToolsetAndToolName, bool LogErrors = false);
 	};
 
+	// Whether the cook bakes a manifest for the toolset classes registered in a registry. A cooked build can only
+	// build a class's toolset from that manifest.
+	enum class EToolsetManifestBaking : uint8
+	{
+		// The cook bakes no manifest for the toolset classes registered only in this registry.
+		None,
+		// The cook bakes a manifest for the toolset classes registered in this registry, as it does for the shared one.
+		Baked,
+	};
+
 	// Registry for AI toolsets. It registers, unregisters, finds, and executes tools from toolsets.
 	// Production code can use FToolsetRegistry::Get() or Create().
 	// UToolsetRegistrySubsystem exposes the process-wide registry for backward compatibility.
@@ -64,13 +75,19 @@ namespace UE::ToolsetRegistry
 	public:
 		UE_API ~FToolsetRegistry();
 
-		// Returns the process-wide registry, or nullptr if the ToolsetRegistry module
-		// is not loaded (e.g. cooked builds or shutdown-late code paths). Callers
-		// that previously checked UToolsetRegistrySubsystem availability should
-		// null-check this pointer instead.
+		// Returns the shared registry, owned by the ToolsetRegistry module: the one that UToolsetRegistry, the
+		// editor's MCP server and AI assistant list and call. Registries made with Create() are separate from it.
+		// Returns nullptr if the ToolsetRegistry module is not loaded (e.g. cooked builds or shutdown-late code
+		// paths). Callers that previously checked UToolsetRegistrySubsystem availability should null-check this
+		// pointer instead.
 		UE_API static FToolsetRegistry* Get();
 
-		UE_API static TSharedRef<FToolsetRegistry> Create();
+		// Makes a registry of its own, for toolsets that only its owner lists and calls. Their tools still use the
+		// shared registry's converters and permission providers, and its name filters are not applied again when
+		// those providers change what they hide. Pass EToolsetManifestBaking::Baked when a cooked build must build
+		// the toolset classes registered in it.
+		UE_API static TSharedRef<FToolsetRegistry> Create(
+			EToolsetManifestBaking ManifestBaking = EToolsetManifestBaking::None);
 
 		// Add a pattern to the block-list. Any toolset or tool whose name matches the pattern
 		// will be treated as non-existent. Patterns enclosed in forward slashes
@@ -103,6 +120,13 @@ namespace UE::ToolsetRegistry
 
 		// Unregister a toolset handler. Returns true if unregistration was successful.
 		UE_API bool UnregisterToolset(TSharedPtr<FToolset> ToolsetHandler);
+
+		// Builds the toolset of a class implementing IToolsetProvider and registers it. Returns false, having logged
+		// why, when the class is not a usable toolset, has no tools, or its toolset name is already registered.
+		UE_API bool RegisterToolsetClass(TNotNull<UClass*> ToolsetClass);
+
+		// Unregisters the toolset of ToolsetClass. Returns false when it is not registered.
+		UE_API bool UnregisterToolsetClass(TNotNull<UClass*> ToolsetClass);
 
 		// Register a toolset handler and record it as belonging to PluginName
 		UE_API bool RegisterToolsetForPlugin(
@@ -225,6 +249,9 @@ namespace UE::ToolsetRegistry
 
 		friend struct FToolsetRegistryTestFactory;
 		friend class ::FToolsetRegistryModule;
+
+		// Baked for the shared registry.
+		EToolsetManifestBaking ManifestBaking = EToolsetManifestBaking::None;
 
 		// Block-list pattern strings.
 		TArray<FString> BlockedNames;

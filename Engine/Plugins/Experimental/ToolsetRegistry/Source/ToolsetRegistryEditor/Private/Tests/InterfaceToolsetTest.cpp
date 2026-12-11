@@ -3,6 +3,7 @@
 
 #include "Tests/InterfaceToolsetTest.h"
 
+#include "Async/Future.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Logging/LogVerbosity.h"
@@ -10,6 +11,8 @@
 #include "Misc/ScopeExit.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -19,6 +22,7 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 
@@ -63,12 +67,26 @@ int32 UBadInstanceParamToolset::TakesInstance(int32 Instance)
 	return Instance;
 }
 
+FString UObjectArgumentToolset::GetRequiredTargetName(UObject* Target)
+{
+	return Target ? Target->GetName() : FString(TEXT("(none)"));
+}
+
+FString UObjectArgumentToolset::GetOptionalTargetName(UObject* Target)
+{
+	return Target ? Target->GetName() : FString(TEXT("(none)"));
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 // What GetToolsetClassName renders for a class in /Script/ToolsetRegistryEditor: "<Module>.<Class>"
 // with UClass::GetName having already dropped the U prefix. Spelled out rather than computed
 // because FFunctionLibraryToolset lives in ToolsetRegistry/Private and is unreachable from here.
 // A bare pointer so the spec's lambdas can name it without a capture.
+static const TCHAR* const InterfaceOnlyToolsetName =
+	TEXT("ToolsetRegistryEditor.InterfaceOnlyToolset");
+static const TCHAR* const ObjectArgumentToolsetName =
+	TEXT("ToolsetRegistryEditor.ObjectArgumentToolset");
 static const TCHAR* const InstanceDispatchToolsetName =
 	TEXT("ToolsetRegistryEditor.InstanceDispatchToolset");
 static const TCHAR* const InstanceArgumentToolsetName =
@@ -124,6 +142,109 @@ void FToolsetProviderSpec::Define()
 					UToolsetRegistry::RegisterToolsetClass(UObject::StaticClass());
 					TestFalse("NotRegistered",
 						UToolsetRegistry::IsToolsetRegistered(TEXT("CoreUObject.Object")));
+				});
+		});
+
+	Describe(TEXT("RegisterToolsetClass on a registry of one's own"), [this]
+		{
+			It(TEXT("registers the class's toolset there, unseen by the shared registry, and unregisters it."), [this]()
+				{
+					const TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry =
+						UE::ToolsetRegistry::FToolsetRegistry::Create();
+					if (!TestTrue("Registered", Registry->RegisterToolsetClass(UInterfaceOnlyToolset::StaticClass())))
+					{
+						return;
+					}
+					TestTrue("FoundInOwnRegistry", Registry->Find(InterfaceOnlyToolsetName).IsValid());
+					TestFalse("NotInSharedRegistry",
+						UToolsetRegistry::IsToolsetClassRegistered(UInterfaceOnlyToolset::StaticClass()));
+
+					TestTrue("Unregistered", Registry->UnregisterToolsetClass(UInterfaceOnlyToolset::StaticClass()));
+					TestFalse("GoneFromOwnRegistry", Registry->Find(InterfaceOnlyToolsetName).IsValid());
+					TestFalse("UnregisteredOnce", Registry->UnregisterToolsetClass(UInterfaceOnlyToolset::StaticClass()));
+				});
+
+			It(TEXT("runs its tool from that registry."), [this]()
+				{
+					const TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry =
+						UE::ToolsetRegistry::FToolsetRegistry::Create();
+					if (!TestTrue("Registered", Registry->RegisterToolsetClass(UInterfaceOnlyToolset::StaticClass())))
+					{
+						return;
+					}
+
+					TFuture<TValueOrError<FString, FString>> Result = Registry->ExecuteTool(
+						UE::ToolsetRegistry::FToolDescriptor{ InterfaceOnlyToolsetName, TEXT("GetInterfaceOnlyValue") },
+						TEXT("{}"));
+					if (!TestTrue("CompletedInline", Result.IsReady()))
+					{
+						return;
+					}
+					const TValueOrError<FString, FString>& Outcome = Result.Get();
+					if (TestTrue("Succeeded", Outcome.HasValue()))
+					{
+						TestTrue("ReturnedItsValue", Outcome.GetValue().Contains(TEXT("42")));
+					}
+				});
+
+			It(TEXT("refuses a class that does not implement the interface."), [this]()
+				{
+					AddExpectedError(TEXT("does not implement IToolsetProvider"),
+						EAutomationExpectedErrorFlags::Contains, 1);
+					const TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry =
+						UE::ToolsetRegistry::FToolsetRegistry::Create();
+					TestFalse("NotRegistered", Registry->RegisterToolsetClass(UObject::StaticClass()));
+				});
+
+			It(TEXT("refuses an empty required object argument from that registry."), [this]()
+				{
+					const TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry =
+						UE::ToolsetRegistry::FToolsetRegistry::Create();
+					if (!TestTrue("Registered", Registry->RegisterToolsetClass(UObjectArgumentToolset::StaticClass())))
+					{
+						return;
+					}
+					TestFalse("NotInSharedRegistry",
+						UToolsetRegistry::IsToolsetClassRegistered(UObjectArgumentToolset::StaticClass()));
+
+					TFuture<TValueOrError<FString, FString>> Result = Registry->ExecuteTool(
+						UE::ToolsetRegistry::FToolDescriptor{ ObjectArgumentToolsetName, TEXT("GetRequiredTargetName") },
+						TEXT("{\"Target\": null}"));
+					if (!TestTrue("CompletedInline", Result.IsReady()))
+					{
+						return;
+					}
+					const TValueOrError<FString, FString>& Outcome = Result.Get();
+					if (TestTrue("Refused", Outcome.HasError()))
+					{
+						TestTrue("NamesTheArgument",
+							Outcome.GetError().Contains(TEXT("None is not valid value for property 'Target'")));
+					}
+				});
+
+			It(TEXT("takes an empty object argument that may be empty from that registry."), [this]()
+				{
+					const TSharedRef<UE::ToolsetRegistry::FToolsetRegistry> Registry =
+						UE::ToolsetRegistry::FToolsetRegistry::Create();
+					if (!TestTrue("Registered", Registry->RegisterToolsetClass(UObjectArgumentToolset::StaticClass())))
+					{
+						return;
+					}
+					TestFalse("NotInSharedRegistry",
+						UToolsetRegistry::IsToolsetClassRegistered(UObjectArgumentToolset::StaticClass()));
+
+					TFuture<TValueOrError<FString, FString>> Result = Registry->ExecuteTool(
+						UE::ToolsetRegistry::FToolDescriptor{ ObjectArgumentToolsetName, TEXT("GetOptionalTargetName") },
+						TEXT("{\"Target\": null}"));
+					if (!TestTrue("CompletedInline", Result.IsReady()))
+					{
+						return;
+					}
+					const TValueOrError<FString, FString>& Outcome = Result.Get();
+					if (TestTrue("Succeeded", Outcome.HasValue()))
+					{
+						TestTrue("RanWithNoTarget", Outcome.GetValue().Contains(TEXT("(none)")));
+					}
 				});
 		});
 

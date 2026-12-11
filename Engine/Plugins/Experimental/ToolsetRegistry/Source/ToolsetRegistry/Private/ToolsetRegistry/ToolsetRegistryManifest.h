@@ -92,9 +92,6 @@ public:
 
 namespace UE::ToolsetRegistry
 {
-	/// Returns whether ParamName on OwningFunction is allowed to receive null at dispatch.
-	bool IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
-
 	/// Returns the module that keys ToolsetClass's cooked manifest: Module for a class in
 	/// /Script/Module, whether the module belongs to a plugin or to the engine. NAME_None for a
 	/// class outside /Script/ (Blueprint or Python), which cannot register in a cooked build.
@@ -109,8 +106,9 @@ namespace UE::ToolsetRegistry
 namespace UE::ToolsetRegistry::Private
 {
 	/// Cooked builds carry a manifest for every module that registers a toolset with runtime-callable
-	/// tools. Call on every registration of ToolsetClass, including re-registration after its class
-	/// is reinstanced, since the reinstanced class may have gained runtime-callable tools.
+	/// tools. Call on every registration of ToolsetClass in a registry the cook bakes, including
+	/// re-registration after its class is reinstanced, since the reinstanced class may have gained
+	/// runtime-callable tools.
 	void ReportIfRuntimeToolset(TNotNull<const UClass*> ToolsetClass);
 }
 #endif

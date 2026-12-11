@@ -140,3 +140,21 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	int32 TakesInstance(int32 Instance);
 };
+
+// Takes object arguments, whose conversion checks on a null value whether the argument may be
+// empty. The spec registers it only in a registry of its own.
+UCLASS(Hidden)
+class UObjectArgumentToolset : public UObject, public IToolsetProvider
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Returns the name of the target, which must be given. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	static FString GetRequiredTargetName(UObject* Target);
+
+	/** Returns the name of the target, or "(none)" when it is left empty. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	static FString GetOptionalTargetName(UObject* Target = nullptr);
+};

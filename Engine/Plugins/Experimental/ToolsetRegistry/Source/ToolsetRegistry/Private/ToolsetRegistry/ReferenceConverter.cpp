@@ -21,7 +21,6 @@
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/ToolsetJson.h"
-#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
 namespace
 {
@@ -45,7 +44,8 @@ namespace
 
 	// Property may itself be the FOptionalProperty, or the transient inner value property it
 	// wraps (see GetPropertyDisplayName); check both for the owning param.
-	bool IsRequiredNonNullableParam(const FProperty* Property)
+	bool IsRequiredNonNullableParam(
+		const FProperty* Property, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 	{
 		const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(Property);
 		if (!OptionalProperty)
@@ -56,13 +56,16 @@ namespace
 		{
 			return false;
 		}
-		const UFunction* OwningFunction = Cast<UFunction>(Property->Owner.ToUObject());
-		return OwningFunction && !UE::ToolsetRegistry::IsBakedParamNullable(OwningFunction, Property->GetFName());
+		if (!Cast<UFunction>(Property->Owner.ToUObject()))
+		{
+			return false;
+		}
+		return !Context.NullableParams || !Context.NullableParams->Contains(Property->GetFName());
 	}
 
 	// Returns true iff Property is owned by a UFunction and isn't Optional-wrapped. Approximates
-	// IsRequiredNonNullableParam() without its IsBakedParamNullable() lookup, which asserts when
-	// called during schema generation (the toolset's manifest entry isn't stored yet at that point).
+	// IsRequiredNonNullableParam() for schema generation, which has no tool call to give it the
+	// parameters that may be null: it runs while the toolset's manifest entry is being baked.
 	bool IsPlainRequiredFunctionParam(const FProperty* Property)
 	{
 		if (CastField<const FOptionalProperty>(Property) ||
@@ -389,7 +392,7 @@ namespace UE::ToolsetRegistry
 					TEXT("An object with %s is not valid value for property '%s': expected {\"refPath\": path}%s"),
 					Keys.IsEmpty() ? TEXT("no keys") : *FString::Printf(TEXT("keys %s"), *FString::Join(Keys, TEXT(", "))),
 					*GetPropertyDisplayName(Property),
-					IsRequiredNonNullableParam(Property) ? TEXT("") : TEXT(", or null to clear it")));
+					IsRequiredNonNullableParam(Property, Context) ? TEXT("") : TEXT(", or null to clear it")));
 			}
 			JsonObject->TryGetStringField(TEXT("refPath"), RefPath);
 		}
@@ -471,7 +474,7 @@ namespace UE::ToolsetRegistry
 						TEXT("\"/Script/Module.ClassName\", ...}). Valid classes derive from %s."),
 						*GetPropertyDisplayName(Property), *InstancedProperty->PropertyClass->GetPathName()));
 				}
-				else if (!JsonObject->HasField(TEXT("refPath")) && !IsRequiredNonNullableParam(Property))
+				else if (!JsonObject->HasField(TEXT("refPath")) && !IsRequiredNonNullableParam(Property, Context))
 				{
 					// Required params instead fall through to the rejection below.
 					return FToolsetJsonImportResult::Imported();
@@ -480,7 +483,7 @@ namespace UE::ToolsetRegistry
 
 			// Raise error if null property is a function param and is not either 1) explicitly a
 			// FOptionalProperty, or 2) a reference with a default value of null.
-			if (IsRequiredNonNullableParam(Property))
+			if (IsRequiredNonNullableParam(Property, Context))
 			{
 				return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not valid value for property '%s'"),
 					*RefPath, *GetPropertyDisplayName(Property)));
