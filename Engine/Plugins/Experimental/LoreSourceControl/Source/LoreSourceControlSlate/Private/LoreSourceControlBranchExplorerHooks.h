@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include "Containers/Queue.h"
 #include "JsonObjectWrapper.h"
 #include "JsonObjectConverter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include <atomic>
 #include "LoreSourceControlBranchExplorerHooks.generated.h"
 
 class SWebBrowser;
@@ -443,4 +445,15 @@ public:
 			}
 		}
 	}
+
+private:
+
+	/** Delivers queued commands to the CEF in batches within a time budget; ticks only while commands are queued. */
+	bool Tick(float DeltaTime);
+
+	/** Scripts from SendEvent on any thread, delivered to the CEF in batches on the game thread. */
+	TQueue<FString, EQueueMode::Mpsc> QueuedCommands;
+
+	/** Whether a ticker is registered to deliver QueuedCommands. */
+	std::atomic<bool> bCommandDeliveryScheduled{ false };
 };

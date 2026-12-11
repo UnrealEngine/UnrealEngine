@@ -4,9 +4,11 @@
 #include "LoreSourceControlBranchExplorerHooks.h"
 #include "ILoreSourceControlBranchExplorerController.h"
 #include "SWebBrowser.h"
-#include "Async/Async.h"
+#include "Containers/Ticker.h"
 #include "Internationalization/Culture.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLoreBranchExplorerHooks, Log, All);
 
@@ -102,28 +104,80 @@ void ULoreSourceControlBranchExplorerHooks::SendEvent(const FString& Correlation
 		return;
 	}
 
-	// The last reference to the SWebBrowser widget must be released on the main thread.
-	// So we can't create a shared pointer on a another (tokio) thread.
+	FBranchExplorerEventCommand EventCommand = {
+		CorrelationId,
+		CommandName,
+		Args
+	};
 
-	Async(EAsyncExecution::TaskGraphMainThread,
-		[Destination = WebBrowser.ToWeakPtr(), CorrelationId, CommandName, Args]()
+	FString EventString;
+	if (!ensure(FJsonObjectConverter::UStructToJsonObjectString(EventCommand, EventString, 0, 0, 0, nullptr, false)))
+	{
+		return;
+	}
+
+	// Build command string.
+	FString CommandString = FString::Printf(TEXT("window.ue.ucs_commands.enqueueCommand(%s);"), *EventString);
+	UE_LOGF(LogLoreBranchExplorerHooks, Verbose, "Send: %ls", *CommandString);
+
+	// Queue command.
+	QueuedCommands.Enqueue(MoveTemp(CommandString));
+
+	// Schedule command delivery on the main thread.
+	if (!bCommandDeliveryScheduled.exchange(true))
+	{
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ULoreSourceControlBranchExplorerHooks::Tick));
+	}
+}
+
+bool ULoreSourceControlBranchExplorerHooks::Tick(float DeltaTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULoreSourceControlBranchExplorerHooks::Tick);
+
+	constexpr int32  MaxCommandsPerScript = 64;
+	constexpr double MaxCommandsDeliveryTime = 0.005;
+
+	// Only read on the game thread, where the last reference to the SWebBrowser widget must be released.
+	if (!WebBrowser.IsValid())
+	{
+		QueuedCommands.Empty();
+		bCommandDeliveryScheduled = false;
+		return false;
+	}
+
+	// Small scripts let the renderer handle input between them; the budget keeps the editor responsive.
+	const double TimeStart = FPlatformTime::Seconds();
+	const double TimeEnd = TimeStart + MaxCommandsDeliveryTime;
+
+	FString Script;
+	FString QueuedCommand;
+	while (!QueuedCommands.IsEmpty())
+	{
+		// Build concatenated command string.
+		Script.Reset();
+		for (int32 CommandCount = 0; CommandCount < MaxCommandsPerScript && QueuedCommands.Dequeue(QueuedCommand); ++CommandCount)
 		{
-			if (TSharedPtr<SWebBrowser> PinnedDestination = Destination.Pin())
-			{
-				FBranchExplorerEventCommand EventCommand = {
-					CorrelationId,
-					CommandName,
-					Args
-				};
-
-				FString EventString;
-				if (ensure(FJsonObjectConverter::UStructToJsonObjectString(EventCommand, EventString, 0, 0, 0, nullptr, false)))
-				{
-					FString CommandString = FString::Printf(TEXT("window.ue.ucs_commands.enqueueCommand(%s);"), *EventString);
-					UE_LOGF(LogLoreBranchExplorerHooks, Verbose, "Send: %ls", *CommandString);
-					PinnedDestination->ExecuteJavascript(CommandString);
-				}
-			}
+			Script += QueuedCommand;
 		}
-	);
+
+		// Execute commands.
+		WebBrowser->ExecuteJavascript(Script);
+
+		// Check if budget exceeded.
+		if (FPlatformTime::Seconds() >= TimeEnd)
+		{
+			break;
+		}
+	}
+
+	if (QueuedCommands.IsEmpty())
+	{
+		// SendEvent may queue a command after the IsEmpty check above but before this reset; it then
+		// still sees the flag set and doesn't register a ticker. So check the queue again after the reset:
+		// keep ticking if a command arrived, unless a SendEvent after the reset already registered a new ticker.
+		bCommandDeliveryScheduled = false;
+		return !QueuedCommands.IsEmpty() && !bCommandDeliveryScheduled.exchange(true);
+	}
+
+	return true;
 }
