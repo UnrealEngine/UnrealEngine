@@ -89,6 +89,7 @@ template<> inline constexpr FInnermostType ReflectInnermost<char32_t>	= { .Leaf 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<Arithmetic T>	uint64	ValueCast(T Value)						{ return static_cast<std::make_unsigned_t<T>>(Value); }
+template<> inline		uint64	ValueCast(bool Value)					{ return static_cast<uint64>(Value); }
 template<> inline		uint64	ValueCast(float Value)					{ return BitCast<uint32>(Value); }
 template<> inline		uint64	ValueCast(double Value)					{ return BitCast<uint64>(Value); }
 
