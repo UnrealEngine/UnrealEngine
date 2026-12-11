@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SBuildArtifactContentsViewer.h"
+#include "BuildSelectionInternal.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Internationalization/Internationalization.h"
 #include "Serialization/JsonWriter.h"
@@ -316,10 +317,19 @@ void SBuildArtifactContentsViewer::SetContents(TMap<FString, UE::Zen::Build::FBu
 	TotalFileCount = 0;
 	TotalFileSize = 0;
 
-	// Sort parts by name
+	// The default part leads so that it is the tab shown on open; the rest sort by name
 	TArray<FString> PartNames;
 	BuildContents.GetKeys(PartNames);
-	PartNames.Sort();
+	PartNames.Sort([](const FString& A, const FString& B)
+	{
+		const bool bIsDefaultA = UE::BuildSelection::Internal::IsDefaultBuildPart(A);
+		const bool bIsDefaultB = UE::BuildSelection::Internal::IsDefaultBuildPart(B);
+		if (bIsDefaultA != bIsDefaultB)
+		{
+			return bIsDefaultA;
+		}
+		return A < B;
+	});
 
 	// Reserve so that PartTabs elements (and their PartName strings) stay at
 	// stable addresses while we populate FContentsEntry::PartName views below.

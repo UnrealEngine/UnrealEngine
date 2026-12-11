@@ -34,6 +34,9 @@ struct FBuildStateWithStatus
 
 void ConformSelection(TSharedPtr<FString>& SelectedItem, const TArray<TSharedPtr<FString>>& SelectionList);
 
+// Whether PartName names the part that every build download includes.
+bool IsDefaultBuildPart(FStringView PartName);
+
 bool WriteSetting(FStringView InSectionName, FStringView InKeyName, FStringView InValue);
 bool WriteSetting(FStringView InKeyName, FStringView InValue);
 bool ReadSetting(FStringView InSectionName, FStringView InKeyName, FString& OutValue);

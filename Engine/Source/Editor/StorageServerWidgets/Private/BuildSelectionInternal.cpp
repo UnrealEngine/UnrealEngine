@@ -25,6 +25,11 @@ void ConformSelection(TSharedPtr<FString>& SelectedItem, const TArray<TSharedPtr
 	SelectedItem = FoundSelectionListItem ? *FoundSelectionListItem : SelectionList.IsEmpty() ? nullptr : SelectionList[0];
 }
 
+bool IsDefaultBuildPart(FStringView PartName)
+{
+	return PartName.Equals(TEXTVIEW("default"), ESearchCase::IgnoreCase);
+}
+
 bool WriteSetting(const FStringView InSectionName, const FStringView InKeyName, const FStringView InValue)
 {
 	static const FString SectionName = TEXT("Unreal Engine/Build Storage");

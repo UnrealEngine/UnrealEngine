@@ -99,18 +99,13 @@ namespace
 		}
 	}
 
-	bool IsDefaultBuildPart(FStringView PartName)
-	{
-		return PartName.Equals(TEXTVIEW("default"), ESearchCase::IgnoreCase);
-	}
-
 	// The default part plus the selected parts that are available
 	TArray<FString> SelectBuildPartsToDownload(TConstArrayView<FString> AvailablePartNames, const TSet<FString>& SelectedPartNames)
 	{
 		TArray<FString> PartNames;
 		for (const FString& PartName : AvailablePartNames)
 		{
-			if (IsDefaultBuildPart(PartName) || SelectedPartNames.Contains(PartName))
+			if (UE::BuildSelection::Internal::IsDefaultBuildPart(PartName) || SelectedPartNames.Contains(PartName))
 			{
 				PartNames.Add(PartName);
 			}
