@@ -209,6 +209,22 @@ struct FMaterialModuleData
 	// Substrate compiled data.
 	FSubstrateData SubstrateData;
 
+	// Shader settings of a volumetric advanced material output expression, which become shader defines of volume materials.
+	struct FVolumetricAdvancedOutput
+	{
+		bool bEvaluatePhaseOncePerSample = false;
+		bool bGrayScaleMaterial = false;
+		bool bRayMarchVolumeShadow = false;
+		bool bClampMultiScatteringContribution = false;
+		bool bConservativeDensity = false;
+		bool bGroundContribution = false;
+		uint32 MultiScatteringApproximationOctaveCount = 0;
+	};
+
+	// The volumetric advanced material output expressions the module built, keyed by expression because a traversal
+	// restart can build an expression again. Volume materials support only one.
+	TMap<const UMaterialExpression*, FVolumetricAdvancedOutput> VolumetricAdvancedOutputs;
+
 	// State used in the final calculation of the material compilation output.
 	bool bUsesVertexPosition = false;
 	bool bUsesSceneDepth = false;

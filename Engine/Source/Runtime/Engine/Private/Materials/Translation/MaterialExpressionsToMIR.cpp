@@ -5870,6 +5870,15 @@ void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(FMaterialEmitter
 	// ConservativeDensity (index 6) is read in the cloud ray march loop, so its getter must evaluate it in its own entry point rather than reading a cached field.
 	const bool DedicatedEntryPointFlags[] = { false, false, false, false, false, false, true };
 	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, EMaterialOutputFrequency::PerPixel, DedicatedEntryPointFlags);
+
+	FMaterialModuleData::FVolumetricAdvancedOutput& Settings = FMaterialModuleData::Get(Em.GetModule()).VolumetricAdvancedOutputs.FindOrAdd(this);
+	Settings.bEvaluatePhaseOncePerSample = GetEvaluatePhaseOncePerSample();
+	Settings.bGrayScaleMaterial = bGrayScaleMaterial;
+	Settings.bRayMarchVolumeShadow = bRayMarchVolumeShadow;
+	Settings.bClampMultiScatteringContribution = bClampMultiScatteringContribution;
+	Settings.bConservativeDensity = ConservativeDensity.IsConnected();
+	Settings.bGroundContribution = bGroundContribution;
+	Settings.MultiScatteringApproximationOctaveCount = GetMultiScatteringApproximationOctaveCount();
 }
 
 void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(FMaterialEmitter& Em)
