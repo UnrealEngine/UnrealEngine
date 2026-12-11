@@ -10183,7 +10183,11 @@ private:
                             if (TOptional<SAttribute> CustomAttribute = Function->GetAttributes().FindAttribute(_Program->_nativeClass, *_Program))
                             {
                                 AttributePropagationTarget->GetAttributes().AddAttribute(Move(*CustomAttribute));
-                                Function->GetAttributes().RemoveAttributeClass(_Program->_nativeClass, *_Program);
+                                // `<native>` may be repeated, e.g. `c<native><native>(t:type) := class{}`, so remove every copy.
+                                while (Function->GetAttributes().FindAttribute(_Program->_nativeClass, *_Program))
+                                {
+                                    Function->GetAttributes().RemoveAttributeClass(_Program->_nativeClass, *_Program);
+                                }
                                 ULANG_ASSERT(AttributePropagationTarget->IsNative());
                                 ULANG_ASSERT(!Function->IsNative());
                             }
