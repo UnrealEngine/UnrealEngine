@@ -79,7 +79,8 @@
 #if WITH_EDITOR
 #include "EdGraph/EdGraphNode.h"
 #include "Logging/MessageLog.h"
-#include "Materials/MaterialBuildEngineHost.h"
+#include "Materials/IMaterialBuildEngineHost.h"
+#include "Materials/MaterialUpdateScope.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Misc/UObjectToken.h"
 #include "ScopedTransaction.h"

@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "Engine/TextureHost.h"
+#include "Engine/ITextureBuildHost.h"
+#include "Engine/ITextureHost.h"
 
 extern ITextureHost* GTextureHost;
 #if WITH_EDITORONLY_DATA

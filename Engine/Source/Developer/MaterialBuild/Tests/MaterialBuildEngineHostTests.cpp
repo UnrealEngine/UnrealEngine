@@ -6,9 +6,10 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION && WITH_EDITOR
 
+#include "Materials/IMaterialBuildEngineHost.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildEngineHost.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialUpdateScope.h"
 #include "Misc/ScopeExit.h"
 #include "TestHarness.h"
 #include "UObject/Package.h"

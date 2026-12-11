@@ -12,6 +12,7 @@
 #define UE_API RENDERASSETS_API
 
 class FTextureResource;
+class ITextureCollectionHost;
 class UTexture;
 class UTextureCollection;
 
@@ -54,22 +55,6 @@ struct FBindlessTextureCollectionResource : public FTextureCollectionResource
 private:
 	TArray<FTextureResource*> InputTextureResources;
 	FRHIResourceCollectionRef ResourceCollectionRHI;
-};
-
-/** What UTextureCollection needs from the layers above RenderAssets. Registered with UTextureCollection::SetHost. */
-class ITextureCollectionHost
-{
-public:
-	/** The texture that stands in for empty entries. */
-	virtual UTexture* GetDefaultTexture() = 0;
-
-#if WITH_EDITOR
-	/** Recompiles the materials that use Collection. */
-	virtual void NotifyMaterials(UTextureCollection& Collection) = 0;
-#endif
-
-protected:
-	~ITextureCollectionHost() = default;
 };
 
 UCLASS(MinimalAPI, Experimental)

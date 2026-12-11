@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "SparseVolumeTexture/SparseVolumeTextureHost.h"
+#include "SparseVolumeTexture/ISparseVolumeTextureHost.h"
 
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 
@@ -21,16 +21,16 @@
 #include "UObject/UObjectIterator.h"
 #endif
 
-static struct FEngineSparseVolumeTextureHost final : UE::SVT::IHost
+static struct FEngineSparseVolumeTextureHost final : UE::SVT::ISparseVolumeTextureHost
 {
 	FEngineSparseVolumeTextureHost()
 	{
-		UE::SVT::SetHost(this);
+		UE::SVT::SetSparseVolumeTextureHost(this);
 	}
 
 	~FEngineSparseVolumeTextureHost()
 	{
-		UE::SVT::SetHost(nullptr);
+		UE::SVT::SetSparseVolumeTextureHost(nullptr);
 	}
 
 #if WITH_EDITORONLY_DATA

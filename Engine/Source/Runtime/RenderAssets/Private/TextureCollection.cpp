@@ -3,6 +3,7 @@
 
 #include "Engine/TextureCollection.h"
 
+#include "Engine/ITextureCollectionHost.h"
 #include "Engine/Texture.h"
 #include "GlobalRenderResources.h"
 #include "RenderingAvailable.h"

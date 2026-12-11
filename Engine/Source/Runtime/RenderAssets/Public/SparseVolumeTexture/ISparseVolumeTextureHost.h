@@ -16,8 +16,8 @@ namespace UE
 namespace SVT
 {
 
-/** What the SparseVolumeTexture assets need from the layers above RenderAssets. Registered with SetHost. */
-class IHost
+/** What the SparseVolumeTexture assets need from the layers above RenderAssets. Registered with SetSparseVolumeTextureHost. */
+class ISparseVolumeTextureHost
 {
 public:
 #if WITH_EDITORONLY_DATA
@@ -32,11 +32,11 @@ public:
 #endif
 
 protected:
-	~IHost() = default;
+	~ISparseVolumeTextureHost() = default;
 };
 
-UE_API IHost& GetHost();
-UE_API void SetHost(IHost* Host);
+UE_API ISparseVolumeTextureHost& GetSparseVolumeTextureHost();
+UE_API void SetSparseVolumeTextureHost(ISparseVolumeTextureHost* Host);
 
 }
 }

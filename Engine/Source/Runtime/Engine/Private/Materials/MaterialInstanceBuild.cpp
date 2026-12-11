@@ -49,7 +49,8 @@ RENDERASSETS_API extern bool bEnableRestrictiveMaterialMode;
 #endif
 
 #if WITH_EDITOR
-#include "Materials/MaterialBuildEngineHost.h"
+#include "Materials/IMaterialBuildEngineHost.h"
+#include "Materials/MaterialUpdateScope.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Misc/DataValidation.h"
 #include "Misc/TransactionObjectEvent.h"

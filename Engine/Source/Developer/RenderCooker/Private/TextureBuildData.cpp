@@ -8,7 +8,7 @@
 #include "ColorManagement/ColorSpace.h"
 #include "Compression/OodleDataCompression.h"
 #include "CoreGlobals.h"
-#include "Engine/TextureHost.h"
+#include "Engine/ITextureHost.h"
 #include "Engine/TextureLODSettings.h"
 #include "RenderAssetsLogs.h"
 #include "ImageCoreUtils.h"

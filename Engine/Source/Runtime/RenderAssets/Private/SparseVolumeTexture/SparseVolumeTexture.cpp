@@ -21,9 +21,9 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Shader/ShaderTypes.h"
+#include "SparseVolumeTexture/ISparseVolumeTextureHost.h"
 #include "SparseVolumeTexture/ISparseVolumeTextureStreamingManager.h"
 #include "SparseVolumeTexture/SparseVolumeTextureData.h"
-#include "SparseVolumeTexture/SparseVolumeTextureHost.h"
 #include "SparseVolumeTexture/SparseVolumeTextureUtility.h"
 #include "StripDataFlags.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -1008,7 +1008,7 @@ UE::Shader::EValueType USparseVolumeTexture::GetUniformParameterType(int32 Index
 #if WITH_EDITOR
 void USparseVolumeTexture::NotifyMaterials(const ENotifyMaterialsEffectOnShaders EffectOnShaders)
 {
-	UE::SVT::GetHost().NotifyMaterials(*this, EffectOnShaders == ENotifyMaterialsEffectOnShaders::Default);
+	UE::SVT::GetSparseVolumeTextureHost().NotifyMaterials(*this, EffectOnShaders == ENotifyMaterialsEffectOnShaders::Default);
 }
 #endif
 
@@ -1573,7 +1573,7 @@ void UStreamableSparseVolumeTexture::GetAssetRegistryTags(FAssetRegistryTagsCont
 	Super::GetAssetRegistryTags(Context);
 
 #if WITH_EDITORONLY_DATA
-	UE::SVT::GetHost().GetAssetRegistryTags(*this, Context);
+	UE::SVT::GetSparseVolumeTextureHost().GetAssetRegistryTags(*this, Context);
 #endif
 }
 
@@ -1713,21 +1713,21 @@ void UStreamableSparseVolumeTexture::RecacheFrames()
 #if WITH_EDITOR
 bool UStreamableSparseVolumeTexture::ShouldRegisterDelegates()
 {
-	return UE::SVT::GetHost().IsEditorEnginePresent() && !IsTemplate() && !IsRunningCookCommandlet();
+	return UE::SVT::GetSparseVolumeTextureHost().IsEditorEnginePresent() && !IsTemplate() && !IsRunningCookCommandlet();
 }
 void UStreamableSparseVolumeTexture::RegisterEditorDelegates()
 {
 	if (ShouldRegisterDelegates())
 	{
 		UnregisterEditorDelegates();
-		UE::SVT::GetHost().RegisterEditorDelegates(*this);
+		UE::SVT::GetSparseVolumeTextureHost().RegisterEditorDelegates(*this);
 	}
 }
 void UStreamableSparseVolumeTexture::UnregisterEditorDelegates()
 {
 	if (ShouldRegisterDelegates())
 	{
-		UE::SVT::GetHost().UnregisterEditorDelegates(*this);
+		UE::SVT::GetSparseVolumeTextureHost().UnregisterEditorDelegates(*this);
 	}
 }
 #endif // WITH_EDITOR

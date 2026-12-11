@@ -4,7 +4,6 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "Materials/MaterialUpdateOptions.h"
 #include "Misc/Optional.h"
 #include "RHIShaderPlatform.h"
 
@@ -85,30 +84,6 @@ namespace UE::MaterialBuild
 	/** Installs Host; null puts back the one that does nothing. */
 	UE_API void SetEngineHost(IMaterialBuildEngineHost* Host);
 }
-
-/** A material update for the lifetime of the scope. Modify materials only inside one. */
-class FMaterialUpdateScope
-{
-public:
-	UE_API explicit FMaterialUpdateScope(uint32 Options = EMaterialUpdateOptions::Default);
-	UE_API FMaterialUpdateScope(uint32 Options, EShaderPlatform ShaderPlatform);
-	UE_API ~FMaterialUpdateScope();
-	UE_NONCOPYABLE(FMaterialUpdateScope);
-
-	UE_API void AddMaterial(UMaterial* Material);
-	UE_API void AddMaterialInstance(UMaterialInstance* Instance);
-
-	/** The context to hand to calls that add materials to this update; null when nothing renders materials. */
-	FMaterialUpdateContext* GetContext() const
-	{
-		return Context;
-	}
-
-private:
-	// The host that started the update ends it, even if another one is installed meanwhile.
-	IMaterialBuildEngineHost& Host;
-	FMaterialUpdateContext* Context;
-};
 
 #undef UE_API
 

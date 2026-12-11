@@ -3,8 +3,8 @@
 
 #include "VT/RuntimeVirtualTexture.h"
 
+#include "Engine/ITextureHost.h"
 #include "Engine/Texture.h"
-#include "Engine/TextureHost.h"
 #include "Engine/TextureLODSettings.h"
 #include "RenderingAvailable.h"
 #include "RenderUtils.h"
@@ -12,7 +12,7 @@
 #include "ShaderPlatformCachedIniValue.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/UnrealType.h"
-#include "VT/RuntimeVirtualTextureHost.h"
+#include "VT/IRuntimeVirtualTextureHost.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimeVirtualTexture)
 

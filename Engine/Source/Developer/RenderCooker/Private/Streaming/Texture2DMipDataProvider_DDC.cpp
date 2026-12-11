@@ -7,7 +7,7 @@ Texture2DMipDataProvider_DDC.cpp : Implementation of FTextureMipDataProvider usi
 
 #include "Streaming/Texture2DMipDataProvider_DDC.h"
 
-#include "Engine/TextureHost.h"
+#include "Engine/ITextureHost.h"
 #include "RenderAssetsLogs.h"
 #include "Rendering/StreamableTextureResource.h"
 #include "Serialization/MemoryReader.h"

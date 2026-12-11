@@ -4,7 +4,7 @@
 #include "Materials/MaterialParameterCollection.h"
 
 #include "HAL/IConsoleManager.h"
-#include "Materials/ParameterCollectionHost.h"
+#include "Materials/IParameterCollectionHost.h"
 #include "Misc/App.h"
 #include "RenderAssetsLogs.h"
 #include "RenderingAvailable.h"

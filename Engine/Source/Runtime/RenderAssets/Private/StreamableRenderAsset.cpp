@@ -5,7 +5,7 @@
 #include "Containers/Ticker.h"
 #include "RenderAssetUpdate.h"
 #include "RenderingThread.h"
-#include "Streaming/RenderAssetStreamingHost.h"
+#include "Streaming/IRenderAssetStreamingHost.h"
 #include "AutoRTFM.h"
 #include "Misc/App.h"
 #include "UObject/Package.h"

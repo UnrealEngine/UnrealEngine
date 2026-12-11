@@ -27,7 +27,7 @@
 #include "ImageCoreUtils.h"
 
 #if WITH_EDITORONLY_DATA
-#include "Engine/TextureHost.h"
+#include "Engine/ITextureBuildHost.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 

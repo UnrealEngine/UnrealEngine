@@ -15,7 +15,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Materials/MaterialParameterCollection.h"
-#include "Materials/ParameterCollectionHost.h"
+#include "Materials/IParameterCollectionHost.h"
 #include "Misc/App.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"

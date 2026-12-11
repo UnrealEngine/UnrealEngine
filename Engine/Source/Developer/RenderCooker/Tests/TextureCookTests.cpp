@@ -5,7 +5,7 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
-#include "Engine/TextureHost.h"
+#include "Engine/ITextureBuildHost.h"
 #include "Engine/TextureLODSettings.h"
 #include "Engine/TexturePlatformData.h"
 #include "Engine/TextureSourceBlock.h"

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "SparseVolumeTexture/SparseVolumeTextureHost.h"
+#include "SparseVolumeTexture/ISparseVolumeTextureHost.h"
 
 #include "UObject/AssetRegistryTagsContext.h"
 
@@ -11,7 +11,7 @@ namespace SVT
 {
 
 // The host of a process without the layers above RenderAssets: no import data, no materials and no editor.
-static struct FDefaultHost final : IHost
+static struct FDefaultHost final : ISparseVolumeTextureHost
 {
 #if WITH_EDITORONLY_DATA
 	virtual void GetAssetRegistryTags(const UStreamableSparseVolumeTexture&, FAssetRegistryTagsContext) override {}
@@ -25,14 +25,14 @@ static struct FDefaultHost final : IHost
 #endif
 } GDefaultHost;
 
-static IHost* GHost = &GDefaultHost;
+static ISparseVolumeTextureHost* GHost = &GDefaultHost;
 
-IHost& GetHost()
+ISparseVolumeTextureHost& GetSparseVolumeTextureHost()
 {
 	return *GHost;
 }
 
-void SetHost(IHost* Host)
+void SetSparseVolumeTextureHost(ISparseVolumeTextureHost* Host)
 {
 	GHost = Host ? Host : &GDefaultHost;
 }
