@@ -542,7 +542,7 @@ void ACadenceClientManager::ClientCadenceAckTimeDilation_Implementation(float Ti
 	}
 }
 
-void ACadenceClientManager::ClientCadenceConfig_Implementation(int32 InProtocolVersion, double FixedDeltaTime, double HistoryDepthSeconds, int32 EffectiveServerFrame)
+void ACadenceClientManager::ClientCadenceConfig_Implementation(int32 InProtocolVersion, double FixedDeltaTime, double HistoryDepthSeconds, int32 EffectiveServerFrame, int32 StampFractionBits, bool bSubStepInput)
 {
 	/** A listen server's own manager runs Client RPCs locally; the server's config is its own. */
 	UWorld* World = GetWorld();
@@ -553,7 +553,7 @@ void ACadenceClientManager::ClientCadenceConfig_Implementation(int32 InProtocolV
 
 	if (UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>())
 	{
-		Cadence->ReceiveServerConfig(InProtocolVersion, FixedDeltaTime, HistoryDepthSeconds, EffectiveServerFrame);
+		Cadence->ReceiveServerConfig(InProtocolVersion, FixedDeltaTime, HistoryDepthSeconds, EffectiveServerFrame, StampFractionBits, bSubStepInput);
 	}
 }
 

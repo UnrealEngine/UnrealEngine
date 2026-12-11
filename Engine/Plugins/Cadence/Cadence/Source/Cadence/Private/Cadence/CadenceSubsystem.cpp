@@ -1364,16 +1364,16 @@ double UCadenceSubsystem::GetFixedStepSeconds() const
 	return (bRunning && FrameFixedDeltaTime > 0.0) ? FrameFixedDeltaTime : GetDesiredFixedDeltaTime();
 }
 
-TOptional<double> UCadenceSubsystem::DecodeVariableFrameStampSeconds(uint64 Stamp, double StepSeconds)
+TOptional<double> UCadenceSubsystem::DecodeVariableFrameStampSeconds(uint64 Stamp, double StepSeconds, int32 FractionBits)
 {
 	if (Stamp == 0 || StepSeconds <= 0.0)
 	{
 		return TOptional<double>();
 	}
 
-	int64 Step = 0;
-	double Fraction = 0.0;
-	DecodeStamp(static_cast<int64>(Stamp), Step, Fraction);
+	const int64 Scale = int64(1) << FractionBits;
+	const int64 Step = static_cast<int64>(Stamp) >> FractionBits;
+	const double Fraction = static_cast<double>(static_cast<int64>(Stamp) & (Scale - 1)) / static_cast<double>(Scale);
 	if (Step <= 0)
 	{
 		return TOptional<double>();
@@ -1393,7 +1393,7 @@ TOptional<double> UCadenceSubsystem::GetServerSimulationTimeSeconds(const UWorld
 	{
 		double StepSeconds = 0.0;
 		const uint64 Stamp = Cadence->ReadPhysicsStateFrame(StepSeconds, /*bRequireAssignedOffset*/ true);
-		return DecodeVariableFrameStampSeconds(Stamp, StepSeconds);
+		return DecodeVariableFrameStampSeconds(Stamp, StepSeconds, GetStampFractionBits());
 	}
 
 	const TOptional<int32> Offset = UE::Cadence::GetTickOffset(World);
@@ -1437,7 +1437,9 @@ TOptional<double> UCadenceSubsystem::DecodeServerFrameTimeSeconds(const UWorld* 
 				StepSeconds = static_cast<double>(PhysicsSettings->AsyncFixedTimeStepSize);
 			}
 		}
-		return DecodeVariableFrameStampSeconds(ServerFrame, StepSeconds);
+		/** The server's stamps decode with the precision its config names: a client that is not running reads its own cvar elsewhere, which need not match. */
+		const bool bServerNamesBits = Cadence->bServerConfigReceived && Cadence->ServerStampFractionBits != INDEX_NONE;
+		return DecodeVariableFrameStampSeconds(ServerFrame, StepSeconds, bServerNamesBits ? FMath::Clamp(Cadence->ServerStampFractionBits, 6, 12) : GetStampFractionBits());
 	}
 
 	const double StepSeconds = Cadence->GetFixedStepSeconds();
@@ -2190,17 +2192,13 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 				/** Under the cap the span ends where the handlers' capped delta ends, never before its start. */
 				Span.End = static_cast<double>(CurrentFrameServerStamp) + UE::Cadence::Pacing::CappedEndPosition(CarrySeconds, FrameDeltaForPhysics, StepSeconds, StepCap);
 				const UE::Cadence::VD::FScopedGameThreadStage SimProxyInputStage(TEXT("SimProxyInput"));
-				BeginInputDispatchCapture();
-				InputBuffer->FireSimProxyInputForFrame(CadenceFrameNumber, &Span);
-				EndInputDispatchCapture(CadenceFrameNumber);
+				FireForwardRemoteInput(*InputBuffer, CadenceFrameNumber, &Span);
 			}
 			else if (CurrentFrameServerStamp != LastSimProxyInputStamp)
 			{
 				/** Other players' input fires onto their sim proxies once per physics step, on its first frame; the handlers hold the level through the step's later frames. */
 				const UE::Cadence::VD::FScopedGameThreadStage SimProxyInputStage(TEXT("SimProxyInput"));
-				BeginInputDispatchCapture();
-				InputBuffer->FireSimProxyInputForFrame(CadenceFrameNumber);
-				EndInputDispatchCapture(CadenceFrameNumber);
+				FireForwardRemoteInput(*InputBuffer, CadenceFrameNumber, nullptr);
 			}
 			LastSimProxyInputStamp = CurrentFrameServerStamp;
 		}
@@ -2251,6 +2249,8 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		World->Tick(LEVELTICK_All, OuterDt);
 		DriverStats.LastWorldTickSeconds = static_cast<double>(FPlatformTime::Cycles64() - WorldTickBegin) * FPlatformTime::GetSecondsPerCycle64();
 	}
+	/** A frame whose local input was never dispatched still owes the other players' listeners. */
+	FireRemoteInputAfterLocal();
 	if (ShouldStopForPredictsCircuitBreaker(World))
 	{
 		Disengage();
@@ -2409,8 +2409,8 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		}
 	}
 
-	/** The server announces the model once; a client on the other model refuses to engage. */
-	if (!bIsClient && AnnouncedFixedDeltaTime != VariableFrameAnnouncedStep)
+	/** The server announces the model once, and again when its sub-step input switch changes; a client on the other model refuses to engage. */
+	if (!bIsClient && (AnnouncedFixedDeltaTime != VariableFrameAnnouncedStep || bAnnouncedSubStepInput != CadenceIsSubStepInputEnabled()))
 	{
 		FrameFixedDeltaTime = VariableFrameAnnouncedStep;
 		BroadcastServerConfig();
@@ -4051,6 +4051,57 @@ bool UCadenceSubsystem::BeginGameThreadReplay(UWorld* World, uint64 FirstReplayF
 	return !OutContext.ReplayObjects.IsEmpty() || bReplayInputOnly;
 }
 
+int32 UCadenceSubsystem::FindLocalPlayerIdForInputOrder(const UWorld* World) const
+{
+	if (World == nullptr || World->GetNetMode() != NM_Client)
+	{
+		return INDEX_NONE;
+	}
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		const UCadencePlayerInput* Recorder = (PC != nullptr && PC->IsLocalController()) ? Cast<UCadencePlayerInput>(PC->PlayerInput) : nullptr;
+		const APlayerState* PS = (PC != nullptr) ? PC->PlayerState.Get() : nullptr;
+		/** Only a recorder that dispatches tells when the local input has been raised. */
+		if (Recorder != nullptr && Recorder->IsRecordingEnabled() && PS != nullptr && UE::Cadence::IsAssignedPlayerId(PS->GetPlayerId()))
+		{
+			return PS->GetPlayerId();
+		}
+	}
+	return INDEX_NONE;
+}
+
+void UCadenceSubsystem::FireForwardRemoteInput(UCadenceInputSubsystem& InputBuffer, uint64 Frame, const FCadenceStepSpan* Span)
+{
+	InputOrderLocalPlayerId = FindLocalPlayerIdForInputOrder(GetWorld());
+	const bool bOrdered = InputOrderLocalPlayerId != INDEX_NONE;
+	BeginInputDispatchCapture();
+	InputBuffer.FireSimProxyInputForFrame(Frame, Span, bOrdered ? ECadenceRemoteInputOrder::BeforeLocal : ECadenceRemoteInputOrder::All, InputOrderLocalPlayerId);
+	EndInputDispatchCapture(Frame);
+	RemoteInputAfterLocal.bPending = bOrdered;
+	RemoteInputAfterLocal.bHasSpan = Span != nullptr;
+	RemoteInputAfterLocal.Frame = Frame;
+	RemoteInputAfterLocal.Span = (Span != nullptr) ? *Span : FCadenceStepSpan();
+}
+
+void UCadenceSubsystem::FireRemoteInputAfterLocal()
+{
+	if (!RemoteInputAfterLocal.bPending)
+	{
+		return;
+	}
+	RemoteInputAfterLocal.bPending = false;
+	UWorld* World = GetWorld();
+	UCadenceInputSubsystem* InputBuffer = (bRunning && World != nullptr) ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr;
+	if (InputBuffer == nullptr)
+	{
+		return;
+	}
+	BeginInputDispatchCapture();
+	InputBuffer->FireSimProxyInputForFrame(RemoteInputAfterLocal.Frame, RemoteInputAfterLocal.bHasSpan ? &RemoteInputAfterLocal.Span : nullptr, ECadenceRemoteInputOrder::AfterLocal, InputOrderLocalPlayerId);
+	EndInputDispatchCapture(RemoteInputAfterLocal.Frame);
+}
+
 bool UCadenceSubsystem::ResolveResimStepSpan(const UCadenceStateCacheSubsystem& StateCache, uint64 FirstFrame, uint64 LastFrame, double StepSeconds, FCadenceStepSpan& OutSpan) const
 {
 	const FCadenceFrameMeta* Meta = StateCache.FindFrameMeta(FirstFrame);
@@ -4352,7 +4403,7 @@ bool UCadenceSubsystem::RunFromClientStateResimStep(const FCadenceGameThreadRepl
 	return true;
 }
 
-void UCadenceSubsystem::FireRemoteResimInputOverFrames(const FCadenceActiveReplay& Replay, uint64 FirstFrame, uint64 LastFrame, double StepSeconds)
+void UCadenceSubsystem::FireRemoteResimInputOverFrames(const FCadenceActiveReplay& Replay, uint64 FirstFrame, uint64 LastFrame, double StepSeconds, ECadenceRemoteInputOrder Order)
 {
 	const FCadenceGameThreadReplayContext& ReplayContext = *Replay.Context;
 	UCadenceInputSubsystem* RemoteInput = ReplayContext.InputBuffer;
@@ -4433,7 +4484,7 @@ void UCadenceSubsystem::FireRemoteResimInputOverFrames(const FCadenceActiveRepla
 				ReplayContext.StateCache->GetDrivingPlayers(Replay.PartAppliedObjects, Drivers);
 				PlayerSpan.EdgesFrom = Drivers.Contains(ReplayPlayer.Player.Get()) ? PlayerSpan.Start : PlayerSpan.EdgesFrom;
 			}
-			RemoteInput->FireResimInputForPlayer(ReplayPlayer, LastFrame, ReplayContext.ReplayObjects, bHasSpan ? &PlayerSpan : nullptr);
+			RemoteInput->FireResimInputForPlayer(ReplayPlayer, LastFrame, ReplayContext.ReplayObjects, bHasSpan ? &PlayerSpan : nullptr, Order, InputOrderLocalPlayerId);
 		}
 	}
 }
@@ -5328,6 +5379,12 @@ void UCadenceSubsystem::HandleRecorderEndDispatch(const UCadencePlayerInput& Pla
 	{
 		EndInputDispatchCapture(Frame);
 
+		/** The local player's input has been raised: the other players whose id comes after it follow, before any tick ordered after local input. */
+		if (PC->IsLocalController() && !bResimulatingFrame)
+		{
+			FireRemoteInputAfterLocal();
+		}
+
 		/** A press or a release in this frame's dispatch, a press also as the first level event of an action after a frame without one (a binding on Triggered alone records no Started), a release also as a level in the frame before with none now (the same binding records no Completed), and a Triggered after a frame without one (a hold reaching its threshold): a coalesced group never folds the edge with the frames before it. */
 		const TArray<FCadenceInputFrameRecord>& Records = PlayerInput.GetRecordedFrames();
 		if (GetWorld()->GetNetMode() == NM_Client && !Records.IsEmpty())
@@ -5473,32 +5530,47 @@ void UCadenceSubsystem::RefireReplayInput(const FCadenceActiveReplay& Replay)
 			FrameWeights.Add((Meta != nullptr && (Meta->FrameDt > 0.0 || Meta->TimeSeconds > 0.0)) ? FMath::Max(Meta->FrameDt, 0.0) : FMath::Max(LastVariableFrameDt, ReplayContext.FixedDeltaTime));
 		}
 		CadenceFrameNumber = Replay.LastResimFrame;
+		/** Other players' input re-fires from the ring as forward did: with sub-step input once over the step's span of step instants (a group's span covers every frame it folds), else frame by frame once per physics step, by the step's first part, the handlers holding the level through the later ones; a held level decays with its age. */
+		auto FireRemote = [this, &Replay, &ReplayContext, StepSeconds](ECadenceRemoteInputOrder Order)
+		{
+			if ((CadenceIsSubStepInputEnabled() || Replay.LastResimFrame > Replay.ReplayFrame) && StepSeconds > 0.0 && ReplayContext.StateCache != nullptr)
+			{
+				FireRemoteResimInputOverFrames(Replay, Replay.ReplayFrame, Replay.LastResimFrame, StepSeconds, Order);
+			}
+			else if (Replay.FramePart == 0)
+			{
+				for (uint64 ReplayFrame = Replay.ReplayFrame; ReplayFrame <= Replay.LastResimFrame; ++ReplayFrame)
+				{
+					CadenceFrameNumber = ReplayFrame;
+					FireRemoteResimInputOverFrames(Replay, ReplayFrame, ReplayFrame, StepSeconds, Order);
+				}
+			}
+			CadenceFrameNumber = Replay.LastResimFrame;
+		};
+		/** The players in the forward pass's order: what fired before the local player's input there fires before its record here. After the step only the local player's trailing releases are owed: the other players' span fired whole before it. */
+		const bool bOrdered = World != nullptr && World->GetNetMode() == NM_Client;
+		const bool bAfterStep = ResimInputPhase == ECadenceSpanInputPhase::AfterStep;
+		if (bOrdered && !bAfterStep)
+		{
+			FireRemote((InputOrderLocalPlayerId != INDEX_NONE) ? ECadenceRemoteInputOrder::BeforeLocal : ECadenceRemoteInputOrder::All);
+		}
 		/** A later part of a step run in parts raises the local player's levels again, or leaves them to what the first part gave the handlers (cadence.VariableFrame.Alignment.FromClientState.RefireHeldInput). */
 		if (!CadenceIsLevelsPhase(ResimInputPhase) || GAlignmentFromClientStateRefireHeldInput != 0)
 		{
 			RefireRecordedInput(World, Replay.ReplayFrame, Replay.LastResimFrame, ReplayContext.ResimObjectSet, FrameWeights);
 		}
-		/** After the step only the local player's trailing releases are owed: the other players' span fired whole before it. */
-		if (ResimInputPhase == ECadenceSpanInputPhase::AfterStep)
+		if (bAfterStep)
 		{
 			return;
 		}
-
-		/** Other players' input re-fires from the ring as forward did: with sub-step input once over the step's span of step instants (a group's span covers every frame it folds), else frame by frame, a coalesced group once over its span either way; a held level decays with its age. */
-		if ((CadenceIsSubStepInputEnabled() || Replay.LastResimFrame > Replay.ReplayFrame) && StepSeconds > 0.0 && ReplayContext.StateCache != nullptr)
+		if (!bOrdered)
 		{
-			FireRemoteResimInputOverFrames(Replay, Replay.ReplayFrame, Replay.LastResimFrame, StepSeconds);
+			FireRemote(ECadenceRemoteInputOrder::All);
 		}
-		else if (Replay.FramePart == 0)
+		else if (InputOrderLocalPlayerId != INDEX_NONE)
 		{
-			/** Once per physics step, by the step's first part: the handlers hold the level through the later ones. */
-			for (uint64 ReplayFrame = Replay.ReplayFrame; ReplayFrame <= Replay.LastResimFrame; ++ReplayFrame)
-			{
-				CadenceFrameNumber = ReplayFrame;
-				FireRemoteResimInputOverFrames(Replay, ReplayFrame, ReplayFrame, StepSeconds);
-			}
+			FireRemote(ECadenceRemoteInputOrder::AfterLocal);
 		}
-		CadenceFrameNumber = Replay.LastResimFrame;
 	}
 	else if (UCadenceInputSubsystem* InputBuffer = ReplayContext.InputBuffer)
 	{
@@ -8255,6 +8327,51 @@ double UCadenceSubsystem::GetDesiredFixedDeltaTime() const
 	return FMath::Max((double)GCadenceFixedDeltaTime, CadenceMinFixedDeltaTime);
 }
 
+bool UCadenceSubsystem::IsSubStepInputEnabled()
+{
+	return CadenceIsSubStepInputEnabled();
+}
+
+bool UCadenceSubsystem::FollowServerConfigSwitches(bool bVariableFrame)
+{
+	if (!bVariableFrame || ServerStampFractionBits == INDEX_NONE)
+	{
+		return true;
+	}
+
+	/** A stamp decodes only with the bits it was encoded with, and a process latches one precision while any of its worlds runs. */
+	if (ServerStampFractionBits != GCadenceStampFractionBits)
+	{
+		bServerConfigRefused = true;
+		if (!bLoggedStampBitsMismatch)
+		{
+			bLoggedStampBitsMismatch = true;
+			UE_CADENCE_LOG(Error, "The server stamps with %d fraction bits but another world of this process already runs with %d: running the stock tick in this world. One process follows one cadence.VariableFrame.StampFractionBits at a time.",
+				ServerStampFractionBits, GCadenceStampFractionBits);
+		}
+		return false;
+	}
+	if (!bLoggedServerStampBits && ServerStampFractionBits != FMath::Clamp(GStampFractionBits, 6, 12))
+	{
+		bLoggedServerStampBits = true;
+		UE_CADENCE_LOG(Log, "This client stamps with %d fraction bits, the server's value, in place of its own cadence.VariableFrame.StampFractionBits %d.", ServerStampFractionBits, GStampFractionBits);
+	}
+
+	/** The switch is read process-wide and the histories of a running engagement were recorded under the value it started with: one that has to change it starts over. */
+	if (bRunning && bServerSubStepInput != CadenceIsSubStepInputEnabled())
+	{
+		UE_CADENCE_LOG(Log, "The server's cadence.VariableFrame.SubStepInput is now %d; this client re-engages with it.", bServerSubStepInput ? 1 : 0);
+		Disengage();
+	}
+	if (!bRunning && !bFollowsServerSubStepInput && (bServerSubStepInput != CadenceIsSubStepInputCVarOn() || bServerSubStepInput != CadenceIsSubStepInputEnabled()))
+	{
+		bFollowsServerSubStepInput = true;
+		CadenceFollowServerSubStepInput(bServerSubStepInput);
+		UE_CADENCE_LOG(Log, "This client runs cadence.VariableFrame.SubStepInput %d, the server's value, in place of its own.", bServerSubStepInput ? 1 : 0);
+	}
+	return true;
+}
+
 void UCadenceSubsystem::SendServerConfig(ACadenceClientManager* Manager)
 {
 	check(IsInGameThread());
@@ -8265,19 +8382,20 @@ void UCadenceSubsystem::SendServerConfig(ACadenceClientManager* Manager)
 	}
 
 	const double FixedDeltaTime = (EngagedFrameModel == ECadenceFrameModel::VariableFrame) ? VariableFrameAnnouncedStep : GetFixedStepSeconds();
-	Manager->ClientCadenceConfig(UE::Cadence::ProtocolVersion, FixedDeltaTime, HistoryBudget.DepthSeconds, static_cast<int32>(CadenceFrameNumber));
+	Manager->ClientCadenceConfig(UE::Cadence::ProtocolVersion, FixedDeltaTime, HistoryBudget.DepthSeconds, static_cast<int32>(CadenceFrameNumber), GetStampFractionBits(), CadenceIsSubStepInputEnabled());
 }
 
 void UCadenceSubsystem::BroadcastServerConfig()
 {
 	AnnouncedFixedDeltaTime = FrameFixedDeltaTime;
+	bAnnouncedSubStepInput = CadenceIsSubStepInputEnabled();
 	for (const TPair<TObjectPtr<UNetConnection>, TObjectPtr<ACadenceClientManager>>& Pair : SpawnedManagers)
 	{
 		SendServerConfig(Pair.Value.Get());
 	}
 }
 
-void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, double InHistoryDepthSeconds, int32 EffectiveServerFrame)
+void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, double InHistoryDepthSeconds, int32 EffectiveServerFrame, int32 InStampFractionBits, bool bInSubStepInput)
 {
 	check(IsInGameThread());
 
@@ -8322,6 +8440,15 @@ void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFi
 		}
 		return;
 	}
+
+	/** The client runs both as the server does (FollowServerConfigSwitches); a change under a config already accepted has the engagement looked at again. */
+	const int32 ServerBits = FMath::Clamp(InStampFractionBits, 6, 12);
+	if (bServerConfigReceived && (ServerBits != ServerStampFractionBits || bInSubStepInput != bServerSubStepInput))
+	{
+		bEngagementReevaluationPending = true;
+	}
+	ServerStampFractionBits = ServerBits;
+	bServerSubStepInput = bInSubStepInput;
 
 	/** The server's depth sizes this client's rings as it does the server's, so the stamps the server accepts always fit an observer's ring; a change while running latches the budget again. */
 	const double DepthSeconds = (FMath::IsFinite(InHistoryDepthSeconds) && InHistoryDepthSeconds > 0.0) ? InHistoryDepthSeconds : 0.0;
@@ -8529,6 +8656,13 @@ void UCadenceSubsystem::Disengage()
 	/** Release solver ownership first while scene is resolvable (key part even if nothing else installed). */
 	ReleaseSolverOwnership();
 
+	/** The process reads its own cvar again once this world no longer runs on a server's switch. */
+	if (bFollowsServerSubStepInput)
+	{
+		bFollowsServerSubStepInput = false;
+		CadenceStopFollowingServerSubStepInput();
+	}
+
 	if (!bRunning)
 	{
 		return;
@@ -8537,6 +8671,9 @@ void UCadenceSubsystem::Disengage()
 	UWorld* World = GetWorld();
 	/** The next engagement's server timeline dates its own silence. */
 	NewestServerFrameHeard = TNumericLimits<uint64>::Max();
+	/** And orders the players' input against the local player it finds then. */
+	RemoteInputAfterLocal = FCadenceRemoteInputAfterLocal();
+	InputOrderLocalPlayerId = INDEX_NONE;
 
 	/** Before bRunning is cleared, so the scene still resolves while the world is intact. */
 	ReleaseMovementHandler(World);
@@ -8564,7 +8701,14 @@ void UCadenceSubsystem::Disengage()
 	CurrentFrameServerStamp = INDEX_NONE;
 	LastSimProxyInputStamp = INDEX_NONE;
 	LastServerInputStep = INDEX_NONE;
-	/** A ResimSpread in flight has no history to resume in once the engagement ends. */
+	/** A ResimSpread in flight has no history to resume in once the engagement ends: its corrections go back on the queue, which the state cache delivers at the live state. */
+	if (ResimSpread.IsSet())
+	{
+		if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
+		{
+			StateCache->RequeuePendingGTResims(ResimSpread.GetValue().Targets);
+		}
+	}
 	ClearResimSpread();
 	bDroppedResimSpreadUnserved = false;
 
@@ -8663,7 +8807,9 @@ bool UCadenceSubsystem::TryEngage()
 	/** Stamp precision is latched as the first world in the process engages, before anything is stamped, and holds while any world runs, so every stamp in flight decodes with the bits it was encoded with. */
 	if (!bRunning && GCadenceRunningWorlds == 0)
 	{
-		GCadenceStampFractionBits = FMath::Clamp(GStampFractionBits, 6, 12);
+		/** A client stamps with the precision the server's config names; the cvar is a server's and a standalone world's. */
+		const bool bServerNamesBits = bClientWorld && bServerConfigReceived && ServerStampFractionBits != INDEX_NONE;
+		GCadenceStampFractionBits = FMath::Clamp(bServerNamesBits ? ServerStampFractionBits : GStampFractionBits, 6, 12);
 	}
 
 	/** A client runs the server's config or none, so it stays stock until the server announces one it can run. */
@@ -8687,6 +8833,11 @@ bool UCadenceSubsystem::TryEngage()
 		Disengage();
 	}
 	const bool bVariableFrame = (DesiredFrameModel == ECadenceFrameModel::VariableFrame);
+	if (bClientWorld && !FollowServerConfigSwitches(bVariableFrame))
+	{
+		Disengage();
+		return false;
+	}
 
 	const double FixedDeltaTime = GetDesiredFixedDeltaTime();
 

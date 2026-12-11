@@ -81,6 +81,14 @@ enum class ECadenceInputPass : uint8
 	Observer,
 };
 
+/** Which of the other players' input a call fires, against the local player's id, so every machine runs the players' handlers in one order: all of it; before the local player's input, every Enhanced Input sink and the listeners of the players with a lower id; after it, the listeners of the players with a higher id. */
+enum class ECadenceRemoteInputOrder : uint8
+{
+	All,
+	BeforeLocal,
+	AfterLocal,
+};
+
 /** Every Enhanced Input component one player's ring is fired into on this machine. */
 using FCadenceInputSinks = TArray<TWeakObjectPtr<UEnhancedInputComponent>, TInlineAllocator<4>>;
 
@@ -333,10 +341,10 @@ public:
 	CADENCE_API void FireServerInputForFrame(uint64 CadenceFrame);
 
 	/** Client-side proxy apply (S->C): fire every other player's replicated input into its input sinks; reads the exact entry if arrived else holds the newest LEVEL forward; without a span once per step (pre-physics), with one (variable frame) every frame: a level as its time-weighted mean over the span, edges at their instants; NM_Client only, GT only. */
-	CADENCE_API void FireSimProxyInputForFrame(uint64 ClientFrame, const FCadenceStepSpan* Span = nullptr);
+	CADENCE_API void FireSimProxyInputForFrame(uint64 ClientFrame, const FCadenceStepSpan* Span = nullptr, ECadenceRemoteInputOrder Order = ECadenceRemoteInputOrder::All, int32 LocalPlayerId = INDEX_NONE);
 
 	/** RESIM apply for one player per its Mode: local players replay the recorder (filtered, see ECadenceReplayInput), remote players re-fire from the ring into their sinks with the forward policy, over the replayed frame's span when given; GT only. */
-	CADENCE_API void FireResimInputForPlayer(const FCadenceReplayPlayer& ReplayPlayer, uint64 LocalFrame, TConstArrayView<UObject*> ReplayObjects, const FCadenceStepSpan* Span = nullptr);
+	CADENCE_API void FireResimInputForPlayer(const FCadenceReplayPlayer& ReplayPlayer, uint64 LocalFrame, TConstArrayView<UObject*> ReplayObjects, const FCadenceStepSpan* Span = nullptr, ECadenceRemoteInputOrder Order = ECadenceRemoteInputOrder::All, int32 LocalPlayerId = INDEX_NONE);
 
 	/** Every component PS's ring is fired into on this machine: the pawn apply context when bIncludePawn and the pawn is remote (server: not locally controlled; observer: ROLE_SimulatedProxy), server only the controller's off-stack components, then PS's input receivers. */
 	CADENCE_API void GatherInputSinks(const APlayerState& PS, ECadenceInputPass Pass, bool bIncludePawn, FCadenceInputSinks& OutSinks);
@@ -492,6 +500,25 @@ private:
 		/** Client: the newest frame whose end edge the carry holds (Max = none); a start in a later frame supersedes the carried end. */
 		uint64 PendingLateInputFrame = TNumericLimits<uint64>::Max();
 
+		/** Client: the oldest and the newest frame whose input the carry holds, read only while PendingLateInput is set: a replay that fires those frames delivers what the carry holds. */
+		uint64 CarriedFirstFrame = 0;
+		uint64 CarriedLastFrame = 0;
+		/** Client: the cumulative amount each carried client frame brought, by its instant in steps, read only while PendingLateInput is set: a replay takes out the amounts of the instants it fired and leaves the others. */
+		TArray<TPair<double, FVector>, TInlineAllocator<4>> CarriedAmounts;
+		void NoteCarriedFrame(uint64 Frame, bool bHadCarry, float StepFraction = 0.0f, const FVector& CumulativeAmount = FVector::ZeroVector)
+		{
+			CarriedFirstFrame = bHadCarry ? FMath::Min(CarriedFirstFrame, Frame) : Frame;
+			CarriedLastFrame = bHadCarry ? FMath::Max(CarriedLastFrame, Frame) : Frame;
+			if (!bHadCarry)
+			{
+				CarriedAmounts.Reset();
+			}
+			if (!CumulativeAmount.IsZero())
+			{
+				CarriedAmounts.Emplace(static_cast<double>(Frame) + static_cast<double>(StepFraction), CumulativeAmount);
+			}
+		}
+
 		/** Client: the carry the forward pass fires in frame LateFiringFrame, read by the sink path and the listener path alike (Max = none). */
 		TOptional<FCadenceInputEntry> LateFiring;
 		uint64 LateFiringFrame = TNumericLimits<uint64>::Max();
@@ -623,6 +650,7 @@ private:
 	TWeakObjectPtr<UCadenceSubsystem> CadenceSource;
 	FDelegateHandle EngagementChangedHandle;
 	FDelegateHandle HistoryBudgetChangedHandle;
+	FDelegateHandle PostGarbageCollectHandle;
 
 	/** The history budget's capacities, copied when Cadence engages so a ring write reads an int. */
 	int32 CachedLocalRingCapacity = UE::Cadence::HistoryFrames;
@@ -630,6 +658,8 @@ private:
 	int64 CachedMaxInputFrameLead = UE::Cadence::MaxInputFrameLead;
 	void HandleEngagementChanged(bool bRunning);
 	void HandleHistoryBudgetChanged();
+	/** After a garbage collection: the ring and the slack stream of an action that was collected stop counting against their player's cap (MaxInputActionsPerSource). */
+	void DropInputOfDeadActions();
 	void RefreshCapacities(const UCadenceSubsystem& Cadence);
 
 	/** Slots of a ring keyed by this world's frames, and of one keyed by the server's steps, from the history budget. */
@@ -746,14 +776,16 @@ private:
 	/** Client: the real (or heartbeat-implied idle) entry for another player at ServerFrame is known; if the forward apply fired a different LEVEL at that frame, queue a resim of what that player drives from there. bResolveUnpredicted judges a frame no prediction was recorded for against what the ring resolved. */
 	void CheckRemoteInputMispredict(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry, bool bResolveUnpredicted = false);
 
-	/** Client: end edges of another player's entry at ServerFrame that the forward pass passed without firing are carried, with a zero value, to the next forward sim-proxy apply. */
-	void CarryLateEndEdges(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, ETriggerEvent MissedEnds);
+	/** Client: end edges of another player's entry at ServerFrame that the forward pass passed without firing are carried, with a zero value and the elapsed times of Arrived, to the next forward sim-proxy apply. */
+	void CarryLateEndEdges(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, ETriggerEvent MissedEnds, const FCadenceInputEntry& Arrived);
 
 	/** Client: moves every pending late carry of SourcePlayerId into the firing slot for ClientFrame, which both delivery paths merge into the frame's entry. */
 	void StageLateInput(int32 SourcePlayerId, uint64 ClientFrame);
 
 	/** Client: the staged late carry of (SourcePlayerId, Action) for ClientFrame merged into InOutEntry; true when one was. */
 	bool MergeStagedLateInput(int32 SourcePlayerId, const UInputAction* Action, uint64 ClientFrame, FCadenceInputEntry& InOutEntry);
+	/** A replay fired Replayed for the action at RingFrame, or over Span: the events of it the pending carry also holds for those frames were delivered at their own instant and leave the carry. */
+	void DropCarriedInputReplayed(int32 SourcePlayerId, const UInputAction* Action, uint64 RingFrame, const FCadenceStepSpan* Span, const FCadenceInputEntry& Replayed);
 
 	/** Client: the server applied Entry for the local player LocalPC at ServerFrame; on a level mismatch patch the recorder's frame with the server value and queue a resim from there. */
 	void ReconcileOwnerEcho(APlayerController* LocalPC, int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
@@ -842,6 +874,12 @@ private:
 		/** The stamp the client frame being folded arrived with (Max = none), which FrameNumber and FrameFraction leave when the frame is taken after the one before it. */
 		uint64 StampedFrameNumber = TNumericLimits<uint64>::Max();
 		uint8 StampedFrameFraction = 0;
+
+		/** The last client frame forwarded at the instant the server raised it late: the stamp it arrived with, and the instant it was forwarded at, in 256ths of a step. */
+		bool bHasLateForward = false;
+		uint64 LateForwardStampedFrame = 0;
+		uint8 LateForwardStampedFraction = 0;
+		int64 LateForwardInstant = 0;
 	};
 	TMap<FSubStepLevelKey, FOwnerRaiser> OwnerRaisers;
 

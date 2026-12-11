@@ -15,9 +15,29 @@ namespace
 		TEXT("applies each part in the frame whose span holds that instant, instead of the whole step at the step's start; the\n")
 		TEXT("<predicts> payload is then stamped with the state's instant. 0: input is applied per whole step."),
 		ECVF_Default);
+
+	/** The client worlds of this process that follow a server's switch, and the value it has. */
+	int32 GCadenceSubStepInputFollowers = 0;
+	bool bGCadenceServerSubStepInput = false;
 }
 
 bool CadenceIsSubStepInputEnabled()
 {
+	return (GCadenceSubStepInputFollowers > 0) ? bGCadenceServerSubStepInput : (GCadenceSubStepInput != 0);
+}
+
+bool CadenceIsSubStepInputCVarOn()
+{
 	return GCadenceSubStepInput != 0;
+}
+
+void CadenceFollowServerSubStepInput(bool bServerValue)
+{
+	++GCadenceSubStepInputFollowers;
+	bGCadenceServerSubStepInput = bServerValue;
+}
+
+void CadenceStopFollowingServerSubStepInput()
+{
+	GCadenceSubStepInputFollowers = FMath::Max(0, GCadenceSubStepInputFollowers - 1);
 }

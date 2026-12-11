@@ -84,6 +84,15 @@ bool FCadenceSubStepInputTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("an encoded fraction never rounds up past its instant"), CadenceSubStepDecodeFraction(CadenceSubStepEncodeFraction(0.999f)) <= 0.999f);
 	TestEqual(TEXT("fractions clamp to [0, 1)"), CadenceSubStepEncodeFraction(1.5f), static_cast<uint8>(255));
 
+	/** The switch is the server's while a client world of the process follows a server, and the cvar's otherwise. */
+	{
+		const bool bOwn = CadenceIsSubStepInputEnabled();
+		CadenceFollowServerSubStepInput(!bOwn);
+		TestEqual(TEXT("a followed server's switch is read in place of the cvar"), CadenceIsSubStepInputEnabled(), !bOwn);
+		CadenceStopFollowingServerSubStepInput();
+		TestEqual(TEXT("the cvar is read again once no world follows a server"), CadenceIsSubStepInputEnabled(), bOwn);
+	}
+
 	return true;
 }
 

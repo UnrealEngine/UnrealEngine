@@ -1580,6 +1580,8 @@ private:
 	void ResetHistoryRings();
 	/** Disengage: every source with a correction still queued takes its last real state now, through the source, since no resim will serve it and the stock path applies only what the server sends next. */
 	void DeliverQueuedCorrectionsAtLiveState();
+	/** Disengage: a source whose state predicted code wrote since the server's last word, and that differs from that word, takes it back now, per channel: the misprediction timeout's rule with no wait, since nothing runs it afterwards. */
+	void WithdrawUnconfirmedPredictions();
 
 	/** The client's part of a slot's state for one object, kept across an alignment step. */
 	struct FAlignedOpaque

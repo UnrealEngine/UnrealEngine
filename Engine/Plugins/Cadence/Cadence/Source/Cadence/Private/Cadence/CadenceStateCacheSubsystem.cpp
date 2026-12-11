@@ -349,6 +349,7 @@ void UCadenceStateCacheSubsystem::HandleCadenceEngagementChanged(bool bRunning)
 		/** Nothing ages the offsets once the driver stops, so none may stay on a mesh. */
 		ClearVisualOffsets();
 		DeliverQueuedCorrectionsAtLiveState();
+		WithdrawUnconfirmedPredictions();
 		UntrackProviderObjects(nullptr, TEXT("Cadence disengaged"));
 
 		/** The history's stamps belong to the precision this run latched, and the next engage may latch another, so it starts from empty slots. */
@@ -451,6 +452,81 @@ void UCadenceStateCacheSubsystem::DeliverQueuedCorrectionsAtLiveState()
 	{
 		RefreshOverlaps(Delivered);
 		UE_CADENCE_LOG(Log, "[statecache] Cadence disengaged with %d correction(s) queued: %d source(s) took the last state the server sent for them.", Queued.Num(), Delivered.Num());
+	}
+}
+
+void UCadenceStateCacheSubsystem::WithdrawUnconfirmedPredictions()
+{
+	const UWorld* World = GetWorld();
+	/** As the timeout: with state replication or the game-thread resim off no last real state follows the server, so none may be put back. */
+	if (GCadenceStateMispredictTimeoutEnable == 0 || GCadenceStateReplicationEnable == 0 || World == nullptr || World->bIsTearingDown
+		|| World->GetNetMode() != NM_Client || !UCadenceSubsystem::IsGameThreadResimEnabled())
+	{
+		return;
+	}
+	/** Ids, not entries: a restore runs gameplay code that can register or unregister a source. */
+	TArray<int32> SourceIds;
+	Sources.GetKeys(SourceIds);
+	int32 NumWithdrawn = 0;
+	TArray<UObject*, TInlineAllocator<16>> Withdrawn;
+	for (const int32 SourceId : SourceIds)
+	{
+		for (const bool bOpaque : { false, true })
+		{
+			const FRegisteredSource* Reg = Sources.Find(SourceId);
+			if (Reg == nullptr)
+			{
+				continue;
+			}
+			const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
+			/** The conditions CorrectTimedOutPredictions puts on a channel, less its wait: a state the server sent (no frame: the default state of an object predicted code created), a source the server sends on change, and for a summary a predicted write since that state. */
+			const uint64 RealFrame = bOpaque ? Reg->LastRealOpaqueFrame : Reg->LastRealSummaryFrame;
+			/** A transform that waits for the payload stream is applied through its source right after this. */
+			if (!bOpaque && HasTransformAwaitingPayload(TrackedObjectsById.FindRef(SourceId).Get()))
+			{
+				continue;
+			}
+			if (!Source.IsValid() || RealFrame == TNumericLimits<uint64>::Max() || (bOpaque ? Reg->LastRealOpaque.IsEmpty() : !Reg->LastRealSummary.IsSet())
+				|| !Source->IsValid_GameThread() || Source->IsAttached_GameThread() || Source->IsServerStateInFlight_GameThread() || (!bOpaque && !Source->HasPredictedWriteSince_GameThread(RealFrame)))
+			{
+				continue;
+			}
+			const ECadenceServerSends ServerSends = Source->GetServerSends_GameThread();
+			const bool bHeardTwice = (bOpaque ? Reg->OpaqueArrivals : Reg->SummaryArrivals).Count >= 2;
+			if (ServerSends == ECadenceServerSends::Never || (ServerSends == ECadenceServerSends::Unknown && !bHeardTwice))
+			{
+				continue;
+			}
+			if (bOpaque)
+			{
+				const TArray<uint8> Real = Reg->LastRealOpaque;
+				TArray<uint8> Live;
+				Source->SaveOpaqueState_GameThread(Live);
+				if (Source->OpaqueStatesMatch_GameThread(Live, Real))
+				{
+					continue;
+				}
+				Source->LoadOpaqueState_GameThread(Real);
+			}
+			else
+			{
+				const FCadenceBodyState Real = Reg->LastRealSummary.GetValue();
+				FCadenceBodyState Live;
+				if (!Source->ReadState_GameThread(Live) || !SummaryLeftBaseline(*Source, Live, Real) || !Source->RestoreState_GameThread(Real))
+				{
+					continue;
+				}
+			}
+			Source->OnRewound_GameThread();
+			++NumWithdrawn;
+			Withdrawn.AddUnique(TrackedObjectsById.FindRef(SourceId).Get());
+		}
+	}
+	Withdrawn.Remove(nullptr);
+	RefreshOverlaps(Withdrawn);
+	if (NumWithdrawn > 0)
+	{
+		UE_CADENCE_LOG(Log, "[statecache] Cadence disengaged: %d predicted state(s) the server had not confirmed were put back on the last state it sent.", NumWithdrawn);
 	}
 }
 
@@ -3316,8 +3392,10 @@ bool UCadenceStateCacheSubsystem::ApplyMispredictTimeoutCorrection(int32 SourceI
 		{
 			RunDifferences = FString::Printf(TEXT("transform %.1f cm, %.1f deg, scale %.3f off"), PosErr, RotErrDeg, ScaleErr);
 		}
-		UE_CADENCE_LOG(Warning, "[statecache] %ls was put back on the server's last state %d times in a row with no state received in between (%ls). Predicted code the server does not run keeps writing it: a branch on data that is not <predicts>, or a handler the server no longer has.",
-			*Reg->Source->GetDebugName(), Reg->TimeoutCorrections, *RunDifferences);
+		/** A source that names no difference of its state leaves the detail out. */
+		const FString RunDetail = RunDifferences.IsEmpty() ? FString() : FString::Printf(TEXT(" (%s)"), *RunDifferences);
+		UE_CADENCE_LOG(Warning, "[statecache] %ls was put back on the server's last state %d times in a row with no state received in between%ls. Predicted code the server does not run keeps writing it: a branch on data that is not <predicts>, or a handler the server no longer has.",
+			*Reg->Source->GetDebugName(), Reg->TimeoutCorrections, *RunDetail);
 	}
 
 	/** Read before the report goes out: a listener runs gameplay code that can unregister the source. */

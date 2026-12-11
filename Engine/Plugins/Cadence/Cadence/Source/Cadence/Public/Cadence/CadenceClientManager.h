@@ -26,7 +26,7 @@ class UWorld;
 namespace UE::Cadence
 {
 	/** Wire protocol of the server config handshake and the input RPCs; a client engages only when the server announces the same value. */
-	inline constexpr int32 ProtocolVersion = 5;
+	inline constexpr int32 ProtocolVersion = 6;
 }
 
 /** S->C: the server has processed SourcePlayerId's input up to ServerFrame, so a frame at or before it with no fanned-out entry was idle. */
@@ -81,9 +81,9 @@ public:
 	UFUNCTION(Client, Unreliable)
 	CADENCE_API void ClientCadenceAckTimeDilation(float TimeDilation, int32 ServerFrame);
 
-	/** Server -> client: the server's Cadence config; a client world engages only after receiving it, sizes its history for HistoryDepthSeconds, and a changed rate takes effect when the client's server frame reaches EffectiveServerFrame. */
+	/** Server -> client: the server's Cadence config; a client world engages only after receiving it, sizes its history for HistoryDepthSeconds, stamps with StampFractionBits, runs sub-step input as bSubStepInput says, and a changed rate takes effect when the client's server frame reaches EffectiveServerFrame. */
 	UFUNCTION(Client, Reliable)
-	CADENCE_API void ClientCadenceConfig(int32 InProtocolVersion, double FixedDeltaTime, double HistoryDepthSeconds, int32 EffectiveServerFrame);
+	CADENCE_API void ClientCadenceConfig(int32 InProtocolVersion, double FixedDeltaTime, double HistoryDepthSeconds, int32 EffectiveServerFrame, int32 StampFractionBits, bool bSubStepInput);
 
 	/** Server: per-connection offset (ClientLocalFrame + Offset == ServerFrame) derived from handshake; false until handshake completes; used by input-replication ingest to map client-tagged frames. */
 	CADENCE_API bool GetServerFrameOffset(int32& OutOffset) const;

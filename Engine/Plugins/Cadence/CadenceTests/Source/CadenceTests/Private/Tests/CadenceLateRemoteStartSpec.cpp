@@ -50,7 +50,6 @@ namespace UE::Cadence::Tests::Private::LateRemoteStartSpec
 	enum class EExpect : uint8
 	{
 		Once,
-		Twice,
 		Lost,
 	};
 
@@ -341,11 +340,6 @@ void FCadenceLateRemoteStartSpec::RunPresses(UE::Cadence::Tests::FFrameTimes::EM
 	{
 		TestEqual(FString::Printf(TEXT("every press had moved the observer's pawn %.0f cm within %d frames of arriving"), StepCm, LaterResimAfterFrames), NumPressesShort, 0);
 	}
-	if (Expect == EExpect::Twice)
-	{
-		TestTrue(FString::Printf(TEXT("with the switch off the pawn stood a step past the presses made after some frame (at the end of each press: %s)"), *MovedAtEnd), MostStartsOver > 0);
-		return;
-	}
 	if (Expect == EExpect::Lost)
 	{
 		TestEqual(TEXT("with the switch off a forward frame raised every press before it was lost"), NumForwardStarts, NumPresses);
@@ -460,14 +454,14 @@ void FCadenceLateRemoteStartSpec::Define()
 		});
 
 		/** The switch: off, the start is carried to the next forward frame, as it was before. */
-		It(*(TEXT("with cadence.Input.ResimOnLatePress 0 a late start with a resim over its frame is raised by the forward frame as well") + Suffix), [this, Mode]()
+		It(*(TEXT("with cadence.Input.ResimOnLatePress 0 a late start with a resim over its frame leaves the carry and is raised once") + Suffix), [this, Mode]()
 		{
 			if (!TestNotNull(TEXT("cadence.Input.ResimOnLatePress exists"), IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.Input.ResimOnLatePress"))) || !SetUpWorlds(Mode))
 			{
 				return;
 			}
 			Fixture.CVars.SetInt(TEXT("cadence.Input.ResimOnLatePress"), 0);
-			RunPresses(Mode, EResim::OverThePress, EExpect::Twice);
+			RunPresses(Mode, EResim::OverThePress, EExpect::Once);
 		});
 
 		It(*(TEXT("with cadence.Input.ResimOnLatePress 0 a late start is lost to a later resim that rewinds past its frame") + Suffix), [this, Mode]()

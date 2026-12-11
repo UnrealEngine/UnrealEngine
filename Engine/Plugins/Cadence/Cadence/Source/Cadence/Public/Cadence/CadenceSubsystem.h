@@ -224,6 +224,9 @@ public:
 	static CADENCE_API int64 EncodeStamp(int64 Step, double Fraction);
 	static CADENCE_API void DecodeStamp(int64 Encoded, int64& OutStep, double& OutFraction);
 
+	/** Sub-step input (cadence.VariableFrame.SubStepInput) as this process runs it: the cvar, or the server's value while a client world of the process follows a server's config. */
+	static CADENCE_API bool IsSubStepInputEnabled();
+
 	/** True while the partial step that aligns restored server state with its slot's instant runs; only the objects in GetPartialStepObjects may step. */
 	bool IsPartialStepActive() const
 	{
@@ -500,8 +503,8 @@ public:
 	/** Server: send this world's Cadence config (protocol version, fixed step, effective frame) to Manager's client. */
 	CADENCE_API void SendServerConfig(ACadenceClientManager* Manager);
 
-	/** Client: the server's Cadence config arrived; engagement is re-evaluated at the top of the next outer frame, and a rate change waits for EffectiveServerFrame. */
-	CADENCE_API void ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, double InHistoryDepthSeconds, int32 EffectiveServerFrame);
+	/** Client: the server's Cadence config arrived; engagement is re-evaluated at the top of the next outer frame, a rate change waits for EffectiveServerFrame, and the world runs the server's stamp precision and sub-step input switch. */
+	CADENCE_API void ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, double InHistoryDepthSeconds, int32 EffectiveServerFrame, int32 InStampFractionBits, bool bInSubStepInput);
 
 	/** Is Cadence driver currently running? THE hot-path query (one cached bool, no CVar writes); engagement is TryEngage/Disengage, not this query. World parameter required. */
 	static CADENCE_API bool IsRunning(const UWorld* World);
@@ -653,7 +656,7 @@ private:
 	float ForwardFrameOuterDt = 0.0f;
 
 	uint64 ReadPhysicsStateFrame(double& OutStepSeconds, bool bRequireAssignedOffset) const;
-	static TOptional<double> DecodeVariableFrameStampSeconds(uint64 Stamp, double StepSeconds);
+	static TOptional<double> DecodeVariableFrameStampSeconds(uint64 Stamp, double StepSeconds, int32 FractionBits);
 
 	/** The stock network physics tick offset: 0 on a server, the local controller's once stock netphys assigned it, unset before. */
 	static TOptional<int32> GetNetworkPhysicsOffset(const UWorld* World);
@@ -807,6 +810,12 @@ private:
 	int32 PendingServerRateFrame = 0;
 	/** Client: the seconds of history the server's budget covers, 0 until its config arrives; the budget takes it over the cvar. */
 	double ServerHistoryDepthSeconds = 0.0;
+	/** Client: the stamp precision and the sub-step input switch the server's config names (INDEX_NONE until it arrives), and whether this world has the process read the server's switch in place of the cvar. */
+	int32 ServerStampFractionBits = INDEX_NONE;
+	bool bServerSubStepInput = false;
+	bool bFollowsServerSubStepInput = false;
+	/** Client, before it engages: takes up the server's sub-step input switch; false, after one Error, when the server stamps with a precision this process cannot take up because another of its worlds runs with its own. */
+	bool FollowServerConfigSwitches(bool bVariableFrame);
 
 	/** Client: when this world began waiting for the server's config, and which one-time messages were logged. */
 	double ServerConfigWaitStartSeconds = 0.0;
@@ -815,9 +824,12 @@ private:
 	bool bLoggedClientDisabledMismatch = false;
 	bool bLoggedProtocolMismatch = false;
 	bool bLoggedFrameModelMismatch = false;
+	bool bLoggedStampBitsMismatch = false;
+	bool bLoggedServerStampBits = false;
 
-	/** Server: the fixed step last announced to clients. */
+	/** Server: the fixed step and the sub-step input switch last announced to clients. */
 	double AnnouncedFixedDeltaTime = 0.0;
+	bool bAnnouncedSubStepInput = false;
 
 	/** The fixed step and world time dilation this outer frame ran with; replay uses them rather than re-reading anything. */
 	double FrameFixedDeltaTime = 0.0;
@@ -1225,7 +1237,24 @@ private:
 	/** Replayed frame: re-fire the frame's input at the head of its PrePhysics slice, where the forward frame had it. */
 	void RefireReplayInput(const FCadenceActiveReplay& Replay);
 	/** Other players' input over the step that stands for FirstFrame..LastFrame: one span of step instants under sub-step input, else once per physics step the frames start. */
-	void FireRemoteResimInputOverFrames(const FCadenceActiveReplay& Replay, uint64 FirstFrame, uint64 LastFrame, double StepSeconds);
+	void FireRemoteResimInputOverFrames(const FCadenceActiveReplay& Replay, uint64 FirstFrame, uint64 LastFrame, double StepSeconds, ECadenceRemoteInputOrder Order);
+
+	/** Variable frame, client: the listeners of the other players with an id above the local player's are owed for this forward frame until the local player's input has been raised. */
+	struct FCadenceRemoteInputAfterLocal
+	{
+		bool bPending = false;
+		bool bHasSpan = false;
+		uint64 Frame = 0;
+		FCadenceStepSpan Span;
+	};
+	FCadenceRemoteInputAfterLocal RemoteInputAfterLocal;
+	/** The id the other players are ordered against, as the last forward frame found it: the local player's whose input a recorder dispatches, INDEX_NONE without one, where every other player fires before the local input. */
+	int32 InputOrderLocalPlayerId = INDEX_NONE;
+	int32 FindLocalPlayerIdForInputOrder(const UWorld* World) const;
+	/** A forward frame's input of the other players: all of it now, or under the order by player id what belongs before the local input now and the rest in FireRemoteInputAfterLocal. */
+	void FireForwardRemoteInput(UCadenceInputSubsystem& InputBuffer, uint64 Frame, const FCadenceStepSpan* Span);
+	/** Fires what FireForwardRemoteInput left owed: called when the local recorder has dispatched, and after the world tick for a frame it did not dispatch in. */
+	void FireRemoteInputAfterLocal();
 
 	/** Tell solver which bodies Cadence re-derives on game thread during replay (FullResim, not ResimAsFollower from object state); MUST call before body records history (once per outer frame, not at rewind time). */
 	void DeclareGameThreadDrivenBodies(UWorld* World, Chaos::FPhysicsSolver* Solver);

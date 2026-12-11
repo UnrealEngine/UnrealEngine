@@ -42,10 +42,12 @@ BEGIN_DEFINE_CADENCE_SPEC(FCadenceQueuedCorrectionsSpec, UE::Cadence::Tests::FWo
 	/** A recent client frame whose slot has a server stamp, and the server frame that maps onto it; false if none. */
 	bool FindStampedFrame(int32 FramesBack, uint64& OutLocalFrame, int32& OutServerFrame) const;
 	/** A tracked client actor at Location with a server state ServerOffset away landed a few frames back, so its correction is queued; null with an error when that fails. */
-	AActor* SpawnWithQueuedCorrection(const FVector& Location, uint64& OutLocalFrame);
+	AActor* SpawnWithQueuedCorrection(const FVector& Location, uint64& OutLocalFrame, int32 FramesBack = 2);
 	void TestAbortedResim();
 	void TestHistoryReset();
 	void TestDisengage();
+	void TestDisengageMidSpread();
+	void TestUnconfirmedAtDisengage();
 END_DEFINE_CADENCE_SPEC(FCadenceQueuedCorrectionsSpec)
 
 bool FCadenceQueuedCorrectionsSpec::SetUpWorlds()
@@ -96,7 +98,7 @@ bool FCadenceQueuedCorrectionsSpec::FindStampedFrame(int32 FramesBack, uint64& O
 	return false;
 }
 
-AActor* FCadenceQueuedCorrectionsSpec::SpawnWithQueuedCorrection(const FVector& Location, uint64& OutLocalFrame)
+AActor* FCadenceQueuedCorrectionsSpec::SpawnWithQueuedCorrection(const FVector& Location, uint64& OutLocalFrame, int32 FramesBack)
 {
 	using namespace UE::Cadence::Tests::Private::QueuedCorrectionsSpec;
 
@@ -106,10 +108,10 @@ AActor* FCadenceQueuedCorrectionsSpec::SpawnWithQueuedCorrection(const FVector& 
 		AddError(TEXT("Couldn't track an actor on the client"));
 		return nullptr;
 	}
-	Fixture.Tick(12);
+	Fixture.Tick(10 + FramesBack);
 	int32 ServerFrame = 0;
 	FCadenceSourceState Captured;
-	if (!FindStampedFrame(2, OutLocalFrame, ServerFrame) || !StateCache->ReadCapturedState(Actor, OutLocalFrame, Captured))
+	if (!FindStampedFrame(FramesBack, OutLocalFrame, ServerFrame) || !StateCache->ReadCapturedState(Actor, OutLocalFrame, Captured))
 	{
 		AddError(TEXT("No recent client frame with a server stamp and a capture of the actor"));
 		return nullptr;
@@ -215,6 +217,78 @@ void FCadenceQueuedCorrectionsSpec::TestDisengage()
 	TestTrue(FString::Printf(TEXT("the actor stands on the server's last state: at %s"), *Now.ToString()), Now.Equals(Location + ServerOffset, 0.01));
 }
 
+void FCadenceQueuedCorrectionsSpec::TestDisengageMidSpread()
+{
+	using namespace UE::Cadence::Tests::Private::QueuedCorrectionsSpec;
+
+	Fixture.CVars.SetInt(TEXT("cadence.Resim.ResimSpread.Enable"), 1);
+	Fixture.CVars.SetInt(TEXT("cadence.Resim.ResimSpread.ForceSlices"), 3);
+	UWorld* ClientWorld = Fixture.ClientContext.World;
+	UCadenceSubsystem* Cadence = ClientWorld->GetSubsystem<UCadenceSubsystem>();
+	const FVector Location(100.0, 0.0, 50.0);
+	uint64 LocalFrame = 0;
+	/** Far enough back for the resim to take more than one slice. */
+	AActor* Actor = SpawnWithQueuedCorrection(Location, LocalFrame, 6);
+	if (Actor == nullptr || Cadence == nullptr)
+	{
+		return;
+	}
+
+	/** The first slice corrects the history behind it and leaves the head as the client predicted it. */
+	Fixture.Tick(1);
+	const bool bInFlight = Cadence->GetDriverStats().bResimSpreadInFlight;
+	const FVector MidSpread = Actor->GetActorLocation();
+	Cadence->Disengage();
+
+	const FVector Now = Actor->GetActorLocation();
+	AddInfo(FString::Printf(TEXT("SPREADDISENGAGE|%s|correction at lf=%llu|in flight %d|actor at %s before, %s after, server %s"), LexToString(CadenceMode),
+		static_cast<unsigned long long>(LocalFrame), bInFlight ? 1 : 0, *MidSpread.ToString(), *Now.ToString(), *(Location + ServerOffset).ToString()));
+	TestTrue(TEXT("the Variable frame's resim was in flight as a ResimSpread when Cadence disengaged"), bInFlight || CadenceMode == UE::Cadence::Tests::ECadenceMode::FixedTick);
+	TestFalse(TEXT("the client stopped running Cadence"), UCadenceSubsystem::IsRunning(ClientWorld));
+	TestTrue(FString::Printf(TEXT("the actor stands on the server's last state: at %s"), *Now.ToString()), Now.Equals(Location + ServerOffset, 0.01));
+}
+
+void FCadenceQueuedCorrectionsSpec::TestUnconfirmedAtDisengage()
+{
+	using namespace UE::Cadence::Tests::Private::QueuedCorrectionsSpec;
+
+	Fixture.CVars.SetInt(TEXT("cadence.StateCache.MispredictTimeout.Enable"), 1);
+	UWorld* ClientWorld = Fixture.ClientContext.World;
+	UCadenceSubsystem* Cadence = ClientWorld->GetSubsystem<UCadenceSubsystem>();
+	const FVector Location(100.0, 0.0, 50.0);
+	const FVector ServerLocation = Location + ServerOffset;
+	const FVector PredictedLocation = ServerLocation + FVector(0.0, 400.0, 0.0);
+	uint64 LocalFrame = 0;
+	AActor* Actor = SpawnWithQueuedCorrection(Location, LocalFrame);
+	if (Actor == nullptr || Cadence == nullptr)
+	{
+		return;
+	}
+	/** The correction is served, and the server is heard a second time with the same state: a source that cannot say what the server sends is judged once it was heard twice. */
+	Fixture.Tick(6);
+	int32 ServerFrame = 0;
+	if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+	{
+		AddError(TEXT("No recent client frame with a server stamp for the second state"));
+		return;
+	}
+	StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, ServerLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+	Fixture.Tick(4);
+	if (!TestTrue(FString::Printf(TEXT("the actor stands on the server's state before the client's own change: at %s"), *Actor->GetActorLocation().ToString()), Actor->GetActorLocation().Equals(ServerLocation, 0.01)))
+	{
+		return;
+	}
+
+	/** The client's own change, which the server never makes and so never sends; no correction is queued for it. */
+	Actor->SetActorLocation(PredictedLocation);
+	Cadence->Disengage();
+
+	const FVector Now = Actor->GetActorLocation();
+	AddInfo(FString::Printf(TEXT("UNCONFIRMEDDISENGAGE|%s|actor at %s, predicted %s, server %s"), LexToString(CadenceMode), *Now.ToString(), *PredictedLocation.ToString(), *ServerLocation.ToString()));
+	TestFalse(TEXT("the client stopped running Cadence"), UCadenceSubsystem::IsRunning(ClientWorld));
+	TestTrue(FString::Printf(TEXT("the actor is back on the last state the server sent: at %s"), *Now.ToString()), Now.Equals(ServerLocation, 0.01));
+}
+
 void FCadenceQueuedCorrectionsSpec::Define()
 {
 	AfterEach([this]()
@@ -228,6 +302,8 @@ void FCadenceQueuedCorrectionsSpec::Define()
 		It("a resim that restores nothing at its rewind frame leaves a later frame's correction queued, and the next resim serves it", [this]() { TestAbortedResim(); });
 		It("a correction queued when the history starts over is delivered at the head from the server's last state", [this]() { TestHistoryReset(); });
 		It("a correction queued when Cadence disengages is applied from the server's last state", [this]() { TestDisengage(); });
+		It("a correction a ResimSpread holds when Cadence disengages is applied from the server's last state", [this]() { TestDisengageMidSpread(); });
+		It("a predicted state the server never confirmed is put back on the server's last state when Cadence disengages", [this]() { TestUnconfirmedAtDisengage(); });
 	});
 }
 

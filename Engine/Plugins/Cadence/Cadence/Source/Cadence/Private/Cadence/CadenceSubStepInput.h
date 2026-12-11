@@ -7,8 +7,15 @@
 
 /** Sub-step input (cadence.VariableFrame.SubStepInput): pure rules for when within its step an entry's input happened. */
 
-/** cadence.VariableFrame.SubStepInput: whether sub-step input is on. */
+/** cadence.VariableFrame.SubStepInput: whether sub-step input is on; the server's value in place of the cvar while a client world of this process follows a server's config. */
 CADENCE_API bool CadenceIsSubStepInputEnabled();
+
+/** The cvar alone, whatever a client world follows: a world follows a server whose switch differs from this. */
+CADENCE_API bool CadenceIsSubStepInputCVarOn();
+
+/** A client world that engages under a config naming another value than its cvar has the process read the server's until it disengages; one process follows one server, as it latches one stamp precision. */
+CADENCE_API void CadenceFollowServerSubStepInput(bool bServerValue);
+CADENCE_API void CadenceStopFollowingServerSubStepInput();
 
 /** The part the wire brought for the client frame at Fraction, which has no events, or null: the frame's own part takes its place, so the step holds the frame once. */
 inline FCadenceInputEntry::FSubStepPart* CadenceSubStepFindWirePart(FCadenceInputEntry& Merged, float Fraction)
