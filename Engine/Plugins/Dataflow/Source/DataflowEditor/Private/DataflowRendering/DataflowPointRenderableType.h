@@ -59,7 +59,7 @@ public:
 	float Max = 1.f;
 
 	/** Color ramp to use to display a single value attribute - ignored for vector attributes */
-	UPROPERTY(EditAnywhere, Category = "Point")
+	UPROPERTY(EditAnywhere, Category = "Point", meta = (ColorRampDefaultPreset = "BlueToRed"))
 	FLinearColorRamp ColorRamp;
 
 	/** Render vector data as RGB colors */
@@ -81,7 +81,7 @@ public:
 	float LengthMax = 1.f;
 
 	/** Color ramp to use to display a vector value attribute length - ignored for scalar attributes */
-	UPROPERTY(EditAnywhere, Category = "Vector", meta = (EditCondition = "!bRenderAsRGB"))
+	UPROPERTY(EditAnywhere, Category = "Vector", meta = (EditCondition = "!bRenderAsRGB", ColorRampDefaultPreset = "GreenToRed"))
 	FLinearColorRamp LengthColorRamp;
 };
 

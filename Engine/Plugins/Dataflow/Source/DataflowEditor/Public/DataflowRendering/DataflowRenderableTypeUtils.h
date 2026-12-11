@@ -90,7 +90,7 @@ public:
 	float SizeMax = 100.f;
 
 	/** Color ramp for colorin by scale */
-	UPROPERTY(EditAnywhere, Category = "ColorBySize", meta = (EditCondition = "ColorMethod == EDataflowColorMethodType::BySize"))
+	UPROPERTY(EditAnywhere, Category = "ColorBySize", meta = (EditCondition = "ColorMethod == EDataflowColorMethodType::BySize", ColorRampDefaultPreset = "RedYellowGreenPurpleBlue"))
 	FLinearColorRamp ColorRamp;
 
 	/** The normalized position of the center of the object in the component bounding box is computed.

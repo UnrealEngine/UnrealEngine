@@ -53,6 +53,7 @@
 #include "RenderUtils.h"
 #include "MaterialShared.h"
 #include "SColorGradientEditor.h"
+#include "Curves/ColorRampPresets.h"
 #include "IDetailChildrenBuilder.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Views/STableRow.h"
@@ -1772,7 +1773,8 @@ void FMaterialExpressionColorRampCustomization::CustomizeDetails(IDetailLayoutBu
 			TSharedPtr<SColorGradientEditor> GradientEditor = SNew(SColorGradientEditor)
 				.ViewMinInput(0.0f)
 				.ViewMaxInput(1.0f)
-				.ClampStopsToViewRange(true);
+				.ClampStopsToViewRange(true)
+				.DefaultPreset(UE::ColorRampPresets::Names::WhiteToBlack);
 			GradientEditor->SetCurveOwner(ColorRamp->ColorCurve);
 
 			// Recompile shader when the curve is modified

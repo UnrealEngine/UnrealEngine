@@ -124,7 +124,7 @@ struct FDataflowSamplerColorSettings
 	float Max = 1.f;
 
 	/** Color ramp specifiyng the color for displayed points using a single value attribute */
-	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = bVisible, EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = bVisible, EditConditionHides, HideEditConditionToggle, ColorRampDefaultPreset = "HueSpectrum"))
 	FLinearColorRamp ColorRamp;
 };
 

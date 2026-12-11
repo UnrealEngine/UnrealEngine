@@ -94,7 +94,7 @@ public:
 	bool bClamp = true;
 
 	// Ramp representing the values for the gradient, since the values are float, it will read the R channel of the colors
-	UPROPERTY(EditAnywhere, Category = Gradient)
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (ColorRampDefaultPreset = "BlackToWhite"))
 	FLinearColorRamp ColorRamp;
 
 private:

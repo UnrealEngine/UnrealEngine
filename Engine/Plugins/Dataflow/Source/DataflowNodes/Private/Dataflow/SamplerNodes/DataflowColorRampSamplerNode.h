@@ -29,7 +29,7 @@ public:
 	float Max = 1.f;
 
 	/** Color ramp specifiyng the color for displayed points using a single value attribute. Only used with FloatSampler input. */
-	UPROPERTY(EditAnywhere, Category = "Color")
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (ColorRampDefaultPreset = "PurpleToYellow"))
 	FLinearColorRamp ColorRamp;
 
 	TSharedPtr<const FDataflowFloatSamplerBase> Sampler;

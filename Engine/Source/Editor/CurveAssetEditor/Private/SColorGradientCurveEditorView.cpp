@@ -7,6 +7,7 @@
 #include "Layout/Margin.h"
 #include "Math/Color.h"
 #include "SColorGradientEditor.h"
+#include "Curves/ColorRampPresets.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Widgets/Layout/SBorder.h"
@@ -33,6 +34,7 @@ void SColorGradientCurveEditorView::Construct(const FArguments& InArgs, TSharedR
 			.ViewMinInput(InArgs._ViewMinInput)
 			.ViewMaxInput(InArgs._ViewMaxInput)
 			.IsEditingEnabled(InArgs._IsEditingEnabled)
+			.DefaultPreset(UE::ColorRampPresets::Names::BlackToWhite)
 		]
 	];
 }

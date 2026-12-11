@@ -46,7 +46,7 @@ public:
 	bool bUseColorRamp = false;
 
 	/** Color ramp to use to display an single value attribute - ignored for vector based attributes */
-	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = "bShowVertexAttributeAsVertexColor && bUseColorRamp"))
+	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = "bShowVertexAttributeAsVertexColor && bUseColorRamp", ColorRampDefaultPreset = "BlackToWhite"))
 	FLinearColorRamp ColorRamp;
 
 	/** Maxmimum number of vertixes to render for curves (used for groom) , negative number to not cull any curves */

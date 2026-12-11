@@ -94,7 +94,7 @@ public:
 	float TrianglesLineThickness = 6.0;
 
 	/** Color ramp for coloring by size/IDs */
-	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "SpheresColorMethod == EDataflowMedialSkeletonSpheresColorMethodType::BySize || SpheresColorMethod == EDataflowMedialSkeletonSpheresColorMethodType::ByIDs", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "SpheresColorMethod == EDataflowMedialSkeletonSpheresColorMethodType::BySize || SpheresColorMethod == EDataflowMedialSkeletonSpheresColorMethodType::ByIDs", EditConditionHides, ColorRampDefaultPreset = "BlueYellowRed"))
 	FLinearColorRamp ColorRamp;
 };
 
