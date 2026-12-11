@@ -743,18 +743,8 @@ void TraceFromProbesCS(
 
 		if (all(ProbeTexelCoord < TraceResolution))
 		{
-			// Trace towards top-left texel center instead of quad center when downsampled. When the probe traces again at normal
-			// resolution, a quarter of the texels will have matching values. It gives smoother transition from half to full res
-			float2 ProbeTexelCenter = TraceResolution < RadianceProbeResolution ? float2(0.25, 0.25) : float2(0.5, 0.5);
-
-			// No temporal accumulation, so just reads as dirty lighting
-#define JITTER_TRACE_DIRECTION 0
-#if JITTER_TRACE_DIRECTION
-			uint2 RandomSeed = Rand3DPCG16(int3(floor(TraceData.ProbeTranslatedWorldCenter / GetRadianceProbeClipmapCellSize(0)))).xy;
-			ProbeTexelCenter = Rand16ToFloat(RandomSeed);
-#endif
-
-			float2 ProbeUV = (ProbeTexelCoord + ProbeTexelCenter) / float(TraceResolution);
+			float2 ProbeTexelOffset = GetProbeTraceTexelOffset(ProbeTexelCoord, TraceData.ProbeIndex, TraceResolution, RadianceProbeResolution);
+			float2 ProbeUV = (ProbeTexelCoord + ProbeTexelOffset) / float(TraceResolution);
 			float3 WorldConeDirection = EquiAreaSphericalMapping(ProbeUV);
 
 			float FinalMinTraceDistance = GetRadianceProbeTMin(TraceData.ClipmapIndex);
@@ -892,6 +882,9 @@ void FilterProbeRadianceWithGatherCS(
 			
 		TraceData.ProbeTranslatedWorldCenter += ProbeWorldOffset[TraceData.ProbeIndex].xyz;
 
+		float3 ProbeHitPosition = TraceData.ProbeTranslatedWorldCenter + WorldConeDirection * HitDistance;
+		float ProbeTMin = GetRadianceProbeTMin(TraceData.ClipmapIndex);
+
 		int3 Offsets[6];
 		Offsets[0] = int3(-1, 0, 0);
 		Offsets[1] = int3(1, 0, 0);
@@ -913,18 +906,31 @@ void FilterProbeRadianceWithGatherCS(
 					uint2 NeighborProbeCoordInAtlas = uint2(NeighborProbeIndirection.ProbeIndex & ProbeAtlasResolutionModuloMask, NeighborProbeIndirection.ProbeIndex >> ProbeAtlasResolutionDivideShift);
 					uint2 NeighborProbeAtlasBaseCoord = RadianceProbeResolution * NeighborProbeCoordInAtlas;
 
-					FProbeDepth NeighborProbeDepth = DecodeProbeDepth(DepthProbeAtlasTexture[ProbeTexelCoord + NeighborProbeAtlasBaseCoord]);
 					float3 NeighborTranslatedWorldPosition = GetProbeTranslatedWorldPosition(NeighborCoord, TraceData.ClipmapIndex, NeighborProbeIndirection.ProbeIndex);
+
+					// Reuse the neighbor texel looking at our hit point
+					float3 NeighborToProbeHit = ProbeHitPosition - NeighborTranslatedWorldPosition;
+					float NeighborToProbeHitDistance = length(NeighborToProbeHit);
+					float3 NeighborConeDirection = NeighborToProbeHit / NeighborToProbeHitDistance;
+					uint2 NeighborTexelCoord = min(uint2(InverseEquiAreaSphericalMapping(NeighborConeDirection, false) * RadianceProbeResolution), RadianceProbeResolution - 1);
+
+					FProbeDepth NeighborProbeDepth = DecodeProbeDepth(DepthProbeAtlasTexture[NeighborTexelCoord + NeighborProbeAtlasBaseCoord]);
 
 					float OcclusionWeight = NeighborProbeDepth.bFrontface || NeighborProbeDepth.bTwoSided ? 1.0f : 0.0f;
 
-					// Test whether probe can see neighbor probe's ray starting point and if occluded then discard the neighbor radiance to reduce leaking.
-					// Need to offset starting point as all probe traces start after GetRadianceProbeTMin and there's no depth information in the region where probe TMin spheres intersect.
-					// That offset can't be also too large due to limited probe angular resolution making it pretty inaccurate at connecting paths at larger distances.
-					// Also run this test in reverse by checking whether neighbor probe can see probe's ray starting point, which improves chances of finding a thin wall between two probes.
+					// Neighbor's hit point is inside ProbeTMin and can't be seen by this probe
+					if (NeighborToProbeHitDistance <= ProbeTMin)
+					{
+						OcclusionWeight = 0.0f;
+					}
+
+					// Check whether there's a wall between the probe and the neighbor probe in WorldConeDirection and if so discard the neighbor radiance to reduce leaking.
+					// Offset both probe positions by the same vector along WorldConeDirection and test both diagonals, which improves chances of finding a thin wall.
+					// This skips TMin spheres, where there's no depth information, and also catches walls between the two rays when the probes can see each other through an opening.
+					// That offset also can't be too large due to limited probe angular resolution making it pretty inaccurate at connecting paths at larger distances.
 					float OcclusionTestOffset = 2.0f * ProbeCellSizeForOcclusionTest;
 
-					// Probe to NeighborProbe's ray
+					// Probe to offset NeighborProbe position
 					{
 						float3 NeighborOcclusionTestPosition = NeighborTranslatedWorldPosition + OcclusionTestOffset * WorldConeDirection;
 						float3 ToNeighborOcclusionPosition = NeighborOcclusionTestPosition - TraceData.ProbeTranslatedWorldCenter;
@@ -937,7 +943,7 @@ void FilterProbeRadianceWithGatherCS(
 						}
 					}
 
-					// NeighborProbe to Probe's ray
+					// NeighborProbe to offset Probe position
 					{
 						float3 OcclusionTestPosition = TraceData.ProbeTranslatedWorldCenter + OcclusionTestOffset * WorldConeDirection;
 						float3 ToOcclusionPosition = OcclusionTestPosition - NeighborTranslatedWorldPosition;
@@ -950,21 +956,15 @@ void FilterProbeRadianceWithGatherCS(
 						}
 					}
 
-					// Clamp neighbor's hit distance to our own.  This helps preserve contact shadows, as a long neighbor hit distance will cause a small NeighborAngle and bias toward distant lighting.
-					if (NeighborProbeDepth.bHit)
-					{
-						NeighborProbeDepth.HitDistance = min(NeighborProbeDepth.HitDistance, HitDistance);
-					}
-
-					float3 NeighborHitPosition = NeighborTranslatedWorldPosition + WorldConeDirection * NeighborProbeDepth.HitDistance;
+					float3 NeighborHitPosition = NeighborTranslatedWorldPosition + NeighborConeDirection * NeighborProbeDepth.HitDistance;
 					float3 ToNeighborHit = NeighborHitPosition - TraceData.ProbeTranslatedWorldCenter;
 					float NeighborAngle = acosFast(dot(ToNeighborHit, WorldConeDirection) / length(ToNeighborHit));
 					float AngleWeight = 1.0f - saturate(NeighborAngle / SpatialFilterMaxRadianceHitAngle);
 
 					float Weight = AngleWeight * OcclusionWeight;
-					Lighting += RadianceProbeAtlasTexture[ProbeTexelCoord + NeighborProbeAtlasBaseCoord].xyz * Weight;
+					Lighting += RadianceProbeAtlasTexture[NeighborTexelCoord + NeighborProbeAtlasBaseCoord].xyz * Weight;
 #if RADIANCE_CACHE_SKY_VISIBILITY
-					SkyVisibility += SkyVisibilityProbeAtlasTexture[ProbeTexelCoord + NeighborProbeAtlasBaseCoord].x * Weight;
+					SkyVisibility += SkyVisibilityProbeAtlasTexture[NeighborTexelCoord + NeighborProbeAtlasBaseCoord].x * Weight;
 #endif
 					TotalWeight += Weight;
 				}
