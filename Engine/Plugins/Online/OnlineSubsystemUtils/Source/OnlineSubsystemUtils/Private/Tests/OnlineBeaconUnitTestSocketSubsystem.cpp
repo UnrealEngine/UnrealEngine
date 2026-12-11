@@ -584,15 +584,12 @@ void FOnlineBeaconUnitTestSocketSubsystem::DestroySocket(class FSocket* Socket)
 	DestroySocket(Socket, true);
 }
 
-void FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfo(FAddressInfoContext& Context)
+FAddressInfoResult FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName,
+	EAddressInfoFlags QueryFlags,
+	const FName ProtocolTypeName,
+	ESocketType SocketType)
 {
-	const TCHAR* const HostName = Context.HostName;
-	const TCHAR* const ServiceName = Context.ServiceName;
-	const ESocketType SocketType = Context.SocketType;
-
-	FAddressInfoResult& AddrData = Context.OutResult;
-	AddrData = FAddressInfoResult(HostName, ServiceName);
-	Context.OutErrorText.Reset();
+	FAddressInfoResult AddrData = FAddressInfoResult(HostName, ServiceName);
 	AddrData.QueryHostName = HostName;
 	AddrData.ReturnCode = SE_NO_ERROR;
 
@@ -622,6 +619,8 @@ void FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfo(FAddressInfoContext& C
 		NewAddress->SetProtocolType(FNetworkProtocolTypes::IPv4);
 	}
 	AddrData.Results.Add(FAddressInfoResultData(NewAddress, 0, NewAddress->GetProtocolType(), SocketType));
+
+	return AddrData;
 }
 
 void FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfoAsync(FAsyncGetAddressInfoCallback Callback, const TCHAR* HostName, const TCHAR* ServiceName,
@@ -630,7 +629,7 @@ void FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfoAsync(FAsyncGetAddressI
 	if (!bAsyncLookupOffThread)
 	{
 		// Answers on the calling thread: a test ends when its function returns, and a lookup thread would outlive this subsystem.
-		Callback(ISocketSubsystem::GetAddressInfo(HostName, ServiceName, QueryFlags, ProtocolTypeName, SocketType));
+		Callback(GetAddressInfo(HostName, ServiceName, QueryFlags, ProtocolTypeName, SocketType));
 		return;
 	}
 	// Answers from the thread pool, as a platform's lookup does; Shutdown waits for the task so it cannot outlive this subsystem. One task at a
@@ -642,7 +641,7 @@ void FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfoAsync(FAsyncGetAddressI
 	PendingLookup = Async(EAsyncExecution::ThreadPool,
 		[this, Callback = MoveTemp(Callback), Host = FString(HostName), Service = FString(ServiceName), QueryFlags, ProtocolTypeName, SocketType]()
 		{
-			Callback(ISocketSubsystem::GetAddressInfo(*Host, *Service, QueryFlags, ProtocolTypeName, SocketType));
+			Callback(GetAddressInfo(*Host, *Service, QueryFlags, ProtocolTypeName, SocketType));
 		});
 }
 

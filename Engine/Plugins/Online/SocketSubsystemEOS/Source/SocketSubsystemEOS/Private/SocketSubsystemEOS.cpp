@@ -166,10 +166,9 @@ void FSocketSubsystemEOS::DestroySocket(FSocket* Socket)
 	}
 }
 
-void FSocketSubsystemEOS::GetAddressInfo(FAddressInfoContext& Context)
+FAddressInfoResult FSocketSubsystemEOS::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName, EAddressInfoFlags /*unused*/, const FName /*unused*/, ESocketType /*unused*/)
 {
-	Context.OutResult = FAddressInfoResult(Context.HostName, Context.ServiceName);
-	Context.OutErrorText.Reset();
+	return FAddressInfoResult(HostName, ServiceName);
 }
 
 bool FSocketSubsystemEOS::RequiresChatDataBeSeparate()

@@ -51,9 +51,13 @@ public:
 
 	virtual void DestroySocket( class FSocket* Socket ) override;
 
-	// The override below would otherwise hide the base class versions that take the query as separate arguments.
-	using ISocketSubsystem::GetAddressInfo;
-	virtual void GetAddressInfo(FAddressInfoContext& Context) override;
+	// A platform with no getaddrinfo() has to override GetAddressInfo() itself.
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_GETADDRINFO
+	virtual FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
+		EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default,
+		const FName ProtocolTypeName = NAME_None,
+		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) override;
+#endif
 
 	virtual TSharedPtr<FInternetAddr> GetAddressFromString(const FString& InAddress) override;
 

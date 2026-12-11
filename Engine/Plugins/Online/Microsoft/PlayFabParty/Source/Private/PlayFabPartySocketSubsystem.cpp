@@ -62,10 +62,9 @@ void FPlayFabPartySocketSubsystem::DestroySocket(FSocket* Socket)
 	delete Socket;
 }
 
-void FPlayFabPartySocketSubsystem::GetAddressInfo(FAddressInfoContext& Context)
+FAddressInfoResult FPlayFabPartySocketSubsystem::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName, EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
 {
-	Context.OutResult = FAddressInfoResult(nullptr /* InHostName */, nullptr /* InServiceName */);
-	Context.OutErrorText.Reset();
+	return FAddressInfoResult(HostName, ServiceName);
 }
 
 TSharedPtr<FInternetAddr> FPlayFabPartySocketSubsystem::GetAddressFromString(const FString& InAddress)

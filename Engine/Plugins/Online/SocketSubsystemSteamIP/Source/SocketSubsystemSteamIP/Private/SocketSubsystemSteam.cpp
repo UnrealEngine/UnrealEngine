@@ -319,11 +319,9 @@ void FSocketSubsystemSteam::ConnectFailure(const CSteamID& RemoteId)
  *
  * @return the array of results from GetAddrInfo
  */
-void FSocketSubsystemSteam::GetAddressInfo(FAddressInfoContext& Context)
+FAddressInfoResult FSocketSubsystemSteam::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName,
+	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
 {
-	const TCHAR* const HostName = Context.HostName;
-	const TCHAR* const ServiceName = Context.ServiceName;
-
 	FString RawAddress(HostName);
 
 	// Remove steam prefixes if they exist
@@ -332,9 +330,7 @@ void FSocketSubsystemSteam::GetAddressInfo(FAddressInfoContext& Context)
 	// Steam ids are pure numeric values, so we can use this to determine if the input is a SteamID.
 	if (RawAddress.IsNumeric() && HostName != nullptr)
 	{
-		FAddressInfoResult& SteamResult = Context.OutResult;
-		SteamResult = FAddressInfoResult(HostName, ServiceName);
-		Context.OutErrorText.Reset();
+		FAddressInfoResult SteamResult(HostName, ServiceName);
 
 		// This is an Steam address
 		uint64 Id = FCString::Atoi64(*RawAddress);
@@ -350,19 +346,17 @@ void FSocketSubsystemSteam::GetAddressInfo(FAddressInfoContext& Context)
 			}
 
 			SteamResult.Results.Add(FAddressInfoResultData(SteamIdAddress, 0, FNetworkProtocolTypes::SteamSocketsIP, SOCKTYPE_Unknown));
-			return;
+			return SteamResult;
 		}
 		else
 		{
-			Context.OutErrorText = FString::Printf(TEXT("GetAddressInfo: Could not serialize %s into a SteamID, the ID was invalid."),
-				*RawAddress);
-			UE_CLOGF(Context.bLogError, LogSockets, Warning, "%ls", *Context.OutErrorText);
+			UE_LOGF(LogSockets, Warning, "GetAddressInfo: Could not serialize %ls into a SteamID, the ID was invalid.", *RawAddress);
 			SteamResult.ReturnCode = SE_HOST_NOT_FOUND;
-			return;
+			return SteamResult;
 		}
 	}
 
-	ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressInfo(Context);
+	return ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressInfo(HostName, ServiceName, QueryFlags, ProtocolTypeName, SocketType);
 }
 
 /**

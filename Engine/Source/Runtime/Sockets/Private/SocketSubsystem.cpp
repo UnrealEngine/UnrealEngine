@@ -160,19 +160,6 @@ private:
 	FAsyncGetAddressInfoCallback CallbackFunction;
 };
 
-FAddressInfoResult ISocketSubsystem::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName,
-	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
-{
-	FAddressInfoContext Context;
-	Context.HostName = HostName;
-	Context.ServiceName = ServiceName;
-	Context.ProtocolTypeName = ProtocolTypeName;
-	Context.QueryFlags = QueryFlags;
-	Context.SocketType = SocketType;
-	GetAddressInfo(Context);
-	return MoveTemp(Context.OutResult);
-}
-
 void ISocketSubsystem::GetAddressInfoAsync(FAsyncGetAddressInfoCallback Callback, const TCHAR* HostName, const TCHAR* ServiceName,
 	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
 {
@@ -458,12 +445,8 @@ FResolveInfoCached* ISocketSubsystem::CreateResolveInfoCached(TSharedPtr<FIntern
  *
  * @param Code the error code to check
  */
-const TCHAR* ISocketSubsystem::GetSocketError(ESocketErrors Code)
+static const TCHAR* GetSocketErrorName(ESocketErrors Code)
 {
-	if (Code == SE_GET_LAST_ERROR_CODE)
-	{
-		Code = GetLastErrorCode();
-	}
 	switch (Code)
 	{
 		case SE_NO_ERROR: return TEXT("SE_NO_ERROR");
@@ -524,6 +507,34 @@ const TCHAR* ISocketSubsystem::GetSocketError(ESocketErrors Code)
 		case SE_NODEV: return TEXT("SE_NODEV");
 		default: return TEXT("Unknown Error");
 	};
+}
+
+const TCHAR* ISocketSubsystem::GetSocketError(ESocketErrors Code)
+{
+	if (Code == SE_GET_LAST_ERROR_CODE)
+	{
+		Code = GetLastErrorCode();
+	}
+
+	return GetSocketErrorName(Code);
+}
+
+FString FAddressInfoResult::GetErrorText() const
+{
+	if (ReturnCode == SE_NO_ERROR)
+	{
+		return FString();
+	}
+
+	TStringBuilder<256> Text;
+	Text << TEXT("Could not get address information for host '") << QueryHostName << TEXT("'");
+	if (!QueryServiceName.IsEmpty())
+	{
+		Text << TEXT(", service '") << QueryServiceName << TEXT("'");
+	}
+	Text << TEXT(": ") << GetSocketErrorName(ReturnCode);
+
+	return Text.ToString();
 }
 
 TUniquePtr<FRecvMulti> ISocketSubsystem::CreateRecvMulti(int32 MaxNumPackets, int32 MaxPacketSize,

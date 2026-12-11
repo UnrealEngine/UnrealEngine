@@ -118,7 +118,10 @@ public:
 	virtual void Shutdown() override;
 	virtual FSocket* CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolName) override;
 	virtual void DestroySocket(FSocket* Socket) override;
-	virtual void GetAddressInfo(FAddressInfoContext& Context) override;
+	virtual FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
+		EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default,
+		const FName ProtocolTypeName = NAME_None,
+		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) override;
 	virtual TSharedPtr<FInternetAddr> GetAddressFromString(const FString& InAddress) override;
 	virtual bool RequiresChatDataBeSeparate() override;
 	virtual bool RequiresEncryptedPackets() override;

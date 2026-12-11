@@ -54,14 +54,8 @@ bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePo
 				FString MachineHostName;
 				if (SocketSubsystem->GetHostName(MachineHostName))
 				{
-					// Try to acquire FQDN. A machine with no network cannot resolve its own name, and keeps the plain hostname.
-					FAddressInfoContext AddressInfoContext;
-					AddressInfoContext.HostName = *MachineHostName;
-					AddressInfoContext.QueryFlags = EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses
-						| EAddressInfoFlags::AllResults | EAddressInfoFlags::FQDomainName;
-					AddressInfoContext.bLogError = false;
-					SocketSubsystem->GetAddressInfo(AddressInfoContext);
-					const FAddressInfoResult& GAIRequest = AddressInfoContext.OutResult;
+					// Try to acquire FQDN
+					FAddressInfoResult GAIRequest = SocketSubsystem->GetAddressInfo(*MachineHostName, nullptr, EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses | EAddressInfoFlags::AllResults | EAddressInfoFlags::FQDomainName, NAME_None);
 					if (GAIRequest.ReturnCode == SE_NO_ERROR && !GAIRequest.CanonicalNameResult.IsEmpty())
 					{
 						MachineHostName = GAIRequest.CanonicalNameResult;
