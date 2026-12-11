@@ -40,6 +40,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "RenderCooker/TextureBuildConversionTools.h"
+#include "RenderCooker/TextureBuildData.h"
 #include "UObject/Class.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
@@ -708,18 +709,28 @@ int32 UTextureBuildConversionCommandlet::Main(const FString& Params)
 		return !bHasReplay || (Replay.Keys.Contains(LegacyKey) && Processor.MarkKeyFound(LegacyKey));
 	};
 
+	const auto HasKeyToFind = [&Replay, &Processor](const FString& TexturePath)
+	{
+		return Algo::AnyOf(Replay.PlatformDataKeysByTexture.FindRef(TexturePath), [&Processor](const FCacheKey& Key) { return !Processor.IsKeyFound(Key); });
+	};
+	TArray<FString> TexturesWithCompositeAndKeyToFind;
+
 	constexpr int32 TexturesPerBatch = 64;
 	constexpr int32 BatchesPerProgressLog = 16;
 	TArray<UTexture*> BatchTextures;
+	// The paths that the textures of the batch were loaded by, which a redirector can make differ from their own.
+	TArray<FString> BatchTexturePaths;
 	for (int32 BatchIndex = 0; BatchIndex * TexturesPerBatch < TexturesToProcess.Num(); ++BatchIndex)
 	{
 		BatchTextures.Reset();
+		BatchTexturePaths.Reset();
 		for (const FString& TexturePath : TexturesToProcess.Mid(BatchIndex * TexturesPerBatch, TexturesPerBatch))
 		{
 			++NextTexture;
 			if (UTexture* Texture = LoadObject<UTexture>(nullptr, *TexturePath, nullptr, LOAD_NoWarn | LOAD_Quiet))
 			{
 				BatchTextures.Add(Texture);
+				BatchTexturePaths.Add(TexturePath);
 				continue;
 			}
 			const FString MapPackage = bHasReplay ? FindMapPackageOfUnloadedTexture(TexturePath) : FString();
@@ -735,6 +746,13 @@ int32 UTextureBuildConversionCommandlet::Main(const FString& Params)
 		}
 
 		Processor.ProcessTextures(BatchTextures, WasLegacyKeyRequested);
+		for (int32 TextureIndex = 0; TextureIndex < BatchTextures.Num(); ++TextureIndex)
+		{
+			if (BatchTextures[TextureIndex]->GetPartial<FTextureBuildData>().GetCompositeTexture() && HasKeyToFind(BatchTexturePaths[TextureIndex]))
+			{
+				TexturesWithCompositeAndKeyToFind.Add(BatchTexturePaths[TextureIndex]);
+			}
+		}
 		// Unloads the textures of the batch, which processing requires before it is given more.
 		CollectGarbage(RF_NoFlags);
 		if ((BatchIndex + 1) % BatchesPerProgressLog == 0)
@@ -742,6 +760,36 @@ int32 UTextureBuildConversionCommandlet::Main(const FString& Params)
 			UE_LOGF(LogTextureBuildConversionCommandlet, Display, "Processed up to texture %d of %d. %ls", NextTexture, EndTexture, *Processor.GetCountsString());
 		}
 	}
+
+	// A cook builds a texture without its composite texture when it cannot load the package of the composite texture,
+	// for example before the plugin of that package is mounted, and every plugin is mounted here.
+	int32 NumWithoutComposite = 0;
+	TArray<UTexture*> CompositeTextures;
+	for (int32 BatchIndex = 0; BatchIndex * TexturesPerBatch < TexturesWithCompositeAndKeyToFind.Num(); ++BatchIndex)
+	{
+		BatchTextures.Reset();
+		CompositeTextures.Reset();
+		for (const FString& TexturePath : MakeConstArrayView(TexturesWithCompositeAndKeyToFind).Mid(BatchIndex * TexturesPerBatch, TexturesPerBatch))
+		{
+			// Another texture can have had the key since.
+			UTexture* Texture = HasKeyToFind(TexturePath) ? LoadObject<UTexture>(nullptr, *TexturePath, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+			// Two paths can load the same texture.
+			if (Texture && !BatchTextures.Contains(Texture))
+			{
+				BatchTextures.Add(Texture);
+				CompositeTextures.Add(Texture->GetPartial<FTextureBuildData>().GetCompositeTexture());
+				Texture->GetPartial<FTextureBuildData>().SetCompositeTexture(nullptr);
+			}
+		}
+		Processor.ProcessTextures(BatchTextures, WasLegacyKeyRequested);
+		for (int32 TextureIndex = 0; TextureIndex < BatchTextures.Num(); ++TextureIndex)
+		{
+			BatchTextures[TextureIndex]->GetPartial<FTextureBuildData>().SetCompositeTexture(CompositeTextures[TextureIndex]);
+		}
+		NumWithoutComposite += BatchTextures.Num();
+		CollectGarbage(RF_NoFlags);
+	}
+	UE_CLOGF(NumWithoutComposite, LogTextureBuildConversionCommandlet, Display, "Processed %d textures again without their composite texture. %ls", NumWithoutComposite, *Processor.GetCountsString());
 
 	KeysByMap.KeySort(TLess<FString>());
 	for (const TPair<FString, TSet<FCacheKey>>& Map : KeysByMap)
