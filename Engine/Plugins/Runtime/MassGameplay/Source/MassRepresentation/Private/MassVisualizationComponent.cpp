@@ -1208,7 +1208,11 @@ void UMassVisualizationComponent::EndVisualChanges()
 							RemovedParentEntities.Emplace(FInstancedSkinnedMeshComponentSharedDataKey(InstancedSkinnedMeshComponent)
 								, MoveTemp(RemovedEntities));
 						}
-						InstancedSkinnedMeshComponent->RemoveInstances(RemovedInstancedSkinnedMeshInstanceIds);
+						// RemoveInstances calls Modify() even for an empty list, once per component per frame.
+						if (!RemovedInstancedSkinnedMeshInstanceIds.IsEmpty())
+						{
+							InstancedSkinnedMeshComponent->RemoveInstances(RemovedInstancedSkinnedMeshInstanceIds);
+						}
 					}
 					// Process deferred adds.
 					for (FAddItem AddItem : ToAdd)
