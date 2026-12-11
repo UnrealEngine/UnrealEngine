@@ -170,6 +170,7 @@ protected:
 private:
 	void OnContainerReplaced(UActorDescContainer* InOldContainer, UActorDescContainer* InNewContainer);
 	void OnContainerUpdated(FName InContainerPackage);
+	void UpdateChildContainerInstance(FWorldPartitionActorDescInstance* InContainerDescInstance);
 	void SetContainerPackage(FName InContainerPackageName);
 		
 	void RegisterDelegates();
