@@ -70,7 +70,7 @@ public:
 		return (AttributeID == Other.AttributeID);
 	}
 
-	/** The expression class of a built-in custom output is null until Engine registers it (SetCustomOutputExpressionClass). */
+	/** The expression class of a built-in custom output is null until Engine registers it, which it does only in editor builds. */
 	UClass*				CustomOutputExpressionStaticClass;
 	FString				FunctionName; // Name of function used to access attribute in shader code
 	int32				OutputIndex;

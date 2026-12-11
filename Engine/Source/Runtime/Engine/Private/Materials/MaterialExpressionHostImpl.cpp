@@ -5,7 +5,6 @@
 
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
-#include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialSharedBuild.h"
 #include "UObject/RenderingObjectVersion.h"
@@ -21,6 +20,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionParameter.h"
@@ -39,6 +39,8 @@ IEditorMaterialGraphProvider* GEditorMaterialGraphProvider = nullptr;
 //then the OutputIndex stored in any FExpressionInput coming from UMaterialExpressionBreakMaterialAttributes will be wrong and needs reordering.
 void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer)
 {
+#if WITH_EDITOR
+	// Without the editor no expression class exists, so no input can come from a Break Material Attributes expression.
 	if (Input && Input->Expression && Input->Expression->IsA(UMaterialExpressionBreakMaterialAttributes::StaticClass()))
 	{
 		if (UEVer < VER_UE4_MATERIAL_ATTRIBUTES_REORDERING)
@@ -95,6 +97,7 @@ void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersi
 			}
 		}
 	}
+#endif // WITH_EDITOR
 }
 #endif // WITH_EDITORONLY_DATA
 

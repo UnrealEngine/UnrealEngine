@@ -5,9 +5,16 @@
 
 #include "RHIShaderPlatform.h"
 
+#define UE_API ENGINE_API
+
 class UMaterialExpression;
 struct FPrimitiveSceneProxyDesc;
 
-ENGINE_API bool MaterialCacheIsExpressionNonUVDerived(const UMaterialExpression* Expression, uint64& UVChannelsUsedMask);
+#if WITH_EDITOR
+/** Adds the UV channels Expression reads to UVChannelsUsedMask, and returns whether it reads vertex data other than UVs. */
+UE_API bool MaterialCacheIsExpressionNonUVDerived(const UMaterialExpression* Expression, uint64& UVChannelsUsedMask);
+#endif
 
-ENGINE_API bool DoesAnyMaterialAutoBindMaterialCacheField(const FPrimitiveSceneProxyDesc& ProxyDesc);
+UE_API bool DoesAnyMaterialAutoBindMaterialCacheField(const FPrimitiveSceneProxyDesc& ProxyDesc);
+
+#undef UE_API

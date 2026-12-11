@@ -10,7 +10,7 @@
 #include "MaterialShared.h"
 #include "MaterialCachedData.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "Materials/MaterialExpressionOutlineLerp.h"
+#include "Materials/OutlineLerpParameterNames.h"
 #include "PostProcess/PostProcessRenderInputs.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
@@ -109,7 +109,7 @@ bool IsTSROutlineEnabled(const FViewInfo& View)
 
 bool HasOutlineMaterialNode(const FMaterial& Material)
 {
-	return Material.GetCachedExpressionData().FindParameterIndex(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(UMaterialExpressionOutlineLerp::GetLineScaleMaxParameterName())) != INDEX_NONE;
+	return Material.GetCachedExpressionData().FindParameterIndex(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(UE::Materials::OutlineLerp::GetLineScaleMaxParameterName())) != INDEX_NONE;
 }
 
 static FOutlineMaterialConstants GetTSROutlineMaterialConstants(const FViewInfo& View, const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material)
@@ -144,12 +144,12 @@ static FOutlineMaterialConstants GetTSROutlineMaterialConstants(const FViewInfo&
 
 	FOutlineMaterialConstants Constants;
 	FLinearColor LuminanceFactors(Constants.LuminanceFactors.X, Constants.LuminanceFactors.Y, Constants.LuminanceFactors.Z);
-	GetVector(UMaterialExpressionOutlineLerp::GetLuminanceFactorsParameterName(), LuminanceFactors);
+	GetVector(UE::Materials::OutlineLerp::GetLuminanceFactorsParameterName(), LuminanceFactors);
 	Constants.LuminanceFactors = FVector3f(LuminanceFactors.R, LuminanceFactors.G, LuminanceFactors.B);
-	GetScalar(UMaterialExpressionOutlineLerp::GetDesaturationFractionParameterName(), Constants.DesaturationFraction);
-	GetScalar(UMaterialExpressionOutlineLerp::GetLineScaleMaxParameterName(), Constants.LineScaleMax);
+	GetScalar(UE::Materials::OutlineLerp::GetDesaturationFractionParameterName(), Constants.DesaturationFraction);
+	GetScalar(UE::Materials::OutlineLerp::GetLineScaleMaxParameterName(), Constants.LineScaleMax);
 	Constants.LineScaleMax = FMath::Max(Constants.LineScaleMax, 0.001f);
-	GetScalar(UMaterialExpressionOutlineLerp::GetFocusFadeRadiusParameterName(), Constants.FocusFadeRadius);
+	GetScalar(UE::Materials::OutlineLerp::GetFocusFadeRadiusParameterName(), Constants.FocusFadeRadius);
 	Constants.FocusFadeRadius = Constants.FocusFadeRadius > 0.0f ? FMath::Max(Constants.FocusFadeRadius, 0.001f) : 0.0f;
 	return Constants;
 }

@@ -63,6 +63,8 @@ namespace UE::Materials::Private
 #if WITH_EDITORONLY_DATA
 void FMaterialBuildEngineFixups::UpdateUsedWithVolumetricCloud(UMaterial& Material)
 {
+#if WITH_EDITOR
+	// The fixup reads the material's expressions, whose classes exist only in editor builds.
 	const int32 UE5MainVer = Material.GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	if (Material.MaterialDomain == MD_Volume && UE5MainVer < FUE5MainStreamObjectVersion::MaterialHasIsUsedWithVolumetricCloudFlag)
 	{
@@ -78,6 +80,7 @@ void FMaterialBuildEngineFixups::UpdateUsedWithVolumetricCloud(UMaterial& Materi
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+#endif // WITH_EDITOR
 }
 #endif // WITH_EDITORONLY_DATA
 

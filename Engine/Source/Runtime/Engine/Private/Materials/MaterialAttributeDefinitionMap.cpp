@@ -6,22 +6,25 @@
 #include "MaterialCompiler.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionShadingModel.h"
-#include "Materials/MaterialExpressionSetMaterialAttributes.h"
-#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "Materials/MaterialExpressionBentNormalCustomOutput.h"
-#include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
-#include "Materials/MaterialExpressionTangentOutput.h"
-#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
-#include "Materials/MaterialExpressionFirstPersonOutput.h"
-#include "Materials/MaterialExpressionMaterialCache.h"
-#include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
-#include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/ScopeRWLock.h"
 #include "RenderUtils.h"
+
+#if WITH_EDITOR
+#include "Materials/MaterialExpressionBentNormalCustomOutput.h"
+#include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
+#include "Materials/MaterialExpressionFirstPersonOutput.h"
+#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
+#include "Materials/MaterialExpressionMaterialCache.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Materials/MaterialExpressionSetMaterialAttributes.h"
+#include "Materials/MaterialExpressionShadingModel.h"
+#include "Materials/MaterialExpressionTangentOutput.h"
+#include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "MaterialShared"
 
@@ -106,6 +109,8 @@ void FMaterialAttributeDefinitionMap::RegisterEngineParts()
 {
 	FWriteScopeLock WriteScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
 
+#if WITH_EDITOR
+	// Only editor code compiles materials and reads the custom outputs' expression classes, which exist only in editor builds
 	GMaterialPropertyAttributesMap.Find(MP_ShadingModel)->BlendFunction = &CompileShadingModelBlendFunction;
 
 	auto SetClass = [](const FGuid& AttributeID, UClass* ExpressionClass)
@@ -127,6 +132,7 @@ void FMaterialAttributeDefinitionMap::RegisterEngineParts()
 	SetClass(FGuid(0x6B1237CA, 0x1B8C43C2, 0xA9C8A020, 0x430F1258), UMaterialExpressionMaterialCache::StaticClass());
 	SetClass(FGuid(0xB58CD3FB, 0x8CB4411D, 0x83C4C11E, 0xF89953AD), UMaterialExpressionTemporalResponsivenessOutput::StaticClass());
 	SetClass(FGuid(0x48A2CEAB, 0x8E63473F, 0x821345BC, 0x6FA907F7), UMaterialExpressionMotionVectorWorldOffsetOutput::StaticClass());
+#endif
 }
 
 static FDelayedAutoRegisterHelper GRegisterMaterialAttributeEngineParts(EDelayedRegisterRunPhase::StartOfEnginePreInit, &FMaterialAttributeDefinitionMap::RegisterEngineParts);

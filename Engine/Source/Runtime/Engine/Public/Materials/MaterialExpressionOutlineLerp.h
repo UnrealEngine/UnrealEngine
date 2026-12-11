@@ -7,6 +7,7 @@
 #include "UObject/ObjectMacros.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
+#include "Materials/OutlineLerpParameterNames.h"
 #include "MaterialExpressionOutlineLerp.generated.h"
 
 /**
@@ -74,8 +75,8 @@ public:
 	//~ End UMaterialExpressionCustomOutput Interface
 
 	/** The node's properties as material parameters of the owning material, read by the upscaler. */
-	static FName GetLuminanceFactorsParameterName() { return FName(TEXT("OutlineLerp.LuminanceFactors")); }
-	static FName GetDesaturationFractionParameterName() { return FName(TEXT("OutlineLerp.DesaturationFraction")); }
-	static FName GetLineScaleMaxParameterName() { return FName(TEXT("OutlineLerp.LineScaleMax")); }
-	static FName GetFocusFadeRadiusParameterName() { return FName(TEXT("OutlineLerp.FocusFadeRadius")); }
+	static FName GetLuminanceFactorsParameterName() { return UE::Materials::OutlineLerp::GetLuminanceFactorsParameterName(); }
+	static FName GetDesaturationFractionParameterName() { return UE::Materials::OutlineLerp::GetDesaturationFractionParameterName(); }
+	static FName GetLineScaleMaxParameterName() { return UE::Materials::OutlineLerp::GetLineScaleMaxParameterName(); }
+	static FName GetFocusFadeRadiusParameterName() { return UE::Materials::OutlineLerp::GetFocusFadeRadiusParameterName(); }
 };
