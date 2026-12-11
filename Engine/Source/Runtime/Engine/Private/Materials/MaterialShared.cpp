@@ -155,7 +155,7 @@ static TAutoConsoleVariable<int32> CVarMaterialTranslatorDefaultProfile(
 	TEXT(" 0: Compatibility - reproduces the legacy translator's behavior for maximum backwards compatibility\n")
 	TEXT(" 1: Strict - deviates from the legacy translator for stricter, more correct semantics"),
 	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable* Variable){ UMaterial::AllMaterialsCacheResourceShadersForRendering(); }),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile()
 {
