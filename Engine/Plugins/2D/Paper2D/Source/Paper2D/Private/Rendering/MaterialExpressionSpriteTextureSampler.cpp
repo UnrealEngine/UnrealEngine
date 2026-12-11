@@ -10,6 +10,8 @@
 //////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSpriteTextureSampler
 
+#if WITH_EDITOR
+
 UMaterialExpressionSpriteTextureSampler::UMaterialExpressionSpriteTextureSampler(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -18,7 +20,6 @@ UMaterialExpressionSpriteTextureSampler::UMaterialExpressionSpriteTextureSampler
 	AdditionalSlotIndex = 0;
 }
 
-#if WITH_EDITOR
 void UMaterialExpressionSpriteTextureSampler::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Paper2D Sprite"));
@@ -80,7 +81,7 @@ void UMaterialExpressionSpriteTextureSampler::PostEditChangeProperty(FPropertyCh
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-#endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 

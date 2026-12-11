@@ -6,8 +6,11 @@
 #include "Features/IModularFeatures.h"
 #include "LandscapeGrassType.h"
 #include "MaterialCachedData.h"
-#include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Templates/UniquePtr.h"
+
+#if WITH_EDITOR
+#include "Materials/MaterialExpressionLandscapeGrassOutput.h"
+#endif
 
 namespace UE::Landscape::Private
 {
@@ -19,6 +22,7 @@ namespace UE::Landscape::Private
 	class FMaterialGrassDataProvider : public IMaterialGrassDataProvider
 	{
 	public:
+#if WITH_EDITOR
 		virtual void GatherGrassTypes(const UMaterialExpression* Expression, FMaterialCachedExpressionData& OutData) const override
 		{
 			if (const UMaterialExpressionLandscapeGrassOutput* GrassOutput = Cast<UMaterialExpressionLandscapeGrassOutput>(Expression))
@@ -29,6 +33,7 @@ namespace UE::Landscape::Private
 				}
 			}
 		}
+#endif
 
 		virtual void MigrateDeprecatedGrassTypes(FMaterialCachedExpressionData& OutData) const override
 		{

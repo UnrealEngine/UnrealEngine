@@ -13,6 +13,7 @@ LandscapeRender.cpp: New terrain rendering
 #include "ShadowMap.h"
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapePrivate.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapeMeshProxyComponent.h"
 #include "LandscapeNaniteComponent.h"
 #include "MaterialDomain.h"
@@ -22,7 +23,6 @@ LandscapeRender.cpp: New terrain rendering
 #endif
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionLandscapeLayerCoords.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MeshDrawShaderBindings.h"
@@ -1853,10 +1853,11 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	// TODO: Mobile has its own MobileWeightmapLayerAllocations, and visibility layer could be in a different channel potentially?
 	if (FeatureLevel > ERHIFeatureLevel::ES3_1)
 	{
+		const FName VisibilityLayerName = UE::Landscape::GetVisibilityLayerName();
 		for (int32 Idx = 0; Idx < InComponent->WeightmapLayerAllocations.Num(); Idx++)
 		{
 			const FWeightmapLayerAllocationInfo& Allocation = InComponent->WeightmapLayerAllocations[Idx];
-			if (Allocation.GetLayerName() == UMaterialExpressionLandscapeVisibilityMask::ParameterName && Allocation.IsAllocated())
+			if (Allocation.GetLayerName() == VisibilityLayerName && Allocation.IsAllocated())
 			{
 				VisibilityWeightmapTexture = WeightmapTextures[Allocation.WeightmapTextureIndex];
 				VisibilityWeightmapChannel = Allocation.WeightmapTextureChannel;

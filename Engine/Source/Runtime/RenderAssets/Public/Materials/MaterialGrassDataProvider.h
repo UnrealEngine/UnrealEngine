@@ -29,11 +29,13 @@ public:
 
 	virtual ~IMaterialGrassDataProvider() = default;
 
+#if WITH_EDITOR
 	/**
 	 * If the expression is a landscape grass-output expression, harvest its grass types into
-	 * OutData.NamedGrassTypes. No-op for any other expression type.
+	 * OutData.NamedGrassTypes. No-op for any other expression type. Editor only: called only from editor material analysis.
 	 */
 	virtual void GatherGrassTypes(const UMaterialExpression* Expression, FMaterialCachedExpressionData& OutData) const = 0;
+#endif
 
 	/**
 	 * Editor-only legacy migration: convert OutData.GrassTypes_DEPRECATED (serialized as an array on

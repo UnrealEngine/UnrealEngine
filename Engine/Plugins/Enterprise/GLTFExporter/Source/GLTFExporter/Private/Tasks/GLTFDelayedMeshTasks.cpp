@@ -714,8 +714,7 @@ void FGLTFDelayedLandscapeTask::Process()
 	{
 		const FWeightmapLayerAllocationInfo& AllocInfo = ComponentWeightmapLayerAllocations[AllocIdx];
 		//Landscape Visibility Layer is named: __LANDSCAPE_VISIBILITY__
-		//based on: Engine/Source/Runtime/Landscape/Private/Materials/MaterialExpressionLandscapeVisibilityMask.cpp
-		//		FName UMaterialExpressionLandscapeVisibilityMask::ParameterName = FName("__LANDSCAPE_VISIBILITY__");
+		//based on: UE::Landscape::GetVisibilityLayerName() in Engine/Source/Runtime/Landscape/Public/LandscapeMaterialConstants.h
 		FString LayerName = AllocInfo.LayerInfo->GetLayerName().ToString();
 		if (LayerName == TEXT("__LANDSCAPE_VISIBILITY__"))
 		{

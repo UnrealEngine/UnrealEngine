@@ -12,10 +12,10 @@
 #include "LandscapeEditTypes.h"
 #include "LandscapeInfo.h"
 #include "LandscapeLayerInfoObject.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapePrivate.h"
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "Misc/MapErrors.h"
 #include "Misc/UObjectToken.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
@@ -98,7 +98,7 @@ FLandscapeBrushParameters::FLandscapeBrushParameters(bool bInIsHeightmapMerge, c
 	: RenderAreaWorldTransform(InRenderAreaWorldTransform)
 	, RenderAreaSize(InRenderAreaSize)
 	, CombinedResult(InCombinedResult)
-	, LayerType(bInIsHeightmapMerge ? ELandscapeToolTargetType::Heightmap : (InWeightmapLayerName == UMaterialExpressionLandscapeVisibilityMask::ParameterName) ? ELandscapeToolTargetType::Visibility : ELandscapeToolTargetType::Weightmap)
+	, LayerType(bInIsHeightmapMerge ? ELandscapeToolTargetType::Heightmap : (InWeightmapLayerName == UE::Landscape::GetVisibilityLayerName()) ? ELandscapeToolTargetType::Visibility : ELandscapeToolTargetType::Weightmap)
 	, WeightmapLayerName(InWeightmapLayerName)
 {}
 

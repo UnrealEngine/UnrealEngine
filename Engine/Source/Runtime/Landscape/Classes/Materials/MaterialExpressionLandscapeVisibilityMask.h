@@ -22,8 +22,6 @@ class UMaterialExpressionLandscapeVisibilityMask : public UMaterialExpression
 
 public:
 
-	static UE_API FName ParameterName;
-
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;

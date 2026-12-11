@@ -43,7 +43,7 @@
 #include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
+#include "LandscapeMaterialConstants.h"
 #include "Misc/Crc.h"
 
 #include "SDocumentationToolTip.h"
@@ -1057,7 +1057,7 @@ int32 FLandscapeEditorCustomNodeBuilder_TargetLayers::GetWeightmapTargetLayerCou
 			return Algo::CountIf(LandscapeEdMode->GetTargetList(), [](TSharedRef<FLandscapeTargetListInfo> InInfo)
 				{
 					FName LayerName = InInfo->GetLayerName();
-					return (LayerName != NAME_None) && (LayerName != UMaterialExpressionLandscapeVisibilityMask::ParameterName);
+					return (LayerName != NAME_None) && (LayerName != UE::Landscape::GetVisibilityLayerName());
 				});
 		}
 	}
@@ -1589,7 +1589,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 									return true;
 								}
 
-								if (NewName == UMaterialExpressionLandscapeVisibilityMask::ParameterName)
+								if (NewName == UE::Landscape::GetVisibilityLayerName())
 								{
 									OutErrorMessage = LOCTEXT("LandscapeTargetLayer_RenameFailed_ReservedName", "This target layer name is reserved for internal usage");
 									return false;

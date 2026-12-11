@@ -62,8 +62,8 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "ComponentRecreateRenderStateContext.h"
 #include "LandscapeBlueprintBrushBase.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapeMaterialInstanceConstant.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "ShaderCompiler.h"
 #include "Algo/Accumulate.h"
@@ -2945,7 +2945,7 @@ void ULandscapeEditLayerPersistent::BlendLayer(UE::Landscape::EditLayers::FRende
 					TargetLayerBlendParams.BlendMode = EWeightmapBlendMode::Subtractive;
 				}
 
-				if (TargetLayerName != UMaterialExpressionLandscapeVisibilityMask::ParameterName)
+				if (TargetLayerName != UE::Landscape::GetVisibilityLayerName())
 				{
 					TargetLayerBlendParams.Alpha = GetAlphaForTargetType(ELandscapeToolTargetType::Weightmap);
 				}

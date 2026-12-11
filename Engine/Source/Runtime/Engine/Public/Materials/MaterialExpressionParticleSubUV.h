@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "MaterialExpressionParticleSubUV.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionParticleSubUV : public UMaterialExpressionTextureSample
 {
@@ -29,6 +30,7 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

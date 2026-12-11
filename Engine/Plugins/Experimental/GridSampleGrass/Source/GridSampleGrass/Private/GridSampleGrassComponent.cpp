@@ -33,8 +33,8 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapeProxy.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Polygon2.h"
 #include "PrimitiveSceneProxy.h"
@@ -1838,7 +1838,7 @@ namespace
 		for (const FWeightmapLayerAllocationInfo& Allocation : Allocations)
 		{
 			// Match by name like the Landscape renderer, the visibility layer object only exists in editor builds.
-			if (Allocation.LayerInfo && Allocation.LayerInfo->GetLayerName() == UMaterialExpressionLandscapeVisibilityMask::ParameterName && Allocation.WeightmapTextureChannel < WeightmapChannels)
+			if (Allocation.LayerInfo && Allocation.LayerInfo->GetLayerName() == UE::Landscape::GetVisibilityLayerName() && Allocation.WeightmapTextureChannel < WeightmapChannels)
 			{
 				const int32 Index = Allocation.WeightmapTextureIndex;
 				OutChannel = Allocation.WeightmapTextureChannel;

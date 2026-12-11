@@ -56,6 +56,7 @@ class UMaterialExpressionSubstrateBSDF : public UMaterialExpression
 };
 
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Shading Models")
 class UMaterialExpressionSubstrateShadingModels : public UMaterialExpressionSubstrateBSDF
 {
@@ -256,6 +257,7 @@ class UMaterialExpressionSubstrateShadingModels : public UMaterialExpressionSubs
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Slab")
 class UMaterialExpressionSubstrateSlabBSDF : public UMaterialExpressionSubstrateBSDF
@@ -422,6 +424,7 @@ class UMaterialExpressionSubstrateSlabBSDF : public UMaterialExpressionSubstrate
 	//~ End UMaterialExpression Interface
 };
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Simple Clear Coat")
 class UMaterialExpressionSubstrateSimpleClearCoatBSDF : public UMaterialExpressionSubstrateBSDF
 {
@@ -1247,12 +1250,14 @@ class UMaterialExpressionSubstrateConvertMaterialAttributes : public UMaterialEx
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 
 ///////////////////////////////////////////////////////////////////////////////
 // Operator nodes
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Horizontal Blend")
 class UMaterialExpressionSubstrateHorizontalMixing : public UMaterialExpressionSubstrateBSDF
 {
@@ -1499,12 +1504,14 @@ class UMaterialExpressionSubstrateMetallicCorrection : public UMaterialExpressio
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 
 ///////////////////////////////////////////////////////////////////////////////
 // Utilities
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, Abstract, DisplayName = "Substrate Utility Base Class")
 class UMaterialExpressionSubstrateUtilityBase : public UMaterialExpression
 {
@@ -1769,3 +1776,4 @@ class UMaterialExpressionSubstrateSelectToonProfile : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

@@ -6,10 +6,13 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "LandscapeMaterialConstants.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "MaterialExpressionLandscapeGrassOutput.generated.h"
+
+#define UE_API LANDSCAPE_API
 
 class ULandscapeGrassType;
 struct FPropertyChangedEvent;
@@ -43,38 +46,37 @@ class UMaterialExpressionLandscapeGrassOutput : public UMaterialExpressionCustom
 {
 	GENERATED_UCLASS_BODY()
 
-	// Maximum number of supported grass types on a given landscape material. Whenever adjusting this, make sure to update LandscapeGrassWeight.usf accordingly:
-	static constexpr int32 MaxGrassTypes = 32;
-
 #if WITH_EDITOR
-	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	LANDSCAPE_API virtual void Build(FMaterialEmitter& Em) override;
-	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	UE_API virtual void Build(FMaterialEmitter& Em) override;
+	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
-	LANDSCAPE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
-	LANDSCAPE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
-	LANDSCAPE_API virtual FName GetInputName(int32 InputIndex) const override;
-	LANDSCAPE_API void ValidateInputName(FGrassInput& Input) const;
+	UE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
+	UE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
+	UE_API virtual FName GetInputName(int32 InputIndex) const override;
+	UE_API void ValidateInputName(FGrassInput& Input) const;
 #endif
 
 	//~ Begin UObject Interface
 #if WITH_EDITOR
-	LANDSCAPE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override { return MCT_Float; }
 #endif
 
 	virtual int32 GetNumOutputs() const override { return GrassTypes.Num(); }
-	virtual int32 GetMaxOutputs() const override { return MaxGrassTypes; };
+	virtual int32 GetMaxOutputs() const override { return UE::Landscape::MaxGrassTypes; };
 	virtual FString GetFunctionName() const override { return TEXT("GetGrassWeight"); }
 
 	UPROPERTY(EditAnywhere, Category = UMaterialExpressionLandscapeGrassOutput)
 	TArray<FGrassInput> GrassTypes;
 
 private:
-	static LANDSCAPE_API FName PinDefaultName;
+	static UE_API FName PinDefaultName;
 };
+
+#undef UE_API
 
 
 

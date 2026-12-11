@@ -57,6 +57,7 @@ Landscape.cpp: Terrain rendering
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"
 #endif
+#include "LandscapeMaterialConstants.h"
 #include "LandscapeMaterialInstanceConstant.h"
 #include "Engine/CollisionProfile.h"
 #include "LandscapeMeshProxyActor.h"
@@ -1862,7 +1863,7 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 
 		VisibilityLayer = ConstructorStatics.LandscapeVisibilityLayerInfoFinder.Get();
 		check(VisibilityLayer);
-		VisibilityLayer->SetLayerName(UMaterialExpressionLandscapeVisibilityMask::ParameterName, /*bInModify =*/ false);
+		VisibilityLayer->SetLayerName(UE::Landscape::GetVisibilityLayerName(), /*bInModify =*/ false);
 		VisibilityLayer->SetLayerUsageDebugColor(FLinearColor(0, 0, 0, 0), /*bInModify =*/ false, /*InChangeType = */EPropertyChangeType::ValueSet);
 		VisibilityLayer->AddToRoot();
 	}

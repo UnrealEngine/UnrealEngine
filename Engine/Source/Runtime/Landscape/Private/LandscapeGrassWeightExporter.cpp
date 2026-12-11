@@ -17,10 +17,10 @@
 #include "ShaderPlatformCachedIniValue.h"
 #include "Landscape.h"
 #include "LandscapeAsyncTextureReadback.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapePrivate.h"
 #include "LandscapeSubsystem.h"
 #include "LandscapeUtils.h"
-#include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "PSOPrecacheSettings.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraph.h"
@@ -1301,7 +1301,7 @@ FLandscapeGrassWeightExporter_RenderThread::FComponentInfo::FComponentInfo(ULand
 				if (int32 GrassOutputIndex = RenderableGrassNames.IndexOfByKey(RequestedGrassName);
 					GrassOutputIndex != INDEX_NONE)
 				{
-					check(GrassOutputIndex < UMaterialExpressionLandscapeGrassOutput::MaxGrassTypes);
+					check(GrassOutputIndex < UE::Landscape::MaxGrassTypes);
 					FPassChannelIndex PassChannelIndex = FindOrAddChannel();
 					SetValueAtPassIndex(PassChannelIndex, GrassOutputIndex);
 					PerGrassNamePassChannelIndices.Add(RequestedGrassName, PassChannelIndex);

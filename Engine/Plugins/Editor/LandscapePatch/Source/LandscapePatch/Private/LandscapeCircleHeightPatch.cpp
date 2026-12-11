@@ -11,9 +11,9 @@
 #include "LandscapeEditLayerTargetLayerGroup.h"
 #include "LandscapeEditResourcesSubsystem.h" // ULandscapeScratchRenderTarget
 #include "LandscapeInfo.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapePatchUtil.h" // GetHeightmapToWorld
 #include "LandscapeUtils.h" // IsVisibilityLayer
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h" 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h" // AddCopyTexturePass
 #include "RenderingThread.h"
@@ -120,7 +120,7 @@ void ULandscapeCircleHeightPatch::BlendLayer(UE::Landscape::EditLayers::FRenderP
 	// Circle height patch only supports visibility (the others are using EWeightmapBlendMode::Passthrough): 
 	else if (bEditVisibility)
 	{
-		BlendParams.WeightmapBlendParams.Emplace(UMaterialExpressionLandscapeVisibilityMask::ParameterName, EWeightmapBlendMode::Additive);
+		BlendParams.WeightmapBlendParams.Emplace(UE::Landscape::GetVisibilityLayerName(), EWeightmapBlendMode::Additive);
 	}
 
 	// Then perform the generic blend : 

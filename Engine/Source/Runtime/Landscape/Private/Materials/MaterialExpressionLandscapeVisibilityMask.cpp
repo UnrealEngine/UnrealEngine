@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "EngineGlobals.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
@@ -22,8 +23,6 @@
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionLandscapeVisibilityMask
 ///////////////////////////////////////////////////////////////////////////////
-
-FName UMaterialExpressionLandscapeVisibilityMask::ParameterName = FName("__LANDSCAPE_VISIBILITY__");
 
 UMaterialExpressionLandscapeVisibilityMask::UMaterialExpressionLandscapeVisibilityMask(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -48,7 +47,7 @@ UMaterialExpressionLandscapeVisibilityMask::UMaterialExpressionLandscapeVisibili
 int32 UMaterialExpressionLandscapeVisibilityMask::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Compiler->GetShaderPlatform());
-	int32 MaskLayerCode = Compiler->StaticTerrainLayerWeight(ParameterName, Compiler->Constant(0.f), bTextureArrayEnabled);
+	int32 MaskLayerCode = Compiler->StaticTerrainLayerWeight(UE::Landscape::GetVisibilityLayerName(), Compiler->Constant(0.f), bTextureArrayEnabled);
 	return MaskLayerCode == INDEX_NONE ? Compiler->Constant(1.f) : Compiler->Sub(Compiler->Constant(1.f), MaskLayerCode);
 }
 
@@ -56,7 +55,7 @@ void UMaterialExpressionLandscapeVisibilityMask::Build(FMaterialEmitter& Em)
 {
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
 
-	const MIR::FValueRef MaskLayerRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, /*PreviewValueRef*/Em.ConstantZero(MIR::EScalarKind::Float), bTextureArrayEnabled);
+	const MIR::FValueRef MaskLayerRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, UE::Landscape::GetVisibilityLayerName(), /*PreviewValueRef*/Em.ConstantZero(MIR::EScalarKind::Float), bTextureArrayEnabled);
 	const MIR::FValueRef ReturnRef = MaskLayerRef.IsValid()
 		? Em.Subtract(Em.ConstantOne(MIR::EScalarKind::Float), MaskLayerRef)
 		: Em.ConstantOne(MIR::EScalarKind::Float);
@@ -76,7 +75,7 @@ UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeVisibili
 
 void UMaterialExpressionLandscapeVisibilityMask::GetLandscapeLayerNames(TArray<FName>& OutLayers) const
 {
-	OutLayers.AddUnique(ParameterName);
+	OutLayers.AddUnique(UE::Landscape::GetVisibilityLayerName());
 }
 
 void UMaterialExpressionLandscapeVisibilityMask::GetCaption(TArray<FString>& OutCaptions) const

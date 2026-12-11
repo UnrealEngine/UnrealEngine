@@ -17,9 +17,9 @@
 #include "LandscapeEditLayerRenderer.h"
 #include "LandscapeEditResourcesSubsystem.h"
 #include "LandscapeLayerInfoObject.h"
+#include "LandscapeMaterialConstants.h"
 #include "LandscapePrivate.h"
 #include "LandscapeUtils.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraph.h"
 #include "RenderingThread.h"
@@ -858,7 +858,7 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, F
 				// By default, use passthrough mode so that each layer gets at least copied into the WriteRT :
 				const FWeightmapBlendParams* TargetLayerBlendParams = &FWeightmapBlendParams::GetDefaultPassthroughBlendParams();
 				// Special case for visibility which is always "Additive" :
-				if (InTargetLayerName == UMaterialExpressionLandscapeVisibilityMask::ParameterName)
+				if (InTargetLayerName == UE::Landscape::GetVisibilityLayerName())
 				{
 					TargetLayerBlendParams = &FWeightmapBlendParams::GetDefaultAdditiveBlendParams();
 				}

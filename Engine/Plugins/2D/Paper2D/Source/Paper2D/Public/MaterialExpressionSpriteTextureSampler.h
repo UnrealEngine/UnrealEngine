@@ -10,6 +10,8 @@
 
 struct FPropertyChangedEvent;
 
+#if WITH_EDITOR
+
 // This is a texture sampler 2D with a special automatically defined parameter name. The texture specified here will be replaced by the SourceTexture or an AdditionalSourceTextures entry of a Paper2D sprite if this material is used on a sprite.
 UCLASS(MinimalAPI, hideCategories=(MaterialExpressionTextureSampleParameter, MaterialExpressionSpriteTextureSampler))
 class UMaterialExpressionSpriteTextureSampler : public UMaterialExpressionTextureSampleParameter2D
@@ -29,14 +31,14 @@ class UMaterialExpressionSpriteTextureSampler : public UMaterialExpressionTextur
 	FText SlotDisplayName;
 
 	// UMaterialExpression interface
-#if WITH_EDITOR
 	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	UE_API virtual FText GetKeywords() const override;
 	UE_API virtual bool CanRenameNode() const override;
 	UE_API virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
 	// End of UMaterialExpression interface
 };
+
+#endif // WITH_EDITOR
 
 #undef UE_API

@@ -14,18 +14,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDecalRendererProperties)
 
 #if WITH_EDITOR
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/SWidget.h"
-#include "Styling/SlateIconFinder.h"
 #include "AssetThumbnail.h"
-#endif
-
-#if WITH_EDITORONLY_DATA
-#include "Materials/Material.h"
-#if WITH_EDITORONLY_DATA
-#include "Materials/MaterialBuildData.h"
-#endif
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionParticleColor.h"
@@ -40,6 +29,17 @@
 #include "Materials/MaterialExpressionParticleSpeed.h"
 #include "Materials/MaterialExpressionParticleSpriteRotation.h"
 #include "Materials/MaterialExpressionParticleSubUV.h"
+#include "Styling/SlateIconFinder.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SWidget.h"
+#include "Widgets/Text/STextBlock.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #endif // WITH_EDITORONLY_DATA
 
 #define LOCTEXT_NAMESPACE "UNiagaraDecalRendererProperties"
@@ -78,7 +78,7 @@ namespace NiagaraDecalRendererPropertiesLocal
 	#endif
 	}
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	// Particle-based material expressions have no data source in the deferred decal pass, so they resolve to
 	// defaults rather than per-particle data. Paired with the node name shown to the user in the stack warning.
 	static const TArray<TPair<const UClass*, FText>>& GetUnsupportedDecalMaterialExpressions()
@@ -101,7 +101,7 @@ namespace NiagaraDecalRendererPropertiesLocal
 		};
 		return UnsupportedExpressions;
 	}
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 }
 
 UNiagaraDecalRendererProperties::UNiagaraDecalRendererProperties()
@@ -347,6 +347,7 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 
 	OutInfo.Emplace(LOCTEXT("DecalRenderingPreviewSceneInfo", "Decal Rendering does not show in the default preview scene, please modify the Preview Scene Settings to add ground geometry to visualize in preview."));
 
+#if WITH_EDITOR
 	// Decals draw through the deferred decal pass, which has no particle vertex factory, so warn if the material samples particle data it cannot provide.
 	if (const UMaterialInterface* MaterialInterface = GetMaterial(nullptr))
 	{
@@ -380,6 +381,7 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 			}
 		}
 	}
+#endif // WITH_EDITOR
 
 	if (MaterialParameters.Parameters.Num() > 0)
 	{

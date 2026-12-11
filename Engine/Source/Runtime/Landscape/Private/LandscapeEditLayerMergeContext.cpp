@@ -8,7 +8,7 @@
 #include "LandscapeInfo.h"
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeEditLayerTargetLayerGroup.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
+#include "LandscapeMaterialConstants.h"
 
 namespace UE::Landscape::EditLayers
 {
@@ -47,11 +47,11 @@ FMergeContext::FMergeContext(ALandscape* InLandscape, bool bInIsHeightmapMerge, 
 		}
 
 		// Visibility is always a valid layer : 
-		VisibilityTargetLayerIndex = AllTargetLayerNames.Find(UMaterialExpressionLandscapeVisibilityMask::ParameterName);
+		VisibilityTargetLayerIndex = AllTargetLayerNames.Find(UE::Landscape::GetVisibilityLayerName());
 		if (VisibilityTargetLayerIndex == INDEX_NONE)
 		{
 			VisibilityTargetLayerIndex = AllTargetLayerNames.Num();
-			AllTargetLayerNames.Add(UMaterialExpressionLandscapeVisibilityMask::ParameterName);
+			AllTargetLayerNames.Add(UE::Landscape::GetVisibilityLayerName());
 			check(!AllWeightmapLayerInfos.Contains(ALandscape::VisibilityLayer));
 			AllWeightmapLayerInfos.Add(ALandscape::VisibilityLayer);
 			check(ALandscape::VisibilityLayer != nullptr);
