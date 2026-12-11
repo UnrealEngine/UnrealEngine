@@ -23,11 +23,14 @@
 #include "Nodes/InterchangeSourceNode.h"
 
 #include "Components.h"
+#include "Components/ComponentInterfaces.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/StaticMesh.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshBudgetProjectSettings.h"
+#include "ObjectCacheContext.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "PhysicsEngine/ConvexElem.h"
@@ -199,6 +202,62 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 	}
 }
 
+namespace UE::Interchange::Private::InterchangeStaticMeshFactory
+{
+	// For each factory, the components that use the mesh that the factory reimports. The factory destroyed the physics state of these
+	// components while the import replaces the collision of the mesh. Use this map only on the game thread
+	TMap<TObjectKey<UInterchangeStaticMeshFactory>, TArray<TWeakObjectPtr<UPrimitiveComponent>>> FactoryToComponentsWithoutPhysicsState;
+	FDelegateHandle OnImportFinishedHandle;
+
+	void RecreatePhysicsState(TArray<TWeakObjectPtr<UPrimitiveComponent>>& Components)
+	{
+		for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComponent : Components)
+		{
+			UPrimitiveComponent* Component = WeakComponent.Get();
+			if (Component && Component->IsRegistered())
+			{
+				Component->RecreatePhysicsState();
+			}
+		}
+
+		Components.Empty();
+	}
+
+	void RecreatePhysicsState(const UInterchangeStaticMeshFactory* Factory)
+	{
+		TArray<TWeakObjectPtr<UPrimitiveComponent>> Components;
+		if (FactoryToComponentsWithoutPhysicsState.RemoveAndCopyValue(Factory, Components))
+		{
+			RecreatePhysicsState(Components);
+		}
+	}
+
+	// EndImportAsset_GameThread does not run when the import is canceled. Thus, when all the imports are done, this function gives
+	// the physics state back to the components of those factories. This is a static function and not a lambda, because it removes
+	// its own binding
+	void RecreateRemainingPhysicsStates()
+	{
+		for (TPair<TObjectKey<UInterchangeStaticMeshFactory>, TArray<TWeakObjectPtr<UPrimitiveComponent>>>& Pair : FactoryToComponentsWithoutPhysicsState)
+		{
+			RecreatePhysicsState(Pair.Value);
+		}
+		FactoryToComponentsWithoutPhysicsState.Reset();
+
+		UInterchangeManager::GetInterchangeManager().OnImportFinished.Remove(OnImportFinishedHandle);
+		OnImportFinishedHandle.Reset();
+	}
+
+	void AddComponentWithoutPhysicsState(const UInterchangeStaticMeshFactory* Factory, UPrimitiveComponent* Component)
+	{
+		FactoryToComponentsWithoutPhysicsState.FindOrAdd(Factory).Add(Component);
+
+		if (!OnImportFinishedHandle.IsValid())
+		{
+			OnImportFinishedHandle = UInterchangeManager::GetInterchangeManager().OnImportFinished.AddStatic(&RecreateRemainingPhysicsStates);
+		}
+	}
+}
+
 UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeStaticMeshFactory::BeginImportAsset_GameThread);
@@ -259,6 +318,24 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Begin
 			StaticMesh->ReleaseResourcesFence.Wait();
 			
 			StaticMesh->SetRenderData(nullptr);
+		}
+
+		// The physics state of the components that use this mesh holds pointers to the collision shapes of its body setup,
+		// and ImportAsset_Async replaces those shapes from another thread. For example, a movable actor placed with this mesh
+		// would read the freed shapes when its collision profile is next updated. Destroy that physics state here, and
+		// EndImportAsset_GameThread will recreate it once the new collision is in place
+		if (StaticMesh)
+		{
+			FObjectCacheContextScope ObjectCacheScope;
+			for (IStaticMeshComponent* Component : ObjectCacheScope.GetContext().GetStaticMeshComponents(StaticMesh))
+			{
+				UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component->GetPrimitiveComponentInterface()->GetUObject());
+				if (PrimitiveComponent && PrimitiveComponent->IsPhysicsStateCreated())
+				{
+					PrimitiveComponent->DestroyPhysicsState();
+					UE::Interchange::Private::InterchangeStaticMeshFactory::AddComponentWithoutPhysicsState(this, PrimitiveComponent);
+				}
+			}
 		}
 	}
 	
@@ -612,6 +689,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 			StaticMeshFactoryNode->ApplyAllCustomAttributeToObject(StaticMesh);
 		}
 
+		UE::Interchange::Private::InterchangeStaticMeshFactory::RecreatePhysicsState(this);
+
 		ImportAssetResult.ImportedObject = StaticMesh;
 		return ImportAssetResult;
 	}
@@ -894,6 +973,10 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 			StaticMesh->GetBodySetup()->bNeverNeedsCookedCollisionData = true;
 		}
 	}
+
+	// The collision is final now, so give the components back the physics state that BeginImportAsset_GameThread destroyed.
+	// An async build of the mesh would recreate it as well, but not every build is async
+	UE::Interchange::Private::InterchangeStaticMeshFactory::RecreatePhysicsState(this);
 
 	//Lod group need to use the static mesh API and cannot use the apply delegate
 	if (!Arguments.ReimportObject)
