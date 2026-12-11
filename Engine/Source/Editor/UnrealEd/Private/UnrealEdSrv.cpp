@@ -2779,6 +2779,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 		UTypedElementSelectionSet* ElementSelectionSet = GetLevelEditorSelectionSet();
 		if (ensure(ElementSelectionSet))
 		{
+			const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SetAsPivotOffset", "Set as Pivot Offset") );
 			FScopedLevelDirtied				LevelDirtyCallback;
 			FScopedActorPropertiesChange	ActorPropertiesChangeCallback;
 
@@ -2807,6 +2808,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 		UTypedElementSelectionSet* ElementSelectionSet = GetLevelEditorSelectionSet();
 		if (ensure(ElementSelectionSet))
 		{
+			const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "ResetPivotOffset", "Reset Pivot Offset") );
 			FScopedLevelDirtied		LevelDirtyCallback;
 			FScopedActorPropertiesChange	ActorPropertiesChangeCallback;
 

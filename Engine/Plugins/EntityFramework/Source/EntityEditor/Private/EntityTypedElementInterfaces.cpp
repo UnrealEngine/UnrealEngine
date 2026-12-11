@@ -172,6 +172,50 @@ namespace EntityInterfacesLocals
 	private:
 		TWeakObjectPtr<UObject> Object;
 	};
+
+	// Undoes and redoes an entity's pivot offset: it lives in a TEDS column, which transactions do not capture.
+	class FEntityPivotOffsetChange final : public FCommandChange
+	{
+	public:
+		FEntityPivotOffsetChange(const verse::entity* InEntity, const FVector& InOldOffset, const FVector& InNewOffset)
+			: EntityPtr(InEntity)
+			, OldOffset(InOldOffset)
+			, NewOffset(InNewOffset)
+		{
+		}
+
+		virtual void Apply(UObject* Object) override
+		{
+			SetOffset(Object, NewOffset);
+		}
+
+		virtual void Revert(UObject* Object) override
+		{
+			SetOffset(Object, OldOffset);
+		}
+
+		// Lets undo and redo skip the step once the entity is gone, e.g. replaced by a reinstance.
+		virtual bool HasExpired(UObject* Object) const override
+		{
+			return !EntityPtr.IsValid();
+		}
+
+		virtual FString ToString() const override
+		{
+			return TEXT("EntityPivotOffsetChange");
+		}
+
+	private:
+		// Object is the world interface the change was stored on. No transaction is open during undo and redo, so this records nothing.
+		void SetOffset(UObject* Object, const FVector& Offset) const
+		{
+			CastChecked<UEntityElementWorldInterface>(Object)->SetPivotOffset(UE::EntityTypedElementSupport::AcquireTypedElementHandle(EntityPtr.Get(), /*bAllowCreate*/ true), Offset);
+		}
+
+		TWeakObjectPtr<const verse::entity> EntityPtr;
+		FVector OldOffset;
+		FVector NewOffset;
+	};
 }//end EntityInterfacesLocals
 
 
@@ -1289,7 +1333,17 @@ bool UEntityElementWorldInterface::SetPivotOffset(const FTypedElementHandle& InE
 
 	UE::Editor::DataStorage::RowHandle Row = Compatibility->FindRowWithCompatibleObject(Entity);
 
+	FVector OldOffset = FVector::ZeroVector;
+	GetPivotOffset(InElementHandle, OldOffset);
+	if (OldOffset == InPivotOffset) { return true; }
+
 	DataStorage->AddColumn(Row, FTypedElementPivotOffset{ .Offset = InPivotOffset });
+
+	// Stored on this object, not on the entity: once an object has a custom change, the transaction no longer snapshots it on Modify().
+	if (GUndo)
+	{
+		GUndo->StoreUndo(this, MakeUnique<EntityInterfacesLocals::FEntityPivotOffsetChange>(Entity, OldOffset, InPivotOffset));
+	}
 	return true;
 }
 

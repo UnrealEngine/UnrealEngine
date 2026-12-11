@@ -12,7 +12,9 @@
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "EditorModeManager.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
+#include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Entity.h"
@@ -164,6 +166,17 @@ namespace FEntityEditorWorkflowTests
 				   .SetWarnAboutSoftReferences(false);
 
 			return CommonActions->DeleteSelectedElements(SelectionSet, World, Options);
+		}
+
+		// Reads through the selection element, as the editor does when it places the pivot.
+		FVector GetEntityPivotOffset(TNotNull<const verse::entity*> Entity)
+		{
+			FVector PivotOffset = FVector::ZeroVector;
+			if (TTypedElement<ITypedElementWorldInterface> WorldElement = UTypedElementRegistry::GetInstance()->GetElement<ITypedElementWorldInterface>(UE::EntityTypedElementSupport::GetEntitySelectionElement(Entity)))
+			{
+				WorldElement.GetPivotOffset(PivotOffset);
+			}
+			return PivotOffset;
 		}
 	}
 
@@ -789,6 +802,54 @@ namespace FEntityEditorWorkflowTests
 				// Redo and verify new location
 				GEditor->RedoTransaction();
 				REQUIRE(TestEqual("Redo move successful", TransformComponent->GetGlobalTransform().Translation, NewTranslation));
+			});
+		});
+
+		Describe("Pivot Offset", [this]()
+		{
+			BeforeEach([this]() { Helpers::LoadMap(); });
+			AfterEach([this]() { Helpers::LoadMap(); });
+
+			It("Set as Pivot Offset and Reset Pivot Offset on several entities are each undone and redone in one step", [this]()
+			{
+				UWorld* World = Helpers::GetTestWorld();
+				const FVector FirstLocation(100.0, 0.0, 0.0);
+				const FVector SecondLocation(0.0, 100.0, 0.0);
+				verse::entity* FirstEntity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(World).SetInitialTransform(FTransform(FirstLocation)));
+				verse::entity* SecondEntity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(World).SetInitialTransform(FTransform(SecondLocation)));
+
+				GEditor->GetSelectedActors()->DeselectAll();
+				UE::SceneGraphEditorUtil::AddEntityToLevelEditorSelection(FirstEntity);
+				UE::SceneGraphEditorUtil::AddEntityToLevelEditorSelection(SecondEntity);
+
+				const FVector PivotLocation(50.0, 50.0, 50.0);
+				GLevelEditorModeTools().SetPivotLocation(PivotLocation, /*bIncGridBase*/ false);
+				GEditor->Exec(World, TEXT("ACTOR BAKEPREPIVOT"));
+				REQUIRE(TestEqual("First pivot offset set", Helpers::GetEntityPivotOffset(FirstEntity), PivotLocation - FirstLocation));
+				REQUIRE(TestEqual("Second pivot offset set", Helpers::GetEntityPivotOffset(SecondEntity), PivotLocation - SecondLocation));
+
+				GEditor->Exec(World, TEXT("ACTOR UNBAKEPREPIVOT"));
+				REQUIRE(TestEqual("First pivot offset reset", Helpers::GetEntityPivotOffset(FirstEntity), FVector::ZeroVector));
+				REQUIRE(TestEqual("Second pivot offset reset", Helpers::GetEntityPivotOffset(SecondEntity), FVector::ZeroVector));
+
+				for (int32 Pass = 0; Pass < 2; ++Pass)
+				{
+					GEditor->UndoTransaction();
+					TestEqual("First pivot offset restored by undoing the reset", Helpers::GetEntityPivotOffset(FirstEntity), PivotLocation - FirstLocation);
+					TestEqual("Second pivot offset restored by undoing the reset", Helpers::GetEntityPivotOffset(SecondEntity), PivotLocation - SecondLocation);
+
+					GEditor->UndoTransaction();
+					TestEqual("First pivot offset cleared by undoing the set", Helpers::GetEntityPivotOffset(FirstEntity), FVector::ZeroVector);
+					TestEqual("Second pivot offset cleared by undoing the set", Helpers::GetEntityPivotOffset(SecondEntity), FVector::ZeroVector);
+
+					GEditor->RedoTransaction();
+					TestEqual("First pivot offset reapplied by redoing the set", Helpers::GetEntityPivotOffset(FirstEntity), PivotLocation - FirstLocation);
+					TestEqual("Second pivot offset reapplied by redoing the set", Helpers::GetEntityPivotOffset(SecondEntity), PivotLocation - SecondLocation);
+
+					GEditor->RedoTransaction();
+					TestEqual("First pivot offset reset again by redoing the reset", Helpers::GetEntityPivotOffset(FirstEntity), FVector::ZeroVector);
+					TestEqual("Second pivot offset reset again by redoing the reset", Helpers::GetEntityPivotOffset(SecondEntity), FVector::ZeroVector);
+				}
 			});
 		});
 	}
