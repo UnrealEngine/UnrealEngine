@@ -41,6 +41,45 @@ public class VSWorkspaceProjectFileGeneratorTests
 	}
 
 	/// <summary>
+	/// Checks that the patterns of the blocked nodes match the per-directory property names UEAID, UEAID_1, UEFIF, UEFIF_1, UEAO and UEAO_1
+	/// </summary>
+	[TestMethod]
+	public void IsBlockedByPatternMatchesPerDirectoryProperties()
+	{
+		string[] names = [VCProjectFile.IncludeSearchPathsPropertyName, VCProjectFile.IncludeSearchPathsPropertyName + "_1", VCProjectFile.ForceIncludePathsPropertyName, VCProjectFile.ForceIncludePathsPropertyName + "_1", VCProjectFile.PrecompiledHeaderOptionsPropertyName, VCProjectFile.PrecompiledHeaderOptionsPropertyName + "_1"];
+		foreach (string name in names)
+		{
+			Assert.IsTrue(VSWorkspaceProjectFileGenerator.IsBlockedByPattern(name), name);
+		}
+	}
+
+	/// <summary>
+	/// Checks that the patterns of the blocked nodes do not match the common property names AID, AID_1, FIF and FIF_1
+	/// </summary>
+	[TestMethod]
+	public void IsBlockedByPatternSkipsCommonProperties()
+	{
+		string[] names = [VCProjectFile.CommonIncludeSearchPathsPropertyName, VCProjectFile.CommonIncludeSearchPathsPropertyName + "_1", VCProjectFile.CommonForceIncludePathsPropertyName, VCProjectFile.CommonForceIncludePathsPropertyName + "_1"];
+		foreach (string name in names)
+		{
+			Assert.IsFalse(VSWorkspaceProjectFileGenerator.IsBlockedByPattern(name), name);
+		}
+	}
+
+	/// <summary>
+	/// Checks that the patterns of the blocked nodes match only whole names, so not UEAIDX and XUEAID
+	/// </summary>
+	[TestMethod]
+	public void IsBlockedByPatternMatchesOnlyWholeNames()
+	{
+		string[] names = [VCProjectFile.IncludeSearchPathsPropertyName + "X", "X" + VCProjectFile.IncludeSearchPathsPropertyName];
+		foreach (string name in names)
+		{
+			Assert.IsFalse(VSWorkspaceProjectFileGenerator.IsBlockedByPattern(name), name);
+		}
+	}
+
+	/// <summary>
 	/// Creates a workspace generator without a game project
 	/// </summary>
 	/// <param name="arguments">The command-line arguments of the generator</param>

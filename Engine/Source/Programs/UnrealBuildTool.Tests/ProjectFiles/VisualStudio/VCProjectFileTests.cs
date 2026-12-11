@@ -593,7 +593,7 @@ public partial class VCProjectFileTests
 	/// </summary>
 	/// <param name="directory">The directory</param>
 	/// <returns>The lines</returns>
-	private static string[] GetFilterLines(string directory) => [$"    <Filter Include=\"{directory}\">", $"      <UniqueIdentifier>{VCProjectFileGenerator.MakeSha256Guid(directory).ToString("B").ToUpperInvariant()}</UniqueIdentifier>", "    </Filter>"];
+	private static string[] GetFilterLines(string directory) => [$"    <Filter Include=\"{directory}\" UniqueIdentifier=\"{VCProjectFileGenerator.MakeSha256Guid(directory).ToString("B").ToUpperInvariant()}\" />"];
 
 	/// <summary>
 	/// Gets the property group of a command line sheet and checks its condition

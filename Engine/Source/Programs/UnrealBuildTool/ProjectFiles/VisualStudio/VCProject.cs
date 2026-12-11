@@ -226,6 +226,31 @@ namespace UnrealBuildTool
 		internal const string ConfigurationPropsPrefix = "UEConfiguration";
 
 		/// <summary>
+		/// Name prefix of the properties of the include paths that several directories share
+		/// </summary>
+		internal const string CommonIncludeSearchPathsPropertyName = "AID";
+
+		/// <summary>
+		/// Name prefix of the properties of the forced includes that several directories share
+		/// </summary>
+		internal const string CommonForceIncludePathsPropertyName = "FIF";
+
+		/// <summary>
+		/// Name prefix of the per-directory properties of the include paths
+		/// </summary>
+		internal const string IncludeSearchPathsPropertyName = "UEAID";
+
+		/// <summary>
+		/// Name prefix of the per-directory properties of the forced includes
+		/// </summary>
+		internal const string ForceIncludePathsPropertyName = "UEFIF";
+
+		/// <summary>
+		/// Name prefix of the per-directory properties of the precompiled header option
+		/// </summary>
+		internal const string PrecompiledHeaderOptionsPropertyName = "UEAO";
+
+		/// <summary>
 		/// Shared property sheets written by the current generation
 		/// </summary>
 		static readonly ConcurrentDictionary<FileReference, byte> s_writtenSharedPropsFiles = [];
@@ -1608,10 +1633,10 @@ namespace UnrealBuildTool
 					// Use short names on these because there are _a ton_ of them in the big projects. the vcxproj of our biggest project went from 70mb to 31mb
 
 					//AdditionalIncludeDirectories
-					includeSearchPathValues = MapProperties(directoryToIncludeSearchPaths, "ClCompile_AdditionalIncludeDirectories");
+					includeSearchPathValues = MapProperties(directoryToIncludeSearchPaths, IncludeSearchPathsPropertyName);
 
 					//ForcedIncludeFiles
-					forceIncludePathValues = MapProperties(directoryToForceIncludePaths, "ClCompile_ForcedIncludeFiles");
+					forceIncludePathValues = MapProperties(directoryToForceIncludePaths, ForceIncludePathsPropertyName);
 
 					// AdditionalOptions
 					{
@@ -1620,7 +1645,7 @@ namespace UnrealBuildTool
 						List<KeyValuePair<DirectoryReference, string?>> kvpList = [.. directoryToPchFile];
 						kvpList.SortBy(kvp => kvp.Key);
 
-						StringBuilder propertyNameBuilder = new("ClCompile_AdditionalOptions");
+						StringBuilder propertyNameBuilder = new(PrecompiledHeaderOptionsPropertyName);
 						int propertyNameBuilderLength = propertyNameBuilder.Length;
 						string nextPropertyName = propertyNameBuilder.ToString();
 
@@ -1730,8 +1755,8 @@ namespace UnrealBuildTool
 				{
 					if (index == 0)
 					{
-						AddProperties(includeSearchPathValues, "AID", "$(NMakeIncludeSearchPath);", includeSearchPathProperties);
-						AddProperties(forceIncludePathValues, "FIF", String.Empty, forceIncludePathProperties);
+						AddProperties(includeSearchPathValues, CommonIncludeSearchPathsPropertyName, "$(NMakeIncludeSearchPath);", includeSearchPathProperties);
+						AddProperties(forceIncludePathValues, CommonForceIncludePathsPropertyName, String.Empty, forceIncludePathProperties);
 					}
 					else if (index == 1)
 					{
@@ -1765,7 +1790,7 @@ namespace UnrealBuildTool
 						ProjectItemElement filterItem = MSBuildFile.AppendItem(filtersItemGroup, GetVCFileTypeString(GetVCFileType(aliasedFile.FileSystemPath)), MSBuildEscaping.EscapeLiteral(aliasedFile.FileSystemPath));
 						if (hasProjectPath)
 						{
-							filterItem.AddMetadata("Filter", Utils.CleanDirectorySeparators(MSBuildEscaping.EscapeLiteral(aliasedFile.ProjectPath)));
+							filterItem.AddMetadata("Filter", Utils.CleanDirectorySeparators(MSBuildEscaping.EscapeLiteral(aliasedFile.ProjectPath)), true);
 							filtersFileIsNeeded = true;
 						}
 					}
@@ -1794,12 +1819,12 @@ namespace UnrealBuildTool
 							{
 								if (directoryToIncludeSearchPaths.TryGetValue(directory, out string? directoryToIncludeSearchPathValue) && !String.IsNullOrEmpty(directoryToIncludeSearchPathValue))
 								{
-									sourceItem.AddMetadata("AdditionalIncludeDirectories", $"$({directoryToIncludeSearchPathValue})");
+									sourceItem.AddMetadata("AdditionalIncludeDirectories", $"$({directoryToIncludeSearchPathValue})", true);
 								}
 
 								if (directoryToForceIncludePaths.TryGetValue(directory, out string? directoryToForceIncludePathValue) && !String.IsNullOrEmpty(directoryToForceIncludePathValue))
 								{
-									sourceItem.AddMetadata("ForcedIncludeFiles", $"$({directoryToForceIncludePathValue})");
+									sourceItem.AddMetadata("ForcedIncludeFiles", $"$({directoryToForceIncludePathValue})", true);
 								}
 
 								if (!directoryToPchFile.IsEmpty)
@@ -1807,7 +1832,7 @@ namespace UnrealBuildTool
 									string? pchHeaderFile = directoryToPchFile[directory];
 									if (pchHeaderFile != null && _projectFileFormat >= VCProjectFileFormat.VisualStudio2022)
 									{
-										sourceItem.AddMetadata("AdditionalOptions", $"$({directoryToPchFile[directory]})");
+										sourceItem.AddMetadata("AdditionalOptions", $"$({directoryToPchFile[directory]})", true);
 									}
 								}
 							}
@@ -2274,7 +2299,7 @@ namespace UnrealBuildTool
 						//       matches identically with the pre-existing file
 						string filterGUID = VCProjectFileGenerator.MakeSha256Guid(leadingDirectory).ToString("B").ToUpperInvariant();
 
-						MSBuildFile.AppendItem(filtersItemGroup, "Filter", MSBuildEscaping.EscapeLiteral(leadingDirectory)).AddMetadata("UniqueIdentifier", filterGUID);
+						MSBuildFile.AppendItem(filtersItemGroup, "Filter", MSBuildEscaping.EscapeLiteral(leadingDirectory)).AddMetadata("UniqueIdentifier", filterGUID, true);
 
 						filtersFileIsNeeded = true;
 					}

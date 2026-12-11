@@ -448,12 +448,19 @@ namespace UnrealBuildTool
 
 		private static readonly List<Regex> s_blockedNodesListRegEx =
 		[
-			new Regex("ClCompile_AdditionalIncludeDirectories*"),
-			new Regex("ClCompile_AdditionalOptions*"),
-			new Regex("ClCompile_ForcedIncludeFiles*"),
+			new Regex($"^{VCProjectFile.IncludeSearchPathsPropertyName}(_[0-9]+)?$"),
+			new Regex($"^{VCProjectFile.PrecompiledHeaderOptionsPropertyName}(_[0-9]+)?$"),
+			new Regex($"^{VCProjectFile.ForceIncludePathsPropertyName}(_[0-9]+)?$"),
 			new Regex("ProjectAdditionalIncludeDirectories*"),
 			new Regex("ProjectForcedIncludeFiles*")
 		];
+
+		/// <summary>
+		/// Checks whether a pattern of the blocked nodes matches a node name
+		/// </summary>
+		/// <param name="nodeName">Name of the node</param>
+		/// <returns>True if any pattern matches the name</returns>
+		internal static bool IsBlockedByPattern(string nodeName) => s_blockedNodesListRegEx.Any(regEx => regEx.IsMatch(nodeName));
 
 		private static VCProjectFileFormat GetVCProjectFileFormat(ILogger logger)
 		{
@@ -605,13 +612,9 @@ namespace UnrealBuildTool
 										}
 										else
 										{
-											foreach (Regex regEx in s_blockedNodesListRegEx)
+											if (IsBlockedByPattern(childNode.Name))
 											{
-												if (regEx.IsMatch(childNode.Name))
-												{
-													removedChildNodes.Add(childNode);
-													continue;
-												}
+												removedChildNodes.Add(childNode);
 											}
 
 											nodes.Enqueue(childNode);
