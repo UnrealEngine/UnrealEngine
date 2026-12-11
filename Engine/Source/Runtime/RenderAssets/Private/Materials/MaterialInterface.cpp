@@ -2182,7 +2182,6 @@ void UMaterialInterface::CollectSaveOverrides(FObjectCollectSaveOverridesContext
 		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, FunctionInfos));
 		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, ParameterCollectionInfos));
 		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, ReferencedTextureCollections));
-		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, ReferencedExternalCodeExpressionClasses));
 		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, NamedGrassTypes));
 		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, MaterialCacheTags));
 		AddTransientPropertyOverride(FMaterialCachedExpressionData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMaterialCachedExpressionData, MaterialLayers));

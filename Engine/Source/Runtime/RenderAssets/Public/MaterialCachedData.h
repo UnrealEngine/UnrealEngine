@@ -208,6 +208,13 @@ struct FMaterialCachedExpressionEditorOnlyData
 	/** All the default textures present in the nodes of the material this represents. */
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> EditorReferencedDefaultTextures;
+
+	/**
+	 * Array of all material expression classes that contain external code declarations. The shader map id hashes their
+	 * declarations; cooked editors read it from the optional editor-only data, and cooked games don't import these classes.
+	 */
+	UPROPERTY()
+	TArray<TObjectPtr<UClass>> ReferencedExternalCodeExpressionClasses;
 };
 
 USTRUCT()
@@ -369,10 +376,6 @@ public:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
-
-	/** Array of all material expression classes that contain external code declarations. */
-	UPROPERTY()
-	TArray<TObjectPtr<UClass>> ReferencedExternalCodeExpressionClasses;
 
 	/** Array of all functions this material depends on. */
 	UPROPERTY()

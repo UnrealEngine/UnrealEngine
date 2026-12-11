@@ -69,8 +69,11 @@ namespace UE::Materials::Private
 
 uint64 ComputeExternalCodeReferencesHash(const FMaterialCachedExpressionData& CachedData)
 {
+#if WITH_EDITORONLY_DATA
+	// Cooked editors without the optional editor-only data can't compile the material, so hash no classes there
+	const FMaterialCachedExpressionEditorOnlyData& EditorOnlyData = CachedData.EditorOnlyData ? *CachedData.EditorOnlyData : FMaterialCachedExpressionEditorOnlyData::EmptyData;
 	FXxHash64Builder Hasher;
-	for (const TObjectPtr<UClass>& ExternalCodeExpressionClass : CachedData.ReferencedExternalCodeExpressionClasses)
+	for (const TObjectPtr<UClass>& ExternalCodeExpressionClass : EditorOnlyData.ReferencedExternalCodeExpressionClasses)
 	{
 		if (const UObject* DefaultExternalCodeExpression = ExternalCodeExpressionClass->GetDefaultObject())
 		{
@@ -85,6 +88,11 @@ uint64 ComputeExternalCodeReferencesHash(const FMaterialCachedExpressionData& Ca
 		}
 	}
 	return Hasher.Finalize().Hash;
+#else
+	// Only editor shader map ids use the hash, and only editor-only data names the classes. Matches the default build host.
+	(void)CachedData;
+	return 0;
+#endif // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITOR
@@ -572,7 +580,7 @@ struct FMaterialCachedExpressionDataBuilder
 
 			if (UMaterialExpressionExternalCodeBase* ExternalCodeExpression = Cast<UMaterialExpressionExternalCodeBase>(Expression))
 			{
-				Data.ReferencedExternalCodeExpressionClasses.AddUnique(Expression->GetClass());
+				Data.EditorOnlyData->ReferencedExternalCodeExpressionClasses.AddUnique(Expression->GetClass());
 			}
 
 			if (GrassProvider)
