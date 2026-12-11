@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Mass/EntityMacros.h"
+#include "Math/NumericLimits.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SharedPointer.h"
@@ -206,12 +207,20 @@ namespace UE::Mass
 		 * still be transiently referenced elsewhere at this point, but must be unaliased by the time DrainTo
 		 * recycles it; one that is not asserts where DO_CHECK is enabled and is dropped rather than recycled
 		 * where that compiles out. Its commands have already been merged either way.
+		 * @param InProducerSortKey This buffer's position in DrainTo's merge order (see DrainTo).
+		 *	Producers without a meaningful key keep the default, merging after every keyed buffer, in hand-over order.
 		 */
-		UE_API void AddToPendingMerge(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer);
+		UE_API void AddToPendingMerge(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer, int32 InProducerSortKey = MAX_int32);
 
 		/**
-		 * Moves the commands of every pending buffer into TargetBuffer, in hand-over order, then returns the
-		 * emptied buffers to the recycling pool.
+		 * Moves the commands of every pending buffer into TargetBuffer, sorted by ascending producer key (stable,
+		 * so equal-key buffers keep hand-over order), then returns the emptied buffers to the recycling pool.
+		 * Determinism holds only between keys: buffers sharing one key merge in completion order, not sort order -
+		 * as with a processor and each of its parallel chunks under one key.
+		 * It also holds only within one process: each buffer's commands merge in command type index order, which
+		 * FMassBatchedCommand assigns on first use, and Flush's per-group sort is stable, so different command types in one
+		 * group can replay in another order in another process.
+		 * TargetBuffer's own pre-existing commands are unaffected by this sort.
 		 *
 		 * Callers must ensure every AddToPendingMerge producer has finished first: a buffer handed over after
 		 * the drain has taken the pending list stays parked, so its commands apply with a later run's flush
@@ -227,10 +236,19 @@ namespace UE::Mass
 	private:
 		FCommandBufferPool RecyclingPool;
 
+		/** A buffer awaiting DrainTo, paired with the producer key it merges under. */
+		struct FPendingMergeEntry
+		{
+			TSharedPtr<FMassCommandBuffer> CommandBuffer;
+			int32 ProducerSortKey = MAX_int32;
+		};
+
 		FTransactionallySafeRWLock PendingLock;
-		TArray<TSharedPtr<FMassCommandBuffer>> PendingMergeBuffers;
+		TArray<FPendingMergeEntry> PendingMergeBuffers;
 		/** Drain-time working set, persistent so neither it nor the pending list reallocates at steady state. */
-		TArray<TSharedPtr<FMassCommandBuffer>> DrainScratchBuffers;
+		TArray<FPendingMergeEntry> DrainScratchBuffers;
+		/** Drain-time recycling batch, persistent for the same reason; always emptied before DrainTo returns. */
+		TArray<TSharedPtr<FMassCommandBuffer>> ReleaseScratchBuffers;
 		UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(DrainAccessDetector);
 
 #if WITH_MASSENTITY_DEBUG

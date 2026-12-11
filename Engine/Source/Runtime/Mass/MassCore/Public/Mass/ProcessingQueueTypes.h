@@ -6,6 +6,7 @@
 #include "Mass/EntityQuery.h"
 #include "Mass/ExecutionContext.h"
 #include "MassSystem.h"
+#include "Math/NumericLimits.h"
 #include "Async/EventCount.h"
 #include "Async/Fundamental/Oversubscription.h"
 #include "Tasks/Task.h"
@@ -462,6 +463,16 @@ namespace UE::Mass
 		 */
 		int32 ContentionIndex = INDEX_NONE;
 
+		/**
+		 * Merge-order key for every command buffer this processor's work hands over (see FAccumulatingCommandBufferPool::DrainTo).
+		 * The processor's position in the smallest-index-first topological sort of the queue, so a dependent's commands replay after its
+		 * prerequisites' same-operation-group commands whatever order the processors were added in, and the key equals list position when
+		 * the list already respects ExecuteBefore/ExecuteAfter.
+		 * Flush still orders by operation group first, so across groups the group order wins over this key.
+		 * Assigned by FProcessingQueue::CheckForValidDependencies; every processor in or downstream of a dependency cycle keeps MAX_int32.
+		 */
+		int32 CommandMergeRank = MAX_int32;
+
 		/** Queries will follow te owning processor in the contention table, count is used to get the correct index */
 		int32 QueryCount = 1;
 
@@ -528,8 +539,13 @@ namespace UE::Mass
 	class FLazyCommandBufferScope : public IMassDeferredCommandBufferProvider
 	{
 	public:
-		explicit FLazyCommandBufferScope(FProcessingQueue& InQueue)
+		/**
+		 * @param InProducerSortKey Merge-order key handed to FProcessingQueue::HandOverCommandBuffer along with the buffer this scope acquires.
+		 *	See FAccumulatingCommandBufferPool::DrainTo.
+		 */
+		explicit FLazyCommandBufferScope(FProcessingQueue& InQueue, int32 InProducerSortKey)
 			: OwningQueue(InQueue)
+			, ProducerSortKey(InProducerSortKey)
 		{
 		}
 		~FLazyCommandBufferScope();
@@ -541,6 +557,7 @@ namespace UE::Mass
 
 	private:
 		FProcessingQueue& OwningQueue;
+		int32 ProducerSortKey = MAX_int32;
 		TSharedPtr<FMassCommandBuffer> CommandBuffer;
 	};
 
@@ -604,6 +621,13 @@ namespace UE::Mass
 		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		FMassExecutionContext* DebugCurrentExecutionContext = nullptr;
 #endif
+
+	private:
+		/**
+		 * The assigned processor's CommandMergeRank, keying this worker's own buffer and its parallel chunks'.
+		 * Captured here because ExecuteProcessor clears RunningProcessor before Cleanup hands the buffer over.
+		 */
+		int32 CommandBufferProducerKey = MAX_int32;
 	};
 
 	/** A worker to process queued chunks */
@@ -624,6 +648,7 @@ namespace UE::Mass
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Chunk = InChunk;
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			ProducerSortKey = GetProducerSortKey(InChunk);
 		}
 		virtual TSharedPtr<FMassCommandBuffer> GetOrCreateDeferredCommandBuffer() override
 		{
@@ -649,6 +674,13 @@ namespace UE::Mass
 		 */
 		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9. Use GetOrCreateDeferredCommandBuffer() instead.")
 		TSharedPtr<FMassCommandBuffer> CommandBuffer;
+
+	private:
+		/** The owning processor's CommandMergeRank, or MAX_int32 without a chunk to take it from. */
+		static int32 GetProducerSortKey(const FQueuedChunk* InChunk);
+
+		/** Captured with the chunk, so Cleanup's hand-over does not depend on the chunk's owner still being reachable. */
+		int32 ProducerSortKey = MAX_int32;
 	};
 } // namespace UE::Mass
 

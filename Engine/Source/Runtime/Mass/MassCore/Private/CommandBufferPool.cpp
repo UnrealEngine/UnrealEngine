@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mass/CommandBufferPool.h"
+#include "Algo/StableSort.h"
 #include "AutoRTFM.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/TestableEnsures.h"
@@ -192,7 +193,7 @@ TSharedPtr<FMassCommandBuffer> FAccumulatingCommandBufferPool::Acquire()
 	return CommandBuffer;
 }
 
-void FAccumulatingCommandBufferPool::AddToPendingMerge(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer)
+void FAccumulatingCommandBufferPool::AddToPendingMerge(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer, const int32 InProducerSortKey)
 {
 	check(InCommandBuffer.IsValid());
 	if (InCommandBuffer.IsValid() == false)
@@ -210,8 +211,12 @@ void FAccumulatingCommandBufferPool::AddToPendingMerge(TSharedPtr<FMassCommandBu
 
 	{
 		UE::TWriteScopeLock ScopeLock(PendingLock);
-		checkSlow(PendingMergeBuffers.Contains(InCommandBuffer) == false);
-		PendingMergeBuffers.Add(MoveTemp(InCommandBuffer));
+		checkSlow(PendingMergeBuffers.ContainsByPredicate(
+			[&InCommandBuffer](const FPendingMergeEntry& Entry)
+			{
+				return Entry.CommandBuffer == InCommandBuffer;
+			}) == false);
+		PendingMergeBuffers.Add({ MoveTemp(InCommandBuffer), InProducerSortKey });
 	}
 
 #if WITH_MASSENTITY_DEBUG
@@ -250,12 +255,18 @@ void FAccumulatingCommandBufferPool::DrainTo(FMassCommandBuffer& TargetBuffer)
 		Swap(PendingMergeBuffers, DrainScratchBuffers);
 	}
 
+	// stable, so buffers with equal keys keep hand-over order
+	Algo::StableSortBy(DrainScratchBuffers, &FPendingMergeEntry::ProducerSortKey);
+
 	// every buffer is merged before any is recycled
-	for (const TSharedPtr<FMassCommandBuffer>& CommandBuffer : DrainScratchBuffers)
+	ReleaseScratchBuffers.Reserve(DrainScratchBuffers.Num());
+	for (FPendingMergeEntry& Entry : DrainScratchBuffers)
 	{
-		TargetBuffer.MoveAppend(*CommandBuffer);
+		TargetBuffer.MoveAppend(*Entry.CommandBuffer);
+		ReleaseScratchBuffers.Add(MoveTemp(Entry.CommandBuffer));
 	}
-	RecyclingPool.ReleaseRange(DrainScratchBuffers);
+	RecyclingPool.ReleaseRange(ReleaseScratchBuffers);
+	ReleaseScratchBuffers.Reset();
 	DrainScratchBuffers.Reset();
 }
 

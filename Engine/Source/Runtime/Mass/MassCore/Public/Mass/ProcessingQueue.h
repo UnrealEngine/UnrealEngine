@@ -119,6 +119,7 @@ namespace UE::Mass
 		 * critical path (see FQueuedProcessor::bIsMainThreadCritical) and finally to the async list, rather than
 		 * idling while the work it's waiting on runs elsewhere. Returns as soon as every main-thread processor
 		 * is done, or, with MainThreadBlocking set to Yes, once the whole queue has been claimed.
+		 * In RunInline the main-thread list holds the whole queue, so there is no preference: claims go in FQueuedProcessor::CommandMergeRank order.
 		 */
 		void RunMainThread(FMassExecutionContext& ExecutionContext);
 		void Run(FMassExecutionContext& ExecutionContext);
@@ -153,7 +154,9 @@ namespace UE::Mass
 		};
 
 		/**
-		 * Gets the next processor that is ready to execute, sets its state to running and updates contention tracking and other bookkeeping.
+		 * Claims the first ready, uncontended entry: sets its state to running and updates contention tracking and other bookkeeping.
+		 * Removal keeps the list's order, so a runner that holds the whole queue in one list and finishes each processor before its next claim
+		 * executes in FQueuedProcessor::CommandMergeRank order.
 		 * Caller must own the list: only for RemainingMainThreadProcessorIndices, which no other runner touches.
 		 */
 		FQueuedProcessor* GetNextReadyProcessor(TArray<int32>& InOutRemainingIndices);
@@ -198,8 +201,16 @@ namespace UE::Mass
 		void MakeProcessorWorker(FMassExecutionContext& ExecutionContext, FQueuedProcessor* AssignedProcessor = nullptr, bool bInLine = false);
 		void MakeChunkWorker(FQueuedChunk* AssignedChunk = nullptr, bool bInline = false);
 		TSharedPtr<FMassCommandBuffer> AcquireCommandBuffer();
-		void HandOverCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer);
+		/**
+		 * Parks a filled worker buffer for the finalize drain.
+		 * ProducerSortKey orders the merge (see FAccumulatingCommandBufferPool::DrainTo).
+		 */
+		void HandOverCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer, int32 ProducerSortKey);
 		void InitializeExplicitDependencies();
+		/**
+		 * Asserts on a dependency cycle where DO_CHECK is enabled, otherwise returns false.
+		 * Also assigns FQueuedProcessor::CommandMergeRank to every processor not in or downstream of one.
+		 */
 		bool CheckForValidDependencies();
 
 		/** Precompute per-query direct-chunk-contention color masks (edge clique cover) for O(1) per-chunk gating. */
@@ -219,7 +230,10 @@ namespace UE::Mass
 
 		TArray<FQueuedProcessor> ProcessorQueue;
 
-		/** array of indices in ProcessorQueue that still need to execute on the main thread. Claimed by the main-thread runner only. */
+		/**
+		 * array of indices in ProcessorQueue that still need to execute on the main thread. Claimed by the main-thread runner only.
+		 * Holds every index when one runner executes the whole queue (RunInline, builds without MASS_DO_PARALLEL).
+		 */
 		TArray<int32> RemainingMainThreadProcessorIndices;
 
 		/**

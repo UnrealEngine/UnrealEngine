@@ -549,7 +549,7 @@ namespace UE::Mass
 	{
 		if (CommandBuffer.IsValid())
 		{
-			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer));
+			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer), ProducerSortKey);
 		}
 	}
 
@@ -566,7 +566,7 @@ namespace UE::Mass
 	{
 		if (CommandBuffer.IsValid())
 		{
-			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer));
+			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer), CommandBufferProducerKey);
 		}
 	}
 
@@ -574,8 +574,16 @@ namespace UE::Mass
 		: OwningQueue(InQueue)
 		, Chunk(InChunk)
 		, bUseContextCommandBuffer(bInUseContextCommandBuffer)
+		, ProducerSortKey(GetProducerSortKey(InChunk))
 	{
 		LOG_CHUNK_WORKER("Creating FChunkWorker");
+	}
+
+	int32 FChunkWorker::GetProducerSortKey(const FQueuedChunk* InChunk)
+	{
+		return InChunk && InChunk->OwningProcessorWorker && InChunk->OwningProcessorWorker->RunningProcessor
+			? InChunk->OwningProcessorWorker->RunningProcessor->CommandMergeRank
+			: MAX_int32;
 	}
 
 	FChunkWorker::~FChunkWorker()
@@ -587,7 +595,7 @@ namespace UE::Mass
 	{
 		if (CommandBuffer.IsValid())
 		{
-			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer));
+			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer), ProducerSortKey);
 		}
 	}
 
@@ -716,7 +724,7 @@ namespace UE::Mass
 
 								{
 									// outlives the context, so the hand-over precedes the work below
-									FLazyCommandBufferScope ChunkBufferScope(OwningQueue);
+									FLazyCommandBufferScope ChunkBufferScope(OwningQueue, CommandBufferProducerKey);
 									FMassExecutionContext LocalExecutionContext(SourceContext, ChunkBufferScope);
 									LocalExecutionContext.PushQuery(*LocalParams.SourceQuery);
 
@@ -930,7 +938,7 @@ namespace UE::Mass
 						FMassExecutionContext& SourceContext = *LocalParams.SourceContext;
 						{
 							// outlives the context, so the hand-over precedes the contention release below
-							FLazyCommandBufferScope ChunkBufferScope(OwningQueue);
+							FLazyCommandBufferScope ChunkBufferScope(OwningQueue, CommandBufferProducerKey);
 							FMassExecutionContext LocalExecutionContext(SourceContext, ChunkBufferScope);
 							LocalExecutionContext.PushQuery(*LocalParams.SourceQuery);
 							LocalParams.Archetype->ExecutionFunctionForChunk(
@@ -1035,6 +1043,7 @@ namespace UE::Mass
 	{
 		LOG_PROC_WORKER("Processor Assigned: Processor=%ls", *QueuedProcessor->Processor->GetProcessorName());
 		RunningProcessor = QueuedProcessor;
+		CommandBufferProducerKey = QueuedProcessor->CommandMergeRank;
 
 		bInlineExecution |= RunningProcessor->bRequiresGameThread;
 

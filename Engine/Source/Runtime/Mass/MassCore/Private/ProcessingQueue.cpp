@@ -4,7 +4,6 @@
 #include "Mass/ProcessingQueue.h"
 #include "Algo/Compare.h"
 #include "Containers/BitArray.h"
-#include "Containers/Queue.h"
 #include "HAL/IConsoleManager.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/Processor.h"
@@ -16,6 +15,7 @@
 #include "MassArchetypeData.h"
 #include "Misc/ScopeLock.h"
 #include "Mass/EntityQuery.h"
+#include "MassLogging.h"
 #include "Tasks/Task.h"
 #include "MassProcessingThreadMark.h"
 
@@ -155,11 +155,16 @@ namespace UE::Mass
 		RemainingMainThreadCriticalProcessorIndices.Reset();
 
 		int32 QueueIndex = 0;
+#if MASS_DO_PARALLEL
+		// the inline runner claims list by list, so only a single list makes it claim in CommandMergeRank order
+		const bool bSingleList = MainThreadBlocking == EBlockMainThread::Yes && bRunInline;
+#endif
 
 		for (FQueuedProcessor& QueuedProcessor : ProcessorQueue)
 		{
 			QueuedProcessor.PrepareForExecute();
 #if MASS_DO_PARALLEL
+			// the counts stay per flag whichever list holds the index: GetNextReadyProcessor decrements them per flag
 			if (QueuedProcessor.bRequiresGameThread)
 			{
 				MainThreadProcessorCount++;
@@ -168,11 +173,11 @@ namespace UE::Mass
 			else if (QueuedProcessor.bIsMainThreadCritical)
 			{
 				MainThreadCriticalProcessorCount++;
-				RemainingMainThreadCriticalProcessorIndices.Add(QueueIndex++);
+				(bSingleList ? RemainingMainThreadProcessorIndices : RemainingMainThreadCriticalProcessorIndices).Add(QueueIndex++);
 			}
 			else
 			{
-				RemainingProcessorIndices.Add(QueueIndex++);
+				(bSingleList ? RemainingMainThreadProcessorIndices : RemainingProcessorIndices).Add(QueueIndex++);
 			}
 #else
 			MainThreadProcessorCount++;
@@ -268,6 +273,8 @@ namespace UE::Mass
 				[this, OwnedState = MoveTemp(State)]() mutable
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue GT Cleanup");
+					// this task is dispatched rather than run inline, so it lands outside whatever scope Execute_GetEventRef's caller held open
+					SCOPE_CYCLE_COUNTER(STAT_Mass_Total);
 
 					checkf(CompletedProcessorCount.load() == ProcessorQueue.Num(),
 						TEXT("Mass processing queue runners returned with %d of %d processors completed - a processor was lost, never dispatched, or finished without reporting"),
@@ -391,9 +398,9 @@ namespace UE::Mass
 
 	FQueuedProcessor* FProcessingQueue::GetNextReadyProcessor(TArray<int32>& InOutRemainingIndices)
 	{
-		for (int32 QueueIndex : InOutRemainingIndices)
+		for (int32 RemainingIndex = 0; RemainingIndex < InOutRemainingIndices.Num(); ++RemainingIndex)
 		{
-			FQueuedProcessor& QueuedProcessor = ProcessorQueue[QueueIndex];
+			FQueuedProcessor& QueuedProcessor = ProcessorQueue[InOutRemainingIndices[RemainingIndex]];
 			// Pairs with the release store of Ready in ProcessorFinished, which can run on any thread.
 			if (QueuedProcessor.State.load(std::memory_order_acquire) == FQueuedProcessor::EState::Ready)
 			{
@@ -435,8 +442,9 @@ namespace UE::Mass
 				{
 					--PendingMainThreadCriticalProcessorCount;
 				}
-				// Ordering doesn't matter as this won't affect explicit ordering dependencies
-				InOutRemainingIndices.RemoveSingleSwap(QueueIndex, EAllowShrinking::No);
+				// keeps the list in index order: a runner that holds the whole queue in this list and finishes each processor before its next claim
+				// then claims the lowest-index Ready entry, which is the CommandMergeRank order
+				InOutRemainingIndices.RemoveAt(RemainingIndex, EAllowShrinking::No);
 				return &QueuedProcessor;
 			}
 		}
@@ -556,9 +564,9 @@ namespace UE::Mass
 		return CommandBufferPool.Acquire();
 	}
 
-	void FProcessingQueue::HandOverCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer)
+	void FProcessingQueue::HandOverCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer, const int32 ProducerSortKey)
 	{
-		CommandBufferPool.AddToPendingMerge(MoveTemp(InCommandBuffer));
+		CommandBufferPool.AddToPendingMerge(MoveTemp(InCommandBuffer), ProducerSortKey);
 	}
 
 	void FProcessingQueue::RunMainThread(FMassExecutionContext& ExecutionContext)
@@ -567,7 +575,7 @@ namespace UE::Mass
 		FChangeListener ChangeListener(QueueChangeTracker);
 		for (;;)
 		{
-			// Main-thread processors first: no other runner can take them.
+			// Main-thread processors first: no other runner can take them. In RunInline this list holds the whole queue.
 			if (FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices))
 			{
 				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
@@ -868,30 +876,35 @@ namespace UE::Mass
 			return true;
 		}
 
-		TQueue<int32> Queue;
+		// a min-heap rather than a FIFO makes the visit order the smallest-index-first topological sort,
+		// which matches list order whenever the list already respects the dependency edges
+		TArray<int32> ReadyIndices;
+		ReadyIndices.Reserve(NumProcessors);
 		for (int32 ProcessorIndex = 0; ProcessorIndex < NumProcessors; ++ProcessorIndex)
 		{
 			ProcessorQueue[ProcessorIndex].PrepareForExecute();
+			ProcessorQueue[ProcessorIndex].CommandMergeRank = MAX_int32;
 			if (ProcessorQueue[ProcessorIndex].RemainingDependencyCount.load() == 0)
 			{
-				Queue.Enqueue(ProcessorIndex);
+				ReadyIndices.HeapPush(ProcessorIndex);
 			}
 		}
 
 		int32 Processed = 0;
-		int32 Index;
-		while (Queue.Dequeue(Index))
+		while (ReadyIndices.Num() > 0)
 		{
-			++Processed;
+			int32 Index = INDEX_NONE;
+			ReadyIndices.HeapPop(Index, EAllowShrinking::No);
 
 			FQueuedProcessor& QueuedProcessor = ProcessorQueue[Index];
+			QueuedProcessor.CommandMergeRank = Processed++;
 			for (int32 DepIndex : QueuedProcessor.DependentProcessorIndices)
 			{
 				FQueuedProcessor& Dep = ProcessorQueue[DepIndex];
 				int32 NewCount = --Dep.RemainingDependencyCount;
 				if (NewCount == 0)
 				{
-					Queue.Enqueue(DepIndex);
+					ReadyIndices.HeapPush(DepIndex);
 				}
 			}
 		}
