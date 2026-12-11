@@ -7,6 +7,7 @@
 #include "LevelEntity.h"
 #include "EntitySequencer.h"
 #include "Engine/Level.h"
+#include "Engine/LevelStreaming.h"
 #include "UniversalObjectLocatorFragmentTypeHandle.h"
 #include "UniversalObjectLocatorStringParams.h"
 #include "UniversalObjectLocatorResolveParams.h"
@@ -18,6 +19,31 @@
 namespace UE::MovieScene
 {
 	ENTITYSEQUENCER_API extern bool (*GIsEntitySequencerAccessible)();
+}
+
+namespace
+{
+	ALevelEntity* FindLevelEntityActorForLevel(const ULevel* InLevel)
+	{
+		if (!InLevel)
+		{
+			return nullptr;
+		}
+
+		const ULevel* TargetLevel = InLevel;
+		if (TargetLevel->IsWorldPartitionRuntimeCell())
+		{
+			if (ULevelStreaming* LevelStreaming = ULevelStreaming::FindStreamingLevel(TargetLevel))
+			{
+				if (UWorld* StreamingWorld = LevelStreaming->GetStreamingWorld())
+				{
+					TargetLevel = StreamingWorld->PersistentLevel;
+				}
+			}
+		}
+
+		return ALevelEntity::GetLevelEntityActor(TargetLevel);
+	}
 }
 
 UE::UniversalObjectLocator::TFragmentTypeHandle<FUniversalEntityLocator> FUniversalEntityLocator::FragmentType;
@@ -47,7 +73,7 @@ UE::UniversalObjectLocator::FResolveResult FUniversalEntityLocator::Resolve(cons
 		}
 		else if (AActor* Actor = Cast<AActor>(Params.Context))
 		{
-			if (ALevelEntity* LevelEnityActor = ALevelEntity::GetLevelEntityActor(Actor->GetLevel()))
+			if (ALevelEntity* LevelEnityActor = FindLevelEntityActorForLevel(Actor->GetLevel()))
 			{
 				ContextEntity = LevelEnityActor->GetLevelEntity();
 			}
@@ -55,7 +81,7 @@ UE::UniversalObjectLocator::FResolveResult FUniversalEntityLocator::Resolve(cons
 		}
 		else if (ULevel* Level = Cast<ULevel>(Params.Context))
 		{
-			if (ALevelEntity* LevelEnityActor = ALevelEntity::GetLevelEntityActor(Level))
+			if (ALevelEntity* LevelEnityActor = FindLevelEntityActorForLevel(Level))
 			{
 				ContextEntity = LevelEnityActor->GetLevelEntity();
 			}
@@ -122,7 +148,7 @@ UE::UniversalObjectLocator::FInitializeResult FUniversalEntityLocator::Initializ
 		}
 		else if (const ULevel* Level = Cast<ULevel>(InitializeParams.Context))
 		{
-			ALevelEntity* LevelEnityActor = ALevelEntity::GetLevelEntityActor(Level);
+			ALevelEntity* LevelEnityActor = FindLevelEntityActorForLevel(Level);
 			ContextEntity = LevelEnityActor ? (const verse::entity*)LevelEnityActor->GetLevelEntity() : nullptr;
 		}
 		else if (const UWorld* World = InitializeParams.Context->GetWorld())
