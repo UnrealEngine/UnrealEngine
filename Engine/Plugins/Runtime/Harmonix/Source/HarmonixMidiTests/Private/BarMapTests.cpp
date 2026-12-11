@@ -3,6 +3,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "HarmonixMidi/BarMap.h"
+#include "HarmonixMidi/SongMaps.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -359,6 +360,60 @@ namespace HarmonixMidiTests::BarMapTests
 		Clean.AddTimeSignatureAtBarIncludingCountIn(0, 4, 4);
 		Clean.AddTimeSignatureAtBarIncludingCountIn(2, 3, 4);
 		UTEST_TRUE(TEXT("A map with no zeros loads unchanged"), SaveAndLoad(Clean) == Clean);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FBarMapCountInSubdivisionsTest,
+		"Harmonix.Midi.BarMap.SubdivisionToMidiTicks.CountInUsesFirstTimeSignature",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FBarMapCountInSubdivisionsTest,
+		"Harmonix.Midi.BarMap.SubdivisionToMidiTicks.CountInUsesFirstTimeSignature",
+		"[MustPass]")
+	bool FBarMapCountInSubdivisionsTest::RunTest(const FString&)
+	{
+		// A count-in tick is sized in the first time signature, as the rest of the bar map counts it, not as 4/4.
+		for (const FTimeSignature& Meter : { FTimeSignature{ 3, 4 }, FTimeSignature{ 6, 8 } })
+		{
+			const FBarMap Map = MakeMap(Meter.Numerator, Meter.Denominator);
+			const int32 BeatTicks = (4 * Map.GetTicksPerQuarterNote()) / Meter.Denominator;
+			const int32 BarTicks = Meter.Numerator * BeatTicks;
+			const FString What = FString::Printf(TEXT("%d/%d"), Meter.Numerator, Meter.Denominator);
+
+			for (const int32 Tick : { -1, -BarTicks / 2, -BarTicks - 1 })
+			{
+				int32 BarIndex = 0;
+				int32 BeatInBar = 0;
+				int32 TickInBeat = 0;
+				int32 BeatsPerBar = 0;
+				int32 TicksPerBeat = 0;
+				Map.TickToBarBeatTickIncludingCountIn(Tick, BarIndex, BeatInBar, TickInBeat, &BeatsPerBar, &TicksPerBeat);
+				TestEqual(FString::Printf(TEXT("%s: bar map's beat at tick %d"), *What, Tick), TicksPerBeat, BeatTicks);
+				TestEqual(FString::Printf(TEXT("%s: bar map's bar at tick %d"), *What, Tick), BeatsPerBar * TicksPerBeat, BarTicks);
+				TestEqual(FString::Printf(TEXT("%s: beat subdivision at tick %d"), *What, Tick),
+					Map.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Beat, Tick), BeatTicks);
+				TestEqual(FString::Printf(TEXT("%s: bar subdivision at tick %d"), *What, Tick),
+					Map.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Bar, Tick), BarTicks);
+				TestEqual(FString::Printf(TEXT("%s: fractional beat at tick %d"), *What, Tick),
+					Map.TickToFractionalBeatIncludingCountIn(Tick), float(Tick) / BeatTicks);
+				TestEqual(FString::Printf(TEXT("%s: beat at tick %d"), *What, Tick),
+					Map.TickToBeatIncludingCountIn(Tick), FMath::FloorToInt32(float(Tick) / BeatTicks));
+				TestEqual(FString::Printf(TEXT("%s: bar at tick %d"), *What, Tick),
+					Map.TickToBarIncludingCountIn(Tick), FMath::FloorToInt32(float(Tick) / BarTicks));
+			}
+
+			// Two thirds of the way through count-in bar 0 is nearest bar 1's line.
+			const FMusicTimestamp TwoThirdsThroughBar(0, 1.0f + (2.0f * Meter.Numerator) / 3.0f);
+			TestEqual(*(What + TEXT(": count-in timestamp quantized to the bar")),
+				Map.CalculateMidiTick(TwoThirdsThroughBar, EMidiClockSubdivisionQuantization::Bar), Map.MusicTimestampBarToTick(1));
+
+			// Beat 2.4 of a count-in bar is nearest beat 2.
+			TestEqual(*(What + TEXT(": count-in timestamp quantized to the beat")),
+				Map.CalculateMidiTick(FMusicTimestamp(0, 2.4f), EMidiClockSubdivisionQuantization::Beat),
+				FMath::RoundToInt32(Map.MusicTimestampToTick(FMusicTimestamp(0, 2.0f))));
+		}
 
 		return true;
 	}

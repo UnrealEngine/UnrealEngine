@@ -787,8 +787,7 @@ namespace HarmonixMetasound
 		}
 		else
 		{
-			CurrentTempoInfoPointIndex = SongMapEvaluator->GetTempoPointIndexAtTick(NextMidiTickToProcess > 0 ? NextMidiTickToProcess : 0);
-			check(CurrentTempoInfoPointIndex >= 0 && CurrentTempoInfoPointIndex < SongMapEvaluator->GetNumTempoChanges());
+			CurrentTempoInfoPointIndex = FMath::Max(SongMapEvaluator->GetTempoPointIndexAtTick(NextMidiTickToProcess), 0);
 			AddTempoChangeToBlock(CurrentBlockFrameIndex, NextMidiTickToProcess, SongMapEvaluator->GetTempoInfoPoint(CurrentTempoInfoPointIndex)->GetBPM(), NextMidiTickToProcess);
 			if ((CurrentTempoInfoPointIndex + 1) < SongMapEvaluator->GetNumTempoChanges())
 			{
@@ -808,8 +807,7 @@ namespace HarmonixMetasound
 		}
 		else
 		{
-			CurrentTimeSignaturePointIndex = SongMapEvaluator->GetTimeSignaturePointIndexAtTick(NextMidiTickToProcess > 0 ? NextMidiTickToProcess : 0);
-			check(CurrentTimeSignaturePointIndex >= 0 && CurrentTimeSignaturePointIndex < SongMapEvaluator->GetNumTimeSignatureChanges());
+			CurrentTimeSignaturePointIndex = FMath::Max(SongMapEvaluator->GetTimeSignaturePointIndexAtTick(NextMidiTickToProcess), 0);
 			AddTimeSignatureChangeToBlock(CurrentBlockFrameIndex, NextMidiTickToProcess, SongMapEvaluator->GetTimeSignaturePoint(CurrentTimeSignaturePointIndex).TimeSignature, NextTempoMapTickToProcess);
 			if ((CurrentTimeSignaturePointIndex + 1) < SongMapEvaluator->GetNumTimeSignatureChanges())
 			{

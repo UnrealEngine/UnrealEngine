@@ -409,26 +409,18 @@ int32 ISongMapEvaluator::QuantizeTickToAnyNearestSubdivision(int32 InTick, EMidi
 		return InTick;
 	}
 
-	// Not so simple. Now we need to know the time signature...
-	int32 ZeroPoint = 0;
-	FTimeSignature TimeSignature(4, 4);
-	int32 BarMapPointIndex = BarMap.GetPointIndexAtTick(InTick);
-	if (BarMapPointIndex >= 0)
-	{
-		const FTimeSignaturePoint& TimeSignaturePoint = BarMap.GetTimeSignaturePoint(BarMapPointIndex);
-		TimeSignature = TimeSignaturePoint.TimeSignature;
-		ZeroPoint = TimeSignaturePoint.StartTick;
-	}
-
-	// We "start" the quantization grid at the nearest proceeding time signature change...
-	int32 TickAtTimeSignature = InTick - ZeroPoint;
+	// The grid starts at the tick's time signature point.
+	const FTimeSignaturePoint& TimeSignaturePoint = BarMap.GetPointAtTick(InTick);
+	const FTimeSignature& TimeSignature = TimeSignaturePoint.TimeSignature;
+	int32 TickAtTimeSignature = InTick - TimeSignaturePoint.StartTick;
 	EMidiClockSubdivisionQuantization BestDivision = EMidiClockSubdivisionQuantization::None;
 	int32 BestDistanceFromDivision = std::numeric_limits<int32>::max();
 	
 	auto TryDivision = [this, &TickAtTimeSignature, &BestDivision, &BestDistanceFromDivision, &TimeSignature, &Division, &Direction, &TicksPerQuarterNote](EMidiClockSubdivisionQuantization TryDivision)
 		{
 			int32 TicksPerDivision = Harmonix::Midi::Constants::SubdivisionToMidiTicks(TryDivision, TimeSignature, TicksPerQuarterNote);
-			int32 DistanceFromDivision = TickAtTimeSignature % TicksPerDivision;
+			// A count-in tick is before the grid's zero point, so wrap rather than take a negative remainder.
+			int32 DistanceFromDivision = FMath::WrapExclusive(TickAtTimeSignature, 0, TicksPerDivision);
 			switch (Direction)
 			{
 			case EMidiFileQuantizeDirection::Up:
@@ -476,7 +468,7 @@ int32 ISongMapEvaluator::QuantizeTickToAnyNearestSubdivision(int32 InTick, EMidi
 		return InTick;
 
 	Division = BestDivision;
-	return ZeroPoint + (TickAtTimeSignature - BestDistanceFromDivision);
+	return InTick - BestDistanceFromDivision;
 }
 
 int32 ISongMapEvaluator::QuantizeTickToNearestSubdivision(int32 InTick, EMidiFileQuantizeDirection Direction, EMidiClockSubdivisionQuantization Division) const
@@ -518,19 +510,8 @@ void ISongMapEvaluator::GetTicksForNearestSubdivision(int32 InTick, EMidiClockSu
 		return;
 	}
 
-	// Not so simple. Now we need to know the time signature...
-	int32 ZeroPoint = 0;
-	FTimeSignature TimeSignature(4, 4);
-	int32 BarMapPointIndex = BarMap.GetPointIndexAtTick(InTick);
-	if (BarMapPointIndex >= 0)
-	{
-		const FTimeSignaturePoint& TimeSignaturePoint = BarMap.GetTimeSignaturePoint(BarMapPointIndex);
-		TimeSignature = TimeSignaturePoint.TimeSignature;
-		ZeroPoint = TimeSignaturePoint.StartTick;
-	}
-
-	// We "start" the quantization grid at the nearest proceeding time signature change...
-	int32 TickAtTimeSignature = InTick - ZeroPoint;
+	// The grid starts at the tick's time signature point.
+	int32 TickAtTimeSignature = InTick - BarMap.GetPointAtTick(InTick).StartTick;
 	const int32 TicksInSubdivision = SubdivisionToMidiTicks(Division, InTick);
 	const int32 TickError = FMath::WrapExclusive(TickAtTimeSignature, 0, TicksInSubdivision);
 	// Now that we know the tick error we can apply it to our original input tick...

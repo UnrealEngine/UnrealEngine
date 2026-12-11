@@ -126,7 +126,8 @@ int32 FBarMap::CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiCl
 
 int32 FBarMap::SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const
 {
-	return Harmonix::Midi::Constants::SubdivisionToMidiTicks(Division, GetTimeSignature(GetPointIndexAtTick(AtTick)), TicksPerQuarterNote);
+	// A count-in tick gets the first time signature, as TickToMusicTimestamp counts it.
+	return Harmonix::Midi::Constants::SubdivisionToMidiTicks(Division, GetTimeSignatureAtTick(AtTick), TicksPerQuarterNote);
 }
 
 float FBarMap::MusicTimestampToTick(const FMusicTimestamp& Timestamp) const
@@ -268,22 +269,8 @@ FMusicTimestamp FBarMap::TickFromBarOneToMusicTimestamp(float InTickFromBarOne, 
 
 float FBarMap::TickToFractionalBeatIncludingCountIn(float Tick) const
 {
-	if (Points.IsEmpty())
-	{
-		// assume 4/4
-		return Tick / (TicksPerQuarterNote);
-	}
-	
-	int32 PointIndex = GetPointIndexAtTick(FMath::FloorToInt32(Tick));
-	if (!Points.IsValidIndex(PointIndex))
-	{
-		return 0.0f;
-	}
-
-	float TicksPassed = Tick - Points[PointIndex].StartTick;
-	int32 TicksPerBeat = GetTicksPerBeatAtPoint(Points[PointIndex]);
-	float BeatsPassed = TicksPassed / TicksPerBeat;
-	return  Points[PointIndex].BeatIndex + BeatsPassed;
+	const FTimeSignaturePoint& Point = GetPointAtTick(Tick);
+	return Point.BeatIndex + ((Tick - Point.StartTick) / GetTicksPerBeatAtPoint(Point));
 }
 
 float FBarMap::TickToFractionalBarIncludingCountIn(float Tick) const
@@ -300,28 +287,14 @@ int32 FBarMap::TickToBarIncludingCountIn(int32 Tick) const
 	const FTimeSignaturePoint& Point = GetPointAtTick(Tick);
 	int32 TicksPast = Tick - Point.StartTick;
 	int32 TicksPerBar = GetTicksPerBarAtPoint(Point);
-	int32 BarsPassed = TicksPast / TicksPerBar;
+	int32 BarsPassed = FMath::FloorToInt32(double(TicksPast) / TicksPerBar);
 	return Point.BarIndex + BarsPassed;
 }
 
 int32 FBarMap::TickToBeatIncludingCountIn(float Tick) const
 {
-	if (Points.IsEmpty())
-	{
-		// assume 4/4
-		return Tick / (TicksPerQuarterNote);
-	}
-	
-	int32 PointIndex = GetPointIndexAtTick(FMath::FloorToInt32(Tick));
-	if (!Points.IsValidIndex(PointIndex))
-	{
-		return 0;
-	}
-
-	int32 TicksPassed = Tick - Points[PointIndex].StartTick;
-	int32 TicksPerBeat = GetTicksPerBeatAtPoint(Points[PointIndex]);
-	int32 BeatsPassed = TicksPassed / TicksPerBeat;
-	return Points[PointIndex].BeatIndex + BeatsPassed;
+	const FTimeSignaturePoint& Point = GetPointAtTick(Tick);
+	return Point.BeatIndex + FMath::FloorToInt32((Tick - Point.StartTick) / GetTicksPerBeatAtPoint(Point));
 }
 
 float FBarMap::FractionalBarIncludingCountInToTick(float Bar) const

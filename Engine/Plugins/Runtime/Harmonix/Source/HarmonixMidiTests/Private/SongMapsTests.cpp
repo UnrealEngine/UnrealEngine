@@ -648,6 +648,34 @@ namespace HarmonixMidiTests::SongMaps
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FTestSongMapsAnyNearestSubdivisionInCountIn,
+		"Harmonix.Midi.SongMaps.AnyNearestSubdivisionInCountIn",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FTestSongMapsAnyNearestSubdivisionInCountIn::RunTest(const FString&)
+	{
+		// A count-in tick just past a count-in bar line snaps to that line on the first time signature's grid.
+		constexpr int32 TicksPerQuarterNote = 480;
+		for (const FTimeSignature& Meter : { FTimeSignature{ 3, 4 }, FTimeSignature{ 6, 8 } })
+		{
+			FSongMaps SongMaps;
+			SongMaps.Init(TicksPerQuarterNote);
+			SongMaps.AddTimeSignatureAtBarIncludingCountIn(0, Meter.Numerator, Meter.Denominator);
+			const int32 BarTicks = Meter.Numerator * (4 * TicksPerQuarterNote) / Meter.Denominator;
+			const FString What = FString::Printf(TEXT("%d/%d"), Meter.Numerator, Meter.Denominator);
+
+			EMidiClockSubdivisionQuantization Division = EMidiClockSubdivisionQuantization::None;
+			const int32 QuantizedTick = SongMaps.QuantizeTickToAnyNearestSubdivision(-BarTicks + 10, EMidiFileQuantizeDirection::Nearest, Division);
+			UTEST_EQUAL(*(What + TEXT(": quantized tick")), QuantizedTick, -BarTicks);
+			UTEST_TRUE(*(What + TEXT(": snapped to the bar")), Division == EMidiClockSubdivisionQuantization::Bar);
+
+			const FMusicTimestamp Timestamp = SongMaps.TickToMusicTimestamp(float(QuantizedTick));
+			UTEST_EQUAL(*(What + TEXT(": the bar map has a bar line there")), Timestamp.Bar, 0);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": on beat 1")), Timestamp.Beat, 1.0f, 0.001f);
+		}
+		return true;
+	}
+
 	namespace BeatRoundTrip
 	{
 		constexpr int32 TicksPerQuarterNote = 480;
