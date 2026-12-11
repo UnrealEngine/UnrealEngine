@@ -26,6 +26,7 @@ namespace UE::Insights
 		ByTimerId,
 		BySourceFile,
 		ByDuration,
+		ByFrame,
 
 		Count
 	};

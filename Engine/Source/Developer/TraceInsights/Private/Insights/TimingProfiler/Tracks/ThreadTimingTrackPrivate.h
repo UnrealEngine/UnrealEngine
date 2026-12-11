@@ -119,6 +119,7 @@ private:
 		double EventEndTime,
 		uint32 EventDepth,
 		uint32 TimerIndex,
+		uint32 FrameNumber,
 		const TraceServices::FTimingProfilerTimer* Timer,
 		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider,
 		const TraceServices::ITimingProfilerTimerReader& TimerReader) const;

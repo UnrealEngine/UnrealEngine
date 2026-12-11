@@ -64,6 +64,8 @@ public:
 		case static_cast<int32>(EFilterField::TimerName):
 		case static_cast<int32>(EFilterField::Metadata):
 			return true;
+		case static_cast<int32>(EFilterField::FrameNumber):
+			return FrameNumber != TraceServices::FTimingProfilerEvent::NullFrameNumber; // an unknown frame matches no frame number filter
 		default:
 			return false;
 		}
@@ -82,6 +84,7 @@ public:
 		case static_cast<int32>(EFilterField::TimerId):
 		case static_cast<int32>(EFilterField::TimerName): // exposed as TimerId
 		case static_cast<int32>(EFilterField::Metadata):
+		case static_cast<int32>(EFilterField::FrameNumber):
 			return EFilterDataType::Int64;
 		default:
 			return EFilterDataType::Void;
@@ -100,6 +103,10 @@ public:
 		if (Key == static_cast<int32>(EFilterField::Metadata))
 		{
 			return int64(TimerIndex);
+		}
+		if (Key == static_cast<int32>(EFilterField::FrameNumber))
+		{
+			return int64(FrameNumber);
 		}
 		return 0;
 	}
@@ -141,6 +148,7 @@ public:
 		EventEndTime = EndTime;
 		EventDepth = Depth;
 		TimerIndex = Event.TimerIndex;
+		FrameNumber = Event.FrameNumber;
 	}
 
 private:
@@ -150,6 +158,7 @@ private:
 	double EventEndTime = 0.0;
 	uint32 EventDepth = 0;
 	uint32 TimerIndex = 0;
+	uint32 FrameNumber = TraceServices::FTimingProfilerEvent::NullFrameNumber;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -636,6 +645,7 @@ void FThreadTimingTrackImpl::AddTimingEventToBuilder(
 	double EventEndTime,
 	uint32 EventDepth,
 	uint32 TimerIndex,
+	uint32 FrameNumber,
 	const TraceServices::FTimingProfilerTimer* Timer,
 	const TraceServices::ITimingProfilerProvider& TimingProfilerProvider,
 	const TraceServices::ITimingProfilerTimerReader& TimerReader) const
@@ -673,6 +683,9 @@ void FThreadTimingTrackImpl::AddTimingEventToBuilder(
 						                               0xFF888888;  // gray:   < 1us
 			break;
 		}
+		case ETimingEventsColoringMode::ByFrame:
+			EventColor = (FrameNumber == TraceServices::FTimingProfilerEvent::NullFrameNumber) ? 0xFF888888 : FTimingEvent::ComputeEventColor(FrameNumber);
+			break;
 		default:
 			EventColor = 0xFF000000;
 	}
@@ -718,7 +731,7 @@ void FThreadTimingTrackImpl::BuildDrawState(ITimingEventsTrackDrawStateBuilder& 
 								const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
 								if (ensure(Timer != nullptr))
 								{
-									AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Timer, TimingProfilerProvider, TimerReader);
+									AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Event.FrameNumber, Timer, TimingProfilerProvider, TimerReader);
 								}
 								else
 								{
@@ -737,7 +750,7 @@ void FThreadTimingTrackImpl::BuildDrawState(ITimingEventsTrackDrawStateBuilder& 
 								const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
 								if (ensure(Timer != nullptr))
 								{
-									AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Timer, TimingProfilerProvider, TimerReader);
+									AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Event.FrameNumber, Timer, TimingProfilerProvider, TimerReader);
 								}
 								else
 								{
@@ -763,6 +776,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 		double EndTime;
 		uint32 Depth;
 		uint32 TimerIndex;
+		uint32 FrameNumber;
 	};
 
 	const TSharedPtr<ITimingEventFilter> EventFilterPtr = Context.GetEventFilter();
@@ -817,6 +831,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 												TimelineEvent.EndTime = EndTime;
 												TimelineEvent.Depth = Depth;
 												TimelineEvent.TimerIndex = Event.TimerIndex;
+												TimelineEvent.FrameNumber = Event.FrameNumber;
 												FilteredEvents[TaskIndex].Add(TimelineEvent);
 											}
 										}
@@ -831,7 +846,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 									for (FPendingEventInfo& TimelineEvent : Array)
 									{
 										const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimelineEvent.TimerIndex);
-										AddTimingEventToBuilder(Builder, TimelineEvent.StartTime, TimelineEvent.EndTime, TimelineEvent.Depth, TimelineEvent.TimerIndex, Timer, TimingProfilerProvider, TimerReader);
+										AddTimingEventToBuilder(Builder, TimelineEvent.StartTime, TimelineEvent.EndTime, TimelineEvent.Depth, TimelineEvent.TimerIndex, TimelineEvent.FrameNumber, Timer, TimingProfilerProvider, TimerReader);
 									}
 								}
 							}); // ReadTimeline
@@ -852,7 +867,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 										{
 											if (Timer->Id == FilterEventType)
 											{
-												AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Timer, TimingProfilerProvider, TimerReader);
+												AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Event.FrameNumber, Timer, TimingProfilerProvider, TimerReader);
 											}
 										}
 										return TraceServices::EEventEnumerate::Continue;
@@ -882,10 +897,11 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 										FThreadTrackEvent TimingEvent(SharedThis(this), StartTime, EndTime, Depth);
 										TimingEvent.SetTimerId(Timer->Id);
 										TimingEvent.SetTimerIndex(Event.TimerIndex);
+										TimingEvent.SetFrameNumber(Event.FrameNumber);
 
 										if (EventFilterPtr->FilterEvent(TimingEvent))
 										{
-											AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Timer, TimingProfilerProvider, TimerReader);
+											AddTimingEventToBuilder(Builder, StartTime, EndTime, Depth, Event.TimerIndex, Event.FrameNumber, Timer, TimingProfilerProvider, TimerReader);
 										}
 									}
 									return TraceServices::EEventEnumerate::Continue;
@@ -953,6 +969,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 									TimelineEvent.EndTime = EndTime;
 									TimelineEvent.Depth = Depth;
 									TimelineEvent.TimerIndex = Event.TimerIndex;
+									TimelineEvent.FrameNumber = Event.FrameNumber;
 									FilteredEvents[TaskIndex].Add(TimelineEvent);
 								}
 								return TraceServices::EEventEnumerate::Continue;
@@ -965,7 +982,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 							for (FPendingEventInfo& TimelineEvent : Array)
 							{
 								const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimelineEvent.TimerIndex);
-								AddTimingEventToBuilder(Builder, TimelineEvent.StartTime, TimelineEvent.EndTime, TimelineEvent.Depth, TimelineEvent.TimerIndex, Timer, TimingProfilerProvider, TimerReader);
+								AddTimingEventToBuilder(Builder, TimelineEvent.StartTime, TimelineEvent.EndTime, TimelineEvent.Depth, TimelineEvent.TimerIndex, TimelineEvent.FrameNumber, Timer, TimingProfilerProvider, TimerReader);
 							}
 						}
 					}
@@ -1159,6 +1176,11 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 
 				InOutTooltip.AddNameValueTextLine(TEXTVIEW("Depth:"), FString::Printf(TEXT("%d"), TooltipEvent.GetDepth()));
 
+				if (TooltipEvent.GetFrameNumber() != TraceServices::FTimingProfilerEvent::NullFrameNumber)
+				{
+					InOutTooltip.AddNameValueTextLine(TEXTVIEW("Frame:"), FString::Printf(TEXT("%u"), TooltipEvent.GetFrameNumber()));
+				}
+
 				// Add detailed metadata.
 				if (int32(TimerIndex) < 0) // has metadata? //-V547
 				{
@@ -1291,6 +1313,7 @@ const TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::SearchEvent(const F
 		{
 			FoundEvent = MakeShared<FThreadTrackEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth);
 			FoundEvent->SetTimerIndex(InFoundEvent.TimerIndex);
+			FoundEvent->SetFrameNumber(InFoundEvent.FrameNumber);
 
 			uint32 TimerId = 0;
 			bool bIsValidTimerId = TimerIndexToTimerId(InFoundEvent.TimerIndex, TimerId);
@@ -1518,6 +1541,7 @@ TSharedRef<FThreadTrackEvent> FThreadTimingTrackImpl::CreateEvent(const Timeline
 	Event.SetExclusiveTime(InEventInfo.ExclTime);
 	Event.SetIsExclusiveTimeComputed(true);
 	Event.SetTimerIndex(InEventInfo.Event.TimerIndex);
+	Event.SetFrameNumber(InEventInfo.Event.FrameNumber);
 
 	uint32 TimerId = 0;
 	bool bIsValidTimerId = TimerIndexToTimerId(InEventInfo.Event.TimerIndex, TimerId);
@@ -1606,6 +1630,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint
 						double EndTime = -std::numeric_limits<double>::infinity();
 						uint32 Depth = ~0u;
 						uint32 TimerIndex = 0;
+						uint32 FrameNumber = TraceServices::FTimingProfilerEvent::NullFrameNumber;
 						double GetDuration() const { return EndTime - StartTime; }
 						bool IsValid() const { return Depth != ~0u; }
 					};
@@ -1638,6 +1663,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint
 									CandidateEvents[TaskIndex].EndTime = EndTime;
 									CandidateEvents[TaskIndex].Depth = Depth;
 									CandidateEvents[TaskIndex].TimerIndex = Event.TimerIndex;
+									CandidateEvents[TaskIndex].FrameNumber = Event.FrameNumber;
 								}
 							}
 							return TraceServices::EEventEnumerate::Continue;
@@ -1659,6 +1685,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMaxEventInstance(uint
 						TimingEvent = MakeShared<FThreadTrackEvent>(SharedThis(this), BestMatch.StartTime, BestMatch.EndTime, BestMatch.Depth);
 						TimingEvent->SetTimerId(InTimerId);
 						TimingEvent->SetTimerIndex(BestMatch.TimerIndex);
+						TimingEvent->SetFrameNumber(BestMatch.FrameNumber);
 					}
 				}
 			); // ReadTimeline
@@ -1688,6 +1715,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMinEventInstance(uint
 						double EndTime = std::numeric_limits<double>::infinity();
 						uint32 Depth = ~0u;
 						uint32 TimerIndex = 0;
+						uint32 FrameNumber = TraceServices::FTimingProfilerEvent::NullFrameNumber;
 						double GetDuration() const { return EndTime - StartTime; }
 						bool IsValid() const { return Depth != ~0u; }
 					};
@@ -1720,6 +1748,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMinEventInstance(uint
 									CandidateEvents[TaskIndex].EndTime = EndTime;
 									CandidateEvents[TaskIndex].Depth = Depth;
 									CandidateEvents[TaskIndex].TimerIndex = Event.TimerIndex;
+									CandidateEvents[TaskIndex].FrameNumber = Event.FrameNumber;
 								}
 							}
 							return TraceServices::EEventEnumerate::Continue;
@@ -1741,6 +1770,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::FindMinEventInstance(uint
 						TimingEvent = MakeShared<FThreadTrackEvent>(SharedThis(this), BestMatch.StartTime, BestMatch.EndTime, BestMatch.Depth);
 						TimingEvent->SetTimerId(InTimerId);
 						TimingEvent->SetTimerIndex(BestMatch.TimerIndex);
+						TimingEvent->SetFrameNumber(BestMatch.FrameNumber);
 					}
 				}
 			); // ReadTimeline

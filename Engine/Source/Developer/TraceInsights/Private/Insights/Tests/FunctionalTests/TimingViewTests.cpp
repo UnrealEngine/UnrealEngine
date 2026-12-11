@@ -949,7 +949,7 @@ bool FTimingViewViewModeMenuOrderTest::RunTest(const FString& Parameters)
 		{
 			TEXT("Heading:ViewMode"), TEXT("Cmd:ToggleCompactMode"), TEXT("Cmd:AutoHideEmptyTracks"),
 			TEXT("Heading:TrackDepthLimits"), TEXT("Entry"),
-			TEXT("Heading:CpuThreadTrackColoringMode"), TEXT("Entry"), TEXT("Entry"), TEXT("Entry"), TEXT("Entry"), TEXT("Entry"),
+			TEXT("Heading:CpuThreadTrackColoringMode"), TEXT("Entry"), TEXT("Entry"), TEXT("Entry"), TEXT("Entry"), TEXT("Entry"), TEXT("Entry"),
 			TEXT("Heading:Misc"), TEXT("Cmd:PanningOnScreenEdges"), TEXT("Cmd:ToggleSmoothZooming"),
 		});
 

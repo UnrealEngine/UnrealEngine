@@ -979,6 +979,17 @@ void STimingView::CreateCpuThreadTrackColoringModeMenu(FMenuBuilder& MenuBuilder
 			NAME_None,
 			EUserInterfaceActionType::RadioButton
 		);
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CpuThreadTrackColoringMode_ByFrame", "By Frame"),
+			LOCTEXT("CpuThreadTrackColoringMode_ByFrame_Desc", "Assign a color to CPU timing events based on the frame they belong to. Events with an unknown frame are gray."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &STimingView::SetCpuThreadTrackColoringMode, ETimingEventsColoringMode::ByFrame),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &STimingView::CheckCpuThreadTrackColoringMode, ETimingEventsColoringMode::ByFrame)),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
 	}
 	MenuBuilder.EndSection();
 }
@@ -1110,6 +1121,14 @@ void STimingView::ExtendQuickFindFilters(FFilterConfigurator& InOutFilterConfigu
 		this->PopulateRegionCategorySuggestionList(Text, OutSuggestions);
 	});
 	InOutFilterConfigurator.Add(RegionCategoryFilter);
+
+	InOutFilterConfigurator.Add(MakeShared<FFilter>(
+		static_cast<int32>(EFilterField::FrameNumber),
+		LOCTEXT("FrameNumber", "Frame Number"),
+		LOCTEXT("FrameNumber", "Frame Number"),
+		EFilterDataType::Int64,
+		nullptr,
+		FFilterService::Get()->GetIntegerOperators()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

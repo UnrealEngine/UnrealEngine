@@ -29,7 +29,18 @@ template <typename RowType> class ITable;
 
 struct FTimingProfilerEvent
 {
+	static constexpr uint32 NullFrameNumber = uint32(-1);
+
 	uint32 TimerIndex = uint32(-1);
+	uint32 FrameNumber = NullFrameNumber; // the frame the event belongs to, if known (CPU events traced with task timing)
+
+	FTimingProfilerEvent() = default;
+
+	FTimingProfilerEvent(uint32 InTimerIndex, uint32 InFrameNumber)
+		: TimerIndex(InTimerIndex)
+		, FrameNumber(InFrameNumber)
+	{
+	}
 };
 
 typedef ITimeline<FTimingProfilerEvent> ITimingProfilerTimeline;

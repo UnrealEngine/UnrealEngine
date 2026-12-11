@@ -965,17 +965,12 @@ namespace UE::Tasks::Timing
 		++Tls.StackDepth;
 	}
 
+#if !IS_MONOLITHIC
 	TOptional<uint64> GetFrameCounter()
 	{
-		using namespace Private;
-
-		FStreamTls& Tls = FTls::Get();
-		if (Tls.StackDepth != 0)
-		{
-			return Tls.TaskStack.Last()->GetFrameSerial() - 1;
-		}
-		return {};
+		return Private::GetFrameCounterFromState();
 	}
+#endif
 
 	TOptional<uint64> GetFrameSerial()
 	{

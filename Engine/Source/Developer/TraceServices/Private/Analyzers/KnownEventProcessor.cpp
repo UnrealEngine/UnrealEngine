@@ -65,6 +65,17 @@ void FKnownEventProcessor::RegisterCallbacks()
 	//////////////////////////////////////////////////
 	// CpuProfiler.*
 
+	KnownEvents[(int)EKnownEvent::CpuProfiler_EventBatchV4].Callback =
+		[this](const FOnEventContext& Context)
+		{
+			const FEventData& EventData = Context.EventData;
+			TArrayView<const uint8> Data = EventData.GetArrayView<uint8>("Data");
+			if (Data.GetData() != nullptr)
+			{
+				ProcessCpuEventBatchV2V3(Context, Data.GetData(), Data.Num(), 4);
+			}
+		};
+
 	KnownEvents[(int)EKnownEvent::CpuProfiler_EventBatchV3].Callback =
 		[this](const FOnEventContext& Context)
 		{
@@ -285,6 +296,7 @@ void FKnownEventProcessor::OnNewEvent(const UE::Trace::IAnalyzer::FEventTypeInfo
 		//KNOWN_EVENT("EventSpec", CpuProfiler_EventSpec)
 		//KNOWN_EVENT("MetadataSpec", CpuProfiler_MetadataSpec)
 		KNOWN_EVENT("Metadata", CpuProfiler_Metadata)
+		KNOWN_EVENT("EventBatchV4", CpuProfiler_EventBatchV4)
 		KNOWN_EVENT("EventBatchV3", CpuProfiler_EventBatchV3)
 		KNOWN_EVENT("EventBatchV2", CpuProfiler_EventBatchV2) // deprecated
 		KNOWN_EVENT("EventBatch", CpuProfiler_EventBatch) // deprecated
@@ -467,9 +479,21 @@ uint64 FKnownEventProcessor::ProcessCpuEventBatchV2V3(const UE::Trace::IAnalyzer
 		{
 			if (DecodedCycle & 1ull)
 			{
-				uint32 SpecId = (uint32)FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+				uint64 SpecId = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+				if (Version >= 4) // skip the frame record and remove the spec id's offset, see FCpuProfilerTraceInternal::EncodeSpec
+				{
+					if (SpecId < 5)
+					{
+						if (SpecId == 4)
+						{
+							FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+						}
+						SpecId = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+					}
+					SpecId -= 5;
+				}
 #if 0
-				if (Version == 3)
+				if (Version >= 3)
 				{
 					if (SpecId & 1u) // The last bit is set if this is a metadata id.
 					{

@@ -90,6 +90,7 @@ private:
 		//CpuProfiler_EventSpec,
 		//CpuProfiler_MetadataSpec, // added in UE 5.x
 		CpuProfiler_Metadata, // added in UE 5.x
+		CpuProfiler_EventBatchV4, // added in UE 6.0
 		CpuProfiler_EventBatchV3, // added in UE 5.6
 		CpuProfiler_EventBatchV2, // backward compatibility; added in UE 5.1, removed in 5.6
 		CpuProfiler_EventBatch, // backward compatibility; removed in UE 5.1

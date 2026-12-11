@@ -67,6 +67,7 @@ private:
 	{
 		RouteId_EventSpec,
 		RouteId_EndThread,
+		RouteId_EventBatchV4,
 		RouteId_EventBatchV3,
 		RouteId_EventBatchV2, // backward compatibility
 		RouteId_EventBatch, // backward compatibility

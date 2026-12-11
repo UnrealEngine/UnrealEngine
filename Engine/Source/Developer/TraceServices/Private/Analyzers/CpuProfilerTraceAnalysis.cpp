@@ -61,6 +61,7 @@ void FCpuProfilerAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 
 	Builder.RouteEvent(RouteId_EventSpec,    "CpuProfiler", "EventSpec");
 	Builder.RouteEvent(RouteId_EndThread,    "CpuProfiler", "EndThread");
+	Builder.RouteEvent(RouteId_EventBatchV4, "CpuProfiler", "EventBatchV4"); // added in UE 6.0, when traced with UE_TASK_TIMING_ENABLE
 	Builder.RouteEvent(RouteId_EventBatchV3, "CpuProfiler", "EventBatchV3"); // added in UE 5.6
 	Builder.RouteEvent(RouteId_EventBatchV2, "CpuProfiler", "EventBatchV2"); // backward compatibility, added in UE 5.1, removed in 5.6
 	Builder.RouteEvent(RouteId_EventBatch,   "CpuProfiler", "EventBatch"); // backward compatibility; removed in UE 5.1
@@ -186,6 +187,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 		break;
 	}
 
+	case RouteId_EventBatchV4:
 	case RouteId_EventBatchV3:
 	case RouteId_EventBatchV2: // backward compatibility
 	{
@@ -203,7 +205,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 		const uint32 BufferSize = DataView.Num();
 		const uint8* BufferPtr = DataView.GetData();
 
-		ProcessBufferV2(Context.EventTime, ThreadState, BufferPtr, BufferSize, RouteId == RouteId_EventBatchV3 ? 3 : 2);
+		ProcessBufferV2(Context.EventTime, ThreadState, BufferPtr, BufferSize, RouteId == RouteId_EventBatchV4 ? 4 : RouteId == RouteId_EventBatchV3 ? 3 : 2);
 		if (ThreadState.LastCycle != 0)
 		{
 			double Timestamp = Context.EventTime.AsSeconds(ThreadState.LastCycle);
@@ -402,6 +404,7 @@ void FCpuProfilerAnalyzer::ProcessBufferV2(const FEventTime& EventTime, FThreadS
 	FAnalysisSessionEditScope _(Session);
 
 	uint64 LastCycle = ThreadState.LastCycle;
+	uint64 FrameState = 0; // V4: (last known frame << 1) | 1 if the current frame is known; each batch starts with none (see FCpuProfilerTraceInternal::EncodeSpec)
 
 	CPUPROFILER_DEBUG_LOGF(TEXT("[%u] ProcessBuffer %llu (%.9f)\n"), ThreadState.ThreadId, LastCycle, EventTime.AsSeconds(LastCycle));
 
@@ -552,10 +555,29 @@ void FCpuProfilerAnalyzer::ProcessBufferV2(const FEventTime& EventTime, FThreadS
 		{
 			if (DecodedCycle & 1ull)
 			{
-				uint32 SpecId = IntCastChecked<uint32>(FTraceAnalyzerUtils::Decode7bit(BufferPtr));
+				uint64 SpecWord = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+				if (Version >= 4) // see FCpuProfilerTraceInternal::EncodeSpec
+				{
+					if (SpecWord < 5) // frame record: 0 = unknown, 1-3 = known with zigzag delta 0-2, 4 = known with the zigzag delta following
+					{
+						if (SpecWord == 0)
+						{
+							FrameState &= ~1ull;
+						}
+						else
+						{
+							const uint64 ZigZag = SpecWord < 4 ? SpecWord - 1 : FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+							const int64 Delta = int64(ZigZag >> 1) ^ -int64(ZigZag & 1);
+							FrameState = (FrameState + (uint64(Delta) << 1)) | 1;
+						}
+						SpecWord = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+					}
+					SpecWord -= 5;
+				}
+				uint32 SpecId = IntCastChecked<uint32>(SpecWord);
 
 				uint32 TimerId = 0;
-				if (Version == 3)
+				if (Version >= 3)
 				{
 					if (SpecId & 1u) // The last bit is set if this is a metadata id.
 					{
@@ -596,8 +618,8 @@ void FCpuProfilerAnalyzer::ProcessBufferV2(const FEventTime& EventTime, FThreadS
 				ScopeState.EventTypeId = TimerId;
 
 				CPUPROFILER_DEBUG_LOGF(TEXT("[%u]  B=%llu (%.9f)\n"), ThreadState.ThreadId, ActualCycle, ActualTime);
-				FTimingProfilerEvent Event;
-				Event.TimerIndex = TimerId;
+				const bool bFrameKnown = (FrameState & 1) != 0;
+				FTimingProfilerEvent Event(TimerId, bFrameKnown ? uint32(FrameState >> 1) : FTimingProfilerEvent::NullFrameNumber);
 				ThreadState.Timeline->AppendBeginEvent(ActualTime, Event);
 				CPUPROFILER_DEBUG_BEGIN_EVENT(ActualTime, Event);
 			}

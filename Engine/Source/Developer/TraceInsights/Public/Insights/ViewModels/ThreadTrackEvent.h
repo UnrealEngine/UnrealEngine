@@ -5,6 +5,9 @@
 
 #include "CoreMinimal.h"
 
+// TraceServices
+#include "TraceServices/Model/TimingProfiler.h"
+
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 
@@ -26,8 +29,13 @@ public:
 	UE_API uint32 GetTimerId() const;
 	UE_API void SetTimerId(uint32 InTimerId);
 
+	// TraceServices::FTimingProfilerEvent::NullFrameNumber if unknown
+	uint32 GetFrameNumber() const { return FrameNumber; }
+	void SetFrameNumber(uint32 InFrameNumber) { FrameNumber = InFrameNumber; }
+
 private:
 	uint32 TimerIndex = 0;
+	uint32 FrameNumber = TraceServices::FTimingProfilerEvent::NullFrameNumber;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

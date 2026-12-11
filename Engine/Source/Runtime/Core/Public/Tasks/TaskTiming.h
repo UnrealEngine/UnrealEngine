@@ -290,6 +290,19 @@ namespace UE::Tasks::Timing
 		#endif
 		};
 
+		// GetFrameCounter's body. Reads the calling thread's state without creating it: a thread that has never entered a tracked task is in no frame.
+		// Callable only from inside Core in modular builds, like FTls::GetFromState.
+		FORCEINLINE TOptional<uint64> GetFrameCounterFromState()
+		{
+			const FStreamTls* Tls = FTls::State;
+			if (Tls != nullptr && Tls->StackDepth != 0)
+			{
+				// StackDepth != 0 implies a non-empty TaskStack; GetData() skips Last()'s range check on this hot path.
+				return Tls->TaskStack.GetData()[Tls->TaskStack.Num() - 1]->GetFrameSerial() - 1;
+			}
+			return {};
+		}
+
 		CORE_API void LaunchTaskImpl (FNodeHandle& TaskNode, uint64 Cycles);
 		CORE_API void StartTaskImpl  (FNodeHandle& TaskNode, uint64 Cycles);
 		CORE_API void EndTaskImpl    (FNodeHandle& TaskNode, uint64 Cycles);
@@ -309,8 +322,15 @@ namespace UE::Tasks::Timing
 
 	CORE_API TOptional<uint64> GetFrameSerial();
 
-	// The frame the calling thread is currently inside, if it is inside one at all.
+	// The frame the calling thread is currently inside, if it is inside one at all. Never creates the thread's task-timing state.
+#if IS_MONOLITHIC
+	FORCEINLINE TOptional<uint64> GetFrameCounter()
+	{
+		return Private::GetFrameCounterFromState();
+	}
+#else
 	CORE_API TOptional<uint64> GetFrameCounter();
+#endif
 
 	// False during a wait, even inside a task.
 	FORCEINLINE bool IsInTrackedTask()
