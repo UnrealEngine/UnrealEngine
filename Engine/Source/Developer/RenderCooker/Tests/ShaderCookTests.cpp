@@ -6,13 +6,13 @@
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
 #include "Cooker/CookDirector.h"
-#include "Cooker/CookHost.h"
 #include "Cooker/DefaultCookHost.h"
+#include "Cooker/IShaderRecompileRequest.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "RenderCooker/ShaderCookHost.h"
+#include "RenderCooker/IShaderCookHost.h"
 #include "RenderCooker/ShaderLibraryCooking.h"
 #include "RenderCookerTestShaders.h"
 #include "TestHarness.h"

@@ -5,14 +5,14 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
-#include "Cooker/CookHost.h"
+#include "Cooker/IShaderRecompileRequest.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
 #include "GlobalShaderMapCompiling.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/Paths.h"
-#include "RenderCooker/ShaderCookHost.h"
+#include "RenderCooker/IShaderCookHost.h"
 #include "RenderCookerTestShaders.h"
 #include "RHIStrings.h"
 #include "Serialization/MemoryReader.h"

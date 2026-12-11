@@ -16,7 +16,7 @@
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookGlobalDependencies.h"
-#include "Cooker/CookHost.h"
+#include "Cooker/ICookHost.h"
 #include "Cooker/ObjectRedirectCookDependency.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
 #include "CookOnTheSide/CookLog.h"

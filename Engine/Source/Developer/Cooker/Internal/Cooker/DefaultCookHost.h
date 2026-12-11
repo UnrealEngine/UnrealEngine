@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include "Cooker/AssetRegistryGeneratorHost.h"
-#include "Cooker/CookHost.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/IAssetRegistryGeneratorHost.h"
+#include "Cooker/ICookHost.h"
 #include "Misc/Guid.h"
 
 #define UE_API COOKER_API

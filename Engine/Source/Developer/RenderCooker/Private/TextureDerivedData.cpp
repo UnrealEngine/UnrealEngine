@@ -46,7 +46,7 @@
 #include "Tasks/Task.h"
 #include "TextureBuildUtilities.h"
 #include "TextureCompressorModule.h"
-#include "RenderCooker/TextureCookHost.h"
+#include "RenderCooker/ITextureCookHost.h"
 #include "RenderCooker/TextureEncodingSettings.h"
 #include "TargetPlatformQueries.h"
 

@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "Cooker/CookHost.h"
 #include "Cooker/EditorAssetRegistryGeneratorHost.h"
+#include "Cooker/ICookHost.h"
 
 namespace UE::Cook
 {

@@ -10,7 +10,6 @@
 #include "Templates/SharedPointerFwd.h"
 #include "Templates/UniquePtr.h"
 
-class FArchive;
 class FName;
 class ITargetPlatform;
 class UClass;
@@ -28,18 +27,6 @@ namespace UE::Tasks { template<typename ResultType> class TTask; }
 
 namespace UE::Cook
 {
-
-/** A cook-on-the-fly client's request to recompile shaders. The host reads it and compiles it; the server only schedules it. */
-class IShaderRecompileRequest
-{
-public:
-	virtual ~IShaderRecompileRequest() = default;
-
-	/** Game thread only. */
-	virtual void Recompile(const FString& OutputDirectory) = 0;
-	/** Writes what Recompile produced, in the format the client reads. */
-	virtual void WriteResult(FArchive& Ar) = 0;
-};
 
 /** What the cook server needs from the process it cooks in. The editor implements it. */
 class ICookHost

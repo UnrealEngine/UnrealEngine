@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "Cooker/AssetRegistryGeneratorHost.h"
+#include "Cooker/IAssetRegistryGeneratorHost.h"
 
 namespace UE::Cook
 {

@@ -21,8 +21,8 @@
 #include "ImageCore.h"
 #include "Misc/EnumClassFlags.h"
 #include "TextureCompressorModule.h"
+#include "RenderCooker/ITextureCookHost.h"
 #include "RenderCooker/TextureBuildTask.h"
-#include "RenderCooker/TextureCookHost.h"
 #include "RenderCooker/TextureEncodingSettings.h"
 
 #endif // WITH_EDITOR

@@ -2,11 +2,11 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
-#include "Cooker/CookHost.h"
+#include "Cooker/IShaderRecompileRequest.h"
 #include "Cooker/ODSCClientData.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
-#include "RenderCooker/ShaderCookHost.h"
+#include "RenderCooker/IShaderCookHost.h"
 #include "ShaderCompiler.h"
 #include "ShaderStats.h"
 #include "ShaderStatsCollector.h"
