@@ -10,7 +10,6 @@
 
 #include "Tasks/Task.h"
 #include "Async/ParallelFor.h"
-#include "AutoRTFM.h"
 #include "Hash/Blake3.h"
 
 #include "MaterialCache/MaterialCache.h"
@@ -831,7 +830,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 		SupersampleFactor *= 2;
 	}
 
-	ENQUEUE_RENDER_COMMAND(MegaMeshRenderRenderProceduralPainting)([DestSectionTexture = InOutSectionTexture, Section = MoveTemp(InSection), SupersampleFactor] AUTORTFM_DISABLE (FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(MegaMeshRenderRenderProceduralPainting)([DestSectionTexture = InOutSectionTexture, Section = MoveTemp(InSection), SupersampleFactor](FRHICommandListImmediate& RHICmdList)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::Render_Command_MegaMeshRenderRenderProceduralPainting);
 			
@@ -1010,8 +1009,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 					RDG_EVENT_NAME("MeshPartition_MakeSectionChannels"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					// Must be AutoRTFM-enabled to satisfy FRDGPass::Execute while running open on the render thread to call uninstrumented shader helpers.
-					[PassParameters, Page, &Section, ShaderMap, VertexShader, PixelShader, bShouldRenderOutlines, SupersampleFactor] AUTORTFM_OPEN (FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[PassParameters, Page, &Section, ShaderMap, VertexShader, PixelShader, bShouldRenderOutlines, SupersampleFactor](FRDGAsyncTask, FRHICommandList& RHICmdList)
 					{
 						// Pass PSO
 						FGraphicsPipelineStateInitializer GraphicsPSOInit;

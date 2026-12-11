@@ -2108,14 +2108,14 @@ public:
 	void BroadcastLevelActorListChanged() { LevelActorListChangedEvent.Broadcast(); }
 
 	/** Editor-only event triggered when actors are added to the world */
-	using FLevelActorAddedEvent = TMulticastDelegate<void(AActor*), FTransactionallySafeDelegateUserPolicy>;
+	DECLARE_EVENT_OneParam( UEngine, FLevelActorAddedEvent, AActor* );
 	FLevelActorAddedEvent& OnLevelActorAdded() { return LevelActorAddedEvent; }
 
 	/** Called by internal engine systems after a level actor has been added */
 	void BroadcastLevelActorAdded(AActor* InActor) { LevelActorAddedEvent.Broadcast(InActor); }
 
 	/** Editor-only event triggered when actors are deleted from the world */
-	using FLevelActorDeletedEvent = TMulticastDelegate<void(AActor*), FTransactionallySafeDelegateUserPolicy>;
+	DECLARE_EVENT_OneParam( UEngine, FLevelActorDeletedEvent, AActor* );
 	FLevelActorDeletedEvent& OnLevelActorDeleted() { return LevelActorDeletedEvent; }
 
 	/** Called by internal engine systems after level actors have changed to notify other subsystems */

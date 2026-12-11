@@ -7,9 +7,6 @@ public class CameraShakePreviewer : ModuleRules
 {
 	public CameraShakePreviewer(ReadOnlyTargetRules Target) : base(Target)
 	{
-		// Callbacks bound to UEngine::OnLevelActorAdded and UEngine::OnLevelActorDeleted require AutoRTFM instrumentation.
-		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
-
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"WorkspaceMenuStructure",
