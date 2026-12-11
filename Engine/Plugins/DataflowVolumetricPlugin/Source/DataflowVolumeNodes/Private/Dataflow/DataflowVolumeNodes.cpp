@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowVolumeNodes.h"
+#include "Curves/ColorRampPresets.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowCore.h"
 #include "StaticMeshAttributes.h"
@@ -1050,24 +1051,7 @@ FVolumeSliceDataflowNode::FVolumeSliceDataflowNode(const UE::Dataflow::FNodePara
 		.SetTypeDependencyGroup(TypeDependencyGroup);
 
 	// Set ColorRamp
-	const int32 NumColors = 7;
-	TArray<FLinearColor> Spectrum;
-	Spectrum.AddUninitialized(NumColors);
-
-	Spectrum[6] = FLinearColor::Red;
-	Spectrum[5] = FLinearColor(FColor(255, 128, 0, 1)); // Orange
-	Spectrum[4] = FLinearColor::Yellow;
-	Spectrum[3] = FLinearColor::Green;
-	Spectrum[2] = FLinearColor::Blue;
-	Spectrum[1] = FLinearColor(FColor(64, 0, 128, 1)); // Indigo
-	Spectrum[0] = FLinearColor(FColor(128, 0, 128, 1)); // Violet
-
-	for (int32 Idx = 0; Idx < NumColors; ++Idx)
-	{
-		LinearColorRamp.GetCurves()[0].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].R);
-		LinearColorRamp.GetCurves()[1].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].G);
-		LinearColorRamp.GetCurves()[2].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].B);
-	}
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::InfraRed, LinearColorRamp);
 	LinearColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f);
 
 	//
@@ -1094,69 +1078,20 @@ void FVolumeSliceDataflowNode::OnPropertyChanged(UE::Dataflow::FContext& Context
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FVolumeSliceDataflowNode, ColorRampType))
 	{
-		TArray<FLinearColor> Spectrum;
-		int32 NumColors = 0;
-
-		if (ColorRampType == EDataflowVolumeSliceRamp::InfraRed)
+		FName PresetName = UE::ColorRampPresets::Names::InfraRed;
+		switch (ColorRampType)
 		{
-			NumColors = 7;
-			Spectrum.AddUninitialized(NumColors);
-
-			Spectrum[0] = FLinearColor(FColor(128, 0, 128, 1)); // Violet
-			Spectrum[1] = FLinearColor(FColor(64, 0, 128, 1)); // Indigo
-			Spectrum[2] = FLinearColor::Blue;
-			Spectrum[3] = FLinearColor::Green;
-			Spectrum[4] = FLinearColor::Yellow;
-			Spectrum[5] = FLinearColor(FColor(255, 128, 0, 1)); // Orange
-			Spectrum[6] = FLinearColor::Red;
-		}
-		else if (ColorRampType == EDataflowVolumeSliceRamp::WhiteToRed)
-		{
-			NumColors = 2;
-			Spectrum.AddUninitialized(NumColors);
-
-			Spectrum[0] = FLinearColor::White;
-			Spectrum[1] = FLinearColor::Red;
-		}
-		else if (ColorRampType == EDataflowVolumeSliceRamp::BlackBody)
-		{
-			NumColors = 4;
-			Spectrum.AddUninitialized(NumColors);
-
-			Spectrum[0] = FLinearColor::White;
-			Spectrum[1] = FLinearColor::Yellow;
-			Spectrum[2] = FLinearColor::Red;
-			Spectrum[3] = FLinearColor::Black;
-		}
-		else if (ColorRampType == EDataflowVolumeSliceRamp::Grayscale)
-		{
-			NumColors = 2;
-			Spectrum.AddUninitialized(NumColors);
-
-			Spectrum[0] = FLinearColor::Black;
-			Spectrum[1] = FLinearColor::White;
-		}
-		else if (ColorRampType == EDataflowVolumeSliceRamp::Custom)
-		{
-			NumColors = 2;
-			Spectrum.AddUninitialized(NumColors);
-
-			Spectrum[0] = FLinearColor::Red;
-			Spectrum[1] = FLinearColor::Blue;
+		case EDataflowVolumeSliceRamp::InfraRed: PresetName = UE::ColorRampPresets::Names::InfraRed; break;
+		case EDataflowVolumeSliceRamp::WhiteToRed: PresetName = UE::ColorRampPresets::Names::WhiteToRed; break;
+		case EDataflowVolumeSliceRamp::BlackBody: PresetName = UE::ColorRampPresets::Names::Blackbody; break;
+		case EDataflowVolumeSliceRamp::Grayscale: PresetName = UE::ColorRampPresets::Names::BlackToWhite; break;
+		case EDataflowVolumeSliceRamp::Custom: PresetName = UE::ColorRampPresets::Names::RedToBlue; break;
 		}
 
 		// Update ColorRamp
-		for (int32 Idx = 0; Idx < 4; ++Idx)
-		{
-			LinearColorRamp.GetCurves()[Idx].CurveToEdit->Reset();
-		}
+		LinearColorRamp.GetCurves()[3].CurveToEdit->Reset();
+		UE::ColorRampPresets::ApplyBuiltInPreset(PresetName, LinearColorRamp);
 
-		for (int32 Idx = 0; Idx < NumColors; ++Idx)
-		{
-			LinearColorRamp.GetCurves()[0].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].R);
-			LinearColorRamp.GetCurves()[1].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].G);
-			LinearColorRamp.GetCurves()[2].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].B);
-		}
 		LinearColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f);
 
 	}

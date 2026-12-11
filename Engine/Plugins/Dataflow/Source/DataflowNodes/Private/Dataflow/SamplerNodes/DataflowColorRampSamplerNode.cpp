@@ -4,6 +4,7 @@
 #include "Dataflow/SamplerNodes/DataflowColorRampSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowSamplerFunctions.h"
 #include "Dataflow/DataflowNodeFactory.h"
+#include "Curves/ColorRampPresets.h"
 
 FBox FDataflowColorRampVectorSampler::GetRenderBounds() const
 {
@@ -60,9 +61,7 @@ FDataflowColorRampSamplerNode::FDataflowColorRampSamplerNode(const UE::Dataflow:
 	RegisterInputConnection(&Sampler);
 	RegisterOutputConnection(&ColorSampler);
 
-	constexpr bool bOnlyRGB = true;
-	ColorRampSampler.ColorRamp.SetColorAtTime(0.f, FColor::Purple, bOnlyRGB);
-	ColorRampSampler.ColorRamp.SetColorAtTime(1.0f, FLinearColor::Yellow, bOnlyRGB);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::PurpleToYellow, ColorRampSampler.ColorRamp);
 }
 
 void FDataflowColorRampSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const

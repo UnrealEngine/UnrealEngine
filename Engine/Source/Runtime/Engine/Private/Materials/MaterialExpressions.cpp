@@ -375,6 +375,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Curves/CurveLinearColor.h"
+#include "Curves/ColorRampPresets.h"
 #include "MaterialExpressionSettings.h"
 #include "UObject/ObjectEditorOptionalSupport.h"
 
@@ -3078,16 +3079,8 @@ UMaterialExpressionColorRamp::UMaterialExpressionColorRamp(const FObjectInitiali
 #if WITH_EDITOR
 	ColorCurve = ObjectInitializer.CreateDefaultSubobject<UCurveLinearColor>(this, TEXT("ColorCurve"));
 
-	// Initialize ColorCurve RGB value showing a white->black gradient
-	for (int i = 0; i < 3; i++)
-	{
-		if (FRichCurve* Curve = &ColorCurve->FloatCurves[i])
-		{
-			Curve->Reset();
-			Curve->AddKey(0.f, 1.f);
-			Curve->AddKey(1.f, 0.f);
-		}
-	}
+	// Initialize ColorCurve RGB value showing a white->black gradient. The material editor's "Reset to Default" uses the same preset.
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::WhiteToBlack, ColorCurve->FloatCurves[0], ColorCurve->FloatCurves[1], ColorCurve->FloatCurves[2]);
 #endif // WITH_EDITOR
 }
 

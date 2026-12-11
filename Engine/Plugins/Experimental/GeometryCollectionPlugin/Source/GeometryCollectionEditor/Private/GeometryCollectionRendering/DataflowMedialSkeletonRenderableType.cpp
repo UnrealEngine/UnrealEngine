@@ -28,6 +28,7 @@
 #include "UObject/ObjectPtr.h"
 
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Curves/ColorRampPresets.h"
 
 #define LOCTEXT_NAMESPACE "DataflowMedialSkeletonRenderableType"
 
@@ -35,11 +36,7 @@
 
 UDataflowMedialSkeletonRenderSettings::UDataflowMedialSkeletonRenderSettings(const FObjectInitializer& ObjectInitializer)
 {
-	constexpr bool bOnlyRGB = true;
-
-	ColorRamp.SetColorAtTime(0.0f, FLinearColor::Blue, bOnlyRGB);
-	ColorRamp.SetColorAtTime(0.5f, FLinearColor::Yellow, bOnlyRGB);
-	ColorRamp.SetColorAtTime(1.0f, FLinearColor::Red, bOnlyRGB);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::BlueYellowRed, ColorRamp);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

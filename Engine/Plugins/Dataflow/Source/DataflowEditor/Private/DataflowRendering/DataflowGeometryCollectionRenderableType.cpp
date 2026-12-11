@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataflowRendering/DataflowGeometryCollectionRenderableType.h"
+#include "Curves/ColorRampPresets.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "Drawing/PointSetComponent.h"
@@ -229,9 +230,7 @@ UDataflowGeometryCollectionSurfaceRenderSettings::UDataflowGeometryCollectionSur
 {
 	SelectionMaterial = LoadObject<UMaterialInterface>(nullptr, GeometryCollectionSurfaceRenderableType::Private::DefaultDataflowSelectionMaterialName);
 
-	constexpr bool bOnlyRGB = true;
-	ColorRamp.SetColorAtTime(0.0f, FLinearColor::Black, bOnlyRGB);
-	ColorRamp.SetColorAtTime(1.0f, FLinearColor::White, bOnlyRGB);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::BlackToWhite, ColorRamp);
 
 #if WITH_EDITOR
 	ColorRamp.OnColorCurveChangedDelegate.AddWeakLambda(this, [this](const TArray<FRichCurve*>& CHangedCurves)

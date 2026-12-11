@@ -5,6 +5,7 @@
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
 #include "Dataflow/DataflowEngineUtil.h"
+#include "Curves/ColorRampPresets.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -35,12 +36,7 @@
 
 FDataflowColorCommonRenderSettings::FDataflowColorCommonRenderSettings()
 {
-	constexpr bool bOnlyRGB = true;
-	ColorRamp.SetColorAtTime(0.0f, FLinearColor::Red, bOnlyRGB);
-	ColorRamp.SetColorAtTime(0.25f, FLinearColor::Yellow, bOnlyRGB);
-	ColorRamp.SetColorAtTime(0.5f, FLinearColor::Green, bOnlyRGB);
-	ColorRamp.SetColorAtTime(0.75f, FLinearColor(FColor::Purple), bOnlyRGB);
-	ColorRamp.SetColorAtTime(1.0f, FLinearColor::Blue, bOnlyRGB);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::RedYellowGreenPurpleBlue, ColorRamp);
 }
 
 namespace UE::Dataflow::Rendering

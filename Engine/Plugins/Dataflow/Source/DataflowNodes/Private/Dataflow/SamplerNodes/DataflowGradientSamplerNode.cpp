@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/SamplerNodes/DataflowGradientSamplerNode.h"
+#include "Curves/ColorRampPresets.h"
 #include "Dataflow/DataflowNodeFactory.h"
 
 namespace UE::Dataflow
@@ -178,9 +179,7 @@ FDataflowLinearGradientFromBoxFloatSamplerNode::FDataflowLinearGradientFromBoxFl
 	RegisterInputConnection(&Gradient.Transform, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, Transform));
 	RegisterOutputConnection(&Sampler);
 
-	constexpr bool bOnlyRGB = true;
-	Gradient.ColorRamp.SetColorAtTime(0.0f, FLinearColor::Black, bOnlyRGB);
-	Gradient.ColorRamp.SetColorAtTime(1.0f, FLinearColor::White, bOnlyRGB);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::BlackToWhite, Gradient.ColorRamp);
 }
 
 void FDataflowLinearGradientFromBoxFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const

@@ -23,15 +23,12 @@
 #include "UObject/ObjectPtr.h"
 #include "Dataflow/DataflowPoints.h"
 #include "DataflowRendering/DataflowDebugMeshRenderableType.h"
+#include "Curves/ColorRampPresets.h"
 
 UDataflowPointRenderSettings::UDataflowPointRenderSettings(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
-	constexpr bool bOnlyRGB = true;
-	ColorRamp.SetColorAtTime(0.0f, FLinearColor::Blue, bOnlyRGB);
-	ColorRamp.SetColorAtTime(1.0f, FLinearColor::Red, bOnlyRGB);
-
-	LengthColorRamp.SetColorAtTime(0.0f, FLinearColor::Green, bOnlyRGB);
-	LengthColorRamp.SetColorAtTime(1.0f, FLinearColor::Red, bOnlyRGB);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::BlueToRed, ColorRamp);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::GreenToRed, LengthColorRamp);
 }
 
 namespace UE::Dataflow::Private

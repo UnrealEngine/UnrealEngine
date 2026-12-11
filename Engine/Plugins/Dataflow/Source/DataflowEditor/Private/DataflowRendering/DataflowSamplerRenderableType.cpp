@@ -16,6 +16,7 @@
 #include "DataflowRendering/DataflowRenderableTypeRegistry.h"
 #include "DataflowRendering/DataflowRenderableTypeUtils.h"
 #include "Dataflow/DataflowEngineUtil.h"
+#include "Curves/ColorRampPresets.h"
 
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -36,7 +37,7 @@
 
 FDataflowSamplerColorSettings::FDataflowSamplerColorSettings()
 {
-	UE::Dataflow::Color::SetColorRamp(11, ColorRamp);
+	UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::HueSpectrum, ColorRamp);
 }
 
 void UDataflowFloatSamplerRenderSettings::UpdateVisibility()
