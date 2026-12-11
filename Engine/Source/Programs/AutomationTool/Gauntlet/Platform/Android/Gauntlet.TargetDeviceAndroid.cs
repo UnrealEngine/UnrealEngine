@@ -628,6 +628,15 @@ namespace Gauntlet
 					IProcessResult AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(ApkPath));
 					if (AdbResult.ExitCode != 0)
 					{
+						if ((AdbResult.Output.Contains("couldn't read from device") || AdbResult.Output.Contains("offline")) && (IsConnected || TryReconnectAdb()))
+						{
+							Log.Info("Retrying non-AFS APK install for device '{Name}'.", Name);
+							AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(ApkPath));
+						}
+					}
+
+					if (AdbResult.ExitCode != 0)
+					{
 						// Budget exhausted is a slow link, not a broken device - see FailTransfer in CopyFileToDevice.
 						throw AdbResult.ExitCode == TransferTimeoutExitCode
 							? new DeviceTransferTimeoutException("Failed to install non-AFS APK {0}. Error {1}", QuotedSourcePath, AdbResult.Output)
@@ -851,6 +860,40 @@ namespace Gauntlet
 			}
 
 			return Result.Output;
+		}
+
+		// Scoped to adb connect/disconnect only - unlike Globals.MainLock (used by the one-time initial
+		// connect in the constructor), a mid-test reconnect must not block the executor's tick loop for
+		// every other concurrently-running device while it sleeps.
+		private static readonly object AdbReconnectLock = new object();
+
+		/// <summary>
+		/// Recovers from a transient "device offline"/connection-drop adb error by kicking the existing connection and,
+		/// for IP-connected devices, redoing the TCP adb connect if that alone isn't enough. Returns true once the
+		/// device is reporting as available again.
+		/// </summary>
+		public bool TryReconnectAdb()
+		{
+			Log.Info("Attempting to reconnect to device '{0}'...", Name);
+
+			RunAdbDeviceCommand("reconnect", bPauseErrorParsing: true);
+			Thread.Sleep(2000);
+
+			if (!IsAvailable && DeviceName.Contains(":"))
+			{
+				lock (AdbReconnectLock)
+				{
+					using (var PauseEC = new ScopedSuspendECErrorParsing())
+					{
+						RunAdbGlobalCommand(string.Format("disconnect {0}", DeviceName), true, false, true);
+						RunAdbGlobalCommand(string.Format("connect {0}", DeviceName));
+					}
+
+					Thread.Sleep(5000);
+				}
+			}
+
+			return IsAvailable;
 		}
 
 		/// <summary>
@@ -1409,6 +1452,12 @@ namespace Gauntlet
 					{
 						AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(SourcePath));
 
+						if (AdbResult.ExitCode != 0 && (AdbResult.Output.Contains("couldn't read from device") || AdbResult.Output.Contains("offline")) && (IsConnected || TryReconnectAdb()))
+						{
+							Log.Info("Retrying in-place install for device '{Name}'.", Name);
+							AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(SourcePath));
+						}
+
 						// -r fails when the new APK can't update the installed one (signing-key change, downgrade, first
 						// switch off the stock build); fall back to the clean uninstall+install.
 						if (AdbResult.ExitCode != 0)
@@ -1428,6 +1477,15 @@ namespace Gauntlet
 						// uninstall then install - don't care if the uninstall fails, may have been deleted
 						RunAdbDeviceCommand(string.Format("uninstall {0}", PackageName));
 						AdbResult = RunAdbDeviceCommand(string.Format("install {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(SourcePath));
+
+						if (AdbResult.ExitCode != 0 && (AdbResult.Output.Contains("couldn't read from device") || AdbResult.Output.Contains("offline")) && (IsConnected || TryReconnectAdb()))
+						{
+							// The device may have gone offline before the uninstall above reached it, leaving the old
+							// package in place; redo the uninstall (still don't care if it fails) before retrying install.
+							Log.Info("Retrying uninstall + install for device '{Name}'.", Name);
+							RunAdbDeviceCommand(string.Format("uninstall {0}", PackageName));
+							AdbResult = RunAdbDeviceCommand(string.Format("install {0}", QuotedSourcePath), TimeoutSec: GetTransferTimeout(SourcePath));
+						}
 					}
 
 					if (AdbResult.ExitCode != 0)
@@ -1467,7 +1525,7 @@ namespace Gauntlet
 							Log.Info("Lost connection with device '{Name}'.", Name);
 							// Disconnection occurred. Let's retry a second time before given up
 							// Try to reconnect
-							if (Connect())
+							if (TryReconnectAdb())
 							{
 								if (UseAFS)
 								{
@@ -1769,14 +1827,30 @@ namespace Gauntlet
 						CreateDirectory(OutputDirectory);
 					}
 
-					RunAdbDeviceCommand(string.Format($"pull /sdcard/Screenshots {OutputDirectory}"));
+					IProcessResult ScreenshotPullResult = RunAdbDeviceCommand(string.Format($"pull /sdcard/Screenshots {OutputDirectory}"));
+					if (ScreenshotPullResult.ExitCode != 0)
+					{
+						Log.Info("Failed to pull screenshots from phone. {0}", ScreenshotPullResult.Output);
+
+						if ((ScreenshotPullResult.Output.Contains("couldn't read from device") || ScreenshotPullResult.Output.Contains("offline")) && (IsConnected || TryReconnectAdb()))
+						{
+							Log.Info("Retrying screenshot pull for device '{Name}'.", Name);
+							ScreenshotPullResult = RunAdbDeviceCommand(string.Format($"pull /sdcard/Screenshots {OutputDirectory}"));
+						}
+					}
+
 					var files = Directory.GetFiles(OutputDirectory);
 					foreach (var file in files)
 					{
 						Log.Info("{0}", file);
 					}
 					Log.Info("Pulling Screenshots from phone to {OutputDirectory}", OutputDirectory);
-					RunAdbDeviceCommand("shell rm -r /sdcard/Screenshots");
+
+					// Only wipe the device-side copies once we know they actually made it off the device.
+					if (ScreenshotPullResult.ExitCode == 0)
+					{
+						RunAdbDeviceCommand("shell rm -r /sdcard/Screenshots");
+					}
 
 				}
 				catch (Exception Ex)
@@ -2356,6 +2430,26 @@ namespace Gauntlet
 			if (PullCmd.ExitCode != 0)
 			{
 				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to retrieve artifacts. {Output}", PullCmd.Output);
+
+				// Same adb connectivity-loss signature already used to detect a dropped connection during a device push.
+				// This drop is often a transient adb blip rather than a dead device (seen dropping the connection right
+				// at the end of a long test run) - reconnect and retry once before giving up on the artifacts, since
+				// losing them here fails the whole test downstream.
+				if (PullCmd.Output.Contains("couldn't read from device") || PullCmd.Output.Contains("offline"))
+				{
+					// Don't gate the retry on IsConnected alone - adb can self-recover between the failed pull and this
+					// check, in which case we still need to retry the pull even though no reconnect is required.
+					if (Install.AndroidDevice.IsConnected || Install.AndroidDevice.TryReconnectAdb())
+					{
+						Log.Info("Retrying artifact pull for device '{Name}'.", Install.AndroidDevice.Name);
+						PullCmd = Install.AndroidDevice.RunAdbDeviceCommand(ArtifactPullCommand, bShouldLogCommand: Log.IsVerbose);
+					}
+
+					if (PullCmd.ExitCode != 0)
+					{
+						Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to retrieve artifacts after reconnect attempt. {Output}", PullCmd.Output);
+					}
+				}
 			}
 
 			// pull the logcat over from device.

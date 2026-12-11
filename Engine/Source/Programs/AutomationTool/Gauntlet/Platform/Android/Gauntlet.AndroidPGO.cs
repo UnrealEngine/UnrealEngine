@@ -94,8 +94,16 @@ namespace Gauntlet
 			string LocalScreenshotPath = Path.Combine(ScreenshotDirectory, ImageFilename);
 
 			AndroidDevice.RunAdbDeviceCommand(string.Format("shell screencap {0}", RemoteScreenshotPath), true, false, true);
-			AndroidDevice.RunAdbDeviceCommand(string.Format("pull {0} {1}", RemoteScreenshotPath, LocalScreenshotPath), true, false, true);
-			AndroidDevice.RunAdbDeviceCommand(string.Format("shell rm {0}", RemoteScreenshotPath), true, false, true);
+			IProcessResult PullResult = AndroidDevice.RunAdbDeviceCommand(string.Format("pull {0} {1}", RemoteScreenshotPath, LocalScreenshotPath), true, false, true);
+			if (PullResult.ExitCode != 0 && (PullResult.Output.Contains("couldn't read from device") || PullResult.Output.Contains("offline")) && (AndroidDevice.IsConnected || AndroidDevice.TryReconnectAdb()))
+			{
+				PullResult = AndroidDevice.RunAdbDeviceCommand(string.Format("pull {0} {1}", RemoteScreenshotPath, LocalScreenshotPath), true, false, true);
+			}
+			// Only wipe the device-side copy once we know it actually made it off the device.
+			if (PullResult.ExitCode == 0)
+			{
+				AndroidDevice.RunAdbDeviceCommand(string.Format("shell rm {0}", RemoteScreenshotPath), true, false, true);
+			}
 			return true;
 		}
 	}
