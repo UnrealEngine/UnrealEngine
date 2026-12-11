@@ -33,14 +33,15 @@ void UOptimusComputeGraph::Serialize(FArchive& Ar)
 
 void UOptimusComputeGraph::PostLoad()
 {
-	Super::PostLoad();
-
+	// Before Super, which builds the render proxy from these bindings.
 	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::AddBindingsToGraph)
 	{
 		// Add default bindings for legacy data.
 		Bindings.Add(UMeshComponent::StaticClass());
 		DataInterfaceToBinding.AddZeroed(DataInterfaces.Num());
 	}
+
+	Super::PostLoad();
 }
 
 bool UOptimusComputeGraph::IsBindingObjectCompatible(int32 InBindingIndex, const UObject& InBindingObject) const

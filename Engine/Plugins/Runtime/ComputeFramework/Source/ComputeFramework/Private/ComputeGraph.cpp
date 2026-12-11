@@ -772,7 +772,10 @@ void UComputeGraph::PrecacheKernelPSOs()
 	PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, EmptyRequestIDs, PreloadEvents,
 		[WeakThis = TWeakObjectPtr<UComputeGraph>(this)]()
 		{
-			if (UComputeGraph* Graph = WeakThis.Get())
+			// Only rebuild if the proxy isn't already created.
+			// An existing one will be identical and may have work queued against it.
+			UComputeGraph* Graph = WeakThis.Get();
+			if (Graph != nullptr && Graph->GetRenderProxy() == nullptr)
 			{
 				Graph->UpdateResources();
 			}
