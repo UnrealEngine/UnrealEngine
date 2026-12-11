@@ -628,7 +628,7 @@ void FBlueprintReferencesSpec::Define()
 		{
 			// Leading whitespace keeps the spelling from starting with '/', and joining its spaces for the native-name hint used to make it an asset path.
 			TArray<FString> LoadedPackages;
-			const FDelegateHandle Handle = FCoreDelegates::OnSyncLoadPackage.AddLambda([&LoadedPackages](const FString& PackageName) { LoadedPackages.Add(PackageName); });
+			const FDelegateHandle Handle = FCoreDelegates::OnSyncLoadPackage.AddLambda([&LoadedPackages] AUTORTFM_ENABLE (const FString& PackageName) { LoadedPackages.Add(PackageName); });
 			for (const TCHAR* Text : { TEXT(" /Game/PinTypeTextHintProbe/NoSuchAsset Object Reference"), TEXT("  /Game/PinTypeTextHintProbe/No Such Asset Class Reference") })
 			{
 				FEdGraphPinType Type;

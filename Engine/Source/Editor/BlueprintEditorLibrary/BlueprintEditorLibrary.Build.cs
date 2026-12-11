@@ -8,7 +8,10 @@ using System.IO;
 public class BlueprintEditorLibrary : ModuleRules
 {
 	public BlueprintEditorLibrary(ReadOnlyTargetRules Target) : base(Target)
-	{		
+	{
+		// This module enables AutoRTFM for callbacks bound to FCoreDelegates::OnSyncLoadPackage.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

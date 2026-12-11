@@ -108,7 +108,7 @@ public:
 	// Thread-safe callback that is called on the same thread that LoadPackageAsync is issued from.
 	static CORE_API TTSMulticastDelegate<void(FStringView)>& GetOnAsyncLoadPackage();
 
-	static CORE_API TMulticastDelegate<void(const FString&)> OnSyncLoadPackage;
+	static CORE_API TMulticastDelegate<void(const FString&), FTransactionallySafeDelegateUserPolicy> OnSyncLoadPackage;
 
 	// get a hotfix delegate
 	static CORE_API TDelegate<void(void*, int32)>& GetHotfixDelegate(EHotfixDelegates::Type HotFix);
@@ -348,7 +348,7 @@ public:
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, bool& bOutDeleted)>& TSPreDeleteConfigFileDelegate();
 	static CORE_API TTSMulticastDelegate<void(const FConfigFile*)>& TSOnFConfigCreated();
 	static CORE_API TTSMulticastDelegate<void(const FConfigFile*)>& TSOnFConfigDeleted();
-	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName, const TCHAR* Key)>& TSOnConfigValueRead();
+	static CORE_API TMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName, const TCHAR* Key), FTransactionallySafeTSDelegateUserPolicy>& TSOnConfigValueRead();
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName)>& TSOnConfigSectionRead();
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName)>& TSOnConfigSectionNameRead();
 	static CORE_API TTSMulticastDelegate<void(const FString& IniFilename, const TSet<FString>& SectionNames)>& TSOnConfigSectionsChanged();

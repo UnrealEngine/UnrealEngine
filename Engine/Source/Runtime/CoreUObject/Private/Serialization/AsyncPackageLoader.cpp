@@ -215,7 +215,7 @@ void InitAsyncThread()
 
 	FPlatformAtomics::InterlockedIncrement(&GIsLoaderCreated);
 
-	FCoreDelegates::OnSyncLoadPackage.AddStatic([](const FString&) { GSyncLoadCount++; });
+	FCoreDelegates::OnSyncLoadPackage.AddLambda([](const FString&) { GSyncLoadCount++; });
  
 	GetEarlyRegistrationEventsRecorder().Replay(*GPackageLoader);
 	GPackageLoader->InitializeLoading();

@@ -349,9 +349,9 @@ TTSMulticastDelegate<void(const FConfigFile*)>& FCoreDelegates::TSOnFConfigDelet
 	return Singleton;
 }
 
-TTSMulticastDelegate<void(const TCHAR*, const TCHAR*, const TCHAR*)>& FCoreDelegates::TSOnConfigValueRead()
+TMulticastDelegate<void(const TCHAR*, const TCHAR*, const TCHAR*), FTransactionallySafeTSDelegateUserPolicy>& FCoreDelegates::TSOnConfigValueRead()
 {
-	static TTSMulticastDelegate<void(const TCHAR*, const TCHAR*, const TCHAR*)> Singleton;
+	static TMulticastDelegate<void(const TCHAR*, const TCHAR*, const TCHAR*), FTransactionallySafeTSDelegateUserPolicy> Singleton;
 	return Singleton;
 }
 
@@ -428,7 +428,7 @@ TTSMulticastDelegate<void(FStringView)>& FCoreDelegates::GetOnAsyncLoadPackage()
 	return Singleton;
 }
 
-TMulticastDelegate<void(const FString&)> FCoreDelegates::OnSyncLoadPackage;
+TMulticastDelegate<void(const FString&), FTransactionallySafeDelegateUserPolicy> FCoreDelegates::OnSyncLoadPackage;
 TMulticastDelegate<void()> FCoreDelegates::PostRenderingThreadCreated;
 TMulticastDelegate<void()> FCoreDelegates::PreRenderingThreadDestroyed;
 
