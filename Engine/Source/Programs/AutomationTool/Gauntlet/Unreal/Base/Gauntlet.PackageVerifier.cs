@@ -105,7 +105,7 @@ namespace Gauntlet
 
 	/// <summary>
 	/// Checks the package a platform's packaging step produced: what the package output must hold for the client to run.
-	/// One implementation per platform, in that platform's Gauntlet folder (Platform/&lt;Platform&gt; or Engine/Platforms/&lt;Platform&gt;/...),
+	/// One implementation per platform, in that platform's Gauntlet folder (Platform/{Platform} or Engine/Platforms/{Platform}/...),
 	/// found by reflection and chosen with <see cref="PackageVerifiers.Select(IEnumerable{IPackageVerifier}, UnrealTargetPlatform, string)"/>.
 	/// Implementations return their findings, or raise <see cref="PackageVerifierException"/> when they can't check (no build of their
 	/// kind, invalid options): that is a harness problem, not a package one. They never report or log a failure themselves.
@@ -198,7 +198,7 @@ namespace Gauntlet
 
 	/// <summary>
 	/// Discovery and selection of package verifiers.
-	/// Selection rules: -PackageVerifier=&lt;Name&gt; chooses any discovered verifier by name (two with that name is an error that names
+	/// Selection rules: -PackageVerifier={Name} chooses any discovered verifier by name (two with that name is an error that names
 	/// both types). Without a name only engine verifiers (compiled into the Gauntlet assembly, platform folders included) are candidates,
 	/// and exactly one of them must support the client platform. A verifier in project scripts is used only when named, so a verifier
 	/// another project compiles into the same run can't change the verifier chosen for runs that don't name it. A verifier whose constructor
@@ -369,7 +369,7 @@ namespace Gauntlet
 		/// <summary>The stage folder, for messages</summary>
 		public string StageDir { get; internal set; } = "";
 
-		/// <summary>Platform name in the manifest file names, Manifest_&lt;Name&gt;_&lt;Platform&gt;.txt</summary>
+		/// <summary>Platform name in the manifest file names, Manifest_{Name}_{Platform}.txt</summary>
 		public string PlatformName { get; internal set; } = "";
 
 		/// <summary>True when the stage folder exists</summary>
@@ -397,10 +397,10 @@ namespace Gauntlet
 		public HashSet<string> DebugDirFiles { get; internal set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
-		/// Reads a stage folder. Each Manifest_&lt;Name&gt;_&lt;Platform&gt;.txt line is "&lt;path relative to the stage folder&gt;\t&lt;timestamp or MD5&gt;"
+		/// Reads a stage folder. Each Manifest_{Name}_{Platform}.txt line is "{path relative to the stage folder}\t{timestamp or MD5}"
 		/// (CopyBuildToStagingDirectory.Automation.cs DumpTargetManifest). The manifests are written to the DebugStageDirectory
 		/// (CopyBuildToStagingDirectory.Automation.cs, CopyUsingStagingManifest), which is the stage folder itself unless -SeparateDebugInfo
-		/// moves it to the sibling &lt;stage folder&gt;Debug. The sibling is read only when the stage folder has no manifests at all, so a
+		/// moves it to the sibling {stage folder}Debug. The sibling is read only when the stage folder has no manifests at all, so a
 		/// leftover sibling can't replace current manifests. An unreadable manifest is recorded; a folder that can't be listed raises IOException.
 		/// </summary>
 		/// <param name="StageDir">The staged build folder</param>
@@ -737,8 +737,8 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// The container that holds the game's main chunk, directly in &lt;Project&gt;/Content/Paks: &lt;Project&gt;-&lt;Platform&gt;.* when chunking is off,
-		/// pakchunk0-&lt;Platform&gt;.* when it is on. Engine and plugin Paks folders and patch paks (_P) don't count. The project name is taken
+		/// The container that holds the game's main chunk, directly in {Project}/Content/Paks: {Project}-{Platform}.* when chunking is off,
+		/// pakchunk0-{Platform}.* when it is on. Engine and plugin Paks folders and patch paks (_P) don't count. The project name is taken
 		/// from the container's own top folder, not the executable path: a Blueprint-only project runs Engine/Binaries/.../UnrealGame.exe,
 		/// while UAT still names its pak after the project (CopyBuildToStagingDirectory.Automation.cs, SC.ShortProjectName).
 		/// </summary>
@@ -757,14 +757,14 @@ namespace Gauntlet
 			return FileName.StartsWith(StagedPath.Split('/')[0] + "-", StringComparison.OrdinalIgnoreCase) || FileName.StartsWith("pakchunk0-", StringComparison.OrdinalIgnoreCase);
 		}
 
-		/// <summary>The global IoStore container, directly in &lt;Project&gt;/Content/Paks</summary>
+		/// <summary>The global IoStore container, directly in {Project}/Content/Paks</summary>
 		internal static bool IsGlobalContainer(string StagedPath)
 		{
 			return string.Equals(GetProjectPaksFileName(StagedPath), "global.utoc", StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
-		/// The file name of a file directly in &lt;Project&gt;/Content/Paks (not the Engine's or a plugin's Paks folder), else null
+		/// The file name of a file directly in {Project}/Content/Paks (not the Engine's or a plugin's Paks folder), else null
 		/// </summary>
 		private static string GetProjectPaksFileName(string StagedPath)
 		{
@@ -779,7 +779,7 @@ namespace Gauntlet
 
 		/// <summary>
 		/// The other half of an IoStore container: X.utoc pairs with X.ucas, and every data partition X.ucas, X_s1.ucas, X_s2.ucas...
-		/// pairs with X.utoc (partitions, named _s&lt;N&gt;, are written when MaxIoStorePartitionSizeMB is set)
+		/// pairs with X.utoc (partitions, named _s{N}, are written when MaxIoStorePartitionSizeMB is set)
 		/// </summary>
 		internal static string GetIoStorePartner(string StagedPath)
 		{

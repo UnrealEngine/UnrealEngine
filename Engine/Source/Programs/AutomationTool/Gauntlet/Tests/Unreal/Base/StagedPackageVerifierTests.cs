@@ -200,7 +200,7 @@ namespace Gauntlet.Tests.Unreal.Base
 		}
 
 		/// <summary>
-		/// A -SeparateDebugInfo stage on a temp folder: the manifests and debug files are in the sibling &lt;stage folder&gt;Debug, and the
+		/// A -SeparateDebugInfo stage on a temp folder: the manifests and debug files are in the sibling {stage folder}Debug, and the
 		/// listed Game.pdb is not there yet
 		/// </summary>
 		private sealed class SeparateDebugInfoStage : IDisposable

@@ -87,7 +87,7 @@ namespace Gauntlet
 		internal const string UniversalApkSuffix = "_universal";
 
 		/// <summary>
-		/// Architectures UAT appends to the apk name as "-&lt;arch&gt;" when it makes one apk per architecture (AndroidPlatform.Automation.cs
+		/// Architectures UAT appends to the apk name as "-{arch}" when it makes one apk per architecture (AndroidPlatform.Automation.cs
 		/// GetFinalApkName). The uninstall script keeps that name, while a bundle's universal apk may use the bare name (Package).
 		/// </summary>
 		internal static readonly string[] SeparateApkArchitectures = { UnrealArch.Arm64.ToString(), UnrealArch.X64.ToString() };
@@ -350,7 +350,7 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// adb uninstall prints "Success" when pm removes the package and "Failure [&lt;reason&gt;]" when pm refuses; recent adb also exits
+		/// adb uninstall prints "Success" when pm removes the package and "Failure [{reason}]" when pm refuses; recent adb also exits
 		/// non-zero on a refusal. A refusal, or a zero exit without "Success", is a package failure: returns false with a failure added.
 		/// A non-zero exit with no pm answer (timeout, device offline, adb process lost) shows nothing about the package: raises
 		/// <see cref="PackageVerifierException"/>, like <see cref="EvaluatePackageList"/>. The output is device output: the caller masks it.
@@ -371,7 +371,7 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// pm prints one "package:&lt;name&gt;" line per installed package; the uninstalled package must not be one of them. When pm can't
+		/// pm prints one "package:{name}" line per installed package; the uninstalled package must not be one of them. When pm can't
 		/// list them, the device or adb failed, which shows nothing about the package: raises <see cref="PackageVerifierException"/>.
 		/// </summary>
 		internal static void EvaluatePackageList(PackageCheckResult Result, string PackageName, int ExitCode, string Output)
