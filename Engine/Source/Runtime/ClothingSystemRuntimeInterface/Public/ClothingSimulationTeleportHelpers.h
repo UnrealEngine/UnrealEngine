@@ -22,5 +22,17 @@ namespace UE::ClothingSimulation::TeleportHelpers
 		return ThresholdDistance > 0.f ? FMath::Square(ThresholdDistance) : 0.f;
 	}
 
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API EClothingTeleportMode CalculateClothingTeleport(EClothingTeleportMode CurrentTeleportMode, const FMatrix& CurRootBoneMat, const FMatrix& PrevRootBoneMat, bool bResetAfterTeleport, float ClothTeleportDistThresholdSquared, float ClothTeleportCosineThresholdInRad);
+	/**
+	 * @param TeleportDistanceThreshold Distance threshold. Zero or negative values skip the check.
+	 * @param TeleportRotationThreshold Rotation threshold in degrees. Zero or negative values skip the check.
+	 * @param DeltaTime Dilated time elapsed since PrevRootBoneMat, matching the solver step, used to read the thresholds as velocities. Zero, or 1/60 s and above, keeps the per frame thresholds.
+	 */
+	CLOTHINGSYSTEMRUNTIMEINTERFACE_API EClothingTeleportMode CalculateClothingTeleport(EClothingTeleportMode CurrentTeleportMode, const FMatrix& CurRootBoneMat, const FMatrix& PrevRootBoneMat, bool bResetAfterTeleport, float TeleportDistanceThreshold, float TeleportRotationThreshold, float DeltaTime);
+
+	UE_DEPRECATED(6.0, "Use the overload taking the distance threshold, the rotation threshold in degrees and the delta time instead.")
+	inline EClothingTeleportMode CalculateClothingTeleport(EClothingTeleportMode CurrentTeleportMode, const FMatrix& CurRootBoneMat, const FMatrix& PrevRootBoneMat, bool bResetAfterTeleport, float ClothTeleportDistThresholdSquared, float ClothTeleportCosineThresholdInRad)
+	{
+		constexpr float DeltaTime = 0.f;  // Keeps the per frame thresholds
+		return CalculateClothingTeleport(CurrentTeleportMode, CurRootBoneMat, PrevRootBoneMat, bResetAfterTeleport, FMath::Sqrt(ClothTeleportDistThresholdSquared), FMath::RadiansToDegrees(FMath::Acos(ClothTeleportCosineThresholdInRad)), DeltaTime);
+	}
 };

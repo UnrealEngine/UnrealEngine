@@ -362,12 +362,6 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetTeleportRotationThreshold, BlueprintSetter = SetTeleportRotationThreshold, Category = "Simulation|Teleport")
 	float TeleportRotationThreshold;
 
-	/** Used for pre-computation using TeleportDistanceThreshold property */
-	float TeleportDistThresholdSquared;
-
-	/** Used for pre-computation using TeleportRotationThreshold property */
-	float TeleportCosineThresholdInRad;
-
 	/** previous root bone matrix to compare the difference and decide to do teleport  */
 	FMatrix PrevRootBoneMatrix;
 
@@ -400,9 +394,9 @@ private:
 
 	bool ShouldWaitForParallelSimulationInTickComponent() const;
 	bool ShouldUseEndTickWait() const;
-	void UpdateTeleport();
+	void UpdateTeleport(float DeltaTime);
 
-	/** Update the collision sources and the teleport thresholds from the component properties, when registering. */
+	/** Update the collision sources from the component properties, when registering. */
 	void InitializeSimulationSettings();
 
 	/** Register or unregister the TG_LastDemotable wait tick depending on the wait CVars and the simulation state. */

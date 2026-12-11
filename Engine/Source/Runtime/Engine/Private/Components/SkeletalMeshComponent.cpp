@@ -528,10 +528,6 @@ USkeletalMeshComponent::USkeletalMeshComponent(const FObjectInitializer& ObjectI
 	PrevRootBoneMatrix = GetBoneMatrix(0); // save the root bone transform
 	PrevRootRigidBodyScale = FVector3f(GetRelativeScale3D());
 
-	// pre-compute cloth teleport thresholds for performance
-	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
-	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
-
 	bBindClothToLeaderComponent = false;
 	bClothingSimulationSuspended = false;
 
@@ -1668,16 +1664,6 @@ void USkeletalMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Prope
 			AnimationData.ValidatePosition();
 			SetPosition(AnimationData.SavedPosition, false);
 		}
-
-		if ( PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED( USkeletalMeshComponent, TeleportDistanceThreshold ) )
-		{
-			ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
-		}
-
-		if ( PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED( USkeletalMeshComponent, TeleportRotationThreshold ) )
-		{
-			ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
-		}
 	}
 }
 
@@ -2777,7 +2763,9 @@ void USkeletalMeshComponent::CompleteParallelClothSimulation()
 void USkeletalMeshComponent::UpdateClothSimulationContext(float InDeltaTime)
 {
 	//Do the teleport cloth test here on the game thread
+	const FMatrix LastRootBoneMatrix = PrevRootBoneMatrix;  // Stays equal to PrevRootBoneMatrix when an override skips CheckClothTeleport, so nothing teleports
 	CheckClothTeleport();
+	ClothTeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(ClothTeleportMode, PrevRootBoneMatrix, LastRootBoneMatrix, bResetAfterTeleport, TeleportDistanceThreshold, TeleportRotationThreshold, InDeltaTime);
 
 	bool bMustUpdateClothTransform = bForceCollisionUpdate;
 
@@ -5520,7 +5508,6 @@ float USkeletalMeshComponent::GetTeleportRotationThreshold() const
 void USkeletalMeshComponent::SetTeleportRotationThreshold(float Threshold)
 {
 	TeleportRotationThreshold = Threshold;
-	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
 }
 
 float USkeletalMeshComponent::GetTeleportDistanceThreshold() const
@@ -5531,7 +5518,6 @@ float USkeletalMeshComponent::GetTeleportDistanceThreshold() const
 void USkeletalMeshComponent::SetTeleportDistanceThreshold(float Threshold)
 {
 	TeleportDistanceThreshold = Threshold;
-	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
 }
 
 void USkeletalMeshComponent::SetDisableAnimCurves(bool bInDisableAnimCurves)

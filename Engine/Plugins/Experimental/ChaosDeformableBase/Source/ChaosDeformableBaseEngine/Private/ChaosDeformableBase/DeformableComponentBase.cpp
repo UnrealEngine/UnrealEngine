@@ -70,8 +70,6 @@ UChaosDeformableComponentBase::UChaosDeformableComponentBase(const FObjectInitia
 #endif
 	, TeleportDistanceThreshold(300.f)
 	, TeleportRotationThreshold(0.f)
-	, TeleportDistThresholdSquared(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold))
-	, TeleportCosineThresholdInRad(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold))
 	, TeleportMode(EClothingTeleportMode::None)
 	, CollisionSources(MakeUnique<UE::Chaos::Deformable::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
@@ -101,7 +99,6 @@ float UChaosDeformableComponentBase::GetTeleportDistanceThreshold() const
 void UChaosDeformableComponentBase::SetTeleportDistanceThreshold(float Threshold)
 {
 	TeleportDistanceThreshold = Threshold;
-	TeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
 }
 
 float UChaosDeformableComponentBase::GetTeleportRotationThreshold() const
@@ -112,7 +109,6 @@ float UChaosDeformableComponentBase::GetTeleportRotationThreshold() const
 void UChaosDeformableComponentBase::SetTeleportRotationThreshold(float Threshold)
 {
 	TeleportRotationThreshold = Threshold;
-	TeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
 }
 
 void UChaosDeformableComponentBase::AddCollisionSource(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly)
@@ -153,8 +149,6 @@ void UChaosDeformableComponentBase::SetSimulateInEditor(const bool bInSimulateIn
 void UChaosDeformableComponentBase::InitializeSimulationSettings()
 {
 	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
-	TeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
-	TeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
 }
 
 bool UChaosDeformableComponentBase::IsSimulationSuspended() const
@@ -221,7 +215,7 @@ void UChaosDeformableComponentBase::OnRegister()
 	// Update render visibility, so that an empty LODs doesn't unnecessarily go to render
 	UpdateVisibility();
 
-	// Update the collision sources and teleport thresholds
+	// Update the collision sources
 	InitializeSimulationSettings();
 
 	// Register the dataflow simulation interface
@@ -308,7 +302,7 @@ void UChaosDeformableComponentBase::TickComponent(float DeltaTime, enum ELevelTi
 
 	if (IsSimulationEnabled())
 	{
-		UpdateTeleport();
+		UpdateTeleport(DeltaTime);
 	}
 
 	if (!SimulationAsset.DataflowAsset)
@@ -695,11 +689,11 @@ bool UChaosDeformableComponentBase::ShouldWaitForParallelSimulationInTickCompone
 	return bWaitForParallelTask || (CVarClothPhysicsWaitForParallelClothTask && CVarClothPhysicsWaitForParallelClothTask->GetBool());
 }
 
-void UChaosDeformableComponentBase::UpdateTeleport()
+void UChaosDeformableComponentBase::UpdateTeleport(float DeltaTime)
 {
 	const FMatrix CurRootBoneMat = GetBoneMatrix(0);
 	TeleportMode = (bTeleport || bTeleportOnce) ? ((bReset || bResetOnce) ? EClothingTeleportMode::TeleportAndReset : EClothingTeleportMode::Teleport) : EClothingTeleportMode::None;
-	TeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(TeleportMode, CurRootBoneMat, PrevRootBoneMatrix, (bReset || bResetOnce), TeleportDistThresholdSquared, TeleportCosineThresholdInRad);
+	TeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(TeleportMode, CurRootBoneMat, PrevRootBoneMatrix, (bReset || bResetOnce), TeleportDistanceThreshold, TeleportRotationThreshold, DeltaTime);
 	PrevRootBoneMatrix = CurRootBoneMat;
 	bTeleportOnce = false;
 	bResetOnce = false;
@@ -748,14 +742,6 @@ void UChaosDeformableComponentBase::PostEditChangeProperty(FPropertyChangedEvent
 		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosDeformableComponentBase, bCollideWithEnvironment))
 		{
 			CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
-		}
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosDeformableComponentBase, TeleportDistanceThreshold))
-		{
-			TeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
-		}
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosDeformableComponentBase, TeleportRotationThreshold))
-		{
-			TeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
 		}
 	}
 

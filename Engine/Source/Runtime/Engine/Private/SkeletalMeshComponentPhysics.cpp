@@ -20,7 +20,6 @@
 #include "AnimationRuntime.h"
 #include "ClothCollisionData.h"
 #include "ClothingSimulationInteractor.h"
-#include "ClothingSimulationTeleportHelpers.h"
 #include "Rendering/RenderCommandPipes.h"
 
 #include "Logging/MessageLog.h"
@@ -909,10 +908,6 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 	PrevRootBoneMatrix = GetBoneMatrix(0); // save the root bone transform
 
 	PrevRootRigidBodyScale = FVector3f(GetRelativeScale3D()); //Update the root rigid body scale. 
-
-	// pre-compute cloth teleport thresholds for performance
-	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
-	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
 }
 
 TAutoConsoleVariable<int32> CVarEnableRagdollPhysics(TEXT("p.RagdollPhysics"), 1, TEXT("If 1, ragdoll physics will be used. Otherwise just root body is simulated"));
@@ -3599,12 +3594,9 @@ void USkeletalMeshComponent::UpdateRigidBodyScaling(ETeleportType TeleportType)
 
 void USkeletalMeshComponent::CheckClothTeleport()
 {
-	// Get the root bone transform
-	FMatrix CurRootBoneMat = GetBoneMatrix(0);
-
-	ClothTeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(ClothTeleportMode, CurRootBoneMat, PrevRootBoneMatrix, bResetAfterTeleport, ClothTeleportDistThresholdSquared, ClothTeleportCosineThresholdInRad);
-
-	PrevRootBoneMatrix = CurRootBoneMat;
+	// The teleport check runs after this call, in UpdateClothSimulationContext.
+	// This only records the root bone, so an override that skips it disables the teleports.
+	PrevRootBoneMatrix = GetBoneMatrix(0);
 }
 
 FAutoConsoleTaskPriority CPrio_FParallelClothTask(

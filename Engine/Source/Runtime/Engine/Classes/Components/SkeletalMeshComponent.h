@@ -1627,11 +1627,6 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter=GetTeleportRotationThreshold, BlueprintSetter=SetTeleportRotationThreshold, Category=Clothing)
 	float TeleportRotationThreshold;
 
-	/** Used for pre-computation using TeleportRotationThreshold property */
-	float ClothTeleportCosineThresholdInRad;
-	/** Used for pre-computation using tTeleportDistanceThreshold property */
-	float ClothTeleportDistThresholdSquared;
-
 public:
 
 	/** Checked whether we have already ticked the pose this frame */
@@ -2551,7 +2546,7 @@ public:
 	/** Given bounds InOutBounds, expand them to also enclose the clothing simulation mesh */
 	ENGINE_API void AddClothingBounds(FBoxSphereBounds& InOutBounds, const FTransform& LocalToWorld) const;
 
-	/** Check linear and angular thresholds for clothing teleport */
+	/** Records the root bone transform that the clothing teleport check reads. An empty override disables the check. */
 	ENGINE_API virtual void CheckClothTeleport();
 
 	/** Update the clothing simulation state and trigger the simulation task */
