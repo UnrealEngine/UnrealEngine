@@ -59,6 +59,18 @@ public:
 		// This step does the actual skinning (and isn't as const as the api suggests..)
 		Component->GetCPUSkinnedVertices(SkinnedVertices, LOD);
 
+		// TODO: GetCPUSkinnedVertices can skin a different LOD than requested, e.g. on a follower component with its own forced LOD.
+		// Should it skin the requested LOD, or return the LOD it skinned?
+		// For now, warn and fail when the vertex counts differ. This misses a different LOD with the same vertex count.
+		const int32 NumLODVertices = static_cast<int32>(LODData.GetNumVertices());
+		if (SkinnedVertices.Num() != NumLODVertices)
+		{
+			UE_LOGF(LogGeometry, Warning, "Skinned vertex count %d does not match vertex count %d of LOD %d for [%ls -> %ls]",
+				SkinnedVertices.Num(), NumLODVertices, LOD, *SkinnedMeshComponent.GetPathName(), *SkinnedMeshComponent.GetSkinnedAsset()->GetPathName());
+			bIsValid = false;
+			return;
+		}
+
 		const int32 NumSections = LODData.RenderSections.Num();
 		
 		auto SkipSection = [&](const FSkelMeshRenderSection& SkelMeshSection)
@@ -133,7 +145,8 @@ public:
 
 		if (bSkinWeightsValid)
 		{
-			SkinWeights.Reserve(NumVerts);
+			// Indexed by vertex position in the LOD vertex buffer, including skipped sections
+			SkinWeights.SetNumZeroed(SkinnedVertices.Num());
 			for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
 			{
 				if (SkipSection(Section))
@@ -143,7 +156,9 @@ public:
 
 				const int32 BaseVertexIndex = static_cast<int32>(Section.BaseVertexIndex);
 				const int32 NumSectionVtx = static_cast<int32>(Section.NumVertices);
-				for (int32 VtxIndex = BaseVertexIndex; VtxIndex < NumSectionVtx + BaseVertexIndex; ++VtxIndex)
+				// Vertices past the end of SkinnedVertices are not in VertIDs
+				const int32 EndVtxIndex = FMath::Min(NumSectionVtx + BaseVertexIndex, SkinnedVertices.Num());
+				for (int32 VtxIndex = BaseVertexIndex; VtxIndex < EndVtxIndex; ++VtxIndex)
 				{
 					FSkinWeightInfo SrcWeights = SkinWeightBuffer->GetVertexSkinWeights(VtxIndex);
 
@@ -155,14 +170,15 @@ public:
 							SrcWeights.InfluenceBones[Idx] = Section.BoneMap[SectionBoneIdx];
 						}
 					}
-					SkinWeights.Add(SrcWeights);
+					SkinWeights[VtxIndex] = SrcWeights;
 				}
 			}
 		}
 
 		// construct list of all valid TriIDs for this mesh.  
 		TriIDs.Reserve(NumTris);
-		TriIDtoSectionID.Init(-1, NumTris);
+		// Indexed by triangle position in the LOD index buffer, including skipped sections
+		TriIDtoSectionID.Init(INDEX_NONE, IndexBuffer->Num() / 3);
 		for (int32 s = 0; s < NumSections; ++s)
 		{
 			const FSkelMeshRenderSection& Section = LODData.RenderSections[s];
@@ -180,6 +196,11 @@ public:
 			}
 			
 		}
+	}
+
+	bool IsValid() const
+	{
+		return bIsValid;
 	}
 
 	int32 NumTris() const
@@ -427,6 +448,7 @@ private:
 	int32                  LOD;
 	bool                   bUseDisabledSections;
 	bool                   bHasTangents;
+	bool                   bIsValid = true;
 
 	USkinnedAsset* Asset;
 	const FSkeletalMeshLODInfo* SrcLODInfo;
@@ -473,6 +495,10 @@ bool SkinnedMeshComponentToDynamicMesh(USkinnedMeshComponent& SkinnedMeshCompone
 
 	constexpr bool bUseDisabledSections = false;
 	FSkinnedComponentWrapper SkinnedComponentWrapper(SkinnedMeshComponent, RequestedLOD, bUseDisabledSections, bWantTangents);
+	if (!SkinnedComponentWrapper.IsValid())
+	{
+		return false;
+	}
 
 	// do the actual conversion.
 	{
