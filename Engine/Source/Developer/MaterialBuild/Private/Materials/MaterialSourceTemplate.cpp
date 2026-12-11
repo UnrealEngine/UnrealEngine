@@ -8,6 +8,7 @@
 #include "Async/Async.h"
 #include "CoreGlobals.h"
 #include "DirectoryWatcherModule.h"
+#include "Hash/Blake3.h"
 #include "IDirectoryWatcher.h"
 #include "MaterialShared.h"
 #include "Misc/ScopeRWLock.h"
@@ -23,9 +24,10 @@ FMaterialSourceTemplate& FMaterialSourceTemplate::Get()
 
 FMaterialSourceTemplate::FMaterialSourceTemplate()
 {
+	const TSharedRef<const FLoadedTemplate> NotLoaded = MakeShared<FLoadedTemplate>();
 	for (int32 ShaderPlatformIndex = 0; ShaderPlatformIndex < SP_NumPlatforms; ++ShaderPlatformIndex)
 	{
-		MaterialTemplateLineNumbers[ShaderPlatformIndex] = INDEX_NONE;
+		LoadedTemplates[ShaderPlatformIndex] = NotLoaded;
 		bFileWatchInvalidation[ShaderPlatformIndex] = false;
 	}
 
@@ -46,7 +48,7 @@ FMaterialSourceTemplate::FMaterialSourceTemplate()
 						{
 							FWriteScopeLock Lock{ RWLocks[ShaderPlatformIndex] };
 							// Only set invalidation flag for this shader platform if we have the template loaded.
-							bFileWatchInvalidation[ShaderPlatformIndex] = !Templates[ShaderPlatformIndex].GetTemplateString().IsEmpty();
+							bFileWatchInvalidation[ShaderPlatformIndex] = !LoadedTemplates[ShaderPlatformIndex]->Template.GetTemplateString().IsEmpty();
 						}
 					}
 				}
@@ -69,26 +71,33 @@ FMaterialSourceTemplate::FMaterialSourceTemplate()
 
 FStringTemplateResolver FMaterialSourceTemplate::BeginResolve(EShaderPlatform ShaderPlatform, int32* MaterialTemplateLineNumber)
 {
-	Preload(ShaderPlatform);
+	TSharedRef<const FLoadedTemplate> Loaded = GetLoadedTemplate(ShaderPlatform);
 
 	if (MaterialTemplateLineNumber)
 	{
-		*MaterialTemplateLineNumber = MaterialTemplateLineNumbers[ShaderPlatform];
+		*MaterialTemplateLineNumber = Loaded->LineNumber;
 	}
 
-	return { Templates[ShaderPlatform], 50 * 1024 };
+	return FStringTemplateResolver(TSharedRef<const FStringTemplate>(Loaded, &Loaded->Template), 50 * 1024);
 }
 
-const FStringTemplate& FMaterialSourceTemplate::GetTemplate(EShaderPlatform ShaderPlatform)
+TSharedRef<const FStringTemplate> FMaterialSourceTemplate::GetTemplate(EShaderPlatform ShaderPlatform)
 {
-	Preload(ShaderPlatform);
-	return Templates[ShaderPlatform];
+	TSharedRef<const FLoadedTemplate> Loaded = GetLoadedTemplate(ShaderPlatform);
+	return TSharedRef<const FStringTemplate>(Loaded, &Loaded->Template);
 }
 
-const FString& FMaterialSourceTemplate::GetTemplateHashString(EShaderPlatform ShaderPlatform)
+FBlake3Hash FMaterialSourceTemplate::GetTemplateHash(EShaderPlatform ShaderPlatform)
+{
+	return GetLoadedTemplate(ShaderPlatform)->Hash;
+}
+
+TSharedRef<const FMaterialSourceTemplate::FLoadedTemplate> FMaterialSourceTemplate::GetLoadedTemplate(EShaderPlatform ShaderPlatform)
 {
 	Preload(ShaderPlatform);
-	return TemplateHashString[ShaderPlatform];
+
+	FReadScopeLock Lock{ RWLocks[ShaderPlatform] };
+	return LoadedTemplates[ShaderPlatform].ToSharedRef();
 }
 
 bool FMaterialSourceTemplate::Preload(EShaderPlatform ShaderPlatform)
@@ -96,7 +105,7 @@ bool FMaterialSourceTemplate::Preload(EShaderPlatform ShaderPlatform)
 	// Is the material source template already loaded?
 	{
 		FReadScopeLock Lock{ RWLocks[ShaderPlatform] };
-		if (!Templates[ShaderPlatform].GetTemplateString().IsEmpty() && !bFileWatchInvalidation[ShaderPlatform])
+		if (!LoadedTemplates[ShaderPlatform]->Template.GetTemplateString().IsEmpty() && !bFileWatchInvalidation[ShaderPlatform])
 		{
 			return true;
 		}
@@ -104,7 +113,7 @@ bool FMaterialSourceTemplate::Preload(EShaderPlatform ShaderPlatform)
 
 	// Material source template not yet loaded. Acquire a write lock an try again.
 	FWriteScopeLock Lock{ RWLocks[ShaderPlatform] };
-	if (!Templates[ShaderPlatform].GetTemplateString().IsEmpty() && !bFileWatchInvalidation[ShaderPlatform])
+	if (!LoadedTemplates[ShaderPlatform]->Template.GetTemplateString().IsEmpty() && !bFileWatchInvalidation[ShaderPlatform])
 	{
 		return true;
 	}
@@ -141,28 +150,31 @@ bool FMaterialSourceTemplate::Preload(EShaderPlatform ShaderPlatform)
 		}
 	}
 
-	// Save the material template line numbers for this shader platform
-	MaterialTemplateLineNumbers[ShaderPlatform] = TemplateLineNumber;
+	// Built as a new object and published below: a resolver created from the previous template may still be reading it on another thread.
+	TSharedRef<FLoadedTemplate> NewTemplate = MakeShared<FLoadedTemplate>();
+	NewTemplate->LineNumber = TemplateLineNumber;
 
 	// Load the material string template
 	FStringTemplate::FErrorInfo ErrorInfo;
-	if (!Templates[ShaderPlatform].Load(MoveTemp(MaterialTemplateString), ErrorInfo))
+	if (!NewTemplate->Template.Load(MoveTemp(MaterialTemplateString), ErrorInfo))
 	{
 		UE_LOGF(LogMaterial, Error, "Error in MaterialTemplate.ush source template at line %d offset %d: %ls", ErrorInfo.Line, ErrorInfo.Offset, ErrorInfo.Message.GetData());
 		return false;
 	}
 
 	// Calculate a template hash based on the parameter contained (regardless of order)
-	FSHA1 TemplateHash = {};
+	FBlake3 TemplateHash;
 	TArray<FStringView> Parameters;
-	Templates[ShaderPlatform].GetParameters(Parameters);
+	NewTemplate->Template.GetParameters(Parameters);
 	Parameters.Sort();
 	for (const FStringView& Param : Parameters)
 	{
-		TemplateHash.UpdateWithString(Param.GetData(), Param.Len());
+		TemplateHash.Update(Param.GetData(), Param.Len() * sizeof(TCHAR));
 	}
 
-	TemplateHashString[ShaderPlatform] = LexToString(TemplateHash.Finalize());
+	NewTemplate->Hash = TemplateHash.Finalize();
+
+	LoadedTemplates[ShaderPlatform] = NewTemplate;
 
 	return true;
 }

@@ -26,9 +26,12 @@
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionBuildData.h"
+#include "Materials/MaterialSourceTemplate.h"
+#include "Materials/StringTemplate.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeRWLock.h"
 #include "RHIGlobals.h"
 #include "RHIShaderPlatform.h"
 #include "RHIStrings.h"
@@ -431,6 +434,38 @@ bool FShaderPlatformCachedIniValueConcurrentFirstGetTest::RunTest(const FString&
 		TestNotNull(TEXT("The placeholder variable is registered after the first Get"), IConsoleManager::Get().FindConsoleVariable(VariableName, false));
 		TestEqual(TEXT("Times the placeholder variable was registered again"), RegisteredAgainWarnings.GetNumLines(), 0);
 	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSourceTemplateReloadTest,
+	"System.Engine.Materials.TranslationSharedState.SourceTemplateReload",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSourceTemplateReloadTest::RunTest(const FString& Parameters)
+{
+	const EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
+	FMaterialSourceTemplate& SourceTemplate = FMaterialSourceTemplate::Get();
+
+	FStringTemplateResolver Resolver = SourceTemplate.BeginResolve(ShaderPlatform);
+	const FStringTemplate* TemplateBefore = &Resolver.GetTemplate();
+	const TCHAR* TextBefore = *TemplateBefore->GetTemplateString();
+	if (!TestFalse(TEXT("The material template is loaded"), TemplateBefore->GetTemplateString().IsEmpty()))
+	{
+		return false;
+	}
+
+	// What the file watcher does when MaterialTemplate.ush changes on disk. The next access loads the file again.
+	{
+		FWriteScopeLock Lock{ SourceTemplate.RWLocks[ShaderPlatform] };
+		SourceTemplate.bFileWatchInvalidation[ShaderPlatform] = true;
+	}
+	const TSharedRef<const FStringTemplate> TemplateAfter = SourceTemplate.GetTemplate(ShaderPlatform);
+
+	// A translation on another thread can be part way through the resolver's template when the reload happens.
+	TestTrue(TEXT("A reload publishes a new template"), &TemplateAfter.Get() != TemplateBefore);
+	TestFalse(TEXT("The reloaded template has text"), TemplateAfter->GetTemplateString().IsEmpty());
+	TestTrue(TEXT("A reload leaves the text of the resolver's template in place"), *Resolver.GetTemplate().GetTemplateString() == TextBefore);
+	TestFalse(TEXT("The resolver still resolves its template"), Resolver.Finalize().IsEmpty());
 
 	return !HasAnyErrors();
 }

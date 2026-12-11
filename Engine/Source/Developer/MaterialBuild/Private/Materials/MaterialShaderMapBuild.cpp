@@ -124,7 +124,7 @@ static void AppendMaterialTranslationVersion(FShaderKeyGenerator& KeyGen, EShade
 	static const FGuid DDCVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().MaterialTranslationDDCVersion);
 	KeyGen.AppendDebugText(TEXT("_MatTransl_"));
 	KeyGen.AppendDebugText(FApp::GetProjectName());
-	KeyGen.Append(FMaterialSourceTemplate::Get().GetTemplateHashString(Platform));
+	KeyGen.Append(FMaterialSourceTemplate::Get().GetTemplateHash(Platform));
 	KeyGen.AppendSeparator();
 	KeyGen.Append(DDCVersion);
 	KeyGen.AppendSeparator();

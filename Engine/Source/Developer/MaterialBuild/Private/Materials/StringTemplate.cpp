@@ -159,6 +159,13 @@ FStringTemplateResolver::FStringTemplateResolver(const FStringTemplate& Template
 	ResolvedString.Reserve(ResolvedStringSizeHint);
 }
 
+FStringTemplateResolver::FStringTemplateResolver(TSharedRef<const FStringTemplate> InTemplate, uint32 ResolvedStringSizeHint)
+: Template{ *InTemplate }
+, TemplateOwner{ MoveTemp(InTemplate) }
+{
+	ResolvedString.Reserve(ResolvedStringSizeHint);
+}
+
 void FStringTemplateResolver::Advance(FStringView NextNamelessParameterValue)
 {
 	// Process all chunks until a nameless parameter is encountered (inclusively)

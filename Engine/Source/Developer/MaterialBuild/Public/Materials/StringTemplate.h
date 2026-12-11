@@ -9,6 +9,7 @@
 #include "Containers/StringView.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Templates/SharedPointer.h"
 
 #define UE_API MATERIALBUILD_API
 
@@ -130,6 +131,12 @@ public:
 	UE_API FStringTemplateResolver(const FStringTemplate& Template, uint32 ResolvedStringSizeHint = 0);
 
 	/**
+	 * Constructs the resolver using specified `InTemplate` and keeps it alive for the lifetime of the resolver.
+	 * Use this when the owner of the template can replace it while the resolver is in use.
+	 */
+	FStringTemplateResolver(TSharedRef<const FStringTemplate> InTemplate, uint32 ResolvedStringSizeHint = 0);
+
+	/**
 	 * Returns the template this resolver is using.
 	 */
 	const FStringTemplate& GetTemplate() const { return Template; }
@@ -160,6 +167,9 @@ public:
 private:
 	/** The template to use */
 	const FStringTemplate& Template;
+
+	/** Keeps the template alive when the resolver was constructed from a shared reference */
+	TSharedPtr<const FStringTemplate> TemplateOwner;
 
 	/** Index of the next chunk to process */
 	int32 ChunkIndex = 0;

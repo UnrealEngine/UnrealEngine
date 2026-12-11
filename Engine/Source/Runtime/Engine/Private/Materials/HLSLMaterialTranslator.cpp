@@ -16411,7 +16411,7 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 {
 	MaterialSourceTemplateParams.Empty();
-	MaterialSourceTemplateParams.Reserve(FMaterialSourceTemplate::Get().GetTemplate(GetShaderPlatform()).GetNumNamedParameters());
+	MaterialSourceTemplateParams.Reserve(FMaterialSourceTemplate::Get().GetTemplate(GetShaderPlatform())->GetNumNamedParameters());
 
 	// Assign slots to vertex interpolators
 	FString VertexInterpolatorsOffsetsDefinition;
