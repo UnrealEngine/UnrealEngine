@@ -600,6 +600,13 @@ public:
 	// avoid unnecessarily computing the inactive argument.
 	[[nodiscard]] UE_API FValueRef Branch(FValueRef Condition, FValueRef True, FValueRef False);
 
+	// Evaluates to the value of InCases[Selector], or to InDefault when Selector is not in [0, InCases.Num()).
+	// InSelector must be an integer scalar. The values are cast to their common type, which must be a primitive, an
+	// aggregate or a tuple. Only the selected value is evaluated: what each value alone depends on is placed in a block of
+	// its own. An aggregate is selected whole, whatever its attributes are flagged with. A screen-space derivative placed
+	// in such a block is an error unless InSelector is uniform, see FSwitch. At most FSwitch::MaxNumCases cases.
+	[[nodiscard]] UE_API FValueRef Switch(FValueRef InSelector, TConstArrayView<FValueRef> InCases, FValueRef InDefault, ESelectionControlHint InControlHint = ESelectionControlHint::Default);
+
 	// Opens a loop with fold semantics, whose iterations each compute the value of the next iteration from the current one.
 	// Returns the iteration value, i.e. the value at the beginning of the current iteration, which also identifies the loop.
 	// Build the loop body from it and from LoopIterationIndex(), then close the loop with Loop(). Values depending on the
@@ -618,8 +625,9 @@ public:
 	// Init and Next are cast to the type of the loop. Count must be a non-negative constant convertible to an integer scalar.
 	// The total number of iterations of the loops is bounded by the analysis MaxLoopIterations.
 	// The optional Condition, computed by the loop body and cast to a boolean scalar, stops the loop after the current
-	// iteration when false. Returns the iteration value after the last iteration.
-	[[nodiscard]] UE_API FValueRef Loop(FValueRef IterationValue, FValueRef Init, FValueRef Count, FValueRef Next, FValueRef Condition = {});
+	// iteration when false. InControlHint is a hint to the shader compiler on whether to unroll the loop.
+	// Returns the iteration value after the last iteration.
+	[[nodiscard]] UE_API FValueRef Loop(FValueRef IterationValue, FValueRef Init, FValueRef Count, FValueRef Next, FValueRef Condition = {}, ELoopControlHint InControlHint = ELoopControlHint::Default);
 
 	// Casts the given value to the specified target type. Returns the error value if the cast is invalid (see Error).
 	[[nodiscard]] UE_API FValueRef Cast(FValueRef Value, FType TargetType);

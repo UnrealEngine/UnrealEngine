@@ -1192,6 +1192,21 @@ struct FFirstUseWalker
 				WalkBlock(Branch->FalseBlock[EntryPointIndex]);
 				WalkTree(Branch->FalseArg);
 			}
+			// Switches nest a block per arm.  LowerSwitch lowers the selector, then each arm but the default by ascending use
+			// index, then the default arm last.
+			else if (MIR::FSwitch const* Switch = MIR::As<MIR::FSwitch>(Instr))
+			{
+				Visited.Add(Instr);
+				WalkTree(Switch->GetSelector());
+				const TConstArrayView<MIR::FValue*> SwitchUses = Switch->GetUses();
+				for (int32 UseIndex = MIR::FSwitch::DefaultUseIndex + 1; UseIndex < SwitchUses.Num(); ++UseIndex)
+				{
+					WalkBlock(Switch->GetArmBlock(EntryPointIndex, UseIndex));
+					WalkTree(SwitchUses[UseIndex]);
+				}
+				WalkBlock(Switch->GetArmBlock(EntryPointIndex, MIR::FSwitch::DefaultUseIndex));
+				WalkTree(Switch->GetDefault());
+			}
 			// Loops nest their body block.  The emitter lowers the initial value and the loop header, then the body, the exit
 			// condition and the next iteration value.
 			else if (MIR::FLoop const* Loop = MIR::As<MIR::FLoop>(Instr))

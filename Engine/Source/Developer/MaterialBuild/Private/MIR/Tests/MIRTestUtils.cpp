@@ -10,6 +10,7 @@
 #include "Internationalization/Regex.h"
 #include "MIR/MIRDebug.h"
 #include "MIR/MIRModuleAnalyzer.h"
+#include "MIR/Tests/MIRTestInterpreter.h"
 #include "Misc/MemStack.h"
 #include "GlobalBeginCompileShader.h"
 
@@ -188,6 +189,46 @@ namespace UE::MIRTests
 	FString FTestModule::Dump() const
 	{
 		return MIR::DebugDumpIR(TEXTVIEW("Test"), Module, &AnalysisResult);
+	}
+
+	MIR::FValueRef CallTestFunction(FTestEmitter& Em, bool bPure, MIR::FValueRef Argument, TCHAR const* InName)
+	{
+		MIR::FFunctionHLSLDesc Desc;
+		Desc.Name = InName ? InName : (bPure ? PureTestFunctionName : TestFunctionName);
+		Desc.ReturnType = MIR::FType::MakeFloatScalar();
+		Desc.Code = TEXTVIEW("return 1.0f;");
+		Desc.bPure = bPure;
+		if (!Argument)
+		{
+			return Em.Call(Em.FunctionHLSL(Desc), {});
+		}
+		verify(Desc.PushInputOnlyParameter(TEXT("X"), Argument->Type));
+		return Em.Call(Em.FunctionHLSL(Desc), { Argument });
+	}
+
+	bool FEffectsModule::Run(FAutomationTestBase& AutomationTest, bool bCompatibilityMode, TFunctionRef<MIR::FValueRef(FTestEmitter&)> Build)
+	{
+		const bool bBuilt = Test.BuildOrError(AutomationTest, bCompatibilityMode, [this, &Build](FTestEmitter& Em)
+		{
+			const MIR::FValueRef Output = Build(Em);
+			EntryPointIndex = Em.GetStageEntryPoint(MIR::Stage_Pixel);
+			Em.RootOutput(EntryPointIndex, TEXT("EffectsTest"), Output);
+		});
+		if (!bBuilt)
+		{
+			return false;
+		}
+
+		FInterpreter Interpreter{ Test.Module, EntryPointIndex };
+		Interpreter.GetUniformDefault = [this](MIR::FPrimitiveUniformRef const* Uniform) { return FTestEmitter::GetUniformDefault(Test.Module, Uniform); };
+		FString InterpreterError;
+		if (!Interpreter.Run(Value, InterpreterError))
+		{
+			AutomationTest.AddError(InterpreterError);
+			return false;
+		}
+		NumRuns = Interpreter.GetNumRuns();
+		return true;
 	}
 
 	int32 CountOccurrences(const FString& Text, const FString& Needle)

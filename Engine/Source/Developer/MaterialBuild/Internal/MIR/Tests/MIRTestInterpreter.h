@@ -586,6 +586,20 @@ namespace UE::MIRTests
 					return Result;
 				}
 
+				case MIR::VK_Switch:
+				{
+					MIR::FSwitch const* Switch = static_cast<MIR::FSwitch const*>(Instr);
+					// Compared as read, as a double, so that a selector out of the range of int64 selects the default.
+					const double Selector = GetComponent(Read(Switch->GetSelector()), 0);
+					const int32 UseIndex = Selector >= 0.0 && Selector < Switch->NumCases ? Switch->GetCaseUseIndex(static_cast<int32>(Selector)) : MIR::FSwitch::DefaultUseIndex;
+					FComponents Result;
+					ExecuteBlock(Switch->GetArmBlock(EntryPointIndex, UseIndex), [this, Switch, UseIndex, &Result]
+					{
+						Result = Read(Switch->GetUses()[UseIndex]);
+					});
+					return Result;
+				}
+
 				case MIR::VK_LoopIterationValue:
 				case MIR::VK_LoopIterationIndex:
 				{

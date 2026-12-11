@@ -131,6 +131,10 @@ public:
 	// "__Material_UB__.TextureCollectionPhysical_0" and "__Material_UB__.TextureCollectionSampler_0".
 	virtual void AppendResourceHLSL(FString& OutHLSL, MIR::EStage InStage, EMaterialTableResource InResource, int32 InIndex) const;
 
+	// Returns the virtual path of the shader file declaring what the reads of the table print as, null when the material
+	// template declares it, as it does for the root.
+	virtual TCHAR const* GetShaderIncludePath() const { return nullptr; }
+
 	// Returns the read of a resource AppendResourceHLSL prints, to stream into an extern printer, which gives the stage.
 	FMaterialTableResourceRead Resource(const EMaterialTableResource InResource, const int32 InIndex) const;
 

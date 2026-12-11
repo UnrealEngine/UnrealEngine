@@ -24,7 +24,9 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInsights.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
+#include "MIR/MIREmitter.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
 #include "UObject/Package.h"
@@ -64,6 +66,16 @@ namespace MaterialLoopTests
 				if (ContainsLoop(Branch->TrueBlock[EntryPointIndex], EntryPointIndex) || ContainsLoop(Branch->FalseBlock[EntryPointIndex], EntryPointIndex))
 				{
 					return true;
+				}
+			}
+			if (MIR::FSwitch const* Switch = Instr->As<MIR::FSwitch>())
+			{
+				for (int32 UseIndex = MIR::FSwitch::DefaultUseIndex; UseIndex < Switch->GetUses().Num(); ++UseIndex)
+				{
+					if (ContainsLoop(Switch->GetArmBlock(EntryPointIndex, UseIndex), EntryPointIndex))
+					{
+						return true;
+					}
 				}
 			}
 		}
@@ -283,6 +295,7 @@ bool FMaterialLoopExpressionTest::RunTest(const FString& Parameters)
 		UTEST_TRUE(*FString::Printf(TEXT("The generated HLSL contains the loop, %s"), Variant), LoopPosition != INDEX_NONE);
 		UTEST_TRUE(*FString::Printf(TEXT("The loop count is inlined, %s"), Variant), HLSL.Contains(TEXT(" < 4; ++_i"), ESearchCase::CaseSensitive));
 		UTEST_TRUE(*FString::Printf(TEXT("The loop has the type of Init, %s"), Variant), HLSL.Contains(bCountFromNode ? TEXT("float _0 = ") : TEXT("float4 _0 = "), ESearchCase::CaseSensitive));
+		UTEST_FALSE(*FString::Printf(TEXT("A loop expression prints no loop control attribute, %s"), Variant), HLSL.Contains(TEXT("LOOP for ("), ESearchCase::CaseSensitive) || HLSL.Contains(TEXT("UNROLL for ("), ESearchCase::CaseSensitive));
 		AddInfo(FString::Printf(TEXT("Generated loop, %s: %s"), Variant, *HLSL.Mid(FMath::Max(0, LoopPosition - 200), 500)));
 
 		TranslateLoopMaterial(bCountFromNode, true, Errors, bHasLoop, HLSL);
@@ -563,6 +576,53 @@ bool FMaterialLoopExpressionTest::RunTest(const FString& Parameters)
 		UTEST_TRUE(*FString::Printf(TEXT("Sampling a texture at material attributes is an error (%s)"), *Joined), Joined.Contains(TEXT("Cannot construct")));
 	}
 
+	return true;
+}
+
+// The loop control hint of a loop prints as the HLSL attribute before it, and the default prints none.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLoopControlTest,
+	"System.Engine.Materials.Loops.Control",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialLoopControlTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialLoopTests;
+
+	TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Standard);
+	AddTestOutput(*Material, [](FMaterialEmitter& Em)
+	{
+		// Each loop starts from a texture coordinate, so none of them folds to a constant.
+		const MIR::FValueRef Start = Em.Subscript(Em.TexCoord(0), 0);
+		const MIR::ELoopControlHint Controls[] = { MIR::ELoopControlHint::Default, MIR::ELoopControlHint::DontUnroll, MIR::ELoopControlHint::Unroll };
+		// A distinct count per loop ties each printed hint to the loop that asked for it.
+		const int32 Counts[] = { 4, 5, 6 };
+		MIR::FValueRef Sum = Em.ConstantFloat(0.0f);
+		for (int32 LoopIndex = 0; LoopIndex < UE_ARRAY_COUNT(Controls); ++LoopIndex)
+		{
+			const MIR::FValueRef Value = Em.LoopIterationValue(MIR::FType::MakeFloatScalar());
+			const MIR::FValueRef Next = Em.Add(Value, Em.CastToFloat(Em.LoopIterationIndex(Value), 1));
+			Sum = Em.Add(Sum, Em.Loop(Value, Start, Em.ConstantInt(Counts[LoopIndex]), Next, {}, Controls[LoopIndex]));
+		}
+		const MIR::FValueRef Outputs[] = { Sum };
+		const bool DedicatedEntryPointFlags[] = { true };
+		Em.SetCustomOutputs(TEXTVIEW("LoopControlOutput"), Outputs, EMaterialOutputFrequency::PerPixel, DedicatedEntryPointFlags);
+	});
+
+	FTranslation Translation{ SP_PCD3D_SM6 };
+	if (!Translation.TranslateOrError(*this, *Material))
+	{
+		return false;
+	}
+	const FString HLSL = Translation.TranslateToHLSL();
+
+	UTEST_EQUAL("All three loops are printed", CountOccurrences(HLSL, TEXT("for (int _i")), 3);
+	UTEST_EQUAL("One loop is marked LOOP", CountOccurrences(HLSL, TEXT("LOOP for (int _i")), 1);
+	UTEST_EQUAL("One loop is marked UNROLL", CountOccurrences(HLSL, TEXT("UNROLL for (int _i")), 1);
+	UTEST_EQUAL("One loop counts to 4", CountOccurrences(HLSL, TEXT(" < 4; ++_i")), 1);
+
+	const int32 LoopHintAt = HLSL.Find(TEXT("LOOP for (int _i"), ESearchCase::CaseSensitive);
+	const int32 UnrollHintAt = HLSL.Find(TEXT("UNROLL for (int _i"), ESearchCase::CaseSensitive);
+	UTEST_TRUE("LOOP is on the loop that counts to 5", LoopHintAt != INDEX_NONE && HLSL.Mid(LoopHintAt, 64).Contains(TEXT(" < 5; ++_i")));
+	UTEST_TRUE("UNROLL is on the loop that counts to 6", UnrollHintAt != INDEX_NONE && HLSL.Mid(UnrollHintAt, 64).Contains(TEXT(" < 6; ++_i")));
 	return true;
 }
 

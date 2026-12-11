@@ -728,6 +728,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_LoopIterationValue: LowerLoopIterationValue(static_cast<const MIR::FLoopIterationValue*>(Instr)); break;
 			case MIR::VK_LoopIterationIndex: LowerLoopIterationIndex(static_cast<const MIR::FLoopIterationIndex*>(Instr)); break;
 			case MIR::VK_Loop: LowerLoop(static_cast<const MIR::FLoop*>(Instr)); break;
+			case MIR::VK_Switch: LowerSwitch(static_cast<MIR::FSwitch const*>(Instr)); break;
 			case MIR::VK_Return: LowerReturn(static_cast<const MIR::FReturn*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
@@ -2004,47 +2005,47 @@ struct FEntryPointCodeGen
 		}
 	}
 
+	// Lowers the block of an arm of the phi instruction InPhi (a branch or a switch) and assigns the arm value InArg to the phi local InPhiLocal.
+	void LowerPhiArm(MIR::FInstruction const* InPhi, const int32 InPhiLocal, MIR::FBlock const& InBlock, MIR::FValue const* InArg)
+	{
+		MIR::FInstruction const* ArgInstruction = MIR::AsInstruction(InArg);
+		MIR::FComposite const* ArgComposite = InArg->As<MIR::FComposite>();
+		const bool bAggregateComposite = ArgComposite && InArg->Type.AsAggregate();
+		const bool bTupleComposite = ArgComposite && InArg->Type.AsTuple();
+
+		// Keep precision-changing and shared results in their own locals.
+		const bool bSamePrecision = !InArg->Type.IsPrimitive() || InArg->HasFlags(MIR::EValueFlags::Analysis_Half) == InPhi->HasFlags(MIR::EValueFlags::Analysis_Half);
+		const bool bDirectAssignment = ArgInstruction
+			&& (InArg->Type.IsPrimitive() || bAggregateComposite || bTupleComposite)
+			&& ArgInstruction->GetBlock(CurrentEntryPointIndex) == &InBlock
+			&& ArgInstruction->GetNumUsers(CurrentEntryPointIndex) == 1
+			&& InstructionNeedsLocal(ArgInstruction)
+			&& !InstructionShouldBeInlined(ArgInstruction)
+			&& !InArg->HasFlags(MIR::EValueFlags::Preshader)
+			&& bSamePrecision;
+
+		Printer << LowerBlock(InBlock, bDirectAssignment ? ArgInstruction : nullptr, InPhiLocal);
+
+		if (!bDirectAssignment)
+		{
+			if (bAggregateComposite)
+			{
+				LowerAggregateComposite(ArgComposite, ArgComposite->Type.AsAggregate(), InPhiLocal);
+			}
+			else if (InArg->Type.AsTuple())
+			{
+				LowerTupleAssignment(InPhi, InPhiLocal, InArg);
+			}
+			else
+			{
+				Printer << TEXTVIEW("_") << InPhiLocal << TEXTVIEW(" = ") << LowerValue(InArg) << EndOfStatement;
+			}
+		}
+	}
+
 	void LowerBranch(const MIR::FBranch* Branch)
 	{
 		const int32 Local = InstrToLocalIndex[Branch];
-
-		// Lowers a branch arm's block.
-		auto LowerBranchArm = [this, Branch, Local](MIR::FBlock& Block, const MIR::FValue* Arg)
-		{
-			const MIR::FInstruction* ArgInstruction = MIR::AsInstruction(Arg);
-			const MIR::FComposite* ArgComposite = Arg->As<MIR::FComposite>();
-			const bool bAggregateComposite = ArgComposite && Arg->Type.AsAggregate();
-			const bool bTupleComposite = ArgComposite && Arg->Type.AsTuple();
-
-			// Keep precision-changing and shared results in their own locals.
-			const bool bSamePrecision = !Arg->Type.IsPrimitive() || Arg->HasFlags(MIR::EValueFlags::Analysis_Half) == Branch->HasFlags(MIR::EValueFlags::Analysis_Half);
-			const bool bDirectAssignment = ArgInstruction
-				&& (Arg->Type.IsPrimitive() || bAggregateComposite || bTupleComposite)
-				&& ArgInstruction->GetBlock(CurrentEntryPointIndex) == &Block
-				&& ArgInstruction->GetNumUsers(CurrentEntryPointIndex) == 1
-				&& InstructionNeedsLocal(ArgInstruction)
-				&& !InstructionShouldBeInlined(ArgInstruction)
-				&& !Arg->HasFlags(MIR::EValueFlags::Preshader)
-				&& bSamePrecision;
-
-			Printer << LowerBlock(Block, bDirectAssignment ? ArgInstruction : nullptr, Local);
-
-			if (!bDirectAssignment)
-			{
-				if (bAggregateComposite)
-				{
-					LowerAggregateComposite(ArgComposite, ArgComposite->Type.AsAggregate(), Local);
-				}
-				else if (Arg->Type.AsTuple())
-				{
-					LowerTupleAssignment(Branch, Local, Arg);
-				}
-				else
-				{
-					Printer << TEXTVIEW("_") << Local << TEXTVIEW(" = ") << LowerValue(Arg) << EndOfStatement;
-				}
-			}
-		};
 
 		// Arms that only route existing values are cheaper as a select, which also avoids data-dependent control flow that
 		// some drivers fail to compile (e.g. Adreno 6xx GLES when branching on SSBO-loaded values).
@@ -2060,11 +2061,59 @@ struct FEntryPointCodeGen
 		}
 
 		Printer << TEXTVIEW("if (") << LowerValue(Branch->ConditionArg) << TEXTVIEW(")") << OpenBlock;
-		LowerBranchArm(Branch->TrueBlock[CurrentEntryPointIndex], Branch->TrueArg);
+		LowerPhiArm(Branch, Local, Branch->TrueBlock[CurrentEntryPointIndex], Branch->TrueArg);
 		Printer << CloseBlock << NewLine;
 
 		Printer << TEXTVIEW("else") << OpenBlock;
-		LowerBranchArm(Branch->FalseBlock[CurrentEntryPointIndex], Branch->FalseArg);
+		LowerPhiArm(Branch, Local, Branch->FalseBlock[CurrentEntryPointIndex], Branch->FalseArg);
+		Printer << CloseBlock;
+	}
+
+	// A switch is never lowered as a select, as keeping each case behind its label is its purpose. Arms are lowered in the
+	// order FFirstUseWalker of MIRPreshader.cpp walks them: each arm but the default by ascending use index, behind the
+	// labels of every case selecting it, then the default. A case selecting the default prints no label.
+	void LowerSwitch(MIR::FSwitch const* InSwitch)
+	{
+		const int32 Local = InstrToLocalIndex[InSwitch];
+		const TConstArrayView<MIR::FValue*> SwitchUses = InSwitch->GetUses();
+		const TConstArrayView<uint8> CaseArms = InSwitch->GetCaseArms();
+
+		switch (InSwitch->ControlHint)
+		{
+			case MIR::ESelectionControlHint::Default: break;
+			case MIR::ESelectionControlHint::DontFlatten: Printer << TEXTVIEW("BRANCH "); break;
+			default: UE_MIR_UNREACHABLE();
+		}
+		Printer << TEXTVIEW("switch (") << LowerValue(InSwitch->GetSelector()) << TEXTVIEW(")") << OpenBlock;
+
+		for (int32 UseIndex = MIR::FSwitch::DefaultUseIndex + 1; UseIndex < SwitchUses.Num(); ++UseIndex)
+		{
+			bool bFirstLabel = true;
+			for (int32 CaseIndex = 0; CaseIndex < CaseArms.Num(); ++CaseIndex)
+			{
+				if (MIR::FSwitch::DefaultUseIndex + CaseArms[CaseIndex] != UseIndex)
+				{
+					continue;
+				}
+				if (!bFirstLabel)
+				{
+					Printer << NewLine;
+				}
+				Printer << TEXTVIEW("case ") << CaseIndex << TEXTVIEW(":");
+				bFirstLabel = false;
+			}
+
+			Printer << OpenBlock;
+			LowerPhiArm(InSwitch, Local, InSwitch->GetArmBlock(CurrentEntryPointIndex, UseIndex), SwitchUses[UseIndex]);
+			Printer << CloseBlock << NewLine;
+			Printer << TEXTVIEW("break") << EndOfStatement;
+		}
+
+		Printer << TEXTVIEW("default:") << OpenBlock;
+		LowerPhiArm(InSwitch, Local, InSwitch->GetArmBlock(CurrentEntryPointIndex, MIR::FSwitch::DefaultUseIndex), InSwitch->GetDefault());
+		Printer << CloseBlock << NewLine;
+		Printer << TEXTVIEW("break") << EndOfStatement;
+
 		Printer << CloseBlock;
 	}
 			
@@ -2663,6 +2712,13 @@ struct FEntryPointCodeGen
 			Printer << LowerValue(Loop->InitArg) << EndOfStatement;
 		}
 
+		switch (Loop->ControlHint)
+		{
+			case MIR::ELoopControlHint::Default: break;
+			case MIR::ELoopControlHint::DontUnroll: Printer << TEXTVIEW("LOOP "); break;
+			case MIR::ELoopControlHint::Unroll: Printer << TEXTVIEW("UNROLL "); break;
+			default: UE_MIR_UNREACHABLE();
+		}
 		Printer << TEXTVIEW("for (int ") << LowerLoopCounter(IterationValue) << TEXTVIEW(" = 0; ")
 			<< LowerLoopCounter(IterationValue) << TEXTVIEW(" < ") << LowerValue(Loop->CountArg) << TEXTVIEW("; ++")
 			<< LowerLoopCounter(IterationValue) << TEXTVIEW(")") << OpenBlock;
@@ -2974,6 +3030,7 @@ struct FEntryPointCodeGen
 		switch (Instr->Kind)
 		{
 			case MIR::VK_Branch:
+			case MIR::VK_Switch:
 				return true;
 			case MIR::VK_Composite:
 				return Instr->Type.IsCompound();
@@ -3282,6 +3339,18 @@ static void PrintGraphFunctionsHLSL(MIR::FModule const* InModule, FPrinter& OutP
 static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
 {
 	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
+
+	// The shader files declaring what the reads of the uniform tables of the graph functions print as.
+	TArray<TCHAR const*, TInlineAllocator<2>> TableIncludePaths;
+	for (FMaterialUniformTableData const& TableData : FMaterialModuleData::Get(*Module).GetAllUniformTableData())
+	{
+		TCHAR const* const IncludePath = TableData.GetShaderIncludePath();
+		if (IncludePath && !TableIncludePaths.ContainsByPredicate([IncludePath](TCHAR const* InPath) { return FCString::Strcmp(InPath, IncludePath) == 0; }))
+		{
+			TableIncludePaths.Add(IncludePath);
+			Printer << TEXTVIEW("#include \"") << FStringView(IncludePath) << TEXTVIEW("\"") << NewLine;
+		}
+	}
 
 	PrintGraphFunctionDeclarationsHLSL(Module, Printer);
 

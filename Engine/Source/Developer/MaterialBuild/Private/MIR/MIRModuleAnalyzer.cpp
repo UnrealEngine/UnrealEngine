@@ -353,7 +353,8 @@ static EBoundedOutputKind GetBoundedOutputKind(const MIR::FValue* Value)
 // Whether the operand at OperandIndex on Value should suppress precision propagation.  TO_Select's first operand
 // is a boolean (or bool vector) condition.  While the bool-type filter for precision propagation also normally
 // suppresses precision propagation, Time-dependence propagation iterates every operand regardless of type, so this
-// solves that case, and is a spot to add similar logic in the future if necessary.
+// solves that case, and is a spot to add similar logic in the future if necessary.  The integer selector of a switch
+// only picks an arm, like the condition of a select.
 static bool IsPrecisionIrrelevantOperand(const MIR::FValue* Value, int32 OperandIndex)
 {
 	if (const MIR::FOperator* Operator = Value->As<MIR::FOperator>())
@@ -362,6 +363,10 @@ static bool IsPrecisionIrrelevantOperand(const MIR::FValue* Value, int32 Operand
 		{
 			return true;
 		}
+	}
+	if (Value->IsA(MIR::VK_Switch) && OperandIndex == MIR::FSwitch::SelectorUseIndex)
+	{
+		return true;
 	}
 	return false;
 }
@@ -1516,8 +1521,8 @@ struct MIR::Internal::FModuleAnalyzer
 
 	// Resolves which leaf components of an instruction have a value and which have none, in an entry point, from those of
 	// its uses as they stand: those not analyzed there leave theirs unresolved. Called each time the instruction is
-	// analyzed for new components. Reports the Optional attributes that only one arm of a branch sets, as the other arm
-	// leaves them uninitialized.
+	// analyzed for new components. Reports the Optional attributes that only one arm of a branch, or only some arms of a
+	// switch, set, as the other arms leave them uninitialized.
 	void ResolveUnsetLeafComponents(MIR::FInstruction* Instr, TConstArrayView<MIR::FValue*> Uses, int32 EntryPointIndex)
 	{
 		if (!TracksUnsetLeafComponents(Instr))
@@ -1565,6 +1570,33 @@ struct MIR::Internal::FModuleAnalyzer
 		MIR::FInstructionLinkage& Linkage = Instr->Linkage[EntryPointIndex];
 		Linkage.ResolvedComponentMask |= Resolved & AllLeafComponents;
 		Linkage.UnsetComponentMask |= Unset & AllLeafComponents;
+
+		if (MIR::FSwitch const* Switch = Instr->As<MIR::FSwitch>())
+		{
+			const TConstArrayView<MIR::FValue*> SwitchUses = Switch->GetUses();
+			MIR::FComponentMask ResolvedInAll = AllLeafComponents;
+			MIR::FComponentMask UnsetInAll = AllLeafComponents;
+			MIR::FComponentMask UnsetInAny = 0;
+			for (int32 UseIndex = MIR::FSwitch::DefaultUseIndex; UseIndex < SwitchUses.Num(); ++UseIndex)
+			{
+				MIR::FValue const* Arm = SwitchUses[UseIndex];
+				if (!Arm || Arm->Type != Type)
+				{
+					return;
+				}
+				ResolvedInAll &= GetResolved(Arm);
+				UnsetInAll &= GetUnset(Arm);
+				UnsetInAny |= GetUnset(Arm);
+			}
+
+			const MIR::FComponentMask SetInSomeOnly = UnsetInAny & ~UnsetInAll & ResolvedInAll;
+			if (SetInSomeOnly != 0)
+			{
+				MIR::FAggregateAttribute const* Attribute = FindAttributeAtLeafComponent(Type, (int32)FMath::CountTrailingZeros64(SetInSomeOnly));
+				ReportError(Instr, FString::Printf(TEXT("Attribute '%s' is set in only some cases of a Switch -- must be set in all or none."), Attribute ? *Attribute->Name.ToString() : TEXT("?")));
+			}
+			return;
+		}
 
 		const MIR::FBranch* Branch = Instr->As<MIR::FBranch>();
 		if (!Branch || !Branch->TrueArg || !Branch->FalseArg || Branch->TrueArg->Type != Type || Branch->FalseArg->Type != Type)
@@ -2577,12 +2609,12 @@ struct MIR::Internal::FModuleAnalyzer
 				}
 				MIR::FBlock* InstrBlock = Linkage.Block;
 
-				// Neighboring pixels may stop running a divergent block at different times, leaving the derivatives inside it
-				// undefined. Checked where the instruction is placed, as an instruction not depending on the iteration of a loop
-				// may still be placed in its body (e.g. an impure one).
+				// Neighboring pixels may stop running a divergent block at different times, or not all run it, leaving the
+				// derivatives inside it undefined. Checked where the instruction is placed, as an instruction not depending on
+				// the iteration of a loop may still be placed in its body (e.g. an impure one).
 				if (EntryPoint.Stage != MIR::Stage_Vertex && Instr->UsesScreenSpaceDerivatives() && IsInDivergentBlock(InstrBlock, DivergentBlocks))
 				{
-					ReportError(Instr, TEXT("Screen-space derivatives (e.g. DDX/DDY, or a texture sample with automatic mip selection) cannot be used in a loop with an exit condition, as neighboring pixels may exit at different iterations."));
+					ReportError(Instr, TEXT("Screen-space derivatives (e.g. DDX/DDY, or a texture sample with automatic mip selection) cannot be used in a loop with an exit condition or in a case of a switch, as neighboring pixels may exit the loop at different iterations or select different cases."));
 					bValid = false;
 				}
 
@@ -2600,7 +2632,8 @@ struct MIR::Internal::FModuleAnalyzer
 						TargetBlock->Level = IntCastChecked<uint16>(InstrBlock->Level + 1);
 						TargetBlock->ScopeMask |= InstrBlock->ScopeMask;
 
-						// Both arms of a branch count, as invocations that diverge run both. A loop body is counted below.
+						// Both arms of a branch and every case of a switch count, as invocations that diverge run all of them.
+						// A loop body is counted below.
 						TargetBlock->NumRuns = InstrBlock->NumRuns;
 
 						if (Instr->HasDivergentScopes())

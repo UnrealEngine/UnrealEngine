@@ -34,6 +34,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_RootOutput: return TEXT("RootOutput");
 		case VK_Operator: return TEXT("Operator");
 		case VK_Branch: return TEXT("Branch");
+		case VK_Switch: return TEXT("Switch");
 		case VK_Subscript: return TEXT("Subscript");
 		case VK_Scalar: return TEXT("Scalar");
 		case VK_PrecisionCast: return TEXT("PrecisionCast");
@@ -127,6 +128,12 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_RootOutput: return sizeof(FRootOutput);
 		case VK_Operator: return sizeof(FOperator);
 		case VK_Branch: return sizeof(FBranch);
+		case VK_Switch:
+		{
+			// The selector and the arms, then the arm of each case.
+			auto This = static_cast<FSwitch const*>(this);
+			return sizeof(FSwitch) + sizeof(FValue*) * (FSwitch::DefaultUseIndex + This->NumArms) + sizeof(uint8) * This->NumCases;
+		}
 		case VK_Subscript: return sizeof(FSubscript);
 		case VK_Scalar: return sizeof(FScalar);
 		case VK_PrecisionCast: return sizeof(FPrecisionCast);
@@ -197,6 +204,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FBranch*>(this);
 			return { &This->ConditionArg, FBranch::NumStaticUses };
+		}
+
+		case VK_Switch:
+		{
+			auto This = static_cast<FSwitch const*>(this);
+			return { reinterpret_cast<FValue* const*>(This + 1), FSwitch::DefaultUseIndex + This->NumArms };
 		}
 
 		case VK_Subscript:
@@ -339,6 +352,7 @@ FComponentMask FValue::MapComponentsToUse(int32 UseIndex, FComponentMask Consume
 
 		case VK_Subscript:
 		case VK_Branch:
+		case VK_Switch:
 		case VK_Loop:
 		case VK_LoopIterationIndex:
 		case VK_SideEffect:
@@ -406,6 +420,10 @@ FComponentMask FValue::MapComponentsToUse(int32 UseIndex, FComponentMask Consume
 		case VK_Branch:
 			// Use 0 is the condition (read whole); uses 1 and 2 are the arms, read with the consumer's mask.
 			return UseIndex == 0 ? AllComponentsMask : ReadLeafComponents(Type, ConsumerMask);
+
+		case VK_Switch:
+			// Use 0 is the selector (read whole), the others are the default and the cases, read with the consumer's mask.
+			return UseIndex == FSwitch::SelectorUseIndex ? AllComponentsMask : ReadLeafComponents(Type, ConsumerMask);
 
 		case VK_Loop:
 			// An aggregate or tuple loop reads the components of its initial, iteration and next values its consumer reads.
@@ -479,6 +497,10 @@ FComponentMask FValue::MapComponentsFromUse(int32 UseIndex, FComponentMask UseMa
 			// The arms.
 			return UseIndex != 0 && UseType == Type ? UseMask : 0;
 
+		case VK_Switch:
+			// The default and the cases.
+			return UseIndex != FSwitch::SelectorUseIndex && UseType == Type ? UseMask : 0;
+
 		case VK_Loop:
 			// The initial and next values. The iteration value is the loop itself.
 			return (UseIndex == 0 || UseIndex == 3) && UseType == Type ? UseMask : 0;
@@ -498,10 +520,10 @@ FComponentMask FValue::MapComponentsFromUse(int32 UseIndex, FComponentMask UseMa
 
 bool FValue::HasPerComponentUses() const
 {
-	// Aggregate and tuple composites, branches, loops, side effects and stage switches read their uses per component,
+	// Aggregate and tuple composites, branches, switches, loops, side effects and stage switches read their uses per component,
 	// as do subscripts yielding a nested aggregate or tuple, which read the leaf components of their argument their
 	// consumers read out of it. Everything else reads the same use components regardless of which output bits are live.
-	return (Kind == VK_Composite || Kind == VK_Subscript || Kind == VK_Branch || Kind == VK_Loop || Kind == VK_SideEffect || Kind == VK_StageSwitch) && Type.IsCompound();
+	return (Kind == VK_Composite || Kind == VK_Subscript || Kind == VK_Branch || Kind == VK_Switch || Kind == VK_Loop || Kind == VK_SideEffect || Kind == VK_StageSwitch) && Type.IsCompound();
 }
 
 FComponentMask FValue::GetLiveComponents(int32 EntryPointIndex) const
@@ -958,6 +980,11 @@ TConstArrayView<FValue*> FNop::GetArguments() const
 	return { reinterpret_cast<FValue* const*>(this + 1), NumArguments };
 }
 
+TConstArrayView<uint8> FSwitch::GetCaseArms() const
+{
+	return { reinterpret_cast<uint8 const*>(reinterpret_cast<FValue* const*>(this + 1) + DefaultUseIndex + NumArms), NumCases };
+}
+
 FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)
 {
 	FBlock* A = this;
@@ -1042,6 +1069,17 @@ void FInstruction::AllocatePerEntryPointStorage(int32 NumEntryPoints, FMemStackB
 			ZeroArray(Branch->FalseBlock);
 		}
 	}
+	else if (FSwitch* Switch = As<FSwitch>())
+	{
+		if (Switch->ArmBlocks.IsEmpty())
+		{
+			// One block per arm, in each entry point.
+			const int32 NumBlocks = NumEntryPoints * Switch->NumArms;
+			FBlock* Data = (FBlock*)Allocator.Alloc(sizeof(FBlock) * NumBlocks, alignof(FBlock));
+			Switch->ArmBlocks = { Data, NumBlocks };
+			ZeroArray(Switch->ArmBlocks);
+		}
+	}
 	else if (FLoop* Loop = As<FLoop>())
 	{
 		if (Loop->BodyBlock.IsEmpty())
@@ -1068,6 +1106,12 @@ FBlock* FInstruction::GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex
 			case 2: return &Branch->FalseBlock[EntryPointIndex]; // FalseArg
 			default: UE_MIR_UNREACHABLE();
 		}
+	}
+
+	// The selector is evaluated before the switch, each arm in its own block.
+	if (FSwitch* Switch = As<FSwitch>())
+	{
+		return UseIndex == FSwitch::SelectorUseIndex ? Linkage[EntryPointIndex].Block : &Switch->GetArmBlock(EntryPointIndex, UseIndex);
 	}
 
 	// The initial value and the count are evaluated before the loop, everything else in its body.
@@ -1102,8 +1146,18 @@ int32 FInstruction::GetNumPriorityUses() const
 bool FInstruction::HasDivergentScopes() const
 {
 	// A loop with an exit condition may stop at a different iteration in each pixel.
-	const FLoop* Loop = As<FLoop>();
-	return Loop && Loop->ConditionArg;
+	if (const FLoop* Loop = As<FLoop>())
+	{
+		return Loop->ConditionArg != nullptr;
+	}
+
+	// Neighboring pixels may select different arms of a switch, whatever its control hint, unless its selector is
+	// uniform. The flag is conservative, so a selector without it may still be the same in every pixel.
+	if (FSwitch const* Switch = As<FSwitch>())
+	{
+		return !Switch->GetSelector()->HasFlags(EValueFlags::Uniform);
+	}
+	return false;
 }
 
 bool FValue::IsPure() const

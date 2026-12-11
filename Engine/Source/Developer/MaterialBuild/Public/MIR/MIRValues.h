@@ -126,6 +126,7 @@ enum EValueKind
 	VK_LoopIterationIndex,
 	VK_Loop,
 	VK_Return,
+	VK_Switch,
 
 	VK_InstructionEnd,
 };
@@ -701,7 +702,7 @@ struct FInstruction : FValue
 	UE_API int32 GetNumPriorityUses() const;
 
 	// Returns whether the blocks this instruction scopes values to may run a different number of times in neighboring
-	// pixels (e.g. a loop with an exit condition), making screen-space derivatives inside them undefined.
+	// pixels (a loop with an exit condition, the cases of a switch), making screen-space derivatives inside them undefined.
 	UE_API bool HasDivergentScopes() const;
 
 	// Returns whether this instruction reads screen-space derivatives in the pixel stage, i.e. the values of neighboring pixels.
@@ -1045,6 +1046,66 @@ struct FBranch : TInstruction<VK_Branch, 3>
 
 	// The inner block (in each module entry point) the subgraph evaluating `FalseArg` should be placed in.
 	TArrayView<FBlock> FalseBlock;
+};
+
+// How the shader compiler should compile a selection (a switch), a hint it may ignore. Named after the SPIR-V selection
+// control.
+enum class ESelectionControlHint : uint8
+{
+	// The shader compiler decides.
+	Default,
+
+	// Keep the control flow, never evaluate every arm and select.
+	DontFlatten,
+};
+
+// A switch instruction.
+//
+// This instruction evaluates to the value of the case its integer selector selects, or to its default value when the
+// selector is not in [0, NumCases). Unlike a branch, it selects its value whole, an aggregate or a tuple included.
+// Its uses are the selector, then its distinct values, its arms, the default first. A table stored after the uses gives
+// the arm of each case, so cases holding the same value share one arm. Each arm gets a block of its own, so that what
+// an arm alone depends on only runs when it is selected.
+//
+// Neighboring pixels may select different arms of a selector that is not uniform, so the arm blocks are divergent (see
+// HasDivergentScopes) and placing a screen-space derivative in one is an error. As for a loop, the check does not see
+// through a call: the caller of a function using derivatives from an arm is responsible for a selector that is the same
+// in neighboring pixels.
+struct FSwitch : TInstruction<VK_Switch, 0>
+{
+	static constexpr int32 SelectorUseIndex = 0;
+
+	// The use of the default value, the first arm.
+	static constexpr int32 DefaultUseIndex = 1;
+
+	// The most cases a switch can have, so that the arm of a case fits a uint8.
+	static constexpr int32 MaxNumCases = 255;
+
+	// The number of cases, selected by the selector values [0, NumCases).
+	int32 NumCases;
+
+	// The number of arms, the default included, at most 1 + NumCases.
+	int32 NumArms;
+
+	// Not an argument. Takes part in deduplication through the value bytes.
+	ESelectionControlHint ControlHint;
+
+	// One block per arm and entry point, see GetArmBlock. Allocated by AllocatePerEntryPointStorage.
+	TArrayView<FBlock> ArmBlocks;
+
+	FValue* GetSelector() const { return GetUses()[SelectorUseIndex]; }
+	FValue* GetDefault() const { return GetUses()[DefaultUseIndex]; }
+
+	// The arm of each case, by case index, an index from 0 (the default) to NumArms - 1. Stored after the uses, so it
+	// takes part in deduplication through the value bytes.
+	UE_API TConstArrayView<uint8> GetCaseArms() const;
+
+	// The use of the arm the case InCaseIndex selects.
+	int32 GetCaseUseIndex(int32 InCaseIndex) const { return DefaultUseIndex + GetCaseArms()[InCaseIndex]; }
+	FValue* GetCase(int32 InCaseIndex) const { return GetUses()[GetCaseUseIndex(InCaseIndex)]; }
+
+	// The block of the arm use InUseIndex (at least DefaultUseIndex) in an entry point.
+	FBlock& GetArmBlock(int32 InEntryPointIndex, int32 InUseIndex) const { return ArmBlocks[InEntryPointIndex * NumArms + InUseIndex - DefaultUseIndex]; }
 };
 
 // A subscript instruction.
@@ -1421,6 +1482,19 @@ struct FLoopIterationIndex : TInstruction<VK_LoopIterationIndex, 1>
 	FValue* IterationValueArg;
 };
 
+// How the shader compiler should compile a loop, a hint it may ignore. Named after the SPIR-V loop control.
+enum class ELoopControlHint : uint8
+{
+	// The shader compiler decides.
+	Default,
+
+	// Keep the loop, don't unroll it.
+	DontUnroll,
+
+	// Unroll the loop.
+	Unroll,
+};
+
 // A loop with fold semantics: it runs CountArg iterations (or fewer, if it has an exit condition), each computing
 // the value of the next iteration from the current one, and evaluates to the iteration value after the last
 // iteration (or to the initial value, if the loop runs no iterations).
@@ -1443,6 +1517,9 @@ struct FLoop : TInstruction<VK_Loop, 5>
 
 	// The inner block (in each module entry point) the loop body is placed in, preferring instructions outside of it.
 	TArrayView<FBlock> BodyBlock;
+
+	// Not an argument, so analysis ignores it. It takes part in deduplication through the value bytes.
+	ELoopControlHint ControlHint = ELoopControlHint::Default;
 };
 
 } // namespace MIR

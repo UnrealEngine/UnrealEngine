@@ -13,6 +13,7 @@
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
 #include "Materials/MaterialBuildUtils.h"
+#include "Templates/Function.h"
 
 #if WITH_EDITOR
 
@@ -3903,6 +3904,155 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	return EmitBranchImpl(*this, Condition, True, False);
 }
 
+FValueRef FEmitter::Switch(FValueRef InSelector, TConstArrayView<FValueRef> InCases, FValueRef InDefault, ESelectionControlHint InControlHint)
+{
+	if (IsAnyNull(InSelector, InDefault) || IsAnyNull(InCases))
+	{
+		return {};
+	}
+
+	// A stage switch among the operands is hoisted above the switch, as other operations do, so that each stage selects
+	// among its own values, whose types may differ from the nominal type of the stage switch.
+	bool bAnyStageSwitch = As<FStageSwitch>(InSelector) || As<FStageSwitch>(InDefault);
+	for (int32 CaseIndex = 0; CaseIndex < InCases.Num() && !bAnyStageSwitch; ++CaseIndex)
+	{
+		bAnyStageSwitch = As<FStageSwitch>(InCases[CaseIndex]) != nullptr;
+	}
+	if (bAnyStageSwitch)
+	{
+		TStaticArray<FValueRef, NumStages> ValuesPerStage;
+		TArray<FValueRef, TInlineAllocator<16>> StageCases;
+		StageCases.SetNum(InCases.Num());
+		FType ResultType = FType::MakePoison();
+		bool bAllStagesSame = true;
+		for (int32 Stage = 0; Stage < NumStages; ++Stage)
+		{
+			for (int32 CaseIndex = 0; CaseIndex < InCases.Num(); ++CaseIndex)
+			{
+				StageCases[CaseIndex] = InCases[CaseIndex].To(InCases[CaseIndex]->GetStageValue((EStage)Stage));
+			}
+			ValuesPerStage[Stage] = Switch(InSelector.To(InSelector->GetStageValue((EStage)Stage)), StageCases, InDefault.To(InDefault->GetStageValue((EStage)Stage)), InControlHint);
+			bAllStagesSame &= ValuesPerStage[Stage].Value == ValuesPerStage[0].Value;
+			if (ResultType.IsPoison() && ValuesPerStage[Stage].IsNotPoison())
+			{
+				ResultType = ValuesPerStage[Stage]->Type;
+			}
+		}
+		return bAllStagesSame ? ValuesPerStage[0] : StageSwitch(ResultType, ValuesPerStage);
+	}
+
+	if (FValueRef ErrorValue = Check(InSelector))
+	{
+		return ErrorValue;
+	}
+
+	if (!InSelector->Type.IsScalar() || !InSelector->Type.IsInteger())
+	{
+		return Errorf(InSelector, TEXT("The selector of a switch must be an integer scalar, got '%s'."), *InSelector->Type.GetSpelling());
+	}
+
+	if (InCases.Num() > FSwitch::MaxNumCases)
+	{
+		return Errorf(TEXT("A switch cannot have more than %d cases, got %d."), FSwitch::MaxNumCases, InCases.Num());
+	}
+
+	// A selector known at translation time selects its value now, before the values are checked, as a constant branch
+	// condition does: a value that is not selected can neither fail the switch nor change the type of its result. Any
+	// value out of the cases selects the default.
+	if (FConstant const* ConstantSelector = As<FConstant>(InSelector))
+	{
+		const TInteger CaseIndex = ConstantSelector->Integer;
+		return CaseIndex >= 0 && CaseIndex < InCases.Num() ? InCases[int32(CaseIndex)] : InDefault;
+	}
+
+	// The default value, then one value per case, as the switch stores them after its selector.
+	TArray<FValueRef, TInlineAllocator<16>> Arms;
+	Arms.Reserve(1 + InCases.Num());
+	Arms.Add(InDefault);
+	Arms.Append(InCases);
+
+	if (FValueRef ErrorValue = Check(TConstArrayView<FValueRef>(Arms)))
+	{
+		return ErrorValue;
+	}
+
+	FType CommonType;
+	if (FValueRef ErrorValue = GetCommonType(Arms, CommonType))
+	{
+		return ErrorValue;
+	}
+	if (CommonType.IsPoison())
+	{
+		return InvalidSentinel;
+	}
+
+	for (FValueRef& Arm : Arms)
+	{
+		Arm = Cast(Arm, CommonType);
+	}
+	if (IsAnyNull(TConstArrayView<FValueRef>(Arms)))
+	{
+		return {};
+	}
+	if (FValueRef ErrorValue = Check(TConstArrayView<FValueRef>(Arms)))
+	{
+		return ErrorValue;
+	}
+
+	if (!CommonType.IsStorable())
+	{
+		return Errorf(TEXT("A switch cannot select values of type '%s'."), *CommonType.GetSpelling());
+	}
+
+	// Trailing cases selecting the default value need no case of their own, they are out of the cases.
+	int32 NumCases = InCases.Num();
+	while (NumCases > 0 && Arms[NumCases].Value == Arms[0].Value)
+	{
+		--NumCases;
+	}
+	if (NumCases == 0)
+	{
+		return Arms[0];
+	}
+
+	// The distinct values, the arms, the default first and the others in the order of the first case holding them, and
+	// the arm of each case.
+	TArray<FValue*, TInlineAllocator<16>> DistinctArms;
+	DistinctArms.Add(Arms[0]);
+	TArray<uint8, TInlineAllocator<16>> CaseArms;
+	CaseArms.SetNumUninitialized(NumCases);
+	for (int32 CaseIndex = 0; CaseIndex < NumCases; ++CaseIndex)
+	{
+		FValue* const Case = Arms[1 + CaseIndex];
+		int32 ArmIndex = DistinctArms.Find(Case);
+		if (ArmIndex == INDEX_NONE)
+		{
+			ArmIndex = DistinctArms.Add(Case);
+		}
+		CaseArms[CaseIndex] = IntCastChecked<uint8>(ArmIndex);
+	}
+
+	// The switch is emitted whole: splitting it per component, as Branch does, would let a value used by several of the
+	// resulting instructions leave the arm blocks.
+	const int32 NumArms = DistinctArms.Num();
+	const int32 SizeInBytes = sizeof(FSwitch) + sizeof(FValue*) * (FSwitch::DefaultUseIndex + NumArms) + sizeof(uint8) * NumCases;
+	FSwitch* Prototype = static_cast<FSwitch*>(FMemStack::Get().Alloc(SizeInBytes, alignof(FSwitch)));
+	FMemory::Memzero(Prototype, SizeInBytes);
+	Prototype->Kind = VK_Switch;
+	Prototype->Type = CommonType;
+	Prototype->NumCases = NumCases;
+	Prototype->NumArms = NumArms;
+	Prototype->ControlHint = InControlHint;
+	FValue** StoredUses = reinterpret_cast<FValue**>(Prototype + 1);
+	StoredUses[FSwitch::SelectorUseIndex] = InSelector;
+	for (int32 ArmIndex = 0; ArmIndex < NumArms; ++ArmIndex)
+	{
+		StoredUses[FSwitch::DefaultUseIndex + ArmIndex] = DistinctArms[ArmIndex];
+	}
+	FMemory::Memcpy(StoredUses + FSwitch::DefaultUseIndex + NumArms, CaseArms.GetData(), NumCases);
+	return EmitPrototype(*this, *Prototype);
+}
+
 FValueRef FEmitter::LoopIterationValue(FType Type)
 {
 	if (!Type.IsStorable())
@@ -3937,7 +4087,7 @@ FValueRef FEmitter::LoopIterationIndex(FValueRef IterationValue)
 	return EmitPrototype(*this, Proto);
 }
 
-FValueRef FEmitter::Loop(FValueRef IterationValue, FValueRef Init, FValueRef Count, FValueRef Next, FValueRef Condition)
+FValueRef FEmitter::Loop(FValueRef IterationValue, FValueRef Init, FValueRef Count, FValueRef Next, FValueRef Condition, ELoopControlHint InControlHint)
 {
 	if (IsAnyNull(IterationValue, Init, Count, Next))
 	{
@@ -4013,6 +4163,7 @@ FValueRef FEmitter::Loop(FValueRef IterationValue, FValueRef Init, FValueRef Cou
 	Proto.IterationValueArg = IterationValue;
 	Proto.NextArg = Next;
 	Proto.ConditionArg = Condition;
+	Proto.ControlHint = InControlHint;
 	Proto.PrecisionFlags |= EPrecisionFlags::FullRequested;
 	return EmitPrototype(*this, Proto);
 }
@@ -5450,6 +5601,30 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 	}
 }
 
+// Returns the switch of the derivatives of the arms of InSwitch on the same selector, InDifferentiateArm returning the
+// derivative of an arm, or the first derivative that is null or invalid.
+static FValueRef DifferentiateSwitch(FEmitter& InOutEmitter, FSwitch const& InSwitch, TFunctionRef<FValueRef(FValueRef)> InDifferentiateArm)
+{
+	const FValueRef DefaultDerivative = InDifferentiateArm(InSwitch.GetDefault());
+	if (!DefaultDerivative.IsValid())
+	{
+		return DefaultDerivative;
+	}
+
+	TArray<FValueRef, TInlineAllocator<16>> CaseDerivatives;
+	CaseDerivatives.Reserve(InSwitch.NumCases);
+	for (int32 CaseIndex = 0; CaseIndex < InSwitch.NumCases; ++CaseIndex)
+	{
+		const FValueRef CaseDerivative = InDifferentiateArm(InSwitch.GetCase(CaseIndex));
+		if (!CaseDerivative.IsValid())
+		{
+			return CaseDerivative;
+		}
+		CaseDerivatives.Add(CaseDerivative);
+	}
+	return InOutEmitter.Switch(InSwitch.GetSelector(), CaseDerivatives, DefaultDerivative, InSwitch.ControlHint);
+}
+
 static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Value, EDerivativeAxis Axis, bool bReportErrors)
 {
 	// Non-float values have no analytical derivative.
@@ -5499,6 +5674,9 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			const FValueRef FalseDerivative = AnalyticalPartialDerivativeImpl(E, AsBranch->FalseArg, Axis, bReportErrors);
 			return E.Branch(AsBranch->ConditionArg, TrueDerivative, FalseDerivative);
 		}
+
+		case VK_Switch:
+			return DifferentiateSwitch(E, *Value->As<FSwitch>(), [&E, Axis, bReportErrors](FValueRef Arm) { return AnalyticalPartialDerivativeImpl(E, Arm, Axis, bReportErrors); });
 
 		case VK_StageSwitch:
 		{
@@ -5569,6 +5747,10 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 					const FValueRef TrueDerivative = AnalyticalPartialDerivativeImpl(E, ReadElement(TupleBranch->TrueArg), Axis, bReportErrors);
 					const FValueRef FalseDerivative = AnalyticalPartialDerivativeImpl(E, ReadElement(TupleBranch->FalseArg), Axis, bReportErrors);
 					return E.Branch(TupleBranch->ConditionArg, TrueDerivative, FalseDerivative);
+				}
+				if (FSwitch const* TupleSwitch = Tuple->As<FSwitch>())
+				{
+					return DifferentiateSwitch(E, *TupleSwitch, [&E, &ReadElement, Axis, bReportErrors](FValueRef Arm) { return AnalyticalPartialDerivativeImpl(E, ReadElement(Arm), Axis, bReportErrors); });
 				}
 				if (const FSideEffect* TupleSideEffect = Tuple->As<FSideEffect>())
 				{

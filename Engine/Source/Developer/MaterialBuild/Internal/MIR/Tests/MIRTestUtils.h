@@ -12,6 +12,7 @@
 #include "MIR/MIRModule.h"
 #include "MIR/MIRModuleAnalyzer.h"
 #include "MIR/MIRTypes.h"
+#include "MIR/MIRValues.h"
 #include "RHIShaderPlatform.h"
 #include "Templates/Function.h"
 
@@ -126,6 +127,64 @@ namespace UE::MIRTests
 
 		// Returns the debug dump of the module, see MIR::DebugDumpIR.
 		UE_API FString Dump() const;
+	};
+
+	inline constexpr TCHAR const* TestFunctionName = TEXT("LoopTestFunction");
+	inline constexpr TCHAR const* PureTestFunctionName = TEXT("LoopTestPureFunction");
+
+	// Calls a user HLSL function returning a float, impure unless bPure, whose runs the interpreter counts. It takes
+	// Argument if set. The function is named InName if set, TestFunctionName or PureTestFunctionName otherwise, so that a
+	// test can count the runs of several distinct functions.
+	UE_API MIR::FValueRef CallTestFunction(FTestEmitter& Em, bool bPure = false, MIR::FValueRef Argument = {}, TCHAR const* InName = nullptr);
+
+	// A float to float extern with the given flags, named after them.
+	struct FEffectTestExtern
+	{
+		MIR::EExternFlags Flags;
+
+		static TCHAR const* GetName(MIR::EExternFlags InFlags)
+		{
+			return EnumHasAnyFlags(InFlags, MIR::EExternFlags::Pure) ? TEXT("PureTestExtern") : TEXT("TestExtern");
+		}
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = GetName(Flags),
+				.Type = MIR::FType::MakeFloatScalar(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials | Flags,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("EffectTest($0)");
+		}
+	};
+
+	inline MIR::FValueRef EffectExtern(FTestEmitter& Em, MIR::EExternFlags Flags, MIR::FValueRef Argument)
+	{
+		return Em.Extern<FEffectTestExtern>({ Flags }, Argument);
+	}
+
+	// A module outputting one value from its pixel entry point, analyzed and run through the interpreter.
+	struct FEffectsModule
+	{
+		FTestModule Test;
+		int32 EntryPointIndex = INDEX_NONE;
+
+		TArray<double> Value;
+
+		// How many times each user function and extern ran, by name.
+		TMap<FString, int32> NumRuns;
+
+		// Builds, analyzes and runs the module outputting the value Build returns. Failing is a test error.
+		UE_API bool Run(FAutomationTestBase& AutomationTest, bool bCompatibilityMode, TFunctionRef<MIR::FValueRef(FTestEmitter&)> Build);
+
+		MIR::FBlock const* GetBlock(MIR::FValueRef Instr) const
+		{
+			return MIR::AsInstruction(Instr.Value)->Linkage[EntryPointIndex].Block;
+		}
 	};
 
 	// Returns the number of occurrences of Needle in Text.

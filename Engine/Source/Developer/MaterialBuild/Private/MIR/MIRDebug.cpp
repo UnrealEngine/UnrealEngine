@@ -328,6 +328,28 @@ static FString BuildUseLabel(const FValue* Value, int32 UseIndex)
 			return Uses[UseIndex];
 		}
 	}
+	if (FSwitch const* Switch = Value->As<FSwitch>())
+	{
+		if (UseIndex == FSwitch::SelectorUseIndex)
+		{
+			return TEXT("selector");
+		}
+		if (UseIndex >= FSwitch::DefaultUseIndex)
+		{
+			// The labels selecting this arm, e.g. "default, case 2" or "case 0, case 3".
+			FString Name = UseIndex == FSwitch::DefaultUseIndex ? TEXT("default") : FString();
+			const TConstArrayView<uint8> CaseArms = Switch->GetCaseArms();
+			for (int32 CaseIndex = 0; CaseIndex < CaseArms.Num(); ++CaseIndex)
+			{
+				if (FSwitch::DefaultUseIndex + CaseArms[CaseIndex] == UseIndex)
+				{
+					Name += Name.IsEmpty() ? TEXT("") : TEXT(", ");
+					Name += FString::Printf(TEXT("case %d"), CaseIndex);
+				}
+			}
+			return Name;
+		}
+	}
 	if (Value->As<FLoop>())
 	{
 		static const TCHAR* Uses[] = { TEXT("init"), TEXT("count"), TEXT("value"), TEXT("next"), TEXT("condition") };
@@ -603,11 +625,11 @@ void DebugDumpIRUseGraph(FStringView MaterialName, const MIR::FModule& Module, c
 
 /* Module IR to textual representation dumping */
 
-// Returns whether given instruction kind has a dynamic number of arguments, such as the
-// Operator instruction which can have one, two or three arguments.
+// Returns whether given instruction kind has a number of arguments that varies per instance, such as the Operator
+// instruction which can have one, two or three arguments, or a switch, which has one per case.
 static bool InstrHasVariableArgCount(MIR::EValueKind Kind)
 {
-	return Kind == MIR::VK_Operator || Kind == MIR::VK_Loop;
+	return Kind == MIR::VK_Operator || Kind == MIR::VK_Loop || Kind == MIR::VK_Switch;
 }
 
 // Helper struct to wrap the state used during IR to text dumping.
