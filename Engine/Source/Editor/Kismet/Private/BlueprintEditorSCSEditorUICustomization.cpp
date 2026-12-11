@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "BlueprintEditorSCSEditorUICustomization.h"
 
+#include "Containers/Map.h"
 #include "SubobjectData.h"
 #include "SubobjectDataHandle.h"
 
@@ -164,41 +165,54 @@ TSharedPtr<FFBlueprintEditorDefaultSortUICustomization> FFBlueprintEditorDefault
 
 bool FFBlueprintEditorDefaultSortUICustomization::SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData)
 {
-	// Sort subobjects by parentage, type (always put scene components first in the tree), then display name
-	SubobjectData.Sort([](const FSubobjectDataHandle& A, const FSubobjectDataHandle& B)
+	if (SubobjectData.Num() < 2)
 	{
-		// If A is a child of B, sort B ahead
-		if (A.GetData()->GetParentData() == B.GetData())
-		{
-			return false;
-		}
+		return true;
+	}
 
-		// Scene components should sort ahead of non-scene components
-		if (A.GetData()->IsSceneComponent())
+	// Compare depths so every parent precedes its children, regardless of display name.
+	TMap<const FSubobjectData*, int32> Depths;
+	Depths.Reserve(SubobjectData.Num());
+	TArray<const FSubobjectData*, TInlineAllocator<16>> Ancestors;
+	for (const FSubobjectDataHandle& Handle : SubobjectData)
+	{
+		int32 Depth = 0;
+		for (const FSubobjectData* Data = Handle.GetData(); Data; Data = Data->GetParentData())
 		{
-			// If both are scene components, sort by display name
-			if (B.GetData()->IsSceneComponent())
+			if (const int32* KnownDepth = Depths.Find(Data))
 			{
-				return A.GetData()->GetDisplayName().CompareTo(B.GetData()->GetDisplayName()) < 0;
+				Depth = *KnownDepth + 1;
+				break;
 			}
-
-			return !B.GetData()->IsActor();
+			Ancestors.Add(Data);
 		}
-
-		// Actors should go next
-		if (A.GetData()->IsActor())
+		while (!Ancestors.IsEmpty())
 		{
-			// If both are actors, sort by display name
-			if (B.GetData()->IsActor())
-			{
-				return A.GetData()->GetDisplayName().CompareTo(B.GetData()->GetDisplayName()) < 0;
-			}
+			Depths.Add(Ancestors.Pop(EAllowShrinking::No), Depth++);
+		}
+	}
 
-			return true;
+	SubobjectData.Sort([&Depths](const FSubobjectDataHandle& A, const FSubobjectDataHandle& B) -> bool
+	{
+		const FSubobjectData* DataA = A.GetData();
+		const FSubobjectData* DataB = B.GetData();
+		const int32 DepthA = Depths.FindChecked(DataA);
+		const int32 DepthB = Depths.FindChecked(DataB);
+		if (DepthA != DepthB)
+		{
+			return DepthA < DepthB;
 		}
 
-		// Otherwise just sort by display name
-		return A.GetData()->GetDisplayName().CompareTo(B.GetData()->GetDisplayName()) < 0;
+		// Within a level, sort actors first, then scene components, then other subobjects.
+		if (DataA->IsActor() != DataB->IsActor())
+		{
+			return DataA->IsActor();
+		}
+		if (DataA->IsSceneComponent() != DataB->IsSceneComponent())
+		{
+			return DataA->IsSceneComponent();
+		}
+		return DataA->GetDisplayName().CompareTo(DataB->GetDisplayName()) < 0;
 	});
 
 	return true;
