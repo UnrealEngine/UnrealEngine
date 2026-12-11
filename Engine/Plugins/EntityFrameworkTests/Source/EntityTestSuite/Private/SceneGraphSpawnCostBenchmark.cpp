@@ -517,7 +517,7 @@ TArray<bool> BuildOperationOrder(const FScenario& Scenario)
 		for (int32 ComponentOperationIndex = 0; ComponentOperationIndex < NumComponentOperations; ++ComponentOperationIndex)
 		{
 			// Component operation N sits after (N + 1) / (NumComponentOperations + 1) of the entity operations
-			const int32 NumEntityOperationsBefore = static_cast<int32>(static_cast<int64>(ComponentOperationIndex + 1) * Scenario.NumEntityOperations / (NumComponentOperations + 1));
+			const int32 NumEntityOperationsBefore = static_cast<int32>((static_cast<int64>(ComponentOperationIndex) + 1) * Scenario.NumEntityOperations / (NumComponentOperations + 1));
 			for (; NumEntityOperationsQueued < NumEntityOperationsBefore; ++NumEntityOperationsQueued)
 			{
 				OperationOrder.Add(false);
