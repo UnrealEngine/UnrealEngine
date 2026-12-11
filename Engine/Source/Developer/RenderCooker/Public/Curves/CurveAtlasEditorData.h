@@ -7,7 +7,7 @@
 
 #include "CurveAtlasEditorData.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERCOOKER_API
 
 class UCurveBase;
 
@@ -70,6 +70,10 @@ struct FCurveAtlasEditorData
 
 	FCurveAtlasEditorData();
 
+	/** Width of the baked texture; each curve is one row. */
+	UPROPERTY(EditAnywhere, Category = "Curves", DisplayName = "Texture Width")
+	uint32 TextureSize;
+
 	/** Disable all color adjustments to preserve negative values in curves. Color adjustments clamp to 0 when enabled. */
 	UPROPERTY(EditAnywhere, Category = "Curves")
 	uint32 bDisableAllAdjustments : 1;
@@ -84,11 +88,15 @@ struct FCurveAtlasEditorData
 	/** Renders every gradient curve into its row of the texture source. */
 	UE_API void UpdateTextures();
 
-	/** Bakes the texture source from the curves and follows their edits. The atlas calls it before the texture caches its platform data. */
+	/** Bakes the texture source from the curves and follows their edits. The texture build host calls it when the atlas loads, before the texture reads its source and caches its platform data. */
 	void BindCurvesAndUpdateTextures();
 
-	bool CanEditChange(const FProperty* InProperty) const;
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	/**
+	 * Called by the texture build host after the texture's own build data. While bDisableAllAdjustments is set, the color
+	 * adjustments are locked and reset; edits to TextureSize, GradientCurves or bDisableAllAdjustments bake the source again.
+	 */
+	bool CanEditProperty(const FProperty& InProperty) const;
+	void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);
 
 private:
 	void BindCurve(UCurveLinearColor& Curve);

@@ -13,6 +13,7 @@
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Curves/CurveAtlasEditorData.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 
@@ -133,7 +134,7 @@ namespace CurveAtlasToolsetTest
 				return FLinearColor::Black;
 			}
 
-			const int64 Index = Row * (int64)Atlas->TextureSize + Column;
+			const int64 Index = Row * (int64)Atlas->GetPartial<FCurveAtlasEditorData>().TextureSize + Column;
 			if ((Index + 1) * sizeof(FFloat16Color) > (uint64)MipData.Num())
 			{
 				return FLinearColor::Black;
@@ -177,7 +178,7 @@ void FCurveAtlasToolsetSpec::Define()
 			UCurveLinearColorAtlas* Atlas = Sandbox.CreateAtlas(32);
 			if (TestNotNull(TEXT("Atlas is created"), Atlas))
 			{
-				TestEqual(TEXT("Texture size matches"), (int32)Atlas->TextureSize, 32);
+				TestEqual(TEXT("Texture size matches"), (int32)Atlas->GetPartial<FCurveAtlasEditorData>().TextureSize, 32);
 				TestEqual(TEXT("New atlas has no gradients"),
 					UCurveAtlasToolset::GetGradients(Atlas).Num(), 0);
 			}
@@ -189,7 +190,7 @@ void FCurveAtlasToolsetSpec::Define()
 			UCurveLinearColorAtlas* Atlas = Sandbox.CreateAtlas(2);
 			if (TestNotNull(TEXT("Atlas is created"), Atlas))
 			{
-				TestEqual(TEXT("Texture size is 2"), (int32)Atlas->TextureSize, 2);
+				TestEqual(TEXT("Texture size is 2"), (int32)Atlas->GetPartial<FCurveAtlasEditorData>().TextureSize, 2);
 			}
 		});
 

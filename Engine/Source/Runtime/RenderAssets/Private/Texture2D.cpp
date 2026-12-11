@@ -428,6 +428,8 @@ FIntPoint UTexture2D::GetImportedSize() const
 void UTexture2D::PostLoad()
 {
 #if WITH_EDITOR
+	GTextureBuildHost->PreparePostLoad(*this);
+
 	if (!GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
 		ImportedSize = GTextureBuildHost->GetSourceLogicalSize(*this);

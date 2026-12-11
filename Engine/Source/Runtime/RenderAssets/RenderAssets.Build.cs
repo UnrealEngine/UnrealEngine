@@ -25,6 +25,7 @@ public class RenderAssets : ModuleRules
 		]);
 
 		PrivateDependencyModuleNames.AddRange([
+			"Curves",
 			"Json",
 			"TraceLog",
 		]);

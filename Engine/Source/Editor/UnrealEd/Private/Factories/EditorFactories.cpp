@@ -2465,7 +2465,7 @@ UObject* UCurveLinearColorAtlasFactory::FactoryCreateNew(UClass* Class, UObject*
 {
 	UCurveLinearColorAtlas* Object = NewObject<UCurveLinearColorAtlas>(InParent, Class, Name, Flags);
 	
-	Object->TextureSize = FMath::Max(Width,2);
+	Object->GetPartial<FCurveAtlasEditorData>().TextureSize = FMath::Max(Width,2);
 
 	Object->GetPartial<FCurveAtlasEditorData>().UpdateTextures();
 

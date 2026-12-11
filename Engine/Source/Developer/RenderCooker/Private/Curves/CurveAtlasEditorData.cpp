@@ -13,27 +13,30 @@
 #if WITH_EDITORONLY_DATA
 
 FCurveAtlasEditorData::FCurveAtlasEditorData()
-	: bDisableAllAdjustments(false)
+	// 32 or 64 would be a better default, but changing it would change every saved atlas that relies on the default;
+	// the atlas factory picks the width of new atlases instead
+	: TextureSize(256)
+	, bDisableAllAdjustments(false)
 	, bHasCachedColorAdjustments(false)
 {
 	GetOwner().GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 }
 
 #if WITH_EDITOR
-bool FCurveAtlasEditorData::CanEditChange(const FProperty* InProperty) const
+bool FCurveAtlasEditorData::CanEditProperty(const FProperty& InProperty) const
 {
 	if (bDisableAllAdjustments &&
-		(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightness) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightnessCurve) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustSaturation) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustVibrance) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustRGBCurve) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustHue) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMinAlpha) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMaxAlpha) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, bChromaKeyTexture) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, ChromaKeyThreshold) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, ChromaKeyColor)))
+		(InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightness) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightnessCurve) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustSaturation) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustVibrance) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustRGBCurve) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustHue) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMinAlpha) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMaxAlpha) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, bChromaKeyTexture) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, ChromaKeyThreshold) ||
+		 InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, ChromaKeyColor)))
 	{
 		return false;
 	}
@@ -41,7 +44,7 @@ bool FCurveAtlasEditorData::CanEditChange(const FProperty* InProperty) const
 	return true;
 }
 
-void FCurveAtlasEditorData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void FCurveAtlasEditorData::OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	UCurveLinearColorAtlas& Atlas = GetOwner();
 	FTextureBuildData& BuildData = Atlas.GetPartial<FTextureBuildData>();
@@ -53,9 +56,9 @@ void FCurveAtlasEditorData::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	{
 		const FName PropertyName(PropertyChangedEvent.Property->GetFName());
 		// if Resizing
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UCurveLinearColorAtlas, TextureSize))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FCurveAtlasEditorData, TextureSize))
 		{
-			Atlas.TextureSize = FMath::Max<uint32>(Atlas.TextureSize, 2);
+			TextureSize = FMath::Max<uint32>(TextureSize, 2);
 
 			UpdateTextures();
 			bRequiresNotifyMaterials = true;
@@ -279,8 +282,7 @@ void FCurveAtlasEditorData::UpdateTextures()
 	UCurveLinearColorAtlas& Atlas = GetOwner();
 	FTextureSource& Source = Atlas.GetPartial<FTextureBuildData>().Source;
 
-	Atlas.TextureSize = FMath::Max<uint32>(Atlas.TextureSize,2);
-	const uint32 TextureSize = Atlas.TextureSize;
+	TextureSize = FMath::Max<uint32>(TextureSize, 2);
 	check( TextureSize > 1 );
 
 	// TextureHeight set automatically from NumCurves

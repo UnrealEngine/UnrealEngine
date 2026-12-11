@@ -27,6 +27,7 @@ public class RenderCooker : ModuleRules
 			"Cooker",
 			"CookOnTheFly",
 			"CookOnTheFlyNetServer",
+			"Curves",
 			"DerivedDataCache",
 			"DeveloperSettings",
 			"DeveloperToolSettings",

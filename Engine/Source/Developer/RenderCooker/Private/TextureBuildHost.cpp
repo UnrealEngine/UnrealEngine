@@ -5,6 +5,8 @@
 
 #if WITH_EDITORONLY_DATA
 
+#include "Curves/CurveAtlasEditorData.h"
+#include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Texture.h"
 #include "RenderCooker/TextureBuildData.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -209,7 +211,12 @@ static struct FTextureBuildHost final : ITextureBuildHost
 
 	virtual bool CanEditChange(const UTexture& Texture, const FProperty* InProperty) override
 	{
-		return Texture.GetPartial<FTextureBuildData>().CanEditChange(InProperty);
+		if (!Texture.GetPartial<FTextureBuildData>().CanEditChange(InProperty))
+		{
+			return false;
+		}
+		const UCurveLinearColorAtlas* Atlas = Cast<UCurveLinearColorAtlas>(&Texture);
+		return !Atlas || Atlas->GetPartial<FCurveAtlasEditorData>().CanEditProperty(*InProperty);
 	}
 
 	virtual void UpdateOodleTextureSdkVersionToLatest(UTexture& Texture, bool bDoPrePostEditChangeIfChanging) override
@@ -225,11 +232,24 @@ static struct FTextureBuildHost final : ITextureBuildHost
 	virtual void PostEditChangeProperty(UTexture& Texture, FPropertyChangedEvent& PropertyChangedEvent) override
 	{
 		Texture.GetPartial<FTextureBuildData>().PostEditChangeProperty(PropertyChangedEvent);
+		if (UCurveLinearColorAtlas* Atlas = Cast<UCurveLinearColorAtlas>(&Texture))
+		{
+			Atlas->GetPartial<FCurveAtlasEditorData>().OnPropertyChanged(PropertyChangedEvent);
+		}
 	}
 
 	virtual void PostInitProperties(UTexture& Texture) override
 	{
 		Texture.GetPartial<FTextureBuildData>().PostInitTextureProperties();
+	}
+
+	virtual void PreparePostLoad(UTexture2D& Texture) override
+	{
+		// An atlas's source is generated from its curves, which may have changed while the atlas wasn't loaded
+		if (UCurveLinearColorAtlas* Atlas = Cast<UCurveLinearColorAtlas>(&Texture))
+		{
+			Atlas->GetPartial<FCurveAtlasEditorData>().BindCurvesAndUpdateTextures();
+		}
 	}
 
 	virtual void PreSave(UTexture& Texture, FObjectPreSaveContext ObjectSaveContext) override

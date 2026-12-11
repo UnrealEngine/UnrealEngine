@@ -109,6 +109,8 @@ public:
 	virtual void ValidateSettingsAfterImportOrEdit(UTexture& Texture, bool* pRequiresNotifyMaterials) = 0;
 	virtual void PostEditChangeProperty(UTexture& Texture, FPropertyChangedEvent& PropertyChangedEvent) = 0;
 	virtual void PostInitProperties(UTexture& Texture) = 0;
+	/** Called first in a 2D texture's PostLoad, before it reads its source and caches its platform data, so editor data that generates the source can bring it up to date. */
+	virtual void PreparePostLoad(UTexture2D& Texture) = 0;
 	virtual void PreSave(UTexture& Texture, FObjectPreSaveContext ObjectSaveContext) = 0;
 	virtual bool IsPossibleToStreamWhileSaving(const UTexture& Texture, const UPackage* SavingPackage) = 0;
 	virtual void GetDefaultFormatSettings(const UTexture& Texture, FTextureFormatSettings& OutSettings) = 0;

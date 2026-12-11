@@ -94,6 +94,7 @@ static struct FDefaultTextureBuildHost final : ITextureBuildHost
 	virtual void ValidateSettingsAfterImportOrEdit(UTexture&, bool*) override {}
 	virtual void PostEditChangeProperty(UTexture& Texture, FPropertyChangedEvent& PropertyChangedEvent) override { Texture.UStreamableRenderAsset::PostEditChangeProperty(PropertyChangedEvent); }
 	virtual void PostInitProperties(UTexture&) override {}
+	virtual void PreparePostLoad(UTexture2D&) override {}
 	virtual void PreSave(UTexture&, FObjectPreSaveContext) override {}
 	virtual bool IsPossibleToStreamWhileSaving(const UTexture& Texture, const UPackage*) override { return Texture.IsPossibleToStream(); }
 	virtual void GetDefaultFormatSettings(const UTexture&, FTextureFormatSettings&) override {}
