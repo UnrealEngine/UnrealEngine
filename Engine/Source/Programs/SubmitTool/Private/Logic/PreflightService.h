@@ -63,8 +63,8 @@ private:
 	void StartHubPreflight();
 	// The absolute Horde link for a pick: the hub's own launchUrl made absolute.
 	FString MakeHubLaunchUrl(const FPresubmitHubPick& InPick) const;
-	// The pick to start, or null when the user declines every one.
-	const FPresubmitHubPick* ChoosePick(const TArray<FPresubmitHubPick>& InPicks) const;
+	// The index of the pick to start, FPresubmitHubPicker::OtherTemplate for Horde's own page, or INDEX_NONE when the user declines.
+	int32 ChoosePick(const TArray<FPresubmitHubPick>& InPicks) const;
 	// Runs InWork with a Horde token, or with an empty one when none can be had.
 	void WithHordeToken(TFunction<void(const FString&)> InWork);
 	// The CL the hub is asked about, empty when there is none to ask for.

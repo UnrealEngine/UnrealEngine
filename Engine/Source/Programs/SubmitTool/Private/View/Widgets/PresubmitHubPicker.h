@@ -22,12 +22,18 @@ public:
 		int32 ShelvedFileCount = 0;
 	};
 
-	/// Blocks until a card's Launch button or Cancel is pressed. Returns INDEX_NONE for Cancel or for closing the window.
-	/// The window opens over the middle of InParent when it is given. The first pick is the recommended one.
+	/// What ShowModal returns when the user wants Horde's own page instead of one of the suggestions.
+	static constexpr int32 OtherTemplate = -2;
+
+	/// Blocks until a card's Launch button, "I want a different template" or Cancel is pressed. Returns the card's index,
+	/// OtherTemplate, or INDEX_NONE for Cancel or for closing the window.
+	/// The window opens over the middle of InParent when it is given. The pick the hub sources from SubmitTool's own rules is marked as recommended.
 	static int32 ShowModal(const FHeader& InHeader, const TArray<FPresubmitHubPick>& InPicks, const TSharedPtr<SWindow>& InParent);
 
 private:
 	static TSharedRef<SWidget> MakeHeader(const FHeader& InHeader);
+	/// Says why card 1 is SubmitTool's recommendation and not the hub's best-evidenced pick.
+	static TSharedRef<SWidget> MakeRolloutNote();
 	static TSharedRef<SWidget> MakeCard(const FPresubmitHubPick& InPick, int32 InDisplayRank, float InCardWidth, float InMaxBodyHeight, TFunction<void()> InOnLaunch);
 
 	/// The file pattern and failure lift behind a pick, and the files SubmitTool's rule matched. Empty when the hub gave none.

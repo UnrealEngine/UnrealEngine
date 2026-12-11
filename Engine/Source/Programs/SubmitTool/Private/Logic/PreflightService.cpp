@@ -760,7 +760,16 @@ void FPreflightService::StartHubPreflight()
 				return;
 			}
 
-			const FPresubmitHubPick* Chosen = ChoosePick(InPicks);
+			const int32 ChosenIndex = ChoosePick(InPicks);
+			if (ChosenIndex == FPresubmitHubPicker::OtherTemplate)
+			{
+				// None of the suggestions fit: Horde's page opens on the default template, which the user can change there
+				SendOutcome(TEXT("OtherTemplate"), nullptr);
+				StartConfiguredPreflight(Definition.DefaultPreflightTemplate);
+				return;
+			}
+
+			const FPresubmitHubPick* Chosen = InPicks.IsValidIndex(ChosenIndex) ? &InPicks[ChosenIndex] : nullptr;
 			if (Chosen == nullptr)
 			{
 				UE_LOGF(LogSubmitTool, Log, "Preflight: No suggested preflight was chosen, nothing was started.");
@@ -775,7 +784,7 @@ void FPreflightService::StartHubPreflight()
 		});
 }
 
-const FPresubmitHubPick* FPreflightService::ChoosePick(const TArray<FPresubmitHubPick>& InPicks) const
+int32 FPreflightService::ChoosePick(const TArray<FPresubmitHubPick>& InPicks) const
 {
 	constexpr int32 MaxPicks = 3;
 	const int32 PickCount = FMath::Min(InPicks.Num(), MaxPicks);
@@ -783,7 +792,7 @@ const FPresubmitHubPick* FPreflightService::ChoosePick(const TArray<FPresubmitHu
 	// Without a window nobody can choose, so the best suggestion stands.
 	if (!FSlateApplication::IsInitialized())
 	{
-		return &InPicks[0];
+		return 0;
 	}
 
 	if (ModelInterface->GetMainTab().IsValid() && ModelInterface->GetMainTab().Pin()->GetParentWindow().IsValid())
@@ -798,8 +807,7 @@ const FPresubmitHubPick* FPreflightService::ChoosePick(const TArray<FPresubmitHu
 	Header.Description = ChangelistService->GetCLDescription();
 	Header.ShelvedFileCount = ChangelistService->GetShelvedFilesInCL().Num();
 	const TSharedPtr<SDockTab> MainTab = ModelInterface->GetMainTab().Pin();
-	const int32 ChosenIndex = FPresubmitHubPicker::ShowModal(Header, TArray<FPresubmitHubPick>(InPicks.GetData(), PickCount), MainTab.IsValid() ? MainTab->GetParentWindow() : TSharedPtr<SWindow>());
-	return ChosenIndex != INDEX_NONE ? &InPicks[ChosenIndex] : nullptr;
+	return FPresubmitHubPicker::ShowModal(Header, TArray<FPresubmitHubPick>(InPicks.GetData(), PickCount), MainTab.IsValid() ? MainTab->GetParentWindow() : TSharedPtr<SWindow>());
 }
 
 TArray<const FPreflightData*> FPreflightService::GetTaggedPreflights() const

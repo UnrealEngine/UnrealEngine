@@ -117,6 +117,9 @@ int32 FPresubmitHubPicker::ShowModal(const FHeader& InHeader, const TArray<FPres
 	const float CardsWidth = InPicks.Num() * CardW + FMath::Max(InPicks.Num() - 1, 0) * CardGap;
 	const float MaxCardBodyHeight = FMath::Clamp(static_cast<float>(WorkArea.Y) - 400.f, 240.f, 560.f);
 
+	// The note only holds while the hub lists SubmitTool's own pick first
+	const bool bHasSubmitToolPick = !InPicks.IsEmpty() && InPicks[0].Source == TEXT("submittool-default");
+
 	TSharedRef<SHorizontalBox> Cards = SNew(SHorizontalBox);
 	for (int32 Index = 0; Index < InPicks.Num(); ++Index)
 	{
@@ -143,6 +146,13 @@ int32 FPresubmitHubPicker::ShowModal(const FHeader& InHeader, const TArray<FPres
 			[
 				SNew(SBox).MaxDesiredWidth(CardsWidth)[MakeHeader(InHeader)]
 			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 14.f)
+			[
+				SNew(SBox).MaxDesiredWidth(CardsWidth).Visibility(bHasSubmitToolPick ? EVisibility::Visible : EVisibility::Collapsed)
+				[
+					MakeRolloutNote()
+				]
+			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SBox)
@@ -152,13 +162,29 @@ int32 FPresubmitHubPicker::ShowModal(const FHeader& InHeader, const TArray<FPres
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 14.f, 0.f, 0.f)
 			[
-				SNew(SButton)
-				.Text(FText::FromString(TEXT("Cancel")))
-				.OnClicked_Lambda([&Window]()
-					{
-						Window->RequestDestroyWindow();
-						return FReply::Handled();
-					})
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)
+				[
+					SNew(SButton)
+					.Text(FText::FromString(TEXT("I want a different template")))
+					.ToolTipText(FText::FromString(TEXT("Opens Horde's preflight page with the default template selected, where you can change it.")))
+					.OnClicked_Lambda([&Chosen, &Window]()
+						{
+							Chosen = OtherTemplate;
+							Window->RequestDestroyWindow();
+							return FReply::Handled();
+						})
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton)
+					.Text(FText::FromString(TEXT("Cancel")))
+					.OnClicked_Lambda([&Window]()
+						{
+							Window->RequestDestroyWindow();
+							return FReply::Handled();
+						})
+				]
 			]
 		]);
 
@@ -178,6 +204,32 @@ int32 FPresubmitHubPicker::ShowModal(const FHeader& InHeader, const TArray<FPres
 
 	FSlateApplication::Get().AddModalWindow(Window.ToSharedRef(), Anchor);
 	return Chosen;
+}
+
+TSharedRef<SWidget> FPresubmitHubPicker::MakeRolloutNote()
+{
+	return SNew(SBorder)
+		.BorderImage(&InsetBrush)
+		.BorderBackgroundColor(InsetColor)
+		.Padding(FMargin(14.f, 10.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(22.f).HeightOverride(22.f)
+				[
+					SNew(SImage).Image(FAppStyle::GetBrush("Icons.Info")).ColorAndOpacity(AccentColor)
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+			SNew(STextBlock)
+			.Font(FAppStyle::GetFontStyle("NormalFont"))
+			.ColorAndOpacity(BodyColor)
+			.AutoWrapText(true)
+			.Text(FText::FromString(TEXT("Card 1 is SubmitTool's default for these files. During the initial rollout it is always listed first, even if another card shows stronger evidence.")))
+			]
+		];
 }
 
 TSharedRef<SWidget> FPresubmitHubPicker::MakeHeader(const FHeader& InHeader)
@@ -215,7 +267,8 @@ TSharedRef<SWidget> FPresubmitHubPicker::MakeHeader(const FHeader& InHeader)
 
 TSharedRef<SWidget> FPresubmitHubPicker::MakeCard(const FPresubmitHubPick& InPick, int32 InDisplayRank, float InCardWidth, float InMaxBodyHeight, TFunction<void()> InOnLaunch)
 {
-	const bool bInRecommended = InDisplayRank == 1;
+	// The hub's source says whether SubmitTool's own rules chose it, so this follows its rules and not the card's position
+	const bool bInRecommended = InPick.Source == TEXT("submittool-default");
 	FString ConfidenceLabel;
 	FSlateColor ConfidenceColor = FSlateColor::UseForeground();
 	const bool bHasConfidence = DescribeConfidence(InPick, ConfidenceLabel, ConfidenceColor);
@@ -240,20 +293,9 @@ TSharedRef<SWidget> FPresubmitHubPicker::MakeCard(const FPresubmitHubPick& InPic
 		[
 			SNew(STextBlock)
 			.Font(FAppStyle::GetFontStyle("SmallFont"))
-			.ColorAndOpacity(CaptionColor)
+			.ColorAndOpacity(bInRecommended ? AccentColor : CaptionColor)
 			.Text(FText::FromString(GetSourceCaption(InPick.Source)))
 		];
-
-	if (bInRecommended)
-	{
-		TopRow->AddSlot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 8))
-				.ColorAndOpacity(AccentColor)
-				.Text(FText::FromString(TEXT("RECOMMENDED")))
-			];
-	}
 
 	Body->AddSlot().AutoHeight()[TopRow];
 
