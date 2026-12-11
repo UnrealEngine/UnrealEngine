@@ -334,6 +334,26 @@ public:
 	void SelectEntities(const TArray<UObject*>& Entities, UObject* Asset = nullptr);
 
 	/**
+	 * Whether an entity is visible in the editor. It is editor view state, not saved with the level.
+	 * Raises for an entity created in the same editor tick.
+	 *
+	 * @param Entity An entity placed in a level or shown in an asset editor.
+	 * @return False when the entity is hidden in the editor.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	bool IsEntityVisibleInEditor(UBaseEntity* Entity) const;
+
+	/**
+	 * Hide or show entities in the editor with every entity and component below them.
+	 * Raises and changes nothing when any of them is invalid, still loading or created in the same editor tick.
+	 *
+	 * @param Entities Entities placed in a level or shown in an asset editor.
+	 * @param bVisible False hides the entities in the editor viewports, true shows them again.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void SetEntitiesVisibleInEditor(const TArray<UBaseEntity*>& Entities, bool bVisible);
+
+	/**
 	 * Create an empty Verse prefab asset.
 	 *
 	 * @param FolderPath Folder under the open level's content root, e.g. "Prefabs/Enemies"; empty for the root.

@@ -4,11 +4,17 @@
 #include "Component.h"
 #include "Components/AssetComponentHelpers.h"
 #include "Containers/Set.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "DataStorage/Features.h"
 #include "Editor.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
@@ -18,6 +24,7 @@
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
 #include "EntityTypedElementSupport.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "FileHelpers.h"
 #include "GameFramework/Actor.h"
 #include "Interfaces/IPluginManager.h"
@@ -50,6 +57,7 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -2217,6 +2225,106 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			});
 			ExpectNoException();
 			TestTrue(TEXT("No objects clears the prefab editor's selection"), Selected.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("Editor visibility"), [this]()
+	{
+		LatentIt(TEXT("Both tools refuse an entity created this tick, then SetEntitiesVisibleInEditor hides an entity with the entity below it and undo shows them again"), [this](const FDoneDelegate& Done)
+		{
+			using namespace UE::Editor::DataStorage;
+
+			UWorld* World = UE::SceneGraphScripting::FindEditorWorld();
+			const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+			if (World == nullptr || Storage == nullptr || Compatibility == nullptr)
+			{
+				AddInfo(TEXT("Skipping: no level editor is open."));
+				Done.Execute();
+				return;
+			}
+
+			UBaseEntity* Parent = CreateScratchEntity();
+			UBaseEntity* Child = Parent != nullptr ? CreateChildEntity(Parent, TEXT("VisibilityChild")) : nullptr;
+			ExpectNoException();
+			if (Parent == nullptr || Child == nullptr)
+			{
+				AddError(TEXT("The parent entity or its child was not created"));
+				DeleteScratchEntity(Parent);
+				Done.Execute();
+				return;
+			}
+
+			// A class default entity is in no world.
+			UBaseEntity* DefaultEntity = Cast<UBaseEntity>(verse::entity::StaticClass()->GetDefaultObject());
+			ExpectRaise(FString::Printf(TEXT("'%s' is not an entity shown in an editor"), *GetPathNameSafe(DefaultEntity)), [this, DefaultEntity]() { Subsystem->IsEntityVisibleInEditor(DefaultEntity); });
+
+			// An entity created this tick gets its columns on a later one, so both tools refuse it instead of answering without state.
+			const RowHandle NewParentRow = Compatibility->FindRowWithCompatibleObjectExplicit(Parent);
+			if (!Storage->IsRowAssigned(NewParentRow) || !Storage->HasColumns<FTypedElementWorldColumn>(NewParentRow))
+			{
+				const FString Refusal = FString::Printf(TEXT("'%s' was created in this editor tick"), *Parent->GetPathName());
+				ExpectRaise(Refusal, [this, Parent]() { Subsystem->IsEntityVisibleInEditor(Parent); });
+				ExpectRaise(Refusal, [this, Parent]() { Subsystem->SetEntitiesVisibleInEditor({ Parent }, false); });
+			}
+
+			// The rest runs on the first tick where the child and a component have their columns and sit below the parent's row.
+			// The spec timeout fails a run where that never comes.
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, WeakParent = TWeakObjectPtr<UBaseEntity>(Parent), WeakChild = TWeakObjectPtr<UBaseEntity>(Child)](float DeltaTime)
+			{
+				const ICoreProvider* LiveStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				const ICompatibilityProvider* LiveCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+				UBaseEntity* LiveParent = WeakParent.Get();
+				UBaseEntity* LiveChild = WeakChild.Get();
+				const UObject* Component = LiveParent != nullptr ? GetFirstComponent(LiveParent) : nullptr;
+				if (LiveStorage == nullptr || LiveCompatibility == nullptr || LiveParent == nullptr || LiveChild == nullptr || Component == nullptr)
+				{
+					AddError(TEXT("The scratch entities, their component or the editor data storage went away before the rows got their columns"));
+					DeleteScratchEntity(LiveParent);
+					Done.Execute();
+					return false;
+				}
+				const FHierarchyHandle Hierarchy = LiveStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+				const RowHandle ParentRow = LiveCompatibility->FindRowWithCompatibleObjectExplicit(LiveParent);
+				const RowHandle ChildRow = LiveCompatibility->FindRowWithCompatibleObjectExplicit(LiveChild);
+				const RowHandle ComponentRow = LiveCompatibility->FindRowWithCompatibleObjectExplicit(Component);
+				if (!LiveStorage->IsRowAssigned(ParentRow) ||
+					!LiveStorage->HasColumns<FTypedElementWorldColumn>(ParentRow) ||
+					!LiveStorage->IsRowAssigned(ChildRow) ||
+					!LiveStorage->HasColumns<FTypedElementWorldColumn>(ChildRow) ||
+					!LiveStorage->IsRowAssigned(ComponentRow) ||
+					LiveStorage->GetParentRow(Hierarchy, ChildRow) != ParentRow ||
+					LiveStorage->GetParentRow(Hierarchy, ComponentRow) != ParentRow)
+				{
+					return true;
+				}
+
+				auto IsVisible = [this](UBaseEntity* Entity)
+				{
+					bool bIsVisible = false;
+					RaisedErrors->CaptureErrorsIn([this, &bIsVisible, Entity]() { bIsVisible = Subsystem->IsEntityVisibleInEditor(Entity); });
+					return bIsVisible;
+				};
+				auto IsRowHidden = [](const ICoreProvider& InStorage, RowHandle Row)
+				{
+					const FVisibleInEditorColumn* VisibilityColumn = InStorage.GetColumn<FVisibleInEditorColumn>(Row);
+					return VisibilityColumn != nullptr && !VisibilityColumn->bIsVisibleInEditor;
+				};
+				TestTrue(TEXT("A new entity, its child and its component are visible"), IsVisible(LiveParent) && IsVisible(LiveChild) && !IsRowHidden(*LiveStorage, ComponentRow));
+				RaisedErrors->CaptureErrorsIn([this, LiveParent]() { Subsystem->SetEntitiesVisibleInEditor({ LiveParent }, false); });
+				ExpectNoException();
+				const bool bHidden = TestTrue(TEXT("Hiding the parent hides it and its child"), !IsVisible(LiveParent) && !IsVisible(LiveChild));
+				TestTrue(TEXT("Hiding the parent hides its component in the same call"), IsRowHidden(*LiveStorage, ComponentRow));
+				// A hide that changed nothing stored no transaction, so an undo would revert an earlier one.
+				if (bHidden)
+				{
+					TestTrue(TEXT("Undo succeeded"), GEditor->UndoTransaction());
+					TestTrue(TEXT("Undo shows the parent, its child and its component again"), IsVisible(LiveParent) && IsVisible(LiveChild) && !IsRowHidden(*LiveStorage, ComponentRow));
+				}
+				DeleteScratchEntity(LiveParent);
+				Done.Execute();
+				return false;
+			}));
 		});
 	});
 

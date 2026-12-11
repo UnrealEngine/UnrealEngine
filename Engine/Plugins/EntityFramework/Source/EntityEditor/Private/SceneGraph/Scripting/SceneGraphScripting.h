@@ -8,6 +8,8 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "SceneGraph/SceneGraphEditorTypes.h"
 #include "Templates/Function.h"
@@ -114,6 +116,12 @@ namespace UE::SceneGraphScripting
 
 	/** ResolveEntity, narrowed to an editable scene object. Null on rejection (raised). */
 	verse::entity* ResolveEditableEntity(UBaseEntity* BaseEntity);
+
+	/** The storage row holding the entity's editor visibility. InvalidRowHandle on rejection (raised): no world, or a row not filled in yet. */
+	UE::Editor::DataStorage::RowHandle ResolveVisibilityRow(const verse::entity& Entity);
+
+	/** Adds the rows the Outliner eye changes: each entity's row and every row below it. False on rejection (raised). */
+	bool GatherVisibilityRows(const TArray<verse::entity*>& Entities, UE::Editor::DataStorage::FRowHandleArray& OutRows);
 
 	/** The nearest ancestor that is a prefab instance root, or null. A looping or invalid parent chain ends the search. */
 	const verse::entity* FindEnclosingInstanceRoot(const verse::entity* Entity);

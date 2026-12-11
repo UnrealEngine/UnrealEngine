@@ -7,9 +7,14 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Component.h"
 #include "Components/AssetComponentHelpers.h"
+#include "CoreGlobals.h"
+#include "DataStorage/Features.h"
 #include "Editor.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementHandle.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
 #include "Engine/BlueprintCompileOptions.h"
 #include "Engine/Level.h"
@@ -26,6 +31,7 @@
 #include "LevelEntity.h"
 #include "Math/Box.h"
 #include "Math/BoxSphereBounds.h"
+#include "Misc/ITransaction.h"
 #include "Misc/NotNull.h"
 #include "Misc/Optional.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
@@ -42,6 +48,7 @@
 #include "TagRegistrationHandler.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
+#include "Templates/UniquePtr.h"
 #include "TransformEntityComponent.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
@@ -1165,6 +1172,67 @@ void USceneGraphEditorSubsystem::SelectEntities(const TArray<UObject*>& Entities
 
 	EditorSelection.SelectionSet->SetSelection(ElementHandles, FTypedElementSelectionOptions());
 	EditorSelection.SelectionSet->NotifyPendingChanges();
+}
+
+bool USceneGraphEditorSubsystem::IsEntityVisibleInEditor(UBaseEntity* Entity) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::SceneGraphScripting;
+
+	const verse::entity* VerseEntity = ResolveEntity(Entity);
+	const RowHandle Row = VerseEntity ? ResolveVisibilityRow(*VerseEntity) : InvalidRowHandle;
+	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Row == InvalidRowHandle || !Storage)
+	{
+		return false; // Already raised an error.
+	}
+	const FVisibleInEditorColumn* VisibilityColumn = Storage->GetColumn<FVisibleInEditorColumn>(Row);
+	return !VisibilityColumn || VisibilityColumn->bIsVisibleInEditor;
+}
+
+void USceneGraphEditorSubsystem::SetEntitiesVisibleInEditor(const TArray<UBaseEntity*>& Entities, bool bVisible)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::SceneGraphScripting;
+
+	// Every given entity is resolved before any row is written, so one that can't be hidden leaves the others untouched.
+	TArray<verse::entity*> GivenEntities;
+	for (UBaseEntity* BaseEntity : Entities)
+	{
+		verse::entity* Entity = ResolveEntity(BaseEntity);
+		if (!Entity || ResolveVisibilityRow(*Entity) == InvalidRowHandle)
+		{
+			return; // Already raised an error.
+		}
+		GivenEntities.Add(Entity);
+	}
+
+	// Gather the rows of each entity and of everything below it.
+	FRowHandleArray Rows;
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage || !GatherVisibilityRows(GivenEntities, Rows))
+	{
+		return; // Already raised an error.
+	}
+
+	// Write the rows that differ. The tag is what makes the next editor tick push the state to the world.
+	const FScopedTransaction Transaction(LOCTEXT("SetEntitiesVisibleInEditor", "Set Entity Visibility"));
+	FRowHandleArray ChangedRows;
+	for (const RowHandle Row : Rows.GetRows())
+	{
+		FVisibleInEditorColumn* VisibilityColumn = Storage->GetColumn<FVisibleInEditorColumn>(Row);
+		if (VisibilityColumn && VisibilityColumn->bIsVisibleInEditor != bVisible)
+		{
+			VisibilityColumn->bIsVisibleInEditor = bVisible;
+			Storage->AddColumn<FVisibilityChangedTag>(Row);
+			ChangedRows.Add(Row);
+		}
+	}
+
+	if (GUndo && !ChangedRows.IsEmpty())
+	{
+		GUndo->StoreUndo(GivenEntities[0]->GetWorld(), MakeUnique<FVisibilityColumnChange>(MoveTemp(ChangedRows), bVisible));
+	}
 }
 
 FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(

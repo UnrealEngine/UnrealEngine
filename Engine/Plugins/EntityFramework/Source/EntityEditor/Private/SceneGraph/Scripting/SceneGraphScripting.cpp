@@ -6,14 +6,19 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
+#include "Columns/EntityIdentificationColumns.h"
 #include "Component.h"
 #include "CoreGlobals.h"
+#include "DataStorage/Features.h"
 #include "Editor.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintGraphBridge.h"
 #include "LevelEntity.h"
@@ -358,6 +363,87 @@ namespace UE::SceneGraphScripting
 			return nullptr;
 		}
 		return Entity;
+	}
+
+	UE::Editor::DataStorage::RowHandle ResolveVisibilityRow(const verse::entity& Entity)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		if (!Storage || !Compatibility)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("The editor data storage is not available."));
+			return InvalidRowHandle;
+		}
+
+		const RowHandle Row = Entity.GetWorld() ? Compatibility->FindRowWithCompatibleObjectExplicit(&Entity) : InvalidRowHandle;
+		if (Row == InvalidRowHandle)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not an entity shown in an editor."), *Entity.GetPathName()));
+			return InvalidRowHandle;
+		}
+		// A row registered this editor tick has no columns yet, so its state can be neither read nor written.
+		// The world column comes with a later sync, so its presence shows the row is filled in.
+		if (!Storage->IsRowAssigned(Row) || !Storage->HasColumns<FTypedElementWorldColumn>(Row))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' was created in this editor tick and has no editor visibility yet. Retry from a later call, not in the same script."), *Entity.GetPathName()));
+			return InvalidRowHandle;
+		}
+		return Row;
+	}
+
+	bool GatherVisibilityRows(const TArray<verse::entity*>& Entities, UE::Editor::DataStorage::FRowHandleArray& OutRows)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!Storage)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("The editor data storage is not available."));
+			return false;
+		}
+		const FHierarchyHandle Hierarchy = Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (!Storage->IsValidHierarchyHandle(Hierarchy))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("The editor data storage has no object hierarchy, so nothing was changed."));
+			return false;
+		}
+
+		// Child entities come from the live objects, since their parent links in the storage lag a reparent by an editor tick.
+		bool bSubtreesResolved = true;
+		for (verse::entity* Entity : Entities)
+		{
+			TArray<ESceneGraphCoverageGap> Gaps;
+			VisitEntitySubtree(Entity, Gaps, [Storage, Hierarchy, &OutRows, &bSubtreesResolved](verse::entity* Visited)
+			{
+				const RowHandle EntityRow = bSubtreesResolved ? ResolveVisibilityRow(*Visited) : InvalidRowHandle;
+				if (EntityRow == InvalidRowHandle)
+				{
+					bSubtreesResolved = false;
+					return;
+				}
+				OutRows.Add(EntityRow);
+				Storage->IterateChildren(Hierarchy, EntityRow, [&OutRows](const ICoreProvider& Context, RowHandle Child)
+				{
+					if (!Context.HasColumns<FEntityTag>(Child))
+					{
+						OutRows.Add(Child);
+					}
+					return true;
+				});
+			});
+			if (!bSubtreesResolved)
+			{
+				return false; // Already raised an error.
+			}
+			if (!Gaps.IsEmpty())
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("An entity under '%s' is invalid or still loading, so nothing was changed."), *Entity->GetPathName()));
+				return false;
+			}
+		}
+		return true;
 	}
 
 	const verse::entity* FindEnclosingInstanceRoot(const verse::entity* Entity)
