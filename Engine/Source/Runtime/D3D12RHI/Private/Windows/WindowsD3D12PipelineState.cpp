@@ -8,6 +8,7 @@
 //-----------------------------------------------------------------------------
 #include "WindowsD3D12PipelineState.h"
 #include "D3D12RHIPrivate.h"
+#include "D3D12ExplicitPSDB.h"
 #include "D3D12NvidiaExtensions.h"
 #include "Misc/ScopeRWLock.h"
 #include "Stats/StatsMisc.h"
@@ -294,7 +295,7 @@ void FD3D12PipelineStateCache::RebuildFromDiskCache()
 
 		Desc->pRootSignature = nullptr;
 		// Saved with the desc, but it pointed at a session of the run that wrote the cache.
-		Desc->SetPSDBSession(GetParentAdapter()->GetExplicitPSDBSession());
+		Desc->SetPSDBSession(GetDefaultExplicitPSDBSession(*GetParentAdapter(), Desc->UsesES31Shaders()));
 		SIZE_T* RSBlobLength = nullptr;
 		DiskCaches[PSO_CACHE_COMPUTE].SetPointerAndAdvanceFilePosition((void**)&RSBlobLength, sizeof(*RSBlobLength));
 		if (RSBlobLength && *RSBlobLength > 0)
@@ -428,7 +429,9 @@ void FD3D12PipelineStateCache::AddToDiskCache(const FD3D12ComputePipelineStateDe
 
 	if (!DiskCache.IsInErrorState())
 	{
-		DiskCache.AppendData(&Desc, sizeof(Desc));
+		FD3D12ComputePipelineStateDesc DescToCache = Desc;
+		DescToCache.SetPSDBSession(nullptr);
+		DiskCache.AppendData(&DescToCache, sizeof(DescToCache));
 
 		ID3DBlob* const pRSBlob = Desc.pRootSignature ? Desc.pRootSignature->GetRootSignatureBlob() : nullptr;
 		const SIZE_T RSBlobLength = pRSBlob ? pRSBlob->GetBufferSize() : 0;
@@ -856,11 +859,12 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 	ID3D12Device2* const pDevice2 = Adapter->GetD3DDevice2();
 	check(pDevice2);
 
+	ID3D12ShaderCacheSession1* const PSDBSession = GetDefaultExplicitPSDBSession(*Adapter, CreationArgs->Desc.UsesES31Shaders());
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 	if (CreationArgs->Desc.UsesMeshShaders())
 	{
 		FD3D12_MESH_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.MeshPipelineStateStream();
-		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name, Adapter->GetExplicitPSDBSession());	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
+		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name, PSDBSession);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 		if (FAILED(hr))
 		{
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
@@ -877,7 +881,7 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 #endif // PLATFORM_SUPPORTS_MESH_SHADERS
 	{
 		FD3D12_GRAPHICS_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.PipelineStateStream();
-		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name, Adapter->GetExplicitPSDBSession());	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
+		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name, PSDBSession);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 		if (FAILED(hr))
 		{
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
@@ -1590,7 +1594,7 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 
 #if D3D12RHI_USE_EXPLICIT_PSDBS
 	// Given to the executable as well as the collections: inheriting it from collections is not documented.
-	ID3D12ShaderCacheSession1* const PSDBSession = Adapter->GetExplicitPSDBSession();
+	ID3D12ShaderCacheSession1* const PSDBSession = GetDefaultExplicitPSDBSession(*Adapter, Desc.UsesES31Shaders());
 	const D3D12_SHADER_CACHE_SESSION_SUBOBJECT_DESC PSDBDesc = { PSDBSession, D3D12_SHADER_CACHE_SESSION_SUBOBJECT_FLAG_NONE };
 	if (PSDBSession != nullptr)
 	{

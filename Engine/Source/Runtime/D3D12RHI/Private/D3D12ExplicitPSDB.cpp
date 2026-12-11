@@ -22,6 +22,22 @@ static TAutoConsoleVariable<bool> CVarD3D12LibraryPSDBs(
 	TEXT("opens. Read when a library opens."),
 	ECVF_ReadOnly);
 
+static std::atomic<bool> GAllowES31ExplicitPSDB{ true };
+
+static TAutoConsoleVariable<bool> CVarD3D12PSDBAllowES31(
+	TEXT("r.D3D12.PSDB.AllowES31"),
+	true,
+	TEXT("Allow explicit PSDB lookups for PC ES3.1 shaders (SP_PCD3D_ES3_1 and SP_PCD3D_ES3_1_DXC). ")
+	TEXT("Set to 0 to skip explicit PSDB lookups for ES3.1 compute shaders, partial collections, and graphics PSOs ")
+	TEXT("with any bound ES3.1 stage while keeping SM6 PSDB lookups active."),
+#if !NO_CVARS
+	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable* Var)
+	{
+		GAllowES31ExplicitPSDB.store(Var->GetBool(), std::memory_order_relaxed);
+	}),
+#endif
+	ECVF_Default);
+
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<FString> CVarD3D12LibraryPSDBsLocalDir(
 	TEXT("r.D3D12.LibraryPSDBs.LocalDir"),
@@ -400,6 +416,8 @@ void RegisterD3D12ShaderCodeArchiveFactory(bool bRegister)
 	check(IsInGameThread());
 	if (bRegister)
 	{
+		// Sync any INI or command-line value applied before this module loaded and attached the OnChanged callback.
+		GAllowES31ExplicitPSDB.store(CVarD3D12PSDBAllowES31.GetValueOnGameThread(), std::memory_order_relaxed);
 		FIoStoreShaderCodeArchive::RegisterIoStoreShaderCodeArchiveFactory(
 			[](EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher) -> FIoStoreShaderCodeArchive*
 			{
@@ -412,8 +430,18 @@ void RegisterD3D12ShaderCodeArchiveFactory(bool bRegister)
 	}
 }
 
+bool IsExplicitPSDBAllowedForES31()
+{
+	return GAllowES31ExplicitPSDB.load(std::memory_order_relaxed);
+}
+
 ID3D12ShaderCacheSession1* GetExplicitPSDBSessionForShader(const FD3D12Adapter& Adapter, const FD3D12ShaderData* Shader)
 {
+	if (Shader != nullptr && Shader->IsES31() && !IsExplicitPSDBAllowedForES31())
+	{
+		return nullptr;
+	}
+
 	// Only D3D12 archives hand out caches, so a shader's cache is always an FD3D12ExplicitPSDB
 	if (Shader != nullptr && Shader->PrecompiledShaderCache.IsValid())
 	{
@@ -423,6 +451,16 @@ ID3D12ShaderCacheSession1* GetExplicitPSDBSessionForShader(const FD3D12Adapter& 
 			return Session;
 		}
 		PSDB->NoteUseWithoutSession();
+	}
+
+	return Adapter.GetExplicitPSDBSession();
+}
+
+ID3D12ShaderCacheSession1* GetDefaultExplicitPSDBSession(const FD3D12Adapter& Adapter, bool bUsesES31Shaders)
+{
+	if (bUsesES31Shaders && !IsExplicitPSDBAllowedForES31())
+	{
+		return nullptr;
 	}
 
 	return Adapter.GetExplicitPSDBSession();

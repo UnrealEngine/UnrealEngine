@@ -84,6 +84,15 @@ struct FD3D12ShaderData
 	// Pipeline usage flags from FRHICreateShaderDesc, e.g. the partial program variants this shader may be linked as.
 	EShaderPipelineUsageFlags PipelineUsage = EShaderPipelineUsageFlags::None;
 
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	// True when the shader was created from a PC ES3.1 shader library (SP_PCD3D_ES3_1 or SP_PCD3D_ES3_1_DXC).
+	bool bIsES31 = false;
+
+	FORCEINLINE bool IsES31() const { return bIsES31; }
+#else
+	FORCEINLINE bool IsES31() const { return false; }
+#endif
+
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 	// Serializes partial program collection creation for this shader.
 	UE::FMutex PartialProgramMutex;

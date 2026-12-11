@@ -139,6 +139,17 @@ struct FD3D12LowLevelGraphicsPipelineStateDesc
 	uint32 InputLayoutHash;
 	bool bFromPSOFileCache;
 
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	// True when any bound stage came from a PC ES3.1 shader library. Not part of the PSO hash.
+	bool bUsesES31Shaders = false;
+
+	FORCEINLINE bool UsesES31Shaders() const { return bUsesES31Shaders; }
+	FORCEINLINE void SetUsesES31Shaders(bool bInUsesES31Shaders) { bUsesES31Shaders = bInUsesES31Shaders; }
+#else
+	FORCEINLINE bool UsesES31Shaders() const { return false; }
+	FORCEINLINE void SetUsesES31Shaders(bool bInUsesES31Shaders) {}
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
+
 	SIZE_T CombinedHash;
 
 	FORCEINLINE bool UsesMeshShaders() const
@@ -204,11 +215,18 @@ struct FD3D12ComputePipelineStateDesc
 	// hash: equal bytecode compiles to the same PSO whichever PSDB serves it. Sessions live until RHI shutdown.
 	ID3D12ShaderCacheSession1* PSDBSession = nullptr;
 
+	// True when the compute shader came from a PC ES3.1 shader library. Not part of the PSO hash.
+	bool bUsesES31Shaders = false;
+
 	ID3D12ShaderCacheSession1* GetPSDBSession() const { return PSDBSession; }
 	void SetPSDBSession(ID3D12ShaderCacheSession1* InPSDBSession) { PSDBSession = InPSDBSession; }
+	FORCEINLINE bool UsesES31Shaders() const { return bUsesES31Shaders; }
+	FORCEINLINE void SetUsesES31Shaders(bool bInUsesES31Shaders) { bUsesES31Shaders = bInUsesES31Shaders; }
 #else
 	ID3D12ShaderCacheSession1* GetPSDBSession() const { return nullptr; }
 	void SetPSDBSession(ID3D12ShaderCacheSession1* InPSDBSession) {}
+	FORCEINLINE bool UsesES31Shaders() const { return false; }
+	FORCEINLINE void SetUsesES31Shaders(bool bInUsesES31Shaders) {}
 #endif // D3D12RHI_USE_EXPLICIT_PSDBS
 
 #if D3D12RHI_NEEDS_VENDOR_EXTENSIONS

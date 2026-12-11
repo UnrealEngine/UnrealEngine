@@ -130,8 +130,15 @@ void RegisterD3D12ShaderCodeArchiveFactory(bool bRegister);
 /** Non-shipping test hook: applies r.D3D12.LibraryPSDBs.LocalDir once the devices exist. Game thread. */
 void InitializeLocalExplicitPSDBs(FD3D12Adapter& Adapter);
 
-/** Session to give the driver for objects built from Shader: its library's PSDB once open, else the default one. */
+/** Whether explicit PSDB lookups are allowed for PC ES3.1 shaders (r.D3D12.PSDB.AllowES31). Any thread. */
+bool IsExplicitPSDBAllowedForES31();
+
+/** Session to give the driver for objects built from Shader: its library's PSDB once open, else the default one
+ *  (or null when Shader is PC ES3.1 and r.D3D12.PSDB.AllowES31 is false). */
 ID3D12ShaderCacheSession1* GetExplicitPSDBSessionForShader(const FD3D12Adapter& Adapter, const FD3D12ShaderData* Shader);
+
+/** Adapter default explicit PSDB session, or null when bUsesES31Shaders is true and r.D3D12.PSDB.AllowES31 is false. */
+ID3D12ShaderCacheSession1* GetDefaultExplicitPSDBSession(const FD3D12Adapter& Adapter, bool bUsesES31Shaders);
 
 /** Counts a driver object created from Shader with Session, for r.D3D12.LibraryPSDBs.Dump. Call where the object is
  *  created, not where its desc is built (descs are also built for cache lookups). Any thread. */
@@ -145,7 +152,9 @@ struct ID3D12ShaderCacheSession1;
 
 inline void RegisterD3D12ShaderCodeArchiveFactory(bool bRegister) {}
 inline void InitializeLocalExplicitPSDBs(FD3D12Adapter& Adapter) {}
+inline bool IsExplicitPSDBAllowedForES31() { return true; }
 inline ID3D12ShaderCacheSession1* GetExplicitPSDBSessionForShader(const FD3D12Adapter& Adapter, const FD3D12ShaderData* Shader) { return nullptr; }
+inline ID3D12ShaderCacheSession1* GetDefaultExplicitPSDBSession(const FD3D12Adapter& Adapter, bool bUsesES31Shaders) { return nullptr; }
 inline void NoteExplicitPSDBUse(const FD3D12ShaderData* Shader, const ID3D12ShaderCacheSession1* Session) {}
 
 #endif // D3D12RHI_USE_EXPLICIT_PSDBS

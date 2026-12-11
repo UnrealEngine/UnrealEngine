@@ -15,7 +15,7 @@ class FDiskCacheInterface
 {
 	// Increment this if changes are made to the
 	// disk caches so stale caches get updated correctly
-	static const uint32 mCurrentHeaderVersion = 11;
+	static const uint32 mCurrentHeaderVersion = 12;
 	struct FDiskCacheHeader
 	{
 		uint32 mHeaderVersion;

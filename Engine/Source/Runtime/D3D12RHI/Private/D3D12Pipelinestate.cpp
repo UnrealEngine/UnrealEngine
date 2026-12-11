@@ -123,11 +123,13 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 		Desc.InputLayoutHash = InputLayout->HashNoStrides; // Vertex stream stride does not affect the D3D12 PSO
 	}
 
+	bool bUsesES31Shaders = false;
 #define COPY_SHADER(Initial, Name) \
 	if (FD3D12##Name##Shader* Shader = (FD3D12##Name##Shader*) Initializer.BoundShaderState.Get##Name##Shader()) \
 	{ \
 		Desc.Desc.Initial##S = Shader->GetShaderBytecode(); \
 		Desc.Initial##SHash = Shader->GetBytecodeHash(); \
+		bUsesES31Shaders |= Shader->IsES31(); \
 	}
 	COPY_SHADER(V, Vertex);
 	COPY_SHADER(M, Mesh);
@@ -135,6 +137,7 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 	COPY_SHADER(P, Pixel);
 	COPY_SHADER(G, Geometry);
 #undef COPY_SHADER
+	Desc.SetUsesES31Shaders(bUsesES31Shaders);
 
 #if !UE_BUILD_SHIPPING
 	if (GD3D12LogPSOShaderHashes)
@@ -196,6 +199,7 @@ static FD3D12ComputePipelineStateDesc GetComputePipelineStateDesc(const FD3D12Co
 		Desc.Extensions = &ComputeShader->VendorExtensions;
 	}
 #endif
+	Desc.SetUsesES31Shaders(ComputeShader->IsES31());
 	Desc.SetPSDBSession(GetExplicitPSDBSessionForShader(FD3D12DynamicRHI::GetD3DRHI()->GetAdapter(), ComputeShader));
 
 	return Desc;

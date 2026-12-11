@@ -212,10 +212,17 @@ TShaderType* InitStandardShaderWithCustomSerialization(TShaderType* InShader, TA
 }
 
 template <typename TShaderType>
-TShaderType* InitStandardShader(TShaderType* InShader, TArrayView<const uint8> InCode)
+TShaderType* InitStandardShader(TShaderType* InShader, const FRHICreateShaderDesc& CreateShaderDesc)
 {
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	if (CreateShaderDesc.Library != nullptr)
+	{
+		const EShaderPlatform Platform = CreateShaderDesc.Library->GetPlatform();
+		InShader->bIsES31 = (Platform == SP_PCD3D_ES3_1 || Platform == SP_PCD3D_ES3_1_DXC);
+	}
+#endif
 	auto CustomSerialization = [](FMemoryReaderView&, TShaderType*, int32&) {};
-	return InitStandardShaderWithCustomSerialization<TShaderType>(InShader, InCode, CustomSerialization);
+	return InitStandardShaderWithCustomSerialization<TShaderType>(InShader, CreateShaderDesc.Code, CustomSerialization);
 }
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
@@ -507,7 +514,7 @@ static void SetPrecompiledShaderCache(FD3D12ShaderData& Shader, const FRHICreate
 
 FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	FD3D12VertexShader* Shader = InitStandardShader(new FD3D12VertexShader(), CreateShaderDesc.Code);
+	FD3D12VertexShader* Shader = InitStandardShader(new FD3D12VertexShader(), CreateShaderDesc);
 	if (Shader)
 	{
 		Shader->PipelineUsage = CreateShaderDesc.PipelineUsage;
@@ -518,7 +525,7 @@ FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShad
 
 FMeshShaderRHIRef FD3D12DynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	FD3D12MeshShader* Shader = InitStandardShader(new FD3D12MeshShader(), CreateShaderDesc.Code);
+	FD3D12MeshShader* Shader = InitStandardShader(new FD3D12MeshShader(), CreateShaderDesc);
 	if (Shader)
 	{
 		Shader->PipelineUsage = CreateShaderDesc.PipelineUsage;
@@ -529,12 +536,12 @@ FMeshShaderRHIRef FD3D12DynamicRHI::RHICreateMeshShader(const FRHICreateShaderDe
 
 FAmplificationShaderRHIRef FD3D12DynamicRHI::RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12AmplificationShader(), CreateShaderDesc.Code);
+	return InitStandardShader(new FD3D12AmplificationShader(), CreateShaderDesc);
 }
 
 FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	FD3D12PixelShader* Shader = InitStandardShader(new FD3D12PixelShader(), CreateShaderDesc.Code);
+	FD3D12PixelShader* Shader = InitStandardShader(new FD3D12PixelShader(), CreateShaderDesc);
 	if (Shader)
 	{
 		Shader->PipelineUsage = CreateShaderDesc.PipelineUsage;
@@ -545,12 +552,12 @@ FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShader
 
 FGeometryShaderRHIRef FD3D12DynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	return InitStandardShader(new FD3D12GeometryShader(), CreateShaderDesc.Code);
+	return InitStandardShader(new FD3D12GeometryShader(), CreateShaderDesc);
 }
 
 FComputeShaderRHIRef FD3D12DynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
-	FD3D12ComputeShader* Shader = InitStandardShader(new FD3D12ComputeShader(), CreateShaderDesc.Code);
+	FD3D12ComputeShader* Shader = InitStandardShader(new FD3D12ComputeShader(), CreateShaderDesc);
 	if (Shader)
 	{
 		Shader->RootSignature = GetAdapter().GetRootSignature(Shader);
