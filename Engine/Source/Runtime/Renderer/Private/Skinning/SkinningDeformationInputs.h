@@ -16,8 +16,8 @@
 
 class FMorphTargetVertexInfoBuffers;
 class FRHIGPUBufferReadback;
+class FSkeletalMeshLODRenderData;
 class FSkeletalMeshRenderData;
-class UMorphTarget;
 struct FExternalMorphSet;
 
 namespace UE::DeformationInputs
@@ -42,13 +42,14 @@ namespace UE::DeformationInputs
 	bool CanDeformWithoutBones(const FSkeletalMeshObject::FDeformationInputs& Inputs);
 
 	/**
-	 * Writes the weighted sum of the active morph targets' deltas of LODIndex to OutDeltas, SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS per vertex.
+	 * Writes the weighted sum of the active morph targets' deltas of LODData to OutDeltas, SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS per vertex.
 	 * Tangent Z deltas are divided by the vertex's summed absolute weight when it exceeds 1.
+	 * CPU morph mode retains LODData's CPU morph buffer via IsGPUMorphTargetsEnabled, and mobile cooks encode tangents for all vertices.
 	 */
 	void BlendMorphTargetDeltas(
-		const TMap<const UMorphTarget*, int32>& ActiveMorphTargets,
+		const FSkeletalMeshLODRenderData& LODData,
+		const FMorphTargetWeightMap& ActiveMorphTargets,
 		TConstArrayView<float> Weights,
-		int32 LODIndex,
 		TArrayView<float> OutDeltas);
 
 	/** Morph deltas in floats from the start of the view; previous equals current without history. */

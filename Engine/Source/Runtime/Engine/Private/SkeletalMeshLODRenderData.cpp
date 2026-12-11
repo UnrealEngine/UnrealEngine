@@ -370,7 +370,10 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 
 void FSkeletalMeshLODRenderData::InitMorphResources()
 {
-	if (!MorphTargetVertexInfoBuffers.IsRHIInitialized() && MorphTargetVertexInfoBuffers.IsMorphCPUDataValid() && MorphTargetVertexInfoBuffers.NumTotalBatches > 0)
+	if (FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform)
+		&& !MorphTargetVertexInfoBuffers.IsRHIInitialized()
+		&& MorphTargetVertexInfoBuffers.IsMorphCPUDataValid()
+		&& MorphTargetVertexInfoBuffers.NumTotalBatches > 0)
 	{
 		// The morph target could have been loaded prior but gets streamed in again, so we have to release the resources here, otherwise
 		// FRenderResource::InitResource does nothing and leaves IsRHIInitialized() as false, which results in no morphs appearing. 
@@ -379,6 +382,95 @@ void FSkeletalMeshLODRenderData::InitMorphResources()
 			BeginReleaseResource(&MorphTargetVertexInfoBuffers, &UE::RenderCommandPipe::SkeletalMesh);
 		}
 		BeginInitResource(&MorphTargetVertexInfoBuffers, &UE::RenderCommandPipe::SkeletalMesh);
+	}
+}
+
+bool FSkeletalMeshLODRenderData::HasMorphTargetData(int32 MorphIndex) const
+{
+	if (MorphTargetMetadata.IsValidIndex(MorphIndex) && MorphTargetMetadata[MorphIndex].NumDeltas > 0)
+	{
+		return true;
+	}
+	if (MorphIndex >= 0 && static_cast<uint32>(MorphIndex) < MorphTargetVertexInfoBuffers.GetNumMorphs())
+	{
+		return MorphTargetVertexInfoBuffers.GetNumBatches(static_cast<uint32>(MorphIndex)) > 0;
+	}
+	return false;
+}
+
+FMorphTargetDeltaIterator FSkeletalMeshLODRenderData::GetMorphTargetDeltaIterator(int32 MorphIndex) const
+{
+	if (MorphIndex < 0)
+	{
+		return FMorphTargetDeltaIterator();
+	}
+	// SM5 buffers keep masked tangents matching GPU recomputation; mobile cooks retain all tangents.
+	return FMorphTargetDeltaIterator(MorphTargetVertexInfoBuffers, static_cast<uint32>(MorphIndex));
+}
+
+void FSkeletalMeshLODRenderData::SyncMorphTargetMetadataFromOwner(const USkinnedAsset* Owner, int32 LODIndex)
+{
+	MorphTargetMetadata.Reset();
+	if (!Owner)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	const FSkeletalMeshModel* SkelMeshModel = Owner->GetImportedModel();
+	const TConstArrayView<FName> OrderedNames = Owner->GetMorphTargetNames();
+	if (SkelMeshModel && SkelMeshModel->LODModels.IsValidIndex(LODIndex))
+	{
+		if (OrderedNames.IsEmpty())
+		{
+			return;
+		}
+
+		const TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[LODIndex].MorphTargets;
+		MorphTargetMetadata.SetNum(OrderedNames.Num());
+		bool bAnyFoundInLodMap = false;
+		for (int32 MorphIndex = 0; MorphIndex < OrderedNames.Num(); ++MorphIndex)
+		{
+			if (const FMorphTargetLODModel* Found = LodMorphs.Find(OrderedNames[MorphIndex]))
+			{
+				if (!Found->Vertices.IsEmpty())
+				{
+					MorphTargetMetadata[MorphIndex].SectionIndices = Found->SectionIndices;
+					MorphTargetMetadata[MorphIndex].NumDeltas = Found->Vertices.Num();
+					bAnyFoundInLodMap = true;
+				}
+			}
+		}
+		if (bAnyFoundInLodMap || Owner->IsCompiling() || Owner->GetMorphTargets().Num() != OrderedNames.Num())
+		{
+			return;
+		}
+	}
+#endif
+
+	const TArray<TObjectPtr<UMorphTarget>>& LegacyMorphTargets = Owner->GetMorphTargets();
+	if (!LegacyMorphTargets.IsEmpty())
+	{
+		MorphTargetMetadata.SetNum(LegacyMorphTargets.Num());
+		for (int32 MorphIndex = 0; MorphIndex < LegacyMorphTargets.Num(); ++MorphIndex)
+		{
+			const UMorphTarget* MorphTarget = LegacyMorphTargets[MorphIndex];
+			if (!MorphTarget)
+			{
+				continue;
+			}
+
+			const TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
+			if (MorphLODModels.IsValidIndex(LODIndex))
+			{
+				const int32 NumDeltas = MorphTarget->GetNumDeltasForLOD(LODIndex);
+				if (NumDeltas > 0 || !MorphLODModels[LODIndex].SectionIndices.IsEmpty())
+				{
+					MorphTargetMetadata[MorphIndex].SectionIndices = MorphLODModels[LODIndex].SectionIndices;
+					MorphTargetMetadata[MorphIndex].NumDeltas = NumDeltas;
+				}
+			}
+		}
 	}
 }
 
@@ -453,7 +545,14 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 	if (Owner)
 	{
 #if WITH_EDITOR
-		const bool bNeedsMorphTargetRenderData = GetOwnerMorphCountForRenderData(Owner) > 0 && !MorphTargetVertexInfoBuffers.IsMorphResourcesInitialized();
+		const int32 OwnerMorphCount = GetOwnerMorphCountForRenderData(Owner);
+		if (MorphTargetMetadata.Num() != OwnerMorphCount)
+		{
+			SyncMorphTargetMetadataFromOwner(Owner, LODIndex);
+		}
+
+		MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+		const bool bNeedsMorphTargetRenderData = OwnerMorphCount > 0 && !MorphTargetVertexInfoBuffers.IsMorphResourcesInitialized();
 		if (bNeedsMorphTargetRenderData)
 		{
 			const FSkeletalMeshLODInfo* SkeletalMeshLODInfo = Owner->GetLODInfo(LODIndex);
@@ -468,17 +567,26 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 		}
 #else
 		const TArray<TObjectPtr<UMorphTarget>>& MorphTargets = Owner->GetMorphTargets();
-		// Always make sure the morph target resources are in an initialized state. This should not get hit since the data should come with the load.
+		if (MorphTargetMetadata.Num() != Owner->GetNumMorphTargets() && !MorphTargets.IsEmpty())
+		{
+			SyncMorphTargetMetadataFromOwner(Owner, LODIndex);
+		}
+
 		bool bNeedsMorphTargetRenderData = !MorphTargets.IsEmpty() && !MorphTargetVertexInfoBuffers.IsMorphResourcesInitialized();
 		if (bNeedsMorphTargetRenderData)
 		{
 			const FSkeletalMeshLODInfo* SkeletalMeshLODInfo = Owner->GetLODInfo(LODIndex);
+			const bool bKeepCPUMorphData = !FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform) || Owner->NeedCPUData(LODIndex);
+			MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(!bKeepCPUMorphData);
 			MorphTargetVertexInfoBuffers.InitMorphResources(GMaxRHIShaderPlatform, RenderSections, MorphTargets, StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(), LODIndex, SkeletalMeshLODInfo->MorphTargetPositionErrorTolerance);
 		}
 #endif
 	}
 	
-	if (!MorphTargetVertexInfoBuffers.IsRHIInitialized() && MorphTargetVertexInfoBuffers.IsMorphCPUDataValid() && MorphTargetVertexInfoBuffers.NumTotalBatches > 0)
+	if (FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform)
+		&& !MorphTargetVertexInfoBuffers.IsRHIInitialized()
+		&& MorphTargetVertexInfoBuffers.IsMorphCPUDataValid()
+		&& MorphTargetVertexInfoBuffers.NumTotalBatches > 0)
 	{
 		BeginInitResource(OwnerName, &MorphTargetVertexInfoBuffers, &UE::RenderCommandPipe::SkeletalMesh);
 	}
@@ -954,6 +1062,7 @@ void FSkeletalMeshLODRenderData::ReleaseCPUResources(bool bForStreaming)
 			SkinWeightProfilesData.ReleaseCPUResources();
 			VertexAttributeBuffers.CleanUp();
 			HalfEdgeBuffer.CleanUp();
+			MorphTargetVertexInfoBuffers.ResetCPUData();
 		}
 	}
 }
@@ -986,7 +1095,12 @@ void FSkeletalMeshLODRenderData::GetResourceSizeEx(FResourceSizeEx& CumulativeRe
 	CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("SkinWeightProfilesData"), SkinWeightProfilesData.GetResourcesSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("VertexAttributeData"), VertexAttributeBuffers.GetResourceSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("HalfEdgeBuffer"), HalfEdgeBuffer.GetResourceSize());
-	
+	SIZE_T MorphMetadataSize = MorphTargetMetadata.GetAllocatedSize();
+	for (const FMorphTargetLODRenderMetadata& MetadataEntry : MorphTargetMetadata)
+	{
+		MorphMetadataSize += MetadataEntry.SectionIndices.GetAllocatedSize();
+	}
+	CumulativeResourceSize.AddUnknownMemoryBytes(TEXT("MorphTargetVertexInfoBuffers"), MorphTargetVertexInfoBuffers.GetResourceSize() + MorphMetadataSize);
 }
 
 SIZE_T FSkeletalMeshLODRenderData::GetCPUAccessMemoryOverhead() const
@@ -1012,6 +1126,7 @@ SIZE_T FSkeletalMeshLODRenderData::GetCPUAccessMemoryOverhead() const
 	Result += SkinWeightVertexBuffer.GetNeedsCPUAccess() ? SkinWeightVertexBuffer.GetVertexDataSize() : 0;
 	Result += ClothVertexBuffer.GetVertexDataSize();
 	Result += SkinWeightProfilesData.GetCPUAccessMemoryOverhead();
+	Result += MorphTargetVertexInfoBuffers.GetAllowCPUAccess() ? MorphTargetVertexInfoBuffers.GetMorphDataSizeInBytes() : 0;
 	return Result;
 }
 
@@ -1331,6 +1446,12 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 			else
 #endif
 			{
+#if WITH_EDITOR
+				const bool bKeepCPUMorphData = true;
+#else
+				const bool bKeepCPUMorphData = bNeedsCPUAccess || !FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform);
+#endif
+				MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(!bKeepCPUMorphData);
 				Ar << MorphTargetVertexInfoBuffers;
 				MorphTargetVertexInfoBuffers.SetResourceName(SkeletalMeshResourceNames::MorphTargetVertexInfoBuffersName);
 
@@ -1342,6 +1463,35 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 #endif
 			}
 		}
+#if !WITH_EDITOR
+		else if (Ar.IsLoading()
+			&& !FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform)
+			&& !MorphTargetVertexInfoBuffers.IsMorphResourcesInitialized()
+			&& Owner
+			&& !Owner->GetMorphTargets().IsEmpty())
+		{
+			// Mobile-only cooks store compressed CPU deltas on legacy UMorphTarget objects; populate CPU buffers on both inline load and stream-in.
+			const TArray<TObjectPtr<UMorphTarget>>& LegacyMorphTargets = Owner->GetMorphTargets();
+			TArray<const FMorphTargetCompressedLODModel*> CompressedModels;
+			TArray<FVector4f> ZeroMinMax;
+			CompressedModels.Reserve(LegacyMorphTargets.Num());
+			ZeroMinMax.Init(FVector4f(0.0f, 0.0f, 0.0f, 0.0f), LegacyMorphTargets.Num());
+			bool bHasAnyCompressedModel = false;
+			for (const UMorphTarget* LegacyMorph : LegacyMorphTargets)
+			{
+				const FMorphTargetCompressedLODModel* CompressedModel = (LegacyMorph && LegacyMorph->GetCompressedLODModels().IsValidIndex(LODIdx))
+					? &LegacyMorph->GetCompressedLODModels()[LODIdx]
+					: nullptr;
+				bHasAnyCompressedModel |= (CompressedModel != nullptr && !CompressedModel->PackedDeltaHeaders.IsEmpty());
+				CompressedModels.Add(CompressedModel);
+			}
+			if (bHasAnyCompressedModel)
+			{
+				MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+				MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, CompressedModels, ZeroMinMax, ZeroMinMax);
+			}
+		}
+#endif
 	}
 	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::SkeletalVertexAttributes)
 	{
@@ -1621,6 +1771,12 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 
 	if(Ar.IsLoading())
 	{
+#if !WITH_EDITOR
+		if (MorphTargetMetadata.IsEmpty() && OwnerMesh && !OwnerMesh->GetMorphTargets().IsEmpty())
+		{
+			SyncMorphTargetMetadataFromOwner(OwnerMesh, Idx);
+		}
+#endif
 		SetIsDataReady(true);
 	}
 }

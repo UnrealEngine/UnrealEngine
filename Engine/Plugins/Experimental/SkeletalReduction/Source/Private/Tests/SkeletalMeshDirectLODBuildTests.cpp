@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "Animation/MorphTarget.h"
 #include "BoneContainer.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
@@ -16,8 +17,11 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "ReferenceSkeleton.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshReductionSettings.h"
 #include "SkinnedAssetCompiler.h"
@@ -920,6 +924,175 @@ bool FSkeletalMeshDirectBuildNormalsAndCacheOrderTest::RunTest(const FString& Pa
 			TestEqual(TEXT("CustomMorphNormals: authored morph normal deltas were preserved"), MatchingNormals, MorphLODModel->Vertices.Num());
 		}
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshDirectBuildMorphTargetsTest, "System.SkeletalMeshReduction.DirectBuildMorphTargets", SkeletalSimplifier::Tests::DirectLODBuildTestFlags)
+bool FSkeletalMeshDirectBuildMorphTargetsTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+	{
+		return false;
+	}
+
+	USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+	USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+	FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+	if (!TestNotNull(TEXT("LOD 0 has a mesh description"), SourceMD))
+	{
+		return false;
+	}
+
+	const FName ActiveMorphName("DirectMorph_Active");
+	const FName SecondMorphName("DirectMorph_Secondary");
+	const FName EmptyMorphName("DirectMorph_Zero");
+
+	{
+		FSkeletalMeshAttributes Attributes(*SourceMD);
+		Attributes.Register();
+		Attributes.RegisterMorphTargetAttribute(ActiveMorphName, /*bIncludeNormals*/ true);
+		Attributes.RegisterMorphTargetAttribute(SecondMorphName, /*bIncludeNormals*/ false);
+		Attributes.RegisterMorphTargetAttribute(EmptyMorphName, /*bIncludeNormals*/ false);
+
+		TVertexAttributesRef<FVector3f> ActivePos = Attributes.GetVertexMorphPositionDelta(ActiveMorphName);
+		TVertexInstanceAttributesRef<FVector3f> ActiveNorm = Attributes.GetVertexInstanceMorphNormalDelta(ActiveMorphName);
+		TVertexAttributesRef<FVector3f> SecondPos = Attributes.GetVertexMorphPositionDelta(SecondMorphName);
+		TVertexAttributesRef<FVector3f> ZeroPos = Attributes.GetVertexMorphPositionDelta(EmptyMorphName);
+		const TVertexInstanceAttributesConstRef<FVector3f> BaseNormals = Attributes.GetVertexInstanceNormals();
+
+		for (const FVertexID VertexID : SourceMD->Vertices().GetElementIDs())
+		{
+			ActivePos[VertexID] = FVector3f(3.0f, -2.0f, 5.0f);
+			SecondPos[VertexID] = (VertexID.GetValue() % 2 == 0) ? FVector3f(0.0f, 4.0f, 0.0f) : FVector3f::ZeroVector;
+			ZeroPos[VertexID] = FVector3f::ZeroVector;
+
+			for (const FVertexInstanceID InstanceID : SourceMD->GetVertexVertexInstanceIDs(VertexID))
+			{
+				const FVector3f UnitBase = BaseNormals[InstanceID].GetSafeNormal();
+				const FVector3f Perturbed = (UnitBase + FVector3f(0.0f, 0.0f, 0.35f)).GetSafeNormal();
+				ActiveNorm[InstanceID] = Perturbed - UnitBase;
+			}
+		}
+	}
+
+	USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+	CommitParams.bUpdateMorphTargets = true;
+	CommitParams.bUpdateBuildVersion = true;
+	SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+	if (!TestTrue(TEXT("The mesh uses direct conversion"), SkeletalMesh->ShouldUseDirectConversion()))
+	{
+		return false;
+	}
+
+	constexpr bool bRegenerateEvenIfImported = true;
+	constexpr bool bGenerateBaseLOD = false;
+	FLODUtilities::RegenerateLOD(SkeletalMesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumTestLODs, bRegenerateEvenIfImported, bGenerateBaseLOD);
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+	if (!TestEqual(TEXT("LOD count"), SkeletalMesh->GetLODNum(), NumTestLODs))
+	{
+		return false;
+	}
+
+	// LOD 0: reduced in place; LOD 1: generated from LOD 0 (bRemapMorphTargets=true);
+	// LOD 2: chained from LOD 1 (bRemapMorphTargets=true); LOD 3: generated from LOD 0 (bRemapMorphTargets=false).
+	constexpr float TrianglePercentages[NumTestLODs] = { 0.8f, 0.4f, 0.5f, 0.25f };
+	constexpr int32 BaseLODIndices[NumTestLODs] = { 0, 0, 1, 0 };
+	constexpr bool bRemapMorphs[NumTestLODs] = { true, true, true, false };
+	for (int32 LODIndex = 0; LODIndex < NumTestLODs; ++LODIndex)
+	{
+		FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+		LODInfo->ReductionSettings.TerminationCriterion = SMTC_NumOfTriangles;
+		LODInfo->ReductionSettings.NumOfTrianglesPercentage = TrianglePercentages[LODIndex];
+		LODInfo->ReductionSettings.BaseLOD = BaseLODIndices[LODIndex];
+		LODInfo->ReductionSettings.bRemapMorphTargets = bRemapMorphs[LODIndex];
+	}
+
+	RebuildAndWait(*SkeletalMesh);
+
+	const TConstArrayView<FName> BuiltNames = SkeletalMesh->GetMorphTargetNames();
+	const int32 ActiveMorphIndex = SkeletalMesh->FindMorphTargetIndex(ActiveMorphName);
+	const int32 SecondMorphIndex = SkeletalMesh->FindMorphTargetIndex(SecondMorphName);
+	const int32 ZeroMorphIndex = SkeletalMesh->FindMorphTargetIndex(EmptyMorphName);
+	TestEqual(TEXT("Registered SourceModel morph target count on mesh"), BuiltNames.Num(), 3);
+	TestTrue(TEXT("Active morph is present"), ActiveMorphIndex != INDEX_NONE);
+	TestTrue(TEXT("Secondary morph without authored normals is present"), SecondMorphIndex != INDEX_NONE);
+	TestTrue(TEXT("SourceModel-registered all-zero morph retains slot index"), ZeroMorphIndex != INDEX_NONE);
+
+	const FSkeletalMeshModel* SkelModel = SkeletalMesh->GetImportedModel();
+	const FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+	if (!TestNotNull(TEXT("RenderData exists"), RenderData) || !TestEqual(TEXT("RenderData LOD count"), RenderData->LODRenderData.Num(), NumTestLODs))
+	{
+		return false;
+	}
+
+	for (int32 LODIndex = 0; LODIndex < 3; ++LODIndex)
+	{
+		const FSkeletalMeshLODModel& LODModel = SkelModel->LODModels[LODIndex];
+		const FMorphTargetLODModel* ActiveModel = LODModel.MorphTargets.Find(ActiveMorphName);
+		const FMorphTargetLODModel* SecondModel = LODModel.MorphTargets.Find(SecondMorphName);
+		TestNotNull(*FString::Printf(TEXT("LOD %d has ActiveMorph on LODModel"), LODIndex), ActiveModel);
+		TestNotNull(*FString::Printf(TEXT("LOD %d has SecondMorph on LODModel"), LODIndex), SecondModel);
+		TestFalse(*FString::Printf(TEXT("LOD %d omits all-zero morph from LODModel.MorphTargets"), LODIndex), LODModel.MorphTargets.Contains(EmptyMorphName));
+		if (ActiveModel)
+		{
+			TestTrue(*FString::Printf(TEXT("LOD %d ActiveMorph has deltas"), LODIndex), !ActiveModel->Vertices.IsEmpty());
+			TestEqual(*FString::Printf(TEXT("LOD %d ActiveMorph bGeneratedByEngine"), LODIndex), ActiveModel->bGeneratedByEngine, LODIndex > 0);
+		}
+
+		const FSkeletalMeshLODRenderData& LODRender = RenderData->LODRenderData[LODIndex];
+		TestEqual(*FString::Printf(TEXT("LOD %d MorphTargetMetadata count"), LODIndex), LODRender.MorphTargetMetadata.Num(), BuiltNames.Num());
+		if (ActiveMorphIndex != INDEX_NONE && SecondMorphIndex != INDEX_NONE && ZeroMorphIndex != INDEX_NONE)
+		{
+			TestTrue(*FString::Printf(TEXT("LOD %d ActiveMorph has render metadata"), LODIndex), LODRender.HasMorphTargetData(ActiveMorphIndex));
+			TestTrue(*FString::Printf(TEXT("LOD %d SecondMorph has render metadata"), LODIndex), LODRender.HasMorphTargetData(SecondMorphIndex));
+			TestFalse(*FString::Printf(TEXT("LOD %d ZeroMorph has empty render metadata"), LODIndex), LODRender.HasMorphTargetData(ZeroMorphIndex));
+			if (static_cast<uint32>(ZeroMorphIndex) < LODRender.MorphTargetVertexInfoBuffers.GetNumMorphs())
+			{
+				TestEqual(*FString::Printf(TEXT("LOD %d ZeroMorph has 0 batches"), LODIndex), LODRender.MorphTargetVertexInfoBuffers.GetNumBatches(static_cast<uint32>(ZeroMorphIndex)), 0u);
+			}
+		}
+		TestTrue(*FString::Printf(TEXT("LOD %d morph buffer initialized with batches"), LODIndex), LODRender.MorphTargetVertexInfoBuffers.GetNumBatches() > 0);
+	}
+
+	TestEqual(TEXT("LOD 3 (bRemapMorphTargets=false) has empty LODModel.MorphTargets"), SkelModel->LODModels[3].MorphTargets.Num(), 0);
+	TestEqual(TEXT("LOD 3 (bRemapMorphTargets=false) has 0 morph batches"), RenderData->LODRenderData[3].MorphTargetVertexInfoBuffers.GetNumBatches(), 0u);
+
+	// Warm DDC reload round-trip without invalidating DDC GUID.
+	const FMorphTargetLODModel* BuiltLOD1Active = SkelModel->LODModels[1].MorphTargets.Find(ActiveMorphName);
+	const FMorphTargetLODModel* BuiltLOD2Second = SkelModel->LODModels[2].MorphTargets.Find(SecondMorphName);
+	if (!TestNotNull(TEXT("LOD 1 ActiveMorph exists before DDC round-trip"), BuiltLOD1Active)
+		|| !TestNotNull(TEXT("LOD 2 SecondMorph exists before DDC round-trip"), BuiltLOD2Second))
+	{
+		return false;
+	}
+	const int32 BuiltLOD1ActiveDeltas = BuiltLOD1Active->Vertices.Num();
+	const int32 BuiltLOD2SecondDeltas = BuiltLOD2Second->Vertices.Num();
+	SkeletalMesh->ReleaseResources();
+	SkeletalMesh->ReleaseResourcesFence.Wait();
+	SkeletalMesh->Build();
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+	TestEqual(TEXT("DDC round-trip preserves MorphTargetNames"), SkeletalMesh->GetMorphTargetNames().Num(), 3);
+	TestFalse(TEXT("DDC round-trip keeps all-zero morph out of LOD 0 MorphTargets"),
+		SkeletalMesh->GetImportedModel()->LODModels[0].MorphTargets.Contains(EmptyMorphName));
+	const FMorphTargetLODModel* ReloadedLOD1Active = SkeletalMesh->GetImportedModel()->LODModels[1].MorphTargets.Find(ActiveMorphName);
+	const FMorphTargetLODModel* ReloadedLOD2Second = SkeletalMesh->GetImportedModel()->LODModels[2].MorphTargets.Find(SecondMorphName);
+	if (TestNotNull(TEXT("LOD 1 ActiveMorph exists after DDC round-trip"), ReloadedLOD1Active))
+	{
+		TestEqual(TEXT("DDC round-trip preserves LOD 1 ActiveMorph delta count"), ReloadedLOD1Active->Vertices.Num(), BuiltLOD1ActiveDeltas);
+	}
+	if (TestNotNull(TEXT("LOD 2 SecondMorph exists after DDC round-trip"), ReloadedLOD2Second))
+	{
+		TestEqual(TEXT("DDC round-trip preserves LOD 2 SecondMorph delta count"), ReloadedLOD2Second->Vertices.Num(), BuiltLOD2SecondDeltas);
+	}
+	TestEqual(TEXT("DDC round-trip keeps LOD 3 morphs empty"), SkeletalMesh->GetImportedModel()->LODModels[3].MorphTargets.Num(), 0);
 
 	return true;
 }

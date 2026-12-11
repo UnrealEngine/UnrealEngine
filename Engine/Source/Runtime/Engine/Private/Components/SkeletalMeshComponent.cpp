@@ -2047,7 +2047,7 @@ void USkeletalMeshComponent::ResetMorphTargetCurves()
 
 	if (GetSkeletalMeshAsset())
 	{
-		MorphTargetWeights.SetNum(GetSkeletalMeshAsset()->GetMorphTargets().Num());
+		MorphTargetWeights.SetNum(GetSkeletalMeshAsset()->GetNumMorphTargets());
 
 		// we need this code to ensure the buffer gets cleared whether or not you have morphtarget curve set
 		// the case, where you had morphtargets weight on, and when you clear the weight, you want to make sure 
@@ -2562,7 +2562,7 @@ void USkeletalMeshComponent::UpdateFollowerComponent()
 			// now propagate BP-driven curves from the leader SMC...
 			if (GetSkeletalMeshAsset())
 			{
-				check(MorphTargetWeights.Num() == GetSkeletalMeshAsset()->GetMorphTargets().Num());
+				check(MorphTargetWeights.Num() == GetSkeletalMeshAsset()->GetNumMorphTargets());
 				if (LeaderSMC->MorphTargetCurves.Num() > 0)
 				{
 					FAnimationRuntime::AppendActiveMorphTargets(GetSkeletalMeshAsset(), LeaderSMC->MorphTargetCurves, ActiveMorphTargets, MorphTargetWeights);

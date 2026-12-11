@@ -498,7 +498,7 @@ namespace UE::CharacterEditTools::Tattoo::GPUPicker::Private
 		TSharedPtr<const FPoseUpload> Pose;
 		bool bBindingTried = false;
 		bool bWarnedSkinCacheRequired = false;
-		TMap<TWeakObjectPtr<const UMorphTarget>, TSharedPtr<const FPickMorphDeltas>> MorphCache;
+		TMap<int32, TSharedPtr<const FPickMorphDeltas>> MorphCache;
 		double LastPoseUpdateMs = 0.0;
 	};
 }

@@ -10,6 +10,7 @@
 #include "RHIResourceUtils.h"
 
 extern int32 GSkinCacheRecomputeTangents;
+extern int32 GUseGPUMorphTargets;
 
 FMorphTargetVertexInfoBuffers::FMorphTargetVertexInfoBuffers() = default;
 FMorphTargetVertexInfoBuffers::~FMorphTargetVertexInfoBuffers() = default;
@@ -23,6 +24,8 @@ void FMorphTargetVertexInfoBuffers::InitRHI(FRHICommandListBase& RHICmdList)
 
 	const static FLazyName ClassName(TEXT("FMorphTargetVertexInfoBuffers"));
 
+	MorphData.SetAllowCPUAccess(!bEmptyMorphCPUDataOnInitRHI);
+
 	const FRHIBufferCreateDesc Desc =
 		FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("MorphData"), MorphData.Num())
 		.AddUsage(BUF_Static | BUF_ByteAddressBuffer | BUF_ShaderResource)
@@ -33,6 +36,7 @@ void FMorphTargetVertexInfoBuffers::InitRHI(FRHICommandListBase& RHICmdList)
 
 	MorphDataBuffer = RHICmdList.CreateBuffer(Desc);
 	MorphDataSRV = RHICmdList.CreateShaderResourceView(MorphDataBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(MorphDataBuffer));
+	RhiMorphBufferSizeBytes = MorphDataBuffer.IsValid() ? MorphDataBuffer->GetSize() : 0;
 
 	if (bEmptyMorphCPUDataOnInitRHI)
 	{
@@ -47,6 +51,7 @@ void FMorphTargetVertexInfoBuffers::ReleaseRHI()
 {
 	MorphDataBuffer.SafeRelease();
 	MorphDataSRV.SafeRelease();
+	RhiMorphBufferSizeBytes = 0;
 	bRHIInitialized = false;
 }
 
@@ -117,6 +122,7 @@ void FMorphTargetVertexInfoBuffers::Serialize(FArchive& Ar)
 
 	if (Ar.IsLoading())
 	{
+		MorphData.SetAllowCPUAccess(!bEmptyMorphCPUDataOnInitRHI);
 		bRHIInitialized = false;
 		bIsMorphCPUDataValid = true;
 		bResourcesInitialized = true;
@@ -137,9 +143,10 @@ void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPla
 	check(!IsMorphCPUDataValid());
 
 	bResourcesInitialized = true;
+	MorphData.SetAllowCPUAccess(!bEmptyMorphCPUDataOnInitRHI);
 
-	// UseGPUMorphTargets() can be toggled only on SM5 atm
-	if (!IsPlatformShaderSupported(ShaderPlatform) || MorphTargets.Num() == 0)
+	const bool bSupportsGPUShader = IsPlatformShaderSupported(ShaderPlatform);
+	if ((!bSupportsGPUShader && bEmptyMorphCPUDataOnInitRHI) || MorphTargets.Num() == 0)
 	{
 		return;
 	}
@@ -148,36 +155,40 @@ void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPla
 
 	TArray<const FMorphTargetLODModel*> MorphTargetLODs;
 	MorphTargetLODs.Reserve(MorphTargets.Num());
-	
+
 	TBitArray UsesBuiltinMorphTargetCompression;
 	UsesBuiltinMorphTargetCompression.Reserve(MorphTargets.Num());
 
 	for (UMorphTarget* MorphTarget : MorphTargets)
 	{
 		TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
-		
+
 		const FMorphTargetLODModel* MorphTargetLOD = MorphLODModels.IsValidIndex(LODIndex) ? &MorphLODModels[LODIndex] : nullptr;
 		MorphTargetLODs.Add(MorphTargetLOD);
 		UsesBuiltinMorphTargetCompression.Add(MorphTarget->UsesBuiltinMorphTargetCompression());
 	}
 
-	Compress(RenderSections, MorphTargetLODs, UsesBuiltinMorphTargetCompression, NumVertices, TargetPositionErrorTolerance);
+	Compress(RenderSections, MorphTargetLODs, UsesBuiltinMorphTargetCompression, NumVertices, TargetPositionErrorTolerance, !bSupportsGPUShader, false);
 	
 	ValidateVertexBuffers(true);
 }
 
-void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance)
+void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeTangentsForAllVertices)
 {
 	ResetCPUData();
+	MorphData.SetAllowCPUAccess(!bEmptyMorphCPUDataOnInitRHI);
 
-	// UseGPUMorphTargets() can be toggled only on SM5 atm
-	if (!IsPlatformShaderSupported(ShaderPlatform) || MorphTargets.Num() == 0)
+	const bool bSupportsGPUShader = IsPlatformShaderSupported(ShaderPlatform);
+	if ((!bSupportsGPUShader && bEmptyMorphCPUDataOnInitRHI) || MorphTargets.IsEmpty())
 	{
 		return;
 	}
 
+	// SM5 callers omit unmasked recompute-tangent deltas by default; hybrid Mobile+SM5 cooks opt in via bEncodeTangentsForAllVertices.
+	const bool bEncodeAllTangents = !bSupportsGPUShader || bEncodeTangentsForAllVertices;
+	const bool bFlagGpuSkippableTangents = bSupportsGPUShader && bEncodeTangentsForAllVertices;
 	const TBitArray UsesBuiltinMorphTargetCompression(true, MorphTargets.Num());
-	Compress(RenderSections, MorphTargets, UsesBuiltinMorphTargetCompression, NumVertices, TargetPositionErrorTolerance);
+	Compress(RenderSections, MorphTargets, UsesBuiltinMorphTargetCompression, NumVertices, TargetPositionErrorTolerance, bEncodeAllTangents, bFlagGpuSkippableTangents);
 	
 	bRHIInitialized = false;
 	bIsMorphCPUDataValid = true;
@@ -185,17 +196,23 @@ void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(EShaderPlatform 
 	ValidateVertexBuffers(true);
 }
 
-#if !WITH_EDITOR
 void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(
 		EShaderPlatform ShaderPlatform,
-		TConstArrayView<const FMorphTargetCompressedLODModel*> InCompressedMorphTargets, 
-		TConstArrayView<FVector4f> InMinimumValuePerMorph,  
+		TConstArrayView<const FMorphTargetCompressedLODModel*> InCompressedMorphTargets,
+		TConstArrayView<FVector4f> InMinimumValuePerMorph,
 		TConstArrayView<FVector4f> InMaximumValuePerMorph)
 {
 	ResetCPUData();
 
-	// UseGPUMorphTargets() can be toggled only on SM5 atm
-	if (!IsPlatformShaderSupported(ShaderPlatform) || InCompressedMorphTargets.Num() == 0)
+	const bool bSupportsGPUShader = IsPlatformShaderSupported(ShaderPlatform);
+	if (!bSupportsGPUShader)
+	{
+		// Platforms without SM5 morph shaders only read compressed morph buffers on the CPU.
+		bEmptyMorphCPUDataOnInitRHI = false;
+	}
+	MorphData.SetAllowCPUAccess(!bEmptyMorphCPUDataOnInitRHI);
+
+	if (InCompressedMorphTargets.IsEmpty())
 	{
 		return;
 	}
@@ -334,9 +351,8 @@ void FMorphTargetVertexInfoBuffers::InitDataFromCompressedMorphs(
 		MorphData.Add(0u);
 	}
 }
-#endif
 
-void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance)
+void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeAllTangents, bool bFlagGpuSkippableTangents)
 {
 	using namespace UE::MorphTargetVertexCodec;
 	
@@ -350,15 +366,29 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 	MaximumValuePerMorph.Empty(MorphTargets.Num());
 	MinimumValuePerMorph.Empty(MorphTargets.Num());
 
-	// Mark vertices that are in a section that doesn't recompute tangents as needing tangents
 	TBitArray<> VertexNeedsTangents;
-	VertexNeedsTangents.Init(false, NumVertices);
-	for (const FSkelMeshRenderSection& RenderSection : RenderSections)
+	TBitArray<> VertexCanSkipTangentsOnGPU;
+	if (!bEncodeAllTangents)
 	{
-		const bool bNeedsTangents = FMorphTargetVertexInfoBuffers::NeedsTangents(RenderSection.bRecomputeTangent);
-		if (bNeedsTangents)
+		VertexNeedsTangents.Init(false, NumVertices);
+		for (const FSkelMeshRenderSection& RenderSection : RenderSections)
 		{
-			VertexNeedsTangents.SetRange(RenderSection.BaseVertexIndex, RenderSection.NumVertices, true);
+			const bool bNeedsTangents = FMorphTargetVertexInfoBuffers::NeedsTangents(RenderSection.bRecomputeTangent, RenderSection.RecomputeTangentsVertexMaskChannel);
+			if (bNeedsTangents)
+			{
+				VertexNeedsTangents.SetRange(RenderSection.BaseVertexIndex, RenderSection.NumVertices, true);
+			}
+		}
+	}
+	else if (bFlagGpuSkippableTangents)
+	{
+		VertexCanSkipTangentsOnGPU.Init(false, NumVertices);
+		for (const FSkelMeshRenderSection& RenderSection : RenderSections)
+		{
+			if (RenderSection.bRecomputeTangent && RenderSection.RecomputeTangentsVertexMaskChannel == ESkinVertexColorChannel::None)
+			{
+				VertexCanSkipTangentsOnGPU.SetRange(RenderSection.BaseVertexIndex, RenderSection.NumVertices, true);
+			}
 		}
 	}
 	
@@ -395,7 +425,9 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 			{
 				const FMorphTargetDelta& MorphDelta = MorphDeltas[DeltaIndex];
 			
-				const FVector3f TangentZDelta = (VertexNeedsTangents.IsValidIndex(MorphDelta.SourceIdx) && VertexNeedsTangents[MorphDelta.SourceIdx]) ? MorphDelta.TangentZDelta : FVector3f::ZeroVector;
+				const bool bVertexKeepsTangent = bEncodeAllTangents
+					|| (VertexNeedsTangents.IsValidIndex(MorphDelta.SourceIdx) && VertexNeedsTangents[MorphDelta.SourceIdx]);
+				const FVector3f TangentZDelta = bVertexKeepsTangent ? MorphDelta.TangentZDelta : FVector3f::ZeroVector;
 
 				// when import, we do check threshold, and also when adding weight, we do have threshold for how smaller weight can fit in
 				// so no reason to check here another threshold
@@ -410,8 +442,14 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 				MinimumValues[3] = FMath::Min(MinimumValues[3], FMath::Min(TangentZDelta.X, FMath::Min(TangentZDelta.Y, TangentZDelta.Z)));
 			}
 
-			// Encode the actual morph vertex info into the quantized bitstream.
-			Encode(MorphModel->Vertices, &VertexNeedsTangents, PositionPrecision, TangentZPrecision, BatchHeaders, BitstreamData);
+			Encode(
+				MorphModel->Vertices,
+				bEncodeAllTangents ? nullptr : &VertexNeedsTangents,
+				PositionPrecision,
+				TangentZPrecision,
+				BatchHeaders,
+				BitstreamData,
+				bFlagGpuSkippableTangents ? &VertexCanSkipTangentsOnGPU : nullptr);
 		}
 		
 		const uint32 MorphNumBatches = BatchHeaders.Num() - BatchStartOffset;
@@ -452,7 +490,21 @@ bool FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(EShaderPlatform Sh
 	return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5);
 }
 
+bool FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(EShaderPlatform ShaderPlatform)
+{
+	return GUseGPUMorphTargets != 0 && IsPlatformShaderSupported(ShaderPlatform);
+}
+
 bool FMorphTargetVertexInfoBuffers::NeedsTangents(bool bRecomputeTangents)
 {
-	return !(GSkinCacheRecomputeTangents > 0 && (bRecomputeTangents || GSkinCacheRecomputeTangents == 1));
+	return NeedsTangents(bRecomputeTangents, ESkinVertexColorChannel::None);
+}
+
+bool FMorphTargetVertexInfoBuffers::NeedsTangents(bool bRecomputeTangents, ESkinVertexColorChannel VertexMaskChannel)
+{
+	if (GSkinCacheRecomputeTangents > 0 && (bRecomputeTangents || GSkinCacheRecomputeTangents == 1))
+	{
+		return VertexMaskChannel != ESkinVertexColorChannel::None;
+	}
+	return true;
 }

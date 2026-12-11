@@ -22,6 +22,7 @@
 
 class FStripDataFlags;
 class USkinnedAsset;
+class FMorphTargetDeltaIterator;
 #if WITH_EDITOR
 class FSkeletalMeshLODModel;
 struct FSkeletalMeshVertexAttributeInfo;
@@ -167,6 +168,19 @@ template <>
 struct TIsContiguousContainer<FSkelMeshBoneMap>
 {
 	static constexpr bool Value = true;
+};
+
+struct FMorphTargetLODRenderMetadata
+{
+	TArray<int32> SectionIndices;
+	int32 NumDeltas = 0;
+
+	friend FArchive& operator<<(FArchive& Ar, FMorphTargetLODRenderMetadata& Metadata)
+	{
+		Ar << Metadata.SectionIndices;
+		Ar << Metadata.NumDeltas;
+		return Ar;
+	}
 };
 
 struct FSkelMeshRenderSection
@@ -328,8 +342,11 @@ public:
 	/** A buffer for cloth mesh-mesh mapping */
 	FSkeletalMeshVertexClothBuffer	ClothVertexBuffer;
 
-	/** GPU friendly access data for MorphTargets for an LOD */
+	/** GPU and CPU compressed delta access data for morph targets on this LOD */
 	FMorphTargetVertexInfoBuffers	MorphTargetVertexInfoBuffers;
+
+	/** Inline per-morph metadata indexed by USkinnedAsset::GetMorphTargetNames(), resident even when bulk data is streamed out */
+	TArray<FMorphTargetLODRenderMetadata> MorphTargetMetadata;
 
 	/** Skin weight profile data structures, can contain multiple profiles and their runtime FSkinWeightVertexBuffer */
 	FSkinWeightProfilesData SkinWeightProfilesData;
@@ -370,6 +387,15 @@ public:
 	void InitResources(bool bNeedsVertexColors, int32 LODIndex, USkinnedAsset* Owner);
 
 	void InitMorphResources();
+
+	/** Returns true if MorphIndex has morph deltas on this LOD. */
+	ENGINE_API bool HasMorphTargetData(int32 MorphIndex) const;
+
+	/** Returns a CPU delta iterator over MorphTargetVertexInfoBuffers for MorphIndex when CPU morph data is resident. */
+	ENGINE_API FMorphTargetDeltaIterator GetMorphTargetDeltaIterator(int32 MorphIndex) const;
+
+	/** Populates inline MorphTargetMetadata from the owning asset's morph data for LODIndex. */
+	ENGINE_API void SyncMorphTargetMetadataFromOwner(const USkinnedAsset* Owner, int32 LODIndex);
 
 	/**
 	* Releases the LOD's render resources.

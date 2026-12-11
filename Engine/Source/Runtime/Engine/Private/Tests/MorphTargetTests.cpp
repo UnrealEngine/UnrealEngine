@@ -11,6 +11,8 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/Matrix.h"
 #include "Math/UnrealMathUtility.h"
@@ -22,6 +24,7 @@
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderingThread.h"
 #include "RHIShaderPlatform.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
@@ -299,6 +302,7 @@ bool FMorphTargetCodecGpuCpuRoundTripTest::RunTest(const FString& Parameters)
 		GpuBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, RenderSections, MorphPtrs, NumVertices, ErrorTolerance);
 
 		TestTrue(TEXT("GPU morph buffer CPU data is valid"), GpuBuffers.IsMorphCPUDataValid());
+		TestTrue(TEXT("GPU morph buffer ResourceArray retains CPU access"), GpuBuffers.GetAllowCPUAccess());
 		TestEqual(TEXT("GPU morph buffer tracks 3 morph slots"), GpuBuffers.GetNumMorphs(), 3u);
 		TestEqual(TEXT("Empty morph slot has 0 batches"), GpuBuffers.GetNumBatches(1), 0u);
 	}
@@ -334,7 +338,14 @@ bool FMorphTargetCodecGpuCpuRoundTripTest::RunTest(const FString& Parameters)
 			TArray<FMorphTargetDelta> GpuDecoded;
 			DecodeFromGpuMorphBuffer(GpuBuffers, static_cast<uint32>(MorphIndex), GpuDecoded);
 
-			if (!TestEqual(TEXT("Decoded delta count matches between GPU and CPU containers"), GpuDecoded.Num(), CpuDecoded.Num()))
+			TArray<FMorphTargetDelta> IteratorDecoded;
+			for (FMorphTargetDeltaIterator GpuIterator(GpuBuffers, static_cast<uint32>(MorphIndex)); !GpuIterator.AtEnd(); ++GpuIterator)
+			{
+				IteratorDecoded.Add(*GpuIterator);
+			}
+
+			if (!TestEqual(TEXT("Decoded delta count matches between GPU and CPU containers"), GpuDecoded.Num(), CpuDecoded.Num())
+				|| !TestEqual(TEXT("FMorphTargetDeltaIterator GPU decode count matches"), IteratorDecoded.Num(), CpuDecoded.Num()))
 			{
 				return false;
 			}
@@ -344,13 +355,16 @@ bool FMorphTargetCodecGpuCpuRoundTripTest::RunTest(const FString& Parameters)
 			{
 				if (GpuDecoded[DeltaIndex].SourceIdx != CpuDecoded[DeltaIndex].SourceIdx ||
 					GpuDecoded[DeltaIndex].PositionDelta != CpuDecoded[DeltaIndex].PositionDelta ||
-					GpuDecoded[DeltaIndex].TangentZDelta != CpuDecoded[DeltaIndex].TangentZDelta)
+					GpuDecoded[DeltaIndex].TangentZDelta != CpuDecoded[DeltaIndex].TangentZDelta ||
+					IteratorDecoded[DeltaIndex].SourceIdx != CpuDecoded[DeltaIndex].SourceIdx ||
+					IteratorDecoded[DeltaIndex].PositionDelta != CpuDecoded[DeltaIndex].PositionDelta ||
+					IteratorDecoded[DeltaIndex].TangentZDelta != CpuDecoded[DeltaIndex].TangentZDelta)
 				{
 					bAllDeltasMatch = false;
 					break;
 				}
 			}
-			TestTrue(TEXT("All decoded deltas match bit-for-bit between GPU and CPU containers"), bAllDeltasMatch);
+			TestTrue(TEXT("All decoded deltas match bit-for-bit between GPU, CPU, and FMorphTargetDeltaIterator"), bAllDeltasMatch);
 		}
 	}
 
@@ -408,6 +422,111 @@ bool FMorphTargetCodecGpuCpuRoundTripTest::RunTest(const FString& Parameters)
 			DequantizeDelta(Decoded, SecondHeader.bTangents, SecondQuantized[ElementIndex], PositionPrecision, TangentPrecision);
 			TestEqual(TEXT("Short batch SourceIdx preserved across dword padding"), Decoded.SourceIdx, SecondShortBatch[ElementIndex].SourceIdx);
 			TestTrue(TEXT("Short batch PositionDelta within precision"), Decoded.PositionDelta.Equals(SecondShortBatch[ElementIndex].PositionDelta, PositionPrecision * 1.01f));
+		}
+
+		TArray<FMorphTargetDelta> ShortBatchIterated;
+		uint64 ShortBatchToken = 0;
+		FMorphTargetDelta ShortBatchDelta;
+		while (IterativeDecode(ShortBatchToken, Headers, PackedPayload, PositionPrecision, TangentPrecision, ShortBatchDelta))
+		{
+			ShortBatchIterated.Add(ShortBatchDelta);
+		}
+		TestEqual(TEXT("IterativeDecode seeks across dword-padded short batches"), ShortBatchIterated.Num(), FirstShortBatch.Num() + SecondShortBatch.Num());
+		if (ShortBatchIterated.Num() == FirstShortBatch.Num() + SecondShortBatch.Num())
+		{
+			for (int32 ElementIndex = 0; ElementIndex < SecondShortBatch.Num(); ++ElementIndex)
+			{
+				const FMorphTargetDelta& IteratedDelta = ShortBatchIterated[FirstShortBatch.Num() + ElementIndex];
+				TestEqual(TEXT("Second short batch SourceIdx preserved in IterativeDecode"), IteratedDelta.SourceIdx, SecondShortBatch[ElementIndex].SourceIdx);
+				TestTrue(TEXT("Second short batch PositionDelta within precision in IterativeDecode"), IteratedDelta.PositionDelta.Equals(SecondShortBatch[ElementIndex].PositionDelta, PositionPrecision * 1.01f));
+			}
+		}
+	}
+
+	// Verify ES3_1 CPU-only mode and Dword 6 bit 15 vertex-color-masked tangent skip flag.
+	{
+		EShaderPlatform Es31ShaderPlatform = SP_NumPlatforms;
+		if (!bSupportsGpuMorphs)
+		{
+			Es31ShaderPlatform = GMaxRHIShaderPlatform;
+		}
+		else if (FDataDrivenShaderPlatformInfo::IsValid(SP_PCD3D_ES3_1))
+		{
+			Es31ShaderPlatform = SP_PCD3D_ES3_1;
+		}
+		else if (FDataDrivenShaderPlatformInfo::IsValid(SP_VULKAN_PCES3_1))
+		{
+			Es31ShaderPlatform = SP_VULKAN_PCES3_1;
+		}
+
+		if (Es31ShaderPlatform != SP_NumPlatforms)
+		{
+			FMorphTargetVertexInfoBuffers Es31CpuBuffers;
+			Es31CpuBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+			Es31CpuBuffers.InitMorphResourcesStreaming(Es31ShaderPlatform, RenderSections, MorphPtrs, NumVertices, ErrorTolerance);
+			TestTrue(TEXT("ES3_1 CPU-only morph buffer keeps valid CPU data"), Es31CpuBuffers.IsMorphCPUDataValid());
+			TestTrue(TEXT("ES3_1 CPU-only morph buffer marks ResourceArray for CPU access"), Es31CpuBuffers.GetAllowCPUAccess());
+			TestFalse(TEXT("ES3_1 CPU-only morph buffer creates no RHI resource"), Es31CpuBuffers.IsRHIInitialized());
+
+			int32 Es31IterCount = 0;
+			for (FMorphTargetDeltaIterator It(Es31CpuBuffers, 0); !It.AtEnd(); ++It)
+			{
+				++Es31IterCount;
+			}
+			TestEqual(TEXT("ES3_1 CPU-only morph buffer iterates all dense deltas"), Es31IterCount, DenseMorph.Vertices.Num());
+			TestFalse(TEXT("ES3_1 never enables GPU morph targets"), FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(Es31ShaderPlatform));
+		}
+
+		TArray<FSkelMeshRenderSection> TangentTestSections;
+		{
+			FSkelMeshRenderSection& UnmaskedRecompute = TangentTestSections.AddDefaulted_GetRef();
+			UnmaskedRecompute.BaseVertexIndex = 0;
+			UnmaskedRecompute.NumVertices = 64;
+			UnmaskedRecompute.bRecomputeTangent = true;
+			UnmaskedRecompute.RecomputeTangentsVertexMaskChannel = ESkinVertexColorChannel::None;
+
+			FSkelMeshRenderSection& MaskedRecompute = TangentTestSections.AddDefaulted_GetRef();
+			MaskedRecompute.BaseVertexIndex = 64;
+			MaskedRecompute.NumVertices = 64;
+			MaskedRecompute.bRecomputeTangent = true;
+			MaskedRecompute.RecomputeTangentsVertexMaskChannel = ESkinVertexColorChannel::Red;
+		}
+
+		TestTrue(TEXT("Vertex-color-masked recompute section preserves morph tangents"), FMorphTargetVertexInfoBuffers::NeedsTangents(true, ESkinVertexColorChannel::Red));
+
+		if (bSupportsGpuMorphs)
+		{
+			FMorphTargetLODModel TwoBatchMorph;
+			for (uint32 VertexIndex = 0; VertexIndex < 128; ++VertexIndex)
+			{
+				TwoBatchMorph.Vertices.Add({ FVector3f(1.0f, 0.0f, 0.0f), FVector3f(0.0f, 0.5f, 0.0f), VertexIndex });
+			}
+			TwoBatchMorph.NumVertices = TwoBatchMorph.Vertices.Num();
+			const FMorphTargetLODModel* HybridMorphPtrs[1] = { &TwoBatchMorph };
+
+			FMorphTargetVertexInfoBuffers HybridBuffers;
+			HybridBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+			HybridBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, TangentTestSections, HybridMorphPtrs, 128, ErrorTolerance, true);
+			if (TestEqual(TEXT("Hybrid Mobile+SM5 morph buffer encoded 2 batches"), HybridBuffers.GetNumBatches(0), 2u))
+			{
+				const TConstArrayView<uint32> HybridData = HybridBuffers.GetDataView();
+				TestTrue(TEXT("Unmasked header Dword 6 bit 15 is set in packed GPU words"), ((HybridData[6] >> 15) & 1u) == 1u);
+				TestTrue(TEXT("Masked header Dword 6 bit 15 is clear in packed GPU words"), ((HybridData[NumBatchHeaderDwords + 6] >> 15) & 1u) == 0u);
+				FDeltaBatchHeader UnmaskedHeader;
+				FDeltaBatchHeader MaskedHeader;
+				ReadHeader(UnmaskedHeader, HybridData.Slice(0, NumBatchHeaderDwords));
+				ReadHeader(MaskedHeader, HybridData.Slice(NumBatchHeaderDwords, NumBatchHeaderDwords));
+				TestTrue(TEXT("Unmasked recompute batch encodes tangents for CPU and sets Dword 6 bit 15 GPU skip"), UnmaskedHeader.bTangents && UnmaskedHeader.bCanSkipTangentsOnGPU);
+				TestTrue(TEXT("Vertex-color-masked recompute batch encodes tangents and does NOT skip on GPU"), MaskedHeader.bTangents && !MaskedHeader.bCanSkipTangentsOnGPU);
+			}
+
+			if (IConsoleVariable* MorphModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MorphTarget.Mode")))
+			{
+				TestEqual(
+					TEXT("IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform) matches active r.MorphTarget.Mode"),
+					FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform),
+					MorphModeCVar->GetInt() != 0);
+			}
 		}
 	}
 
@@ -620,10 +739,27 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 		return false;
 	}
 
+	TestEqual(TEXT("LODRenderData 0 populated 2 inline MorphTargetMetadata entries"), RenderData->LODRenderData[0].MorphTargetMetadata.Num(), 2);
+	TestEqual(TEXT("LODRenderData 1 populated 2 inline MorphTargetMetadata entries"), RenderData->LODRenderData[1].MorphTargetMetadata.Num(), 2);
+	TestTrue(TEXT("LODRenderData 0 has inline metadata for Smile and Blink"), RenderData->LODRenderData[0].HasMorphTargetData(SmileIndex) && RenderData->LODRenderData[0].HasMorphTargetData(BlinkIndex));
+	TestTrue(TEXT("LODRenderData 1 has inline metadata for Smile and omits sparse Blink"), RenderData->LODRenderData[1].HasMorphTargetData(SmileIndex) && !RenderData->LODRenderData[1].HasMorphTargetData(BlinkIndex));
+
+	Mesh->InitResources();
+	FlushRenderingCommands();
+	const bool bExpectMorphResourceInitialized = FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform);
+	TestEqual(
+		TEXT("LODRenderData 0 morph FRenderResource initialization matches IsGPUMorphTargetsEnabled"),
+		RenderData->LODRenderData[0].MorphTargetVertexInfoBuffers.IsInitialized(),
+		bExpectMorphResourceInitialized);
+	TestEqual(
+		TEXT("LODRenderData 0 morph RHI initialization matches GIsRHIInitialized && IsGPUMorphTargetsEnabled"),
+		RenderData->LODRenderData[0].MorphTargetVertexInfoBuffers.IsRHIInitialized(),
+		GIsRHIInitialized && bExpectMorphResourceInitialized);
+
 	const FMatrix44f RefToLocal[] = { FMatrix44f::Identity };
 	FMorphTargetWeightMap ActiveMorphs;
-	ActiveMorphs.Add(SmileMorph, SmileIndex);
-	ActiveMorphs.Add(BlinkMorph, BlinkIndex);
+	ActiveMorphs.Add(SmileIndex, SmileIndex);
+	ActiveMorphs.Add(BlinkIndex, BlinkIndex);
 
 	TArray<float> MorphWeights;
 	MorphWeights.SetNumZeroed(2);
@@ -683,13 +819,13 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 	TestTrue(TEXT("RenameMorphTarget succeeds across LODs"), Mesh->RenameMorphTarget(FName("Smile"), FName("Grin")));
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
 	TestEqual(TEXT("Old Smile index is INDEX_NONE"), Mesh->FindMorphTargetIndex(FName("Smile")), INDEX_NONE);
-	TestTrue(TEXT("Grin index is valid"), Mesh->FindMorphTargetIndex(FName("Grin")) != INDEX_NONE);
-	UMorphTarget* GrinMorph = Mesh->FindMorphTarget(FName("Grin"));
-	TestNotNull(TEXT("Renamed Grin morph found"), GrinMorph);
-	if (GrinMorph != nullptr)
+	const int32 GrinIndex = Mesh->FindMorphTargetIndex(FName("Grin"));
+	TestTrue(TEXT("Grin index is valid"), GrinIndex != INDEX_NONE);
+	if (GrinIndex != INDEX_NONE)
 	{
-		TestTrue(TEXT("Renamed Grin morph preserved LOD 0 deltas"), GrinMorph->HasDataForLOD(0));
-		TestTrue(TEXT("Renamed Grin morph preserved LOD 1 deltas"), GrinMorph->HasDataForLOD(1));
+		const FSkeletalMeshRenderData* UpdatedRenderData = Mesh->GetResourceForRendering();
+		TestTrue(TEXT("Renamed Grin morph preserved LOD 0 inline metadata"), UpdatedRenderData->LODRenderData[0].MorphTargetMetadata.IsValidIndex(GrinIndex) && UpdatedRenderData->LODRenderData[0].MorphTargetMetadata[GrinIndex].NumDeltas > 0);
+		TestTrue(TEXT("Renamed Grin morph preserved LOD 1 inline metadata"), UpdatedRenderData->LODRenderData[1].MorphTargetMetadata.IsValidIndex(GrinIndex) && UpdatedRenderData->LODRenderData[1].MorphTargetMetadata[GrinIndex].NumDeltas > 0);
 	}
 
 	const FName MorphsToRemove[] = { FName("Blink") };

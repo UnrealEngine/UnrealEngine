@@ -176,19 +176,31 @@ namespace UE::CharacterEditTools::Tattoo::Picking
 			OutReason = LOCTEXT("ExternalMorphsRequireGPU", "the component has active external GPU morphs (GPU picker only).");
 			return true;
 		}
-		for (const TPair<const UMorphTarget*, int32>& Active : InComponent->ActiveMorphTargets)
+		if (!InComponent->ActiveMorphTargets.IsEmpty())
 		{
-			const float Weight = InComponent->MorphTargetWeights.IsValidIndex(Active.Value) ? InComponent->MorphTargetWeights[Active.Value] : 0.f;
-			if (!Active.Key || FMath::Abs(Weight) < UE_KINDA_SMALL_NUMBER || !Active.Key->HasDataForLOD(0))
+			const USkinnedAsset* Asset = InComponent->GetSkinnedAsset();
+			const FSkeletalMeshRenderData* RenderData = Asset ? Asset->GetResourceForRendering() : nullptr;
+			if (RenderData && RenderData->LODRenderData.IsValidIndex(0))
 			{
-				continue;
-			}
-			const FMorphTargetDeltaIterator It = Active.Key->GetDeltaIteratorForLOD(0);
-			if (It.AtEnd())
-			{
-				OutReason = FText::Format(LOCTEXT("GpuOnlyMorphRequiresGPU", "morph target '{0}' has GPU-only LOD0 deltas (GPU picker only)."),
-					FText::FromString(Active.Key->GetName()));
-				return true;
+				const FSkeletalMeshLODRenderData& LOD0 = RenderData->LODRenderData[0];
+				const TConstArrayView<FName> MorphNames = Asset->GetMorphTargetNames();
+				for (const TPair<int32, int32>& Active : InComponent->ActiveMorphTargets)
+				{
+					const int32 MorphIndex = Active.Key;
+					const float Weight = InComponent->MorphTargetWeights.IsValidIndex(Active.Value) ? InComponent->MorphTargetWeights[Active.Value] : 0.f;
+					if (FMath::Abs(Weight) < UE_KINDA_SMALL_NUMBER || !LOD0.HasMorphTargetData(MorphIndex))
+					{
+						continue;
+					}
+					const FMorphTargetDeltaIterator It = LOD0.GetMorphTargetDeltaIterator(MorphIndex);
+					if (It.AtEnd() && !LOD0.MorphTargetVertexInfoBuffers.IsMorphCPUDataValid())
+					{
+						const FString MorphName = MorphNames.IsValidIndex(MorphIndex) ? MorphNames[MorphIndex].ToString() : FString::FromInt(MorphIndex);
+						OutReason = FText::Format(LOCTEXT("GpuOnlyMorphRequiresGPU", "morph target '{0}' has GPU-only LOD0 deltas (GPU picker only)."),
+							FText::FromString(MorphName));
+						return true;
+					}
+				}
 			}
 		}
 		OutReason = FText::GetEmpty();
@@ -196,7 +208,7 @@ namespace UE::CharacterEditTools::Tattoo::Picking
 	}
 
 	bool CapturePose(TNotNull<const USkinnedMeshComponent*> InComponent, const FPickSkinBinding& InBinding,
-		TMap<TWeakObjectPtr<const UMorphTarget>, TSharedPtr<const FPickMorphDeltas>>& InOutMorphCache,
+		TMap<int32, TSharedPtr<const FPickMorphDeltas>>& InOutMorphCache,
 		TArray<FMatrix44f>& OutRefToLocals, FTransform& OutComponentTransform, TArray<FPickActiveMorph>& OutMorphs, FText* OutError)
 	{
 		if (OutError)
@@ -226,35 +238,41 @@ namespace UE::CharacterEditTools::Tattoo::Picking
 		OutComponentTransform = InComponent->GetComponentTransform();
 
 		OutMorphs.Reset();
-		for (const TPair<const UMorphTarget*, int32>& Active : InComponent->ActiveMorphTargets)
+		const FSkeletalMeshRenderData* RenderData = Asset->GetResourceForRendering();
+		const FSkeletalMeshLODRenderData* LOD0 = (RenderData && RenderData->LODRenderData.IsValidIndex(0)) ? &RenderData->LODRenderData[0] : nullptr;
+		if (LOD0)
 		{
-			const float Weight = InComponent->MorphTargetWeights.IsValidIndex(Active.Value) ? InComponent->MorphTargetWeights[Active.Value] : 0.f;
-			if (!Active.Key || FMath::Abs(Weight) < UE_KINDA_SMALL_NUMBER)
+			for (const TPair<int32, int32>& Active : InComponent->ActiveMorphTargets)
 			{
-				continue;
-			}
-			TSharedPtr<const FPickMorphDeltas>& Deltas = InOutMorphCache.FindOrAdd(Active.Key);
-			if (!Deltas)
-			{
-				// CPU morph deltas of LOD0 (raw in the editor, compressed CPU copy at runtime when kept): render vertex -> surface vertices.
-				TSharedPtr<FPickMorphDeltas> Built = MakeShared<FPickMorphDeltas>();
-				if (Active.Key->HasDataForLOD(0))
+				const int32 MorphIndex = Active.Key;
+				const float Weight = InComponent->MorphTargetWeights.IsValidIndex(Active.Value) ? InComponent->MorphTargetWeights[Active.Value] : 0.f;
+				if (MorphIndex < 0 || FMath::Abs(Weight) < UE_KINDA_SMALL_NUMBER)
 				{
-					for (FMorphTargetDeltaIterator It = Active.Key->GetDeltaIteratorForLOD(0); !It.AtEnd(); ++It)
+					continue;
+				}
+				TSharedPtr<const FPickMorphDeltas>& Deltas = InOutMorphCache.FindOrAdd(MorphIndex);
+				if (!Deltas)
+				{
+					// CPU morph deltas of LOD0 (compressed CPU copy on LOD0 render data when kept): render vertex -> surface vertices.
+					TSharedPtr<FPickMorphDeltas> Built = MakeShared<FPickMorphDeltas>();
+					if (LOD0->HasMorphTargetData(MorphIndex))
 					{
-						const int32 Render = static_cast<int32>(It->SourceIdx);
-						for (int32 Vertex = InBinding.SurfaceOfRender.IsValidIndex(Render) ? InBinding.SurfaceOfRender[Render] : INDEX_NONE; Vertex != INDEX_NONE;
-							Vertex = InBinding.NextSameRender[Vertex])
+						for (FMorphTargetDeltaIterator It = LOD0->GetMorphTargetDeltaIterator(MorphIndex); !It.AtEnd(); ++It)
 						{
-							Built->Emplace(Vertex, It->PositionDelta);
+							const int32 Render = static_cast<int32>(It->SourceIdx);
+							for (int32 Vertex = InBinding.SurfaceOfRender.IsValidIndex(Render) ? InBinding.SurfaceOfRender[Render] : INDEX_NONE; Vertex != INDEX_NONE;
+								Vertex = InBinding.NextSameRender[Vertex])
+							{
+								Built->Emplace(Vertex, It->PositionDelta);
+							}
 						}
 					}
+					Deltas = MoveTemp(Built);
 				}
-				Deltas = MoveTemp(Built);
-			}
-			if (!Deltas->IsEmpty())
-			{
-				OutMorphs.Add({ Deltas, Weight });
+				if (!Deltas->IsEmpty())
+				{
+					OutMorphs.Add({ Deltas, Weight });
+				}
 			}
 		}
 		return true;
@@ -382,7 +400,7 @@ namespace UE::CharacterEditTools::Tattoo::PosedPositions::Private
 		FName TriedPrimaryProfile = NAME_None;
 		FName TriedSecondaryProfile = NAME_None;
 		double TriedSeconds = 0.0;
-		TMap<TWeakObjectPtr<const UMorphTarget>, TSharedPtr<const FPickMorphDeltas>> MorphCache;
+		TMap<int32, TSharedPtr<const FPickMorphDeltas>> MorphCache;
 		TSharedRef<FSlot> Slot = MakeShared<FSlot>();
 		/** Pose key of the last launched rebuild (0 = none). */
 		uint64 RequestedKey = 0;
@@ -697,20 +715,20 @@ uint64 FCharacterTattooBuilderPosedPositions::ComputePoseKey(TNotNull<const USki
 	{
 		UE::CharacterEditTools::Tattoo::PosedPositions::Private::HashCombine(Hash, static_cast<uint64>(static_cast<uint32>(BoneIndex)));
 	}
-	TArray<TPair<UPTRINT, int32>, TInlineAllocator<32>> ActiveMorphs;
+	TArray<TPair<int32, int32>, TInlineAllocator<32>> ActiveMorphs;
 	ActiveMorphs.Reserve(InComponent->ActiveMorphTargets.Num());
-	for (const TPair<const UMorphTarget*, int32>& Active : InComponent->ActiveMorphTargets)
+	for (const TPair<int32, int32>& Active : InComponent->ActiveMorphTargets)
 	{
-		ActiveMorphs.Emplace(reinterpret_cast<UPTRINT>(Active.Key), Active.Value);
+		ActiveMorphs.Emplace(Active.Key, Active.Value);
 	}
-	ActiveMorphs.Sort([](const TPair<UPTRINT, int32>& InA, const TPair<UPTRINT, int32>& InB)
+	ActiveMorphs.Sort([](const TPair<int32, int32>& InA, const TPair<int32, int32>& InB)
 	{
 		return InA.Key != InB.Key ? InA.Key < InB.Key : InA.Value < InB.Value;
 	});
-	for (const TPair<UPTRINT, int32>& Active : ActiveMorphs)
+	for (const TPair<int32, int32>& Active : ActiveMorphs)
 	{
-		UE::CharacterEditTools::Tattoo::PosedPositions::Private::HashCombine(Hash, Active.Key);
-		UE::CharacterEditTools::Tattoo::PosedPositions::Private::HashCombine(Hash, static_cast<uint64>(Active.Value));
+		UE::CharacterEditTools::Tattoo::PosedPositions::Private::HashCombine(Hash, static_cast<uint64>(static_cast<uint32>(Active.Key)));
+		UE::CharacterEditTools::Tattoo::PosedPositions::Private::HashCombine(Hash, static_cast<uint64>(static_cast<uint32>(Active.Value)));
 	}
 	const TArray<float>& Weights = InComponent->MorphTargetWeights;
 	UE::CharacterEditTools::Tattoo::PosedPositions::Private::HashCombine(Hash,

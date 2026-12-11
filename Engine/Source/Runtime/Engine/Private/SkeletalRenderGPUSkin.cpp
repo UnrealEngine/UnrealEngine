@@ -83,7 +83,7 @@ bool UE::SkeletalRender::Settings::IsClothEnabled(EShaderPlatform ShaderPlatform
 	return GEnableCloth && FGPUBaseSkinAPEXClothVertexFactory::IsClothEnabled(ShaderPlatform);
 }
 
-static int32 GUseGPUMorphTargets = 1;
+int32 GUseGPUMorphTargets = 1;
 static FAutoConsoleVariableRef CVarUseGPUMorphTargets(
 	TEXT("r.MorphTarget.Mode"),
 	GUseGPUMorphTargets,
@@ -1593,20 +1593,29 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmd
 					InvMorphScale);
 			}
 
+			const bool bGPUSkinCacheEnabled = IsSkinCacheEnabled(Mode);
+#if RHI_RAYTRACING
+			const bool bSharedWithSeparateRayTracingEntry = SkinCacheEntryForRayTracing != nullptr && SkinCacheEntryForRayTracing != SkinCacheEntry;
+#else
+			constexpr bool bSharedWithSeparateRayTracingEntry = false;
+#endif
+			const bool bCanSkipRecomputedTangentsOnGPU = bGPUSkinCacheEnabled && !bSharedWithSeparateRayTracingEntry;
+
 			// Sometimes this goes out of bound, we'll ensure here.
 			ensureAlways(DynamicData->MorphTargetWeights.Num() == LODData.MorphTargetVertexInfoBuffers.GetNumMorphs());
 			LOD.UpdateMorphVertexBufferGPU(
-				RHICmdList, 
-				DynamicData->MorphTargetWeights, 
-				LODData.MorphTargetVertexInfoBuffers, 
+				RHICmdList,
+				DynamicData->MorphTargetWeights,
+				LODData.MorphTargetVertexInfoBuffers,
 				DynamicData->SectionIdsUseByActiveMorphTargets,
-				GetDebugName(), 
-				Mode, 
-				*MorphVertexBuffer, 
+				GetDebugName(),
+				Mode,
+				*MorphVertexBuffer,
 				true,	// Only clear the morph vertex buffer at the first morph set.
 				(MorphSetIndex == NumMorphSets-1),
 				MorphScale,
-				InvMorphScale);	// Normalize only after the last morph set.
+				InvMorphScale,
+				bCanSkipRecomputedTangentsOnGPU);	// Normalize only after the last morph set.
 
 			MorphSetIndex++;
 
@@ -1629,7 +1638,8 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmd
 						false,	// Don't clear the vertex buffer as we already did with the standard morph targets above.
 						(MorphSetIndex == NumMorphSets - 1),
 						MorphScale,
-						InvMorphScale);	// Normalize only after the last morph set.
+						InvMorphScale,
+						bCanSkipRecomputedTangentsOnGPU);	// Normalize only after the last morph set.
 
 					MorphSetIndex++;
 				}
@@ -1681,6 +1691,7 @@ FGPUMorphUpdateCS::FGPUMorphUpdateCS(const ShaderMetaType::CompiledShaderInitial
 	PositionScaleParameter.Bind(Initializer.ParameterMap, TEXT("PositionScale"));
 	PrecisionParameter.Bind(Initializer.ParameterMap, TEXT("Precision"));
 	NumGroupsParameter.Bind(Initializer.ParameterMap, TEXT("NumGroups"));
+	SkipRecomputedTangentsOnGPUParameter.Bind(Initializer.ParameterMap, TEXT("SkipRecomputedTangentsOnGPU"));
 
 	MorphDataBufferParameter.Bind(Initializer.ParameterMap, TEXT("MorphDataBuffer"));
 }
@@ -1691,6 +1702,7 @@ void FGPUMorphUpdateCS::SetParameters(
 	const FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers,
 	FMorphVertexBuffer& MorphVertexBuffer,
 	uint32 NumGroups,
+	uint32 SkipRecomputedTangentsOnGPU,
 	uint32 BatchOffsets[MorphTargetDispatchBatchSize],
 	uint32 GroupOffsets[MorphTargetDispatchBatchSize],
 	float Weights[MorphTargetDispatchBatchSize])
@@ -1701,6 +1713,7 @@ void FGPUMorphUpdateCS::SetParameters(
 	FVector2f Precision = { MorphTargetVertexInfoBuffers.GetPositionPrecision(), MorphTargetVertexInfoBuffers.GetTangentZPrecision() };
 	SetShaderValue(BatchedParameters, PrecisionParameter, Precision);
 	SetShaderValue(BatchedParameters, NumGroupsParameter, NumGroups);
+	SetShaderValue(BatchedParameters, SkipRecomputedTangentsOnGPUParameter, SkipRecomputedTangentsOnGPU);
 
 	SetSRVParameter(BatchedParameters, MorphDataBufferParameter, MorphTargetVertexInfoBuffers.MorphDataSRV);
 
@@ -1795,7 +1808,8 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 	bool bClearMorphVertexBuffer,
 	bool bNormalizePass,
 	const FVector4& MorphScale,
-	const FVector4& InvMorphScale)
+	const FVector4& InvMorphScale,
+	bool bGPUSkinCacheEnabled)
 {
 	check(InMorphVertexBuffer.VertexBufferRHI);
 
@@ -1864,6 +1878,8 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 					Weights[i] = 0.0f;
 				}
 
+				const uint32 SkipRecomputedTangentsOnGPU = (bGPUSkinCacheEnabled && FGPUSkinCache::GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel) > 0) ? 1u : 0u;
+
 				SetComputePipelineState(RHICmdList, GPUMorphUpdateCS.GetComputeShader());
 
 				SetShaderParametersLegacyCS(
@@ -1873,6 +1889,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 					MorphTargetVertexInfoBuffers,
 					InMorphVertexBuffer,
 					NumBatches,
+					SkipRecomputedTangentsOnGPU,
 					BatchOffsets,
 					GroupOffsets,
 					Weights);
@@ -1977,12 +1994,14 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 	// Whether all sections of the LOD perform GPU recompute tangent
 	const int32 RecomputeTangentsMode = FGPUSkinCache::GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel);
 	bool bAllSectionsDoGPURecomputeTangent = bGPUSkinCacheEnabled && RecomputeTangentsMode > 0;
-	if (bAllSectionsDoGPURecomputeTangent && RecomputeTangentsMode == 2)
+	if (bAllSectionsDoGPURecomputeTangent)
 	{
 		for (int32 i = 0; i < LodData.RenderSections.Num(); ++i)
 		{
 			const FSkelMeshRenderSection& RenderSection = LodData.RenderSections[i];
-			if (RenderSection.NumTriangles > 0 && !RenderSection.bRecomputeTangent)
+			if (RenderSection.NumTriangles > 0
+				&& ((RecomputeTangentsMode == 2 && !RenderSection.bRecomputeTangent)
+					|| RenderSection.RecomputeTangentsVertexMaskChannel != ESkinVertexColorChannel::None))
 			{
 				bAllSectionsDoGPURecomputeTangent = false;
 				break;
@@ -2023,18 +2042,17 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 		const float MorphTargetMaxBlendWeight = UE::SkeletalRender::Settings::GetMorphTargetMaxBlendWeight();
 
 		// iterate over all active morph targets and accumulate their vertex deltas
-		for(const TTuple<const UMorphTarget*, int32>& MorphItem: InActiveMorphTargets)
+		for (const TPair<int32, int32>& MorphItem : InActiveMorphTargets)
 		{
-			const UMorphTarget* MorphTarget = MorphItem.Key;
+			const int32 MorphIndex = MorphItem.Key;
 			const int32 WeightIndex = MorphItem.Value;
-			checkSlow(MorphTarget != nullptr);
-			checkSlow(MorphTarget->HasDataForLOD(LODIndex));
+			checkSlow(LodData.HasMorphTargetData(MorphIndex));
 			const float MorphTargetWeight = MorphTargetWeights.IsValidIndex(WeightIndex) ? MorphTargetWeights[WeightIndex] : 0.0f;
 			const float MorphAbsWeight = FMath::Abs(MorphTargetWeight);
 			checkSlow(MorphAbsWeight >= MinMorphTargetBlendWeight && MorphAbsWeight <= MorphTargetMaxBlendWeight);
 
-			// iterate over the vertices that this lod model has changed
-			for (FMorphTargetDeltaIterator DeltaIt = MorphTarget->GetDeltaIteratorForLOD(LODIndex); !DeltaIt.AtEnd(); ++DeltaIt)
+			// Mobile cooks retain all morph tangents, while SM5 CPU fallback matches GPU tangent recomputation.
+			for (FMorphTargetDeltaIterator DeltaIt = LodData.GetMorphTargetDeltaIterator(MorphIndex); !DeltaIt.AtEnd(); ++DeltaIt)
 			{
 				if (ensure(DeltaIt->SourceIdx < LodData.GetNumVertices()))
 				{
@@ -3314,11 +3332,11 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 	}
 	
 	SectionIdsUseByActiveMorphTargets.Reset();
+	const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
 
 	// If we have external morph targets, just include all sections.
 	if (ExternalMorphWeightData.HasActiveMorphs())
 	{
-		const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
 		SectionIdsUseByActiveMorphTargets.SetNumUninitialized(LOD.RenderSections.Num(), EAllowShrinking::No);
 		for (int32 Index = 0; Index < LOD.RenderSections.Num(); ++Index)
 		{
@@ -3328,28 +3346,29 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 
 	const float MorphTargetMaxBlendWeight = UE::SkeletalRender::Settings::GetMorphTargetMaxBlendWeight();
 
-	// find number of morphs that are currently weighted and will affect the mesh
 	ActiveMorphTargets.Reserve(InActiveMorphTargets.Num());
-	for(const TTuple<const UMorphTarget*, int32>& MorphItem: InActiveMorphTargets)
+	for (const TPair<int32, int32>& MorphItem : InActiveMorphTargets)
 	{
-		const UMorphTarget* MorphTarget = MorphItem.Key;
+		const int32 MorphIndex = MorphItem.Key;
 		const int32 WeightIndex = MorphItem.Value;
-		const float MorphTargetWeight = MorphTargetWeights[WeightIndex];
+		const float MorphTargetWeight = MorphTargetWeights.IsValidIndex(WeightIndex) ? MorphTargetWeights[WeightIndex] : 0.0f;
 		const float MorphAbsWeight = FMath::Abs(MorphTargetWeight);
 
-		if( MorphTarget != nullptr && 
-			MorphAbsWeight >= MinMorphTargetBlendWeight &&
+		if (MorphAbsWeight >= MinMorphTargetBlendWeight &&
 			MorphAbsWeight <= MorphTargetMaxBlendWeight &&
-			MorphTarget->HasDataForLOD(LODIndex) ) 
+			LOD.HasMorphTargetData(MorphIndex))
 		{
 			NumWeightedActiveMorphTargets++;
-			const TArray<int32>& MorphSectionIndices = MorphTarget->GetMorphLODModels()[LODIndex].SectionIndices;
-			for (int32 SecId = 0; SecId < MorphSectionIndices.Num(); ++SecId)
+			if (LOD.MorphTargetMetadata.IsValidIndex(MorphIndex))
 			{
-				SectionIdsUseByActiveMorphTargets.AddUnique(MorphSectionIndices[SecId]);
+				const TArray<int32>& MorphSectionIndices = LOD.MorphTargetMetadata[MorphIndex].SectionIndices;
+				for (int32 SecId = 0; SecId < MorphSectionIndices.Num(); ++SecId)
+				{
+					SectionIdsUseByActiveMorphTargets.AddUnique(MorphSectionIndices[SecId]);
+				}
 			}
 
-			ActiveMorphTargets.Add(MorphTarget, WeightIndex);
+			ActiveMorphTargets.Add(MorphIndex, WeightIndex);
 		}
 	}
 
@@ -3399,17 +3418,17 @@ bool FDynamicSkelMeshObjectDataGPUSkin::ActiveMorphTargetsEqual(
 		return false;
 	}
 
-	for(const TTuple<const UMorphTarget*, int32>& MorphItem: ActiveMorphTargets)
+	for (const TPair<int32, int32>& MorphItem : ActiveMorphTargets)
 	{
-		const UMorphTarget* MorphTarget = MorphItem.Key;
+		const int32 MorphIndex = MorphItem.Key;
 		const int32 WeightIndex = MorphItem.Value;
-		const int32* CompareWeightIndex = InCompareActiveMorphTargets.Find(MorphTarget);
+		const int32* CompareWeightIndex = InCompareActiveMorphTargets.Find(MorphIndex);
 		if (CompareWeightIndex == nullptr)
 		{
 			return false;
 		}
 
-		if( FMath::Abs(MorphTargetWeights[WeightIndex] - CompareMorphTargetWeights[*CompareWeightIndex]) >= GMorphTargetWeightThreshold)
+		if (FMath::Abs(MorphTargetWeights[WeightIndex] - CompareMorphTargetWeights[*CompareWeightIndex]) >= GMorphTargetWeightThreshold)
 		{
 			return false;
 		}

@@ -532,13 +532,17 @@ namespace Private::ConversionHelper
 			}
 
 			TMap<FName, float> MorphTargetWeights;
+			const TConstArrayView<FName> MorphTargetNames = SkeletalMesh->GetMorphTargetNames();
 
-			for (const TPair<const UMorphTarget*, int32>& MorphTarget: SkinnedMeshComponent->ActiveMorphTargets)
+			for (const TPair<int32, int32>& MorphTarget : SkinnedMeshComponent->ActiveMorphTargets)
 			{
-				const FName MorphName = MorphTarget.Key->GetFName();
-				const float MorphWeight = SkinnedMeshComponent->MorphTargetWeights[MorphTarget.Value];
+				if (MorphTargetNames.IsValidIndex(MorphTarget.Key) && SkinnedMeshComponent->MorphTargetWeights.IsValidIndex(MorphTarget.Value))
+				{
+					const FName MorphName = MorphTargetNames[MorphTarget.Key];
+					const float MorphWeight = SkinnedMeshComponent->MorphTargetWeights[MorphTarget.Value];
 
-				MorphTargetWeights.Add(MorphName, MorphWeight);
+					MorphTargetWeights.Add(MorphName, MorphWeight);
+				}
 			}
 			
 			const TArray<FTransform>& ComponentSpaceTransforms = SkinnedMeshComponent->GetComponentSpaceTransforms();

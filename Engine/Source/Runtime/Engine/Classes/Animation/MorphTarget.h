@@ -12,6 +12,7 @@
 
 class USkeletalMesh;
 class UStaticMesh;
+class FMorphTargetVertexInfoBuffers;
 
 /** Morph mesh vertex data used for rendering */
 struct FMorphTargetDelta
@@ -43,8 +44,7 @@ struct FMorphTargetDelta
 	}
 };
 
-#if !WITH_EDITOR
-/** Compressed morph vertex deltas, used for cooked serialization. Only available in game. This matched the
+/** Compressed morph vertex deltas, used for cooked serialization and Mutable intermediate packing. This matches the
  *  GPU compressed delta storage and has the same quantization behavior. The tolerance stored is the same
  *  value that was used when the deltas were compressed and should not be changed, or the decompression will
  *  result in erroneous values.
@@ -56,7 +56,6 @@ struct FMorphTargetCompressedLODModel
 	float PositionPrecision = 0.0f;
 	float TangentPrecision = 0.0f;
 };
-#endif
 
 
 class FMorphTargetDeltaIterator
@@ -66,6 +65,9 @@ public:
 	FMorphTargetDeltaIterator(const FMorphTargetDeltaIterator&) = default;
 	FMorphTargetDeltaIterator(FMorphTargetDeltaIterator&&) = default;
 	FMorphTargetDeltaIterator& operator=(const FMorphTargetDeltaIterator&) = default;
+	FMorphTargetDeltaIterator& operator=(FMorphTargetDeltaIterator&&) = default;
+
+	ENGINE_API FMorphTargetDeltaIterator(const FMorphTargetVertexInfoBuffers& InMorphBuffers, uint32 InMorphIndex);
 
 	// Support the minimal functionality required for a ranged-for.
 	[[nodiscard]] const FMorphTargetDelta& operator*() const 
@@ -93,7 +95,7 @@ private:
 	static constexpr uint64 InvalidToken = std::numeric_limits<uint64>::max(); 
 	friend class UMorphTarget;
 
-	FMorphTargetDeltaIterator(
+	explicit FMorphTargetDeltaIterator(
 		TConstArrayView<FMorphTargetDelta> InRawDeltas
 		) :
 		Token(0),
@@ -101,8 +103,8 @@ private:
 	{
 		Advance();
 	}
-#if !WITH_EDITOR
-	FMorphTargetDeltaIterator(
+
+	explicit FMorphTargetDeltaIterator(
 		const FMorphTargetCompressedLODModel& InCompressedDeltas 
 		) :
 		Token(0),
@@ -117,13 +119,12 @@ private:
 			Clear();
 		}
 	}
-#endif
 	
 	void Advance()
 	{
 		if (!RawDeltas.IsEmpty())
 		{
-			if (Token < RawDeltas.Num())
+			if (Token < static_cast<uint64>(RawDeltas.Num()))
 			{
 				CurrentDelta = RawDeltas[static_cast<int32>(Token++)];
 			}
@@ -132,29 +133,98 @@ private:
 				Clear();
 			}
 		}
-#if !WITH_EDITOR
-		else if (!CompressedDelta || !IterativeDecode(Token, CompressedDelta->PackedDeltaHeaders, CompressedDelta->PackedDeltaData, CompressedDelta->PositionPrecision, CompressedDelta->TangentPrecision, CurrentDelta))
+		else if (bUseGpuMorphData)
+		{
+			uint32 LocalBatchIndex = static_cast<uint32>(Token >> 32);
+			uint32 BitOffsetInBatch = static_cast<uint32>((Token >> 16) & 0xFFFFu);
+			uint32 ElementIndex = static_cast<uint32>(Token & 0xFFFFu);
+
+			while (LocalBatchIndex < GpuNumBatches)
+			{
+				if (ElementIndex == 0)
+				{
+					const int32 HeaderDwordOffset = static_cast<int32>((GpuBatchStartOffset + LocalBatchIndex) * UE::MorphTargetVertexCodec::NumBatchHeaderDwords);
+					if (HeaderDwordOffset + static_cast<int32>(UE::MorphTargetVertexCodec::NumBatchHeaderDwords) > GpuMorphData.Num())
+					{
+						Clear();
+						return;
+					}
+					UE::MorphTargetVertexCodec::ReadHeader(
+						CachedBatchHeader,
+						GpuMorphData.Slice(HeaderDwordOffset, UE::MorphTargetVertexCodec::NumBatchHeaderDwords));
+				}
+
+				if (CachedBatchHeader.NumElements > 0)
+				{
+					break;
+				}
+
+				++LocalBatchIndex;
+				BitOffsetInBatch = 0;
+			}
+
+			if (LocalBatchIndex >= GpuNumBatches)
+			{
+				Clear();
+				return;
+			}
+
+			const int32 BatchDwordOffset = static_cast<int32>(CachedBatchHeader.DataOffset / sizeof(uint32));
+			if (BatchDwordOffset > GpuMorphData.Num())
+			{
+				Clear();
+				return;
+			}
+
+			CurrentDelta = UE::MorphTargetVertexCodec::DecodeBatchElement(
+				CachedBatchHeader,
+				GpuMorphData.RightChop(BatchDwordOffset),
+				ElementIndex,
+				BitOffsetInBatch,
+				GpuPositionPrecision,
+				GpuTangentZPrecision);
+
+			++ElementIndex;
+			if (ElementIndex >= CachedBatchHeader.NumElements)
+			{
+				ElementIndex = 0;
+				BitOffsetInBatch = 0;
+				++LocalBatchIndex;
+			}
+
+			Token = (static_cast<uint64>(LocalBatchIndex) << 32)
+				| (static_cast<uint64>(BitOffsetInBatch) << 16)
+				| ElementIndex;
+		}
+		else if (!CompressedDelta || !UE::MorphTargetVertexCodec::IterativeDecode(Token, CompressedDelta->PackedDeltaHeaders, CompressedDelta->PackedDeltaData, CompressedDelta->PositionPrecision, CompressedDelta->TangentPrecision, CurrentDelta))
 		{
 			// If the decode failed, we're either at the end, or the data is invalid. Stop any further decoding.
 			Clear();
 		}
-#endif
 	}
 
 	void Clear()
 	{
 		Token = InvalidToken;
 		RawDeltas = {};
-#if !WITH_EDITOR
+		GpuMorphData = {};
+		GpuBatchStartOffset = 0;
+		GpuNumBatches = 0;
+		bUseGpuMorphData = false;
 		CompressedDelta = nullptr;
-#endif
 	}
 
+	// Non-owning view into LOD render data; FSkeletalMeshLODRenderDataToDynamicMesh::Convert runs on the game thread before stream-out advances PendingFirstLODIdx.
 	uint64 Token = InvalidToken;
 	TConstArrayView<FMorphTargetDelta> RawDeltas;
-#if !WITH_EDITOR
+	TConstArrayView<uint32> GpuMorphData;
 	const FMorphTargetCompressedLODModel* CompressedDelta = nullptr;
-#endif
+	uint32 GpuBatchStartOffset = 0;
+	uint32 GpuNumBatches = 0;
+	float GpuPositionPrecision = 0.0f;
+	float GpuTangentZPrecision = 0.0f;
+	bool bUseGpuMorphData = false;
+	UE::MorphTargetVertexCodec::FDeltaBatchHeader CachedBatchHeader;
 	FMorphTargetDelta CurrentDelta;
 };
 
@@ -244,6 +314,18 @@ public:
 	void SetSyncLegacyObjectsOnly()
 	{
 		bSyncLegacyObjectsOnly = true;
+	}
+
+	/** Returns true when LoadFromMemoryArchive populated build entries from DDC. */
+	bool HasMorphBuildEntries() const
+	{
+		return bApplyMorphTargetsData;
+	}
+
+	/** Returns the ordered morph build entries loaded from DDC. */
+	TConstArrayView<FMorphBuildEntry> GetMorphBuildEntries() const
+	{
+		return MorphBuildEntries;
 	}
 
 	/** Apply serialized data to skeletal mesh in game thread */

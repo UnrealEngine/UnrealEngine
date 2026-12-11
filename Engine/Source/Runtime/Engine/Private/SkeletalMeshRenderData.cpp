@@ -604,6 +604,114 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				LODData.SerializeStreamedData(Ar, Owner, LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
 			}
 
+			if (ContextPtr->FinishBuildMorphTargetData && ContextPtr->FinishBuildMorphTargetData->HasMorphBuildEntries())
+			{
+				const TConstArrayView<FFinishBuildMorphTargetData::FMorphBuildEntry> BuildEntries = ContextPtr->FinishBuildMorphTargetData->GetMorphBuildEntries();
+				TArray<const FFinishBuildMorphTargetData::FMorphBuildEntry*, TInlineAllocator<64>> ValidEntries;
+				TSet<FName> SeenNames;
+				ValidEntries.Reserve(BuildEntries.Num());
+				SeenNames.Reserve(BuildEntries.Num());
+
+				TSet<FName> ExistingRegisteredNames(Owner->GetMorphTargetNames());
+				for (const UMorphTarget* ExistingLegacy : Owner->GetMorphTargets())
+				{
+					if (ExistingLegacy && ExistingLegacy->GetFName() != NAME_None)
+					{
+						ExistingRegisteredNames.Add(ExistingLegacy->GetFName());
+					}
+				}
+				bool bLoadedSourceModelNames = false;
+				USkeletalMesh* SkelMeshOwner = Cast<USkeletalMesh>(Owner);
+
+				for (const FFinishBuildMorphTargetData::FMorphBuildEntry& Entry : BuildEntries)
+				{
+					if (Entry.MorphTargetName == NAME_None || SeenNames.Contains(Entry.MorphTargetName))
+					{
+						continue;
+					}
+
+					bool bHasAnyVertices = false;
+					for (const FMorphTargetLODModel& Model : Entry.MorphLODModels)
+					{
+						if (!Model.Vertices.IsEmpty())
+						{
+							bHasAnyVertices = true;
+							break;
+						}
+					}
+					if (!bHasAnyVertices && !ExistingRegisteredNames.Contains(Entry.MorphTargetName))
+					{
+						if (!bLoadedSourceModelNames && SkelMeshOwner)
+						{
+							bLoadedSourceModelNames = true;
+							for (const FSkeletalMeshSourceModel& SourceModel : SkelMeshOwner->GetAllSourceModels())
+							{
+								ExistingRegisteredNames.Append(SourceModel.GetMorphTargetNames());
+							}
+						}
+						if (!ExistingRegisteredNames.Contains(Entry.MorphTargetName))
+						{
+							continue;
+						}
+					}
+
+					SeenNames.Add(Entry.MorphTargetName);
+					ValidEntries.Add(&Entry);
+				}
+
+				for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
+				{
+					FSkeletalMeshLODRenderData& LODData = LODRenderData[LODIndex];
+					LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+					LODData.MorphTargetMetadata.Reset(ValidEntries.Num());
+					LODData.MorphTargetMetadata.SetNum(ValidEntries.Num());
+
+					TArray<const FMorphTargetLODModel*, TInlineAllocator<64>> MorphModelPtrs;
+					// DDC format stays unchanged without a key bump; rebuild when stream-in deserialized nothing or slot count changed after pruning empty morphs.
+					const bool bMorphSlotCountMismatch = LODData.MorphTargetVertexInfoBuffers.IsMorphResourcesInitialized()
+						&& LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() != static_cast<uint32>(ValidEntries.Num());
+					const bool bNeedsCpuMorphBuffers = !ValidEntries.IsEmpty()
+						&& (!LODData.MorphTargetVertexInfoBuffers.IsMorphResourcesInitialized() || bMorphSlotCountMismatch);
+					if (bMorphSlotCountMismatch && ValidEntries.IsEmpty())
+					{
+						LODData.MorphTargetVertexInfoBuffers.ResetCPUData();
+					}
+					if (bNeedsCpuMorphBuffers)
+					{
+						MorphModelPtrs.Reserve(ValidEntries.Num());
+					}
+
+					for (int32 MorphIndex = 0; MorphIndex < ValidEntries.Num(); ++MorphIndex)
+					{
+						const FFinishBuildMorphTargetData::FMorphBuildEntry& Entry = *ValidEntries[MorphIndex];
+						const FMorphTargetLODModel* LodMorphModel = (Entry.MorphLODModels.IsValidIndex(LODIndex) && !Entry.MorphLODModels[LODIndex].Vertices.IsEmpty())
+							? &Entry.MorphLODModels[LODIndex]
+							: nullptr;
+						if (LodMorphModel)
+						{
+							LODData.MorphTargetMetadata[MorphIndex].SectionIndices = LodMorphModel->SectionIndices;
+							LODData.MorphTargetMetadata[MorphIndex].NumDeltas = LodMorphModel->Vertices.Num();
+						}
+						if (bNeedsCpuMorphBuffers)
+						{
+							MorphModelPtrs.Add(LodMorphModel);
+						}
+					}
+
+					if (bNeedsCpuMorphBuffers)
+					{
+						const FSkeletalMeshLODInfo* LODInfo = Owner->GetLODInfo(LODIndex);
+						const float ErrorTolerance = LODInfo ? LODInfo->MorphTargetPositionErrorTolerance : 20.0f;
+						LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
+							GMaxRHIShaderPlatform,
+							LODData.RenderSections,
+							MorphModelPtrs,
+							LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
+							ErrorTolerance);
+					}
+				}
+			}
+
 			int32 T1 = FPlatformTime::Cycles();
 			UE_LOGF(LogSkeletalMesh, Verbose, "Skeletal Mesh found in DDC [%fms] %ls", FPlatformTime::ToMilliseconds(T1 - T0), *Owner->GetPathName());
 		}
@@ -617,6 +725,44 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 			UnifiedBoneMap = FSkelMeshBoneMap(BuildUnifiedBoneMap(Owner));
 
+			// Seed LODModel.MorphTargets from legacy UMorphTarget objects before building for LODs that have not yet populated struct morph storage.
+			if (USkeletalMesh* SkelMeshOwner = Cast<USkeletalMesh>(Owner))
+			{
+				const int32 NumBuildLODs = SkelMeshModel->LODModels.Num();
+				TBitArray<TInlineAllocator<1>> EmptyBeforeSeed(false, NumBuildLODs);
+				bool bAnyLODNeedsLegacySeed = false;
+				for (int32 LODIndex = 0; LODIndex < NumBuildLODs; ++LODIndex)
+				{
+					if (SkelMeshModel->LODModels[LODIndex].MorphTargets.IsEmpty())
+					{
+						EmptyBeforeSeed[LODIndex] = true;
+						bAnyLODNeedsLegacySeed = true;
+					}
+				}
+				if (bAnyLODNeedsLegacySeed && !SkelMeshOwner->GetMorphTargets().IsEmpty())
+				{
+					for (const UMorphTarget* LegacyMorph : SkelMeshOwner->GetMorphTargets())
+					{
+						if (!LegacyMorph || LegacyMorph->GetFName() == NAME_None)
+						{
+							continue;
+						}
+						const FName MorphName = LegacyMorph->GetFName();
+						const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
+						const int32 MaxLOD = FMath::Min(LegacyLODModels.Num(), NumBuildLODs);
+						for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+						{
+							if (EmptyBeforeSeed[LODIndex] &&
+								(!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty() || LegacyLODModels[LODIndex].bGeneratedByEngine))
+							{
+								SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(MorphName, LegacyLODModels[LODIndex]);
+							}
+						}
+					}
+				}
+				SkelMeshOwner->RebuildMorphTargetNamesFromLODModels(true);
+			}
+
 			// Meshes that convert their mesh descriptions directly build the LOD models of every LOD up front, so that LODs
 			// that do not depend on each other can be built in parallel.
 			USkeletalMesh* DirectConversionSkelMesh = bUseDirectConversion ? Cast<USkeletalMesh>(Owner) : nullptr;
@@ -626,73 +772,6 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			{
 				UE_LOGF(LogSkeletalMesh, Error, "Failed to build the LOD models of skeletal mesh %ls.", *Owner->GetPathName());
 				bDirectBuildSucceeded = false;
-			}
-
-			// Until FSkeletalMeshBuilder::BuildLODs populates LODModel.MorphTargets directly, harvest legacy UMorphTarget deltas produced by direct conversion.
-			if (DirectConversionSkelMesh && bDirectBuildSucceeded)
-			{
-				for (FSkeletalMeshLODModel& BuiltLODModel : SkelMeshModel->LODModels)
-				{
-					BuiltLODModel.MorphTargets.Reset();
-				}
-				for (const UMorphTarget* LegacyMorph : DirectConversionSkelMesh->GetMorphTargets())
-				{
-					if (!LegacyMorph || LegacyMorph->GetFName() == NAME_None)
-					{
-						continue;
-					}
-					const FName MorphName = LegacyMorph->GetFName();
-					const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
-					const int32 MaxLOD = FMath::Min(LegacyLODModels.Num(), SkelMeshModel->LODModels.Num());
-					for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
-					{
-						if (!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty() || LegacyLODModels[LODIndex].bGeneratedByEngine)
-						{
-							SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(MorphName, LegacyLODModels[LODIndex]);
-						}
-					}
-				}
-			}
-
-			// Seed LODModel.MorphTargets from legacy UMorphTarget objects before non-direct builds for LODs that have no MeshDescription.
-			if (!DirectConversionSkelMesh)
-			{
-				if (USkeletalMesh* SkelMeshOwner = Cast<USkeletalMesh>(Owner))
-				{
-					const int32 NumBuildLODs = SkelMeshModel->LODModels.Num();
-					TBitArray<TInlineAllocator<1>> EmptyBeforeSeed(false, NumBuildLODs);
-					bool bAnyLODNeedsLegacySeed = false;
-					for (int32 LODIndex = 0; LODIndex < NumBuildLODs; ++LODIndex)
-					{
-						if (SkelMeshModel->LODModels[LODIndex].MorphTargets.IsEmpty())
-						{
-							EmptyBeforeSeed[LODIndex] = true;
-							bAnyLODNeedsLegacySeed = true;
-						}
-					}
-					if (bAnyLODNeedsLegacySeed && !SkelMeshOwner->GetMorphTargets().IsEmpty())
-					{
-						for (const UMorphTarget* LegacyMorph : SkelMeshOwner->GetMorphTargets())
-						{
-							if (!LegacyMorph || LegacyMorph->GetFName() == NAME_None)
-							{
-								continue;
-							}
-							const FName MorphName = LegacyMorph->GetFName();
-							const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
-							const int32 MaxLOD = FMath::Min(LegacyLODModels.Num(), NumBuildLODs);
-							for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
-							{
-								if (EmptyBeforeSeed[LODIndex] &&
-									(!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty() || LegacyLODModels[LODIndex].bGeneratedByEngine))
-								{
-									SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(MorphName, LegacyLODModels[LODIndex]);
-								}
-							}
-						}
-					}
-					SkelMeshOwner->RebuildMorphTargetNamesFromLODModels(true);
-				}
 			}
 
 			// If direct conversion is active with OptimizeForInstancing, append any bones introduced by direct LOD reduction
@@ -778,6 +857,12 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			ContextPtr->FinishBuildMorphTargetData = MakeUnique<FFinishBuildMorphTargetData>();
 			ContextPtr->FinishBuildMorphTargetData->SetSyncLegacyObjectsOnly();
 
+			for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
+			{
+				LODRenderData[LODIndex].MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+				LODRenderData[LODIndex].SyncMorphTargetMetadataFromOwner(Owner, LODIndex);
+			}
+
 			// Serialize the LODModel sections since they are dependent on the reduction
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
@@ -801,6 +886,35 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				const bool bForceKeepCPUResources = FSkeletalMeshLODRenderData::ShouldForceKeepCPUResources();
 				const bool bNeedsCPUAccess = FSkeletalMeshLODRenderData::ShouldKeepCPUResources(Owner, LODIndex, bForceKeepCPUResources);
 				LODData.SerializeStreamedData(Ar, Owner, LODIndex, LODStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+			}
+
+			const TConstArrayView<FName> OrderedMorphNames = Owner->GetMorphTargetNames();
+			if (!OrderedMorphNames.IsEmpty())
+			{
+				for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
+				{
+					FSkeletalMeshLODRenderData& LODData = LODRenderData[LODIndex];
+					if (!LODData.MorphTargetVertexInfoBuffers.IsMorphResourcesInitialized() && SkelMeshModel->LODModels.IsValidIndex(LODIndex))
+					{
+						const TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[LODIndex].MorphTargets;
+						TArray<const FMorphTargetLODModel*, TInlineAllocator<64>> MorphModelPtrs;
+						MorphModelPtrs.Reserve(OrderedMorphNames.Num());
+						for (const FName MorphName : OrderedMorphNames)
+						{
+							const FMorphTargetLODModel* Found = LodMorphs.Find(MorphName);
+							MorphModelPtrs.Add((Found && !Found->Vertices.IsEmpty()) ? Found : nullptr);
+						}
+
+						const FSkeletalMeshLODInfo* LODInfo = Owner->GetLODInfo(LODIndex);
+						const float ErrorTolerance = LODInfo ? LODInfo->MorphTargetPositionErrorTolerance : 20.0f;
+						LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
+							GMaxRHIShaderPlatform,
+							LODData.RenderSections,
+							MorphModelPtrs,
+							LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
+							ErrorTolerance);
+					}
+				}
 			}
 
 			//Recompute the derived data key in case there was some data correction during the build process, this make sure the DDC key is always representing the correct build result.

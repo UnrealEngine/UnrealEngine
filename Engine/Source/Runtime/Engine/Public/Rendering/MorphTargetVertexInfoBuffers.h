@@ -3,17 +3,16 @@
 
 #pragma once
 
-#include "RenderResource.h"
+#include "Containers/ArrayView.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Math/Vector4.h"
+#include "RenderResource.h"
 
 struct FSkelMeshRenderSection;
 struct FMorphTargetLODModel;
-class UMorphTarget;
-
-#if !WITH_EDITOR
 struct FMorphTargetCompressedLODModel;
-#endif
+class UMorphTarget;
+enum class ESkinVertexColorChannel : uint8;
 
 class FMorphTargetVertexInfoBuffers : public FRenderResource
 {
@@ -23,18 +22,29 @@ public:
 
 	ENGINE_API void InitMorphResources(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<UMorphTarget*>& MorphTargets, int32 NumVertices, int32 LODIndex, float TargetPositionErrorTolerance);
 
-	ENGINE_API void InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance);
+	ENGINE_API void InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeTangentsForAllVertices = false);
 
-#if !WITH_EDITOR
 	ENGINE_API void InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, TConstArrayView<const FMorphTargetCompressedLODModel*> MorphTargets, TConstArrayView<FVector4f> InMinimumValuePerMorph, TConstArrayView<FVector4f> InMaximumValuesPerMorph);
-#endif
 
 	inline bool IsMorphResourcesInitialized() const { return bResourcesInitialized; }
 	inline bool IsRHIInitialized() const { return bRHIInitialized; }
 	inline bool IsMorphCPUDataValid() const{ return bIsMorphCPUDataValid; }
 	
-	bool GetEmptyMorphCPUDataOnInitRHI() const { return bEmptyMorphCPUDataOnInitRHI; }
-	void SetEmptyMorphCPUDataOnInitRHI(bool bEmpty) { bEmptyMorphCPUDataOnInitRHI = bEmpty; }
+	bool GetEmptyMorphCPUDataOnInitRHI() const
+	{
+		return bEmptyMorphCPUDataOnInitRHI;
+	}
+
+	void SetEmptyMorphCPUDataOnInitRHI(bool bEmpty)
+	{
+		bEmptyMorphCPUDataOnInitRHI = bEmpty;
+		MorphData.SetAllowCPUAccess(!bEmpty);
+	}
+
+	bool GetAllowCPUAccess() const
+	{
+		return MorphData.GetAllowCPUAccess();
+	}
 
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	ENGINE_API virtual void ReleaseRHI() override;
@@ -85,29 +95,46 @@ public:
 	{
 		return MorphData.GetData();
 	}
+
+	TConstArrayView<uint32> GetDataView() const
+	{
+		return TConstArrayView<uint32>(MorphData.GetData(), MorphData.Num());
+	}
 	
 	uint64 GetMorphDataSizeInBytes() const 
 	{ 
 		return MorphData.Num() * sizeof(uint32);
 	}
+
+	SIZE_T GetResourceSize() const
+	{
+		const SIZE_T RhiBufferBytes = bRHIInitialized ? RhiMorphBufferSizeBytes : 0;
+		const SIZE_T CpuMorphBytes = MorphData.GetAllocatedSize();
+		return RhiBufferBytes
+			+ CpuMorphBytes
+			+ MaximumValuePerMorph.GetAllocatedSize()
+			+ MinimumValuePerMorph.GetAllocatedSize()
+			+ BatchStartOffsetPerMorph.GetAllocatedSize()
+			+ BatchesPerMorph.GetAllocatedSize();
+	}
 	
 	static ENGINE_API bool IsPlatformShaderSupported(EShaderPlatform ShaderPlatform);
+	static ENGINE_API bool IsGPUMorphTargetsEnabled(EShaderPlatform ShaderPlatform);
 	static ENGINE_API bool NeedsTangents(bool bRecomputeTangents);
+	static ENGINE_API bool NeedsTangents(bool bRecomputeTangents, ESkinVertexColorChannel VertexMaskChannel);
+
+	ENGINE_API void ResetCPUData();
 
 	FBufferRHIRef MorphDataBuffer;
 	FShaderResourceViewRHIRef MorphDataSRV;
 
 protected:
-	ENGINE_API void ResetCPUData();
-
 	ENGINE_API void ValidateVertexBuffers(bool bMorphTargetsShouldBeValid);
 	ENGINE_API void Serialize(FArchive& Ar);
 
-	void Compress(const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance);
+	void Compress(const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeAllTangents = false, bool bFlagGpuSkippableTangents = false);
 
-#if !WITH_EDITOR
 	void InitDataFromCompressedMorphs(TConstArrayView<const FMorphTargetCompressedLODModel*> MorphTargets, TConstArrayView<FVector4f> InMinimumValuePerMorph, TConstArrayView<FVector4f> MaximumValuesPerMorph);
-#endif
 	// Transient data. Gets deleted as soon as the GPU resource has been initialized (unless excplicitly disabled by bEmptyMorphCPUDataOnInitRHI).
 	TResourceArray<uint32> MorphData;
 
@@ -119,6 +146,7 @@ protected:
 	TArray<uint32> BatchesPerMorph;
 	
 	uint32 NumTotalBatches = 0;
+	SIZE_T RhiMorphBufferSizeBytes = 0;
 	float PositionPrecision = 0.0f;
 	float TangentZPrecision = 0.0f;
 

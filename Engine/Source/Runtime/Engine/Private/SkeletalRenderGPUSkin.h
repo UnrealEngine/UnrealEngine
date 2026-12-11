@@ -713,7 +713,7 @@ private:
 
 		void UpdateMorphVertexBufferGPU(FRHICommandList& RHICmdList, const TArray<float>& MorphTargetWeights, const FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers, 
 										const TArray<int32>& SectionIdsUseByActiveMorphTargets, const FName& OwnerName, EGPUSkinCacheEntryMode Mode, FMorphVertexBuffer& MorphVertexBuffer,
-										bool bClearMorphVertexBuffer, bool bNormalizePass, const FVector4& MorphScale, const FVector4& InvMorphScale);
+										bool bClearMorphVertexBuffer, bool bNormalizePass, const FVector4& MorphScale, const FVector4& InvMorphScale, bool bGPUSkinCacheEnabled = false);
 
 		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo, EBoneTransformStorageMode BoneTransformStorageMode);
 
@@ -798,6 +798,7 @@ public:
 		const FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers,
 		FMorphVertexBuffer& MorphVertexBuffer,
 		uint32 NumGroups,
+		uint32 SkipRecomputedTangentsOnGPU,
 		uint32 BatchOffsets[MorphTargetDispatchBatchSize],
 		uint32 GroupOffsets[MorphTargetDispatchBatchSize],
 		float Weights[MorphTargetDispatchBatchSize]);
@@ -817,6 +818,7 @@ protected:
 	LAYOUT_FIELD(FShaderParameter, PositionScaleParameter);
 	LAYOUT_FIELD(FShaderParameter, PrecisionParameter);
 	LAYOUT_FIELD(FShaderParameter, NumGroupsParameter);
+	LAYOUT_FIELD(FShaderParameter, SkipRecomputedTangentsOnGPUParameter);
 
 	LAYOUT_FIELD(FShaderResourceParameter, MorphDataBufferParameter);
 };

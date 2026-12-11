@@ -29,7 +29,7 @@ struct FInputBlendPose;
 struct FAnimationPoseData;
 struct FBoneContainer;
 struct FRetargetSourceCachedData;
-using FMorphTargetWeightMap = TMap<const UMorphTarget*, int32>;
+using FMorphTargetWeightMap = TMap<int32 /* MorphIndex */, int32 /* WeightIndex */>;
 
 namespace UE { namespace Anim { struct FStackAttributeContainer; }}
 

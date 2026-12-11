@@ -11,6 +11,7 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "ContentStreaming.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "Serialization/MemoryReader.h"
+#include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -192,7 +193,6 @@ void FSkeletalMeshStreamIn::CreateBuffers(const FContext& Context)
 			{
 				FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
 				LODResource.IncrementMemoryStats(Context.Mesh->GetHasVertexColors());
-				LODResource.InitMorphResources();
 				IntermediateBuffersArray[LODIndex].TransferBuffers(LODResource, Batcher);
 			}
 		}
@@ -226,7 +226,18 @@ void FSkeletalMeshStreamIn::DoFinishUpdate(const FContext& Context)
 
 	for (int32 LODIndex = PendingFirstLODIdx; LODIndex < CurrentFirstLODIdx; ++LODIndex)
 	{
-		Context.LODResourcesView[LODIndex]->SkinWeightProfilesData.MarkStreamedIn();
+		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
+		LODResource.SkinWeightProfilesData.MarkStreamedIn();
+		if (FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform)
+			&& LODResource.MorphTargetVertexInfoBuffers.IsMorphCPUDataValid()
+			&& LODResource.MorphTargetVertexInfoBuffers.GetNumBatches() > 0)
+		{
+			if (LODResource.MorphTargetVertexInfoBuffers.IsInitialized())
+			{
+				LODResource.MorphTargetVertexInfoBuffers.ReleaseResource();
+			}
+			LODResource.MorphTargetVertexInfoBuffers.InitResource(FRHICommandListImmediate::Get());
+		}
 	}
 
 #if RHI_RAYTRACING
@@ -398,9 +409,11 @@ void FSkeletalMeshStreamOut::ReleaseBuffers(const FContext& Context)
 				LODResource.MultiSizeIndexContainer.ReleaseRHIForStreaming(Batcher);
 				LODResource.SkinWeightProfilesData.ReleaseRHIForStreaming(Batcher);
 				LODResource.HalfEdgeBuffer.ReleaseRHIForStreaming(Batcher);
+				LODResource.MorphTargetVertexInfoBuffers.ReleaseResource();
 
 				if (!FPlatformProperties::HasEditorOnlyData())
 				{
+					LODResource.MorphTargetVertexInfoBuffers.ResetCPUData();
 					// TODO requires more testing : LODResource.ReleaseCPUResources(true);
 				}
 

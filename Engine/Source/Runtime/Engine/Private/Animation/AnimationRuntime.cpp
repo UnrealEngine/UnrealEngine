@@ -2762,42 +2762,34 @@ void FAnimationRuntime::AppendActiveMorphTargets(
 	
 	const float MorphTargetMaxBlendWeight = UE::SkeletalRender::Settings::GetMorphTargetMaxBlendWeight();
 
-	// Then go over the CurveKeys finding morph targets by name
-	for(const TPair<FName, float>& MorphCurveAnim : MorphCurveAnims)
+	for (const TPair<FName, float>& MorphCurveAnim : MorphCurveAnims)
 	{
 		const FName& CurveName = MorphCurveAnim.Key;
 		const float Weight = MorphCurveAnim.Value;
 
-		// Find morph reference
-		int32 SkeletalMorphIndex = INDEX_NONE;
-		const UMorphTarget* Target = InSkeletalMesh->FindMorphTargetAndIndex(CurveName, SkeletalMorphIndex);
-		if (Target != nullptr)
+		const int32 SkeletalMorphIndex = InSkeletalMesh->FindMorphTargetIndex(CurveName);
+		if (SkeletalMorphIndex != INDEX_NONE)
 		{
-			// See if this morph target already has an entry
-			const int32* FoundMorphIndex = InOutActiveMorphTargets.Find(Target);
-			
-			// If it has a valid weight
+			const int32* FoundMorphIndex = InOutActiveMorphTargets.Find(SkeletalMorphIndex);
+
 			if (FMath::Abs(Weight) > MinMorphTargetBlendWeight)
 			{
 				const float ClampedWeight = FMath::Clamp(Weight, -MorphTargetMaxBlendWeight, MorphTargetMaxBlendWeight);
-				// If not, add it
 				if (FoundMorphIndex == nullptr)
 				{
-					InOutActiveMorphTargets.Add(Target, SkeletalMorphIndex);
+					InOutActiveMorphTargets.Add(SkeletalMorphIndex, SkeletalMorphIndex);
 					InOutMorphTargetWeights[SkeletalMorphIndex] = ClampedWeight;
 				}
 				else
 				{
-					// If it does, use the max weight
 					check(SkeletalMorphIndex == *FoundMorphIndex);
 					InOutMorphTargetWeights[SkeletalMorphIndex] = ClampedWeight;
 				}
 			}
 			else if (FoundMorphIndex != nullptr)
 			{
-				// The target weight is below the minimum. Force to zero.
 				check(SkeletalMorphIndex == *FoundMorphIndex);
-				InOutMorphTargetWeights[SkeletalMorphIndex] = 0.f;
+				InOutMorphTargetWeights[SkeletalMorphIndex] = 0.0f;
 			}
 		}
 	}

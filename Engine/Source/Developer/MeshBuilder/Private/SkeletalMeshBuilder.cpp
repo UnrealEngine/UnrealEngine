@@ -8,6 +8,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceHelpers.h"
 #include "Animation/AttributesRuntime.h"
+#include "Animation/MorphTarget.h"
 #include "Animation/Skeleton.h"
 #include "AnimationRuntime.h"
 #include "Async/ParallelFor.h"
@@ -981,7 +982,7 @@ static TArray<FSectionPolygonGroups> GetSectionPolygonGroups(
  */
 static bool BuildSkeletalMesh(
 	FSkeletalMeshLODModel& OutLODModel,
-	const TArray<UMorphTarget *>& OutMorphTargets,
+	TConstArrayView<FName> InMorphTargetNames,
 	const FString& InMeshPath,
 	const int32 InLODIndex, 
 	const FMeshDescription& InMeshDescription,
@@ -1109,27 +1110,22 @@ static bool BuildSkeletalMesh(
 		VertexAltSkinWeights.Add(MeshAttributes.GetVertexSkinWeights(ProfileName));
 	}
 
-	// Collect morph targets. Since USkeletalMesh::CommitMeshDescription ensures that morph target objects exist for all LODs
-	// we only copy the morph target data that has a matching morph target object.
-	TArray<FName> MorphTargetNames = MeshAttributes.GetMorphTargetNames();
-	TMap<FName, UMorphTarget*> MorphTargetMap;
+	// Collect morph targets declared on both the mesh description and USkeletalMesh::MorphTargetNames.
+	TArray<FName> MorphTargetNames;
+	if (InMorphTargetSource != EMorphTargetSource::None && !InMorphTargetNames.IsEmpty())
 	{
-		TArray<FName> ExistingMorphTargetNames;
-		for (UMorphTarget* MorphTarget: OutMorphTargets)
+		const TSet<FName> AllowedMorphTargetNames(InMorphTargetNames);
+		MorphTargetNames = MeshAttributes.GetMorphTargetNames();
+		MorphTargetNames.RemoveAll([&AllowedMorphTargetNames](const FName InName)
 		{
-			const FName MorphTargetName = MorphTarget->GetFName();
-			ExistingMorphTargetNames.Add(MorphTargetName);
-			MorphTargetMap.Add(MorphTargetName, MorphTarget);
-		}
-		MorphTargetNames.RemoveAll([&ExistingMorphTargetNames](FName InName) { return !ExistingMorphTargetNames.Contains(InName); });
-	}
-	if (InMorphTargetSource == EMorphTargetSource::None)
-	{
-		MorphTargetNames.Reset();
+			return !AllowedMorphTargetNames.Contains(InName);
+		});
 	}
 	TArray<TVertexAttributesConstRef<FVector3f>> MorphTargetPositionDeltas;
 	TArray<TVertexInstanceAttributesConstRef<FVector3f>> MorphTargetNormalDeltas;
-	for (FName MorphTargetName: MorphTargetNames)
+	MorphTargetPositionDeltas.Reserve(MorphTargetNames.Num());
+	MorphTargetNormalDeltas.Reserve(MorphTargetNames.Num());
+	for (const FName MorphTargetName : MorphTargetNames)
 	{
 		MorphTargetPositionDeltas.Add(MeshAttributes.GetVertexMorphPositionDelta(MorphTargetName));
 		MorphTargetNormalDeltas.Add(MeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName));
@@ -1159,6 +1155,8 @@ static bool BuildSkeletalMesh(
 	OutLODModel.RequiredBones.Empty();
 	OutLODModel.SkinWeightProfiles.Empty();
 	OutLODModel.VertexAttributes.Empty();
+	TMap<FName, FMorphTargetLODModel> PreviousMorphTargets = MoveTemp(OutLODModel.MorphTargets);
+	OutLODModel.MorphTargets.Empty();
 
 	OutLODModel.VertexToVertexInstanceMap.Empty();
 	OutLODModel.MeshToImportVertexMap.Empty();
@@ -2035,44 +2033,61 @@ static bool BuildSkeletalMesh(
 	// Rendering requires at least one set of texture coordinates defined, even if they're all zeroes.
 	OutLODModel.NumTexCoords = FMath::Max(1, NumTextureCoords);
 
-	// Fill in the morph targets. Each one only writes to its own morph target object, so they can be done in parallel.
-	const bool bMorphTargetsGeneratedByReduction = InMorphTargetSource == EMorphTargetSource::GeneratedByReduction;
-	constexpr int32 MinMorphTargetsPerBatch = 1;
-	ParallelFor(TEXT("SkeletalMeshBuilder.PopulateMorphTargets"), MorphTargetNames.Num(), MinMorphTargetsPerBatch,
-		[&MorphTargetNames, &MorphTargetMap, &MorphTargetPositionDeltas, &MorphTargetNormalDeltas, &SectionWorkData, &SectionBaseVertexIndices, &OutLODModel, InLODIndex, bMorphTargetsGeneratedByReduction, PositionThreshold = InBuildOptions.OverlappingThresholds.MorphThresholdPosition](int32 InMorphIndex)
-		{
-			const TVertexAttributesConstRef<FVector3f>& PositionDeltas = MorphTargetPositionDeltas[InMorphIndex];
-			const TVertexInstanceAttributesConstRef<FVector3f>& NormalDeltas = MorphTargetNormalDeltas[InMorphIndex];
+	// Populate per-LOD morph target models in parallel into an indexed array, then move non-empty entries into OutLODModel.MorphTargets.
+	if (!MorphTargetNames.IsEmpty())
+	{
+		const bool bMorphTargetsGeneratedByReduction = InMorphTargetSource == EMorphTargetSource::GeneratedByReduction;
+		TArray<FMorphTargetLODModel> BuiltMorphModels;
+		BuiltMorphModels.SetNum(MorphTargetNames.Num());
 
-			TArray<FMorphTargetDelta> MorphDeltas;
-			MorphDeltas.Reserve(OutLODModel.NumVertices);
-			for (int32 SectionIndex = 0; SectionIndex < SectionWorkData.Num(); ++SectionIndex)
+		constexpr int32 MinMorphTargetsPerBatch = 1;
+		ParallelFor(TEXT("SkeletalMeshBuilder.PopulateMorphTargets"), MorphTargetNames.Num(), MinMorphTargetsPerBatch,
+			[&MorphTargetPositionDeltas, &MorphTargetNormalDeltas, &SectionWorkData, &SectionBaseVertexIndices, &OutLODModel, &BuiltMorphModels, bMorphTargetsGeneratedByReduction, PositionThreshold = InBuildOptions.OverlappingThresholds.MorphThresholdPosition](int32 InMorphIndex)
 			{
-				const FSectionWorkData& WorkData = SectionWorkData[SectionIndex];
-				for (int32 VertexIndex = 0; VertexIndex < WorkData.VertexToMeshVertexMap.Num(); ++VertexIndex)
+				const TVertexAttributesConstRef<FVector3f>& PositionDeltas = MorphTargetPositionDeltas[InMorphIndex];
+				const TVertexInstanceAttributesConstRef<FVector3f>& NormalDeltas = MorphTargetNormalDeltas[InMorphIndex];
+				if (!PositionDeltas.IsValid())
 				{
-					FMorphTargetDelta& Delta = MorphDeltas.AddDefaulted_GetRef();
-					Delta.PositionDelta = PositionDeltas[FVertexID(WorkData.VertexToMeshVertexMap[VertexIndex])];
-					Delta.TangentZDelta = NormalDeltas[FVertexInstanceID(WorkData.VertexToMeshVertexInstanceMap[VertexIndex])];
-					Delta.SourceIdx = SectionBaseVertexIndices[SectionIndex] + VertexIndex;
+					return;
+				}
+				const bool bHasNormalDeltas = NormalDeltas.IsValid();
+
+				TArray<FMorphTargetDelta> MorphDeltas;
+				MorphDeltas.Reserve(OutLODModel.NumVertices);
+				for (int32 SectionIndex = 0; SectionIndex < SectionWorkData.Num(); ++SectionIndex)
+				{
+					const FSectionWorkData& WorkData = SectionWorkData[SectionIndex];
+					for (int32 VertexIndex = 0; VertexIndex < WorkData.VertexToMeshVertexMap.Num(); ++VertexIndex)
+					{
+						FMorphTargetDelta& Delta = MorphDeltas.AddDefaulted_GetRef();
+						Delta.PositionDelta = PositionDeltas[FVertexID(WorkData.VertexToMeshVertexMap[VertexIndex])];
+						Delta.TangentZDelta = bHasNormalDeltas
+							? NormalDeltas[FVertexInstanceID(WorkData.VertexToMeshVertexInstanceMap[VertexIndex])]
+							: FVector3f::ZeroVector;
+						Delta.SourceIdx = SectionBaseVertexIndices[SectionIndex] + VertexIndex;
+					}
+				}
+
+				constexpr bool bCompareNormal = true;
+				BuiltMorphModels[InMorphIndex].PopulateDeltas(MorphDeltas, OutLODModel.Sections, bCompareNormal, bMorphTargetsGeneratedByReduction, PositionThreshold);
+			});
+
+		OutLODModel.MorphTargets.Reserve(MorphTargetNames.Num());
+		for (int32 MorphIndex = 0; MorphIndex < MorphTargetNames.Num(); ++MorphIndex)
+		{
+			FMorphTargetLODModel& BuiltModel = BuiltMorphModels[MorphIndex];
+			const FName MorphName = MorphTargetNames[MorphIndex];
+			if (!bMorphTargetsGeneratedByReduction)
+			{
+				if (const FMorphTargetLODModel* PreviousModel = PreviousMorphTargets.Find(MorphName))
+				{
+					BuiltModel.SourceFilename = PreviousModel->SourceFilename;
 				}
 			}
-
-			constexpr bool bCompareNormal = true;
-			UMorphTarget* MorphTarget = MorphTargetMap[MorphTargetNames[InMorphIndex]];
-			MorphTarget->PopulateDeltas(MorphDeltas, InLODIndex, OutLODModel.Sections, bCompareNormal, bMorphTargetsGeneratedByReduction, PositionThreshold);
-		});
-
-	// An earlier build of the LOD can have left deltas behind on the morph targets that it no longer has, which no longer match
-	// its vertices.
-	const TArray<FMorphTargetDelta> NoMorphDeltas;
-	for (UMorphTarget* MorphTarget : OutMorphTargets)
-	{
-		if (!MorphTargetNames.Contains(MorphTarget->GetFName()) && MorphTarget->HasDataForLOD(InLODIndex))
-		{
-			constexpr bool bCompareNormal = false;
-			constexpr bool bGeneratedByReduction = true;
-			MorphTarget->PopulateDeltas(NoMorphDeltas, InLODIndex, OutLODModel.Sections, bCompareNormal, bGeneratedByReduction);
+			if (!BuiltModel.Vertices.IsEmpty() || !BuiltModel.SourceFilename.IsEmpty())
+			{
+				OutLODModel.MorphTargets.Add(MorphName, MoveTemp(BuiltModel));
+			}
 		}
 	}
 
@@ -2383,13 +2398,12 @@ public:
 		{
 			// When building into a temporary LODModelClone (e.g. Nanite assembly part) or a pre-fallback Nanite pass
 			// (where LOD 0 will be rebuilt from the fallback mesh), do not overwrite the asset's real morph targets.
-			static const TArray<UMorphTarget*> EmptyMorphTargets;
-			const TArray<UMorphTarget*>& TargetMorphTargets = (LODModelClone.IsValid() || bBuildNaniteFallback)
-				? EmptyMorphTargets
-				: SkeletalMesh->GetMorphTargets();
+			const TConstArrayView<FName> TargetMorphTargetNames = (LODModelClone.IsValid() || bBuildNaniteFallback)
+				? TConstArrayView<FName>()
+				: SkeletalMesh->GetMorphTargetNames();
 			BuildSkeletalMesh(
 				LODModel,
-				TargetMorphTargets,
+				TargetMorphTargetNames,
 				FString::Printf(TEXT("%s (LOD %d)"), *SkeletalMesh->GetPackage()->GetPathName(), LODIndex),
 				LODIndex,
 				*SourceMeshDescription,
@@ -3903,7 +3917,7 @@ static void BuildLODModelFromLODMesh(
 	FLODBuildState& State,
 	const int32 LODIndex,
 	FSkeletalMeshLODModel& OutLODModel,
-	const TArray<UMorphTarget*>& OutMorphTargets,
+	TConstArrayView<FName> InMorphTargetNames,
 	TConstArrayView<FSkeletalMaterial> Materials,
 	const FReferenceSkeleton& RefSkeleton)
 {
@@ -3942,7 +3956,7 @@ static void BuildLODModelFromLODMesh(
 
 	State.bLODModelBuildSucceeded = BuildSkeletalMesh(
 		OutLODModel,
-		OutMorphTargets,
+		InMorphTargetNames,
 		State.MeshPath,
 		LODIndex,
 		*State.ResultMesh,
@@ -4213,19 +4227,6 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 	check(SkeletalMeshModel);
 	const int32 NumLODs = SkeletalMeshModel->LODModels.Num();
 
-	// The LODs are built at the same time, each writing to its own LOD entry of the morph targets, so the entries have to be there already.
-	SkeletalMesh->EnsureMorphTargetsMatchSourceModelCount();
-	if (NumLODs > SkeletalMesh->GetNumSourceModels())
-	{
-		for (UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
-		{
-			if (MorphTarget)
-			{
-				MorphTarget->AllocateLODs(NumLODs);
-			}
-		}
-	}
-
 	const IMeshReduction* MeshReduction = GetSkeletalMeshReduction();
 
 	TArray<FLODBuildState> States;
@@ -4298,7 +4299,7 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 		}
 	}
 
-	const TArray<UMorphTarget*>& MorphTargets = SkeletalMesh->GetMorphTargets();
+	const TConstArrayView<FName> MorphTargetNames = SkeletalMesh->GetMorphTargetNames();
 	const TConstArrayView<FSkeletalMaterial> Materials = SkeletalMesh->GetMaterials();
 	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
 
@@ -4338,9 +4339,9 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 
 		LODModelTasks.Add(UE::Tasks::Launch(
 			UE_SOURCE_LOCATION,
-			[&State, LODIndex, &LODModel = SkeletalMeshModel->LODModels[LODIndex], &MorphTargets, Materials, &RefSkeleton]()
+			[&State, LODIndex, &LODModel = SkeletalMeshModel->LODModels[LODIndex], MorphTargetNames, Materials, &RefSkeleton]()
 			{
-				BuildLODModelFromLODMesh(State, LODIndex, LODModel, MorphTargets, Materials, RefSkeleton);
+				BuildLODModelFromLODMesh(State, LODIndex, LODModel, MorphTargetNames, Materials, RefSkeleton);
 			},
 			UE::Tasks::Prerequisites(State.MeshTask)));
 	}

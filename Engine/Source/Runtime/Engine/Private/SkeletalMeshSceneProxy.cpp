@@ -224,21 +224,11 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	MorphedSectionsPerLOD.SetNum(RenderData->LODRenderData.Num());
 	for (int32 LODIdx = 0; LODIdx < RenderData->LODRenderData.Num(); LODIdx++)
 	{
-		MorphedSectionsPerLOD[LODIdx].Init(false, RenderData->LODRenderData[LODIdx].RenderSections.Num());
-	}
-
-	for (const UMorphTarget* MorphTarget : InMeshDesc.GetSkinnedAsset()->GetMorphTargets())
-	{
-		if (!MorphTarget)
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIdx];
+		MorphedSectionsPerLOD[LODIdx].Init(false, LODData.RenderSections.Num());
+		for (const FMorphTargetLODRenderMetadata& MorphMetadata : LODData.MorphTargetMetadata)
 		{
-			continue;
-		}
-
-		const TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
-		const int32 NumMorphedLODs = FMath::Min(MorphLODModels.Num(), MorphedSectionsPerLOD.Num());
-		for (int32 LODIdx = 0; LODIdx < NumMorphedLODs; LODIdx++)
-		{
-			for (const int32 MorphedSectionIndex : MorphLODModels[LODIdx].SectionIndices)
+			for (const int32 MorphedSectionIndex : MorphMetadata.SectionIndices)
 			{
 				if (MorphedSectionsPerLOD[LODIdx].IsValidIndex(MorphedSectionIndex))
 				{
@@ -1922,25 +1912,26 @@ void FSkeletalMeshSceneProxy::DebugDrawStaticShadowIndicators(int32 ViewIndex, F
 
 void FSkeletalMeshSceneProxy::UpdateMorphMaterialUsage_GameThread(const FMorphTargetWeightMap& ActiveMorphTargets)
 {
-	if (MaterialsPendingMorphCheck_GameThread.IsEmpty())
+	if (MaterialsPendingMorphCheck_GameThread.IsEmpty() || !RenderData)
 	{
 		return;
 	}
 
+	const int32 NumMorphedLODs = FMath::Min(RenderData->LODRenderData.Num(), LODSections.Num());
 	TSet<IMaterial*> MaterialsToSwap;
-	for (const TPair<const UMorphTarget*, int32>& ActiveMorphTarget : ActiveMorphTargets)
+	for (const TPair<int32, int32>& ActiveMorphTarget : ActiveMorphTargets)
 	{
-		if (!ActiveMorphTarget.Key)
-		{
-			continue;
-		}
-
-		const TArray<FMorphTargetLODModel>& MorphLODModels = ActiveMorphTarget.Key->GetMorphLODModels();
-		const int32 NumMorphedLODs = FMath::Min(MorphLODModels.Num(), LODSections.Num());
+		const int32 MorphIndex = ActiveMorphTarget.Key;
 		for (int32 LODIndex = 0; LODIndex < NumMorphedLODs; LODIndex++)
 		{
+			const TArray<FMorphTargetLODRenderMetadata>& MorphMetadata = RenderData->LODRenderData[LODIndex].MorphTargetMetadata;
+			if (!MorphMetadata.IsValidIndex(MorphIndex))
+			{
+				continue;
+			}
+
 			const TArray<FSectionElementInfo>& SectionElements = LODSections[LODIndex].SectionElements;
-			for (const int32 SectionIndex : MorphLODModels[LODIndex].SectionIndices)
+			for (const int32 SectionIndex : MorphMetadata[MorphIndex].SectionIndices)
 			{
 				if (!SectionElements.IsValidIndex(SectionIndex))
 				{

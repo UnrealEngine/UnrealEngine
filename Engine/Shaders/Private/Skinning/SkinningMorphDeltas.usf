@@ -24,6 +24,7 @@ ByteAddressBuffer MorphData;
 float2 Precision;
 uint FirstAccumulateGroup;
 uint NumAccumulateGroups;
+uint SkipRecomputedTangentsOnGPU;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ClearMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
@@ -51,6 +52,7 @@ struct FBatchHeader
 	uint DataOffset;
 	uint NumElements;
 	bool bTangents;
+	bool bCanSkipTangentsOnGPU;
 
 	uint IndexBits;
 	uint3 PositionBits;
@@ -85,6 +87,7 @@ FBatchHeader LoadBatchHeader(uint BatchIndex)
 		Header.TangentZBits.x = BitFieldExtractU32(Data2.x, 5, 0);
 		Header.TangentZBits.y = BitFieldExtractU32(Data2.x, 5, 5);
 		Header.TangentZBits.z = BitFieldExtractU32(Data2.x, 5, 10);
+		Header.bCanSkipTangentsOnGPU = BitFieldExtractU32(Data2.x, 1, 15) != 0;
 		Header.TangentZMin = int3(Data2.yzw);
 	}
 
@@ -126,7 +129,7 @@ void AccumulateMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex :
 	MorphDeltas.InterlockedAdd(Address + 8, asuint(QuantizedPosition.z));
 
 	BRANCH
-	if (Header.bTangents)
+	if (Header.bTangents && !(SkipRecomputedTangentsOnGPU != 0 && Header.bCanSkipTangentsOnGPU))
 	{
 		const int3 LocalTangentZ = BitStreamReader_Read3_RO(MorphData, InputStream, Header.TangentZBits, TANGENTZ_MAX_BITS);
 		const float3 TangentZDelta = float3(LocalTangentZ + Header.TangentZMin) * Precision.y;

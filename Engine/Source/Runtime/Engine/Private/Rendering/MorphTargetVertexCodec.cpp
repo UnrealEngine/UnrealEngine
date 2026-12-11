@@ -119,7 +119,7 @@ public:
 	uint32 GetBits(uint32 NumBits)
 	{
 		check(NumBits <= 32);
-		check(Offset + NumBits <= (Buffer.Num() * 32u));
+		check(static_cast<uint64>(Offset) + NumBits <= static_cast<uint64>(Buffer.Num()) * 32ull);
 		
 		if (NumBits == 0)
 		{
@@ -167,7 +167,8 @@ void Encode(
 	const float InPositionPrecision,
 	const float InTangentZPrecision,
 	TArray<FDeltaBatchHeader>& OutBatchHeaders,
-	TArray<uint32>& OutCompressedVertices
+	TArray<uint32>& OutCompressedVertices,
+	const TBitArray<>* InVertexCanSkipTangentsOnGPU
 	)
 {
 	// Simple Morph compression 0.1
@@ -277,9 +278,25 @@ void Encode(
 		const FIntVector TangentZDelta = TangentZMax - TangentZMin;
 		const bool bBatchHasTangents = TangentZMin != FIntVector::ZeroValue || TangentZMax != FIntVector::ZeroValue;
 
+		bool bBatchCanSkipTangentsOnGPU = bBatchHasTangents && (InVertexCanSkipTangentsOnGPU != nullptr);
+		if (bBatchCanSkipTangentsOnGPU)
+		{
+			for (uint32 LocalElementIndex = 0; LocalElementIndex < NumElements; ++LocalElementIndex)
+			{
+				const uint32 VertexIndex = QuantizedDeltas[BatchFirstElementIndex + LocalElementIndex].Index;
+				if (!InVertexCanSkipTangentsOnGPU->IsValidIndex(static_cast<int32>(VertexIndex))
+					|| !(*InVertexCanSkipTangentsOnGPU)[static_cast<int32>(VertexIndex)])
+				{
+					bBatchCanSkipTangentsOnGPU = false;
+					break;
+				}
+			}
+		}
+
 		FDeltaBatchHeader& BatchHeader = OutBatchHeaders.AddDefaulted_GetRef();
 		BatchHeader.DataOffset = OutCompressedVertices.Num() * sizeof(uint32);
 		BatchHeader.bTangents = bBatchHasTangents;
+		BatchHeader.bCanSkipTangentsOnGPU = bBatchCanSkipTangentsOnGPU;
 		BatchHeader.NumElements = NumElements;
 		BatchHeader.IndexBits = FMath::CeilLogTwo(IndexDelta + 1);
 		BatchHeader.PositionBits.X = FMath::CeilLogTwo(static_cast<uint32>(PositionDelta.X) + 1);
@@ -355,26 +372,45 @@ void Decode(
 	TArray<FMorphTargetDelta>& OutMorphDeltas
 	)
 {
-	// Tally up how many deltas we'll need.
 	int32 NumDeltas = 0;
-	for (const FDeltaBatchHeader& Header: InBatchHeaders)
+	for (const FDeltaBatchHeader& Header : InBatchHeaders)
 	{
 		NumDeltas += static_cast<int32>(Header.NumElements);
 	}
 
 	OutMorphDeltas.Reset(NumDeltas);
-
-	FDwordBitReader Reader(InCompressedVertices);
-	
-	for (const FDeltaBatchHeader& Header: InBatchHeaders)
+	if (NumDeltas == 0)
 	{
-		for (uint32 ElementIndex = 0; ElementIndex < Header.NumElements; ElementIndex++)
+		return;
+	}
+
+	for (const FDeltaBatchHeader& Header : InBatchHeaders)
+	{
+		check((Header.DataOffset % sizeof(uint32)) == 0);
+		const int32 BatchDwordOffset = static_cast<int32>(Header.DataOffset / sizeof(uint32));
+		check(BatchDwordOffset <= InCompressedVertices.Num());
+		FDwordBitReader Reader(InCompressedVertices.RightChop(BatchDwordOffset));
+		for (uint32 ElementIndex = 0; ElementIndex < Header.NumElements; ++ElementIndex)
 		{
 			OutMorphDeltas.Add(DecodeMorphTargetDelta(Header, Reader, ElementIndex, InPositionPrecision, InTangentZPrecision));
 		}
 	}
 }
 
+FMorphTargetDelta DecodeBatchElement(
+	const FDeltaBatchHeader& InBatchHeader,
+	TConstArrayView<uint32> InBatchData,
+	uint32 InLocalElementIndex,
+	uint32& InOutBitOffsetInBatch,
+	float InPositionPrecision,
+	float InTangentZPrecision
+	)
+{
+	FDwordBitReader Reader(InBatchData, InOutBitOffsetInBatch);
+	FMorphTargetDelta Result = DecodeMorphTargetDelta(InBatchHeader, Reader, InLocalElementIndex, InPositionPrecision, InTangentZPrecision);
+	InOutBitOffsetInBatch = Reader.GetOffset();
+	return Result;
+}
 
 bool IterativeDecode(
 	uint64& InOutNextItemToken,
@@ -385,50 +421,65 @@ bool IterativeDecode(
 	FMorphTargetDelta& OutMorphTargetDelta
 	)
 {
-	// Make sure this is not the same as uint64::max() since the iterator in MorphTarget.h uses that as an
-	// iterator invalidation.
+	// Keep distinct from uint64::max(), which FMorphTargetDeltaIterator uses for InvalidToken.
 	static constexpr uint64 EndOfStreamToken = 0xEFFFFFFFFFFFFFFFull;
-	
-	// We've reached the end.
-	if (InOutNextItemToken == EndOfStreamToken)
+
+	if (InOutNextItemToken == EndOfStreamToken || InBatchHeaders.IsEmpty())
 	{
 		return false;
 	}
 
-	// We trust the token is intact.
-	uint32 HeaderIndex = static_cast<uint32>(InOutNextItemToken) >> BatchSizeBits;
-	uint32 ElementIndex = InOutNextItemToken & (BatchSize - 1);
-	uint32 DataOffset =  InOutNextItemToken >> 32;
-	
-	// Less-than-or-equal, since the remaining data could be all zero number of bits.  
-	checkSlow(DataOffset <= static_cast<uint32>(InCompressedVertices.Num() * 32));
-	checkSlow(HeaderIndex < static_cast<uint32>(InBatchHeaders.Num()));
-	
-	const FDeltaBatchHeader& BatchHeader = InBatchHeaders[HeaderIndex];
-	checkSlow(ElementIndex < BatchHeader.NumElements);
-	
-	FDwordBitReader Reader(InCompressedVertices, DataOffset);
-	OutMorphTargetDelta = DecodeMorphTargetDelta(BatchHeader, Reader, ElementIndex, InPositionPrecision, InTangentZPrecision);
-	
-	DataOffset = Reader.GetOffset();
-	
-	ElementIndex++;
-	if (ElementIndex == BatchHeader.NumElements)
+	uint32 LocalBatchIndex = static_cast<uint32>(InOutNextItemToken >> 32);
+	uint32 BitOffsetInBatch = static_cast<uint32>((InOutNextItemToken >> 16) & 0xFFFFu);
+	uint32 ElementIndex = static_cast<uint32>(InOutNextItemToken & 0xFFFFu);
+
+	while (LocalBatchIndex < static_cast<uint32>(InBatchHeaders.Num()) && InBatchHeaders[LocalBatchIndex].NumElements == 0)
 	{
+		++LocalBatchIndex;
+		BitOffsetInBatch = 0;
 		ElementIndex = 0;
-		HeaderIndex++;
 	}
 
-	if (HeaderIndex == InBatchHeaders.Num())
+	if (LocalBatchIndex >= static_cast<uint32>(InBatchHeaders.Num()))
+	{
+		InOutNextItemToken = EndOfStreamToken;
+		return false;
+	}
+
+	const FDeltaBatchHeader& BatchHeader = InBatchHeaders[LocalBatchIndex];
+	checkSlow(ElementIndex < BatchHeader.NumElements);
+	checkSlow((BatchHeader.DataOffset % sizeof(uint32)) == 0);
+	const int32 BatchDwordOffset = static_cast<int32>(BatchHeader.DataOffset / sizeof(uint32));
+	checkSlow(BatchDwordOffset <= InCompressedVertices.Num());
+
+	OutMorphTargetDelta = DecodeBatchElement(
+		BatchHeader,
+		InCompressedVertices.RightChop(BatchDwordOffset),
+		ElementIndex,
+		BitOffsetInBatch,
+		InPositionPrecision,
+		InTangentZPrecision);
+
+	++ElementIndex;
+	if (ElementIndex >= BatchHeader.NumElements)
+	{
+		ElementIndex = 0;
+		BitOffsetInBatch = 0;
+		++LocalBatchIndex;
+	}
+
+	if (LocalBatchIndex >= static_cast<uint32>(InBatchHeaders.Num()))
 	{
 		InOutNextItemToken = EndOfStreamToken;
 	}
 	else
 	{
-		InOutNextItemToken = (static_cast<uint64>(DataOffset) << 32) | (static_cast<uint64>(HeaderIndex) << BatchSizeBits) | ElementIndex;
+		InOutNextItemToken = (static_cast<uint64>(LocalBatchIndex) << 32)
+			| (static_cast<uint64>(BitOffsetInBatch) << 16)
+			| ElementIndex;
 	}
-	
-	return true;	
+
+	return true;
 }
 
 
@@ -450,7 +501,8 @@ void WriteHeader(const FDeltaBatchHeader& InBatchHeader, TArrayView<uint32> OutD
 	BitWriter.PutBits(InBatchHeader.TangentZBits.X, 5);
 	BitWriter.PutBits(InBatchHeader.TangentZBits.Y, 5);
 	BitWriter.PutBits(InBatchHeader.TangentZBits.Z, 5);
-	BitWriter.PutBits(0,                           17); // Padding
+	BitWriter.PutBits(InBatchHeader.bCanSkipTangentsOnGPU ? 1u : 0u, 1);
+	BitWriter.PutBits(0,                           16); // Padding
 	BitWriter.PutBits(InBatchHeader.TangentZMin.X, 32);
 	BitWriter.PutBits(InBatchHeader.TangentZMin.Y, 32);
 	BitWriter.PutBits(InBatchHeader.TangentZMin.Z, 32);
@@ -476,7 +528,8 @@ void ReadHeader(FDeltaBatchHeader& OutBatchHeader, TConstArrayView<uint32> InDat
 	OutBatchHeader.TangentZBits.X = BitReader.GetBits(5);
 	OutBatchHeader.TangentZBits.Y = BitReader.GetBits(5);
 	OutBatchHeader.TangentZBits.Z = BitReader.GetBits(5);
-									BitReader.GetBits(17); // Padding
+	OutBatchHeader.bCanSkipTangentsOnGPU = static_cast<bool>(BitReader.GetBits(1));
+									BitReader.GetBits(16); // Padding
 	OutBatchHeader.TangentZMin.X  = BitReader.GetBits(32);
 	OutBatchHeader.TangentZMin.Y  = BitReader.GetBits(32);
 	OutBatchHeader.TangentZMin.Z  = BitReader.GetBits(32);

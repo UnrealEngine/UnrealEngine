@@ -132,13 +132,6 @@ namespace UE::SkeletalMesh::MorphMaterialUsageTests
 		return Mesh;
 	}
 
-	static UMorphTarget* MakeSectionMorphTarget(USkeletalMesh* Mesh, int32 SectionIndex)
-	{
-		UMorphTarget* MorphTarget = NewObject<UMorphTarget>(Mesh, NAME_None, RF_Transient);
-		MorphTarget->GetMorphLODModels().AddDefaulted_GetRef().SectionIndices.Add(SectionIndex);
-		return MorphTarget;
-	}
-
 	enum class EMorphOrder
 	{
 		RemappedSectionOnly,
@@ -173,9 +166,13 @@ namespace UE::SkeletalMesh::MorphMaterialUsageTests
 		}
 
 		Mesh->GetLODInfo(LODIndex)->LODMaterialMap = { 0, 2 };
-		UMorphTarget* MorphUsageSectionMorphTarget = MakeSectionMorphTarget(Mesh, 0);
-		UMorphTarget* RemappedSectionMorphTarget = MakeSectionMorphTarget(Mesh, 1);
-		Mesh->GetMorphTargets().Append({ MorphUsageSectionMorphTarget, RemappedSectionMorphTarget });
+		Mesh->SetMorphTargetNames({ FName("MorphUsageSectionMorph"), FName("RemappedSectionMorph") });
+		TArray<FMorphTargetLODRenderMetadata>& MorphMetadata = Mesh->GetResourceForRendering()->LODRenderData[LODIndex].MorphTargetMetadata;
+		MorphMetadata.SetNum(2);
+		MorphMetadata[0].SectionIndices = { 0 };
+		MorphMetadata[0].NumDeltas = 1;
+		MorphMetadata[1].SectionIndices = { 1 };
+		MorphMetadata[1].NumDeltas = 1;
 
 		FTestWorldWrapper WorldWrapper;
 		if (!WorldWrapper.CreateTestWorld(EWorldType::Editor))
@@ -208,12 +205,12 @@ namespace UE::SkeletalMesh::MorphMaterialUsageTests
 
 		if (MorphOrder == EMorphOrder::RemappedSectionAfterMorphUsageSection)
 		{
-			Component->ActiveMorphTargets.Add(MorphUsageSectionMorphTarget, 0);
+			Component->ActiveMorphTargets.Add(0, 0);
 			Component->UpdateMorphMaterialUsageOnProxy();
 			FlushRenderingCommands();
 		}
 
-		Component->ActiveMorphTargets.Add(RemappedSectionMorphTarget, 0);
+		Component->ActiveMorphTargets.Add(1, 0);
 		Component->UpdateMorphMaterialUsageOnProxy();
 		FlushRenderingCommands();
 

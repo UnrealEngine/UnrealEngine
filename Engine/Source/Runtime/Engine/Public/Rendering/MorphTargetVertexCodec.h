@@ -33,17 +33,18 @@ struct FQuantizedDelta
 
 struct FDeltaBatchHeader
 {
-	uint32		DataOffset;
-	uint32		NumElements;
+	uint32		DataOffset = 0;
+	uint32		NumElements = 0;
 
-	bool		bTangents;
-	int8		IndexBits;
-	Math::TIntVector3<int8>	PositionBits;
-	Math::TIntVector3<int8>	TangentZBits;
+	bool		bTangents = false;
+	bool		bCanSkipTangentsOnGPU = false;
+	int8		IndexBits = 0;
+	Math::TIntVector3<int8>	PositionBits = Math::TIntVector3<int8>(0);
+	Math::TIntVector3<int8>	TangentZBits = Math::TIntVector3<int8>(0);
 	
-	uint32		IndexMin;
-	FIntVector	PositionMin;
-	FIntVector	TangentZMin;
+	uint32		IndexMin = 0;
+	FIntVector	PositionMin = FIntVector::ZeroValue;
+	FIntVector	TangentZMin = FIntVector::ZeroValue;
 
 	bool operator==(const FDeltaBatchHeader&) const = default; 
 
@@ -99,7 +100,8 @@ ENGINE_API void Encode(
 	const float InPositionPrecision,
 	const float InTangentZPrecision,
 	TArray<FDeltaBatchHeader>& OutBatchHeaders,
-	TArray<uint32>& OutCompressedVertices
+	TArray<uint32>& OutCompressedVertices,
+	const TBitArray<>* InVertexCanSkipTangentsOnGPU = nullptr
 	);
 
 /** Decode all the vertices given by the two arrays. */ 
@@ -109,6 +111,16 @@ ENGINE_API void Decode(
 	const float InPositionPrecision,
 	const float InTangentZPrecision,
 	TArray<FMorphTargetDelta>& OutMorphDeltas
+	);
+
+/** Decodes a single element at InOutBitOffsetInBatch within a batch's dword-aligned compressed payload slice. */
+ENGINE_API FMorphTargetDelta DecodeBatchElement(
+	const FDeltaBatchHeader& InBatchHeader,
+	TConstArrayView<uint32> InBatchData,
+	uint32 InLocalElementIndex,
+	uint32& InOutBitOffsetInBatch,
+	float InPositionPrecision,
+	float InTangentZPrecision
 	);
 
 /** Iteratively decode a single morph target delta entry from the data stream. The InOutNextItemToken is an opaque value that should

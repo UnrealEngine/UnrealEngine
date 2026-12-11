@@ -53,30 +53,30 @@ namespace
 	 * Init set of info structs to hold temporary state while blending morph targets in.
 	 * @return							number of active morphs that are valid
 	 */
-	uint32 InitMorphEvalInfos(const FMorphTargetWeightMap& InActiveMorphTargets, TConstArrayView<float> MorphTargetWeights, int32 LODIndex, TArray<FMorphEvalInfo>& OutEvalInfos)
+	uint32 InitMorphEvalInfos(const FSkeletalMeshLODRenderData& LOD, const FMorphTargetWeightMap& InActiveMorphTargets, TConstArrayView<float> MorphTargetWeights, TArray<FMorphEvalInfo>& OutEvalInfos)
 	{
-		uint32 NumValidMorphTargets=0;
+		uint32 NumValidMorphTargets = 0;
 
 		const float MorphTargetMaxBlendWeight = UE::SkeletalRender::Settings::GetMorphTargetMaxBlendWeight();
 
-		for(const TTuple<const UMorphTarget*, int32>& MorphItem: InActiveMorphTargets)
+		for (const TPair<int32, int32>& MorphItem : InActiveMorphTargets)
 		{
 			FMorphEvalInfo NewInfo;
-			const UMorphTarget* MorphTarget = MorphItem.Key;
+			const int32 MorphIndex = MorphItem.Key;
 			const int32 WeightIndex = MorphItem.Value;
 
-			const float ActiveMorphAbsVertexWeight = FMath::Abs(MorphTargetWeights[WeightIndex]);
+			const float ActiveMorphAbsVertexWeight = MorphTargetWeights.IsValidIndex(WeightIndex) ? FMath::Abs(MorphTargetWeights[WeightIndex]) : 0.0f;
 
-			if( MorphTarget != nullptr &&
-				ActiveMorphAbsVertexWeight >= MinMorphTargetBlendWeight &&
+			if (ActiveMorphAbsVertexWeight >= MinMorphTargetBlendWeight &&
 				ActiveMorphAbsVertexWeight <= MorphTargetMaxBlendWeight &&
-				MorphItem.Key->HasDataForLOD(LODIndex) )
+				LOD.HasMorphTargetData(MorphIndex))
 			{
-				// start at the first vertex since they affect base mesh verts in ascending order
 				NewInfo.WeightIndex = WeightIndex;
-				NewInfo.VertexDeltaIterator = MorphTarget->GetDeltaIteratorForLOD(LODIndex);
-
-				NumValidMorphTargets++;
+				NewInfo.VertexDeltaIterator = LOD.GetMorphTargetDeltaIterator(MorphIndex);
+				if (!NewInfo.VertexDeltaIterator.AtEnd())
+				{
+					NumValidMorphTargets++;
+				}
 			}
 
 			OutEvalInfos.Add(NewInfo);
@@ -502,7 +502,7 @@ namespace
 		VectorSetControlRegister( StatusRegister | VECTOR_ROUND_TOWARD_ZERO );
 
 		TArray<FMorphEvalInfo> MorphEvalInfos;
-		uint32 NumValidMorphs = InitMorphEvalInfos(Inputs.ActiveMorphTargets, Inputs.MorphTargetWeights, Inputs.LODIndex, MorphEvalInfos);
+		uint32 NumValidMorphs = InitMorphEvalInfos(LOD, Inputs.ActiveMorphTargets, Inputs.MorphTargetWeights, MorphEvalInfos);
 
 		for ( uint32 MatrixIndex=0; MatrixIndex < (uint32)LOD.RequiredBones.Num(); MatrixIndex+=2 )
 		{

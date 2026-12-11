@@ -12,10 +12,11 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
+#include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Skinning/SkinningCacheStorage.h"
 #include "Skinning/SkinningDeformationInputs.h"
-#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsHistoryTest,
 	"System.Renderer.SkinningDeformationInputs.RangeHistory",
@@ -178,18 +179,18 @@ bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString
 {
 	using namespace UE::DeformationInputs;
 
-	constexpr int32 LODIndex = 1;
 	constexpr uint32 NumVertices = 4;
 	constexpr uint32 NumFloats = NumVertices * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
+	constexpr float ErrorTolerance = 0.01f;
+	const float PositionTolerance = UE::MorphTargetVertexCodec::ComputePositionPrecision(ErrorTolerance) * 2.5f;
+	const float TangentTolerance = UE::MorphTargetVertexCodec::ComputeTangentPrecision() * 2.5f;
 
-	const auto CreateMorphTarget = [LODIndex](TConstArrayView<FMorphTargetDelta> Deltas)
+	const auto MakeMorphLODModel = [](TConstArrayView<FMorphTargetDelta> Deltas)
 	{
-		UMorphTarget* MorphTarget = NewObject<UMorphTarget>(GetTransientPackage());
-		TArray<FMorphTargetLODModel>& LODModels = MorphTarget->GetMorphLODModels();
-		LODModels.SetNum(LODIndex + 1);
-		LODModels[LODIndex].Vertices = TArray<FMorphTargetDelta>(Deltas);
-		LODModels[LODIndex].NumVertices = Deltas.Num();
-		return MorphTarget;
+		FMorphTargetLODModel Model;
+		Model.Vertices = TArray<FMorphTargetDelta>(Deltas);
+		Model.NumVertices = Deltas.Num();
+		return Model;
 	};
 
 	const auto MakeDelta = [](uint32 SourceIndex, const FVector3f& Position, const FVector3f& TangentZ)
@@ -217,19 +218,34 @@ bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString
 		MakeDelta(1, FVector3f(50.0f), FVector3f(50.0f)),
 	};
 
-	UMorphTarget* First = CreateMorphTarget(FirstDeltas);
-	UMorphTarget* Second = CreateMorphTarget(SecondDeltas);
-	UMorphTarget* Unweighted = CreateMorphTarget(UnweightedDeltas);
+	const FMorphTargetLODModel First = MakeMorphLODModel(FirstDeltas);
+	const FMorphTargetLODModel Second = MakeMorphLODModel(SecondDeltas);
+	const FMorphTargetLODModel Unweighted = MakeMorphLODModel(UnweightedDeltas);
+	const FMorphTargetLODModel* MorphPtrs[] = { &First, &Second, &Unweighted };
 
-	TMap<const UMorphTarget*, int32> ActiveMorphTargets;
-	ActiveMorphTargets.Add(First, 0);
-	ActiveMorphTargets.Add(Second, 1);
-	ActiveMorphTargets.Add(Unweighted, 2);
+	FSkeletalMeshLODRenderData LODData(false);
+	FSkelMeshRenderSection& Section = LODData.RenderSections.AddDefaulted_GetRef();
+	Section.BaseVertexIndex = 0;
+	Section.NumVertices = NumVertices + 1;
+	Section.bRecomputeTangent = false;
+
+	LODData.MorphTargetMetadata.SetNum(3);
+	LODData.MorphTargetMetadata[0].NumDeltas = First.Vertices.Num();
+	LODData.MorphTargetMetadata[1].NumDeltas = Second.Vertices.Num();
+	LODData.MorphTargetMetadata[2].NumDeltas = Unweighted.Vertices.Num();
+
+	LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+	LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, LODData.RenderSections, MorphPtrs, NumVertices + 1, ErrorTolerance, true);
+
+	FMorphTargetWeightMap ActiveMorphTargets;
+	ActiveMorphTargets.Add(0, 0);
+	ActiveMorphTargets.Add(1, 1);
+	ActiveMorphTargets.Add(2, 2);
 	const float Weights[] = { 0.5f, -2.0f, 0.0f };
 
 	TArray<float> Deltas;
 	Deltas.Init(123.0f, NumFloats);
-	BlendMorphTargetDeltas(ActiveMorphTargets, Weights, LODIndex, Deltas);
+	BlendMorphTargetDeltas(LODData, ActiveMorphTargets, Weights, Deltas);
 
 	const float Expected[NumFloats] =
 	{
@@ -241,12 +257,13 @@ bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString
 
 	for (uint32 FloatIndex = 0; FloatIndex < NumFloats; ++FloatIndex)
 	{
-		TestEqual(*FString::Printf(TEXT("Blended delta float %u (weighted sum; tangents divided by summed |weight| above 1; zero-weight and out of range deltas contribute nothing; earlier content cleared)"), FloatIndex), Deltas[FloatIndex], Expected[FloatIndex], 1e-5f);
+		const float FloatTolerance = ((FloatIndex % SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS) < 3) ? PositionTolerance : TangentTolerance;
+		TestEqual(*FString::Printf(TEXT("Blended delta float %u (weighted sum; tangents divided by summed |weight| above 1; zero-weight and out of range deltas contribute nothing; earlier content cleared)"), FloatIndex), Deltas[FloatIndex], Expected[FloatIndex], FloatTolerance);
 	}
 
 	{
-		const TMap<const UMorphTarget*, int32> NoMorphTargets;
-		BlendMorphTargetDeltas(NoMorphTargets, Weights, LODIndex, Deltas);
+		const FMorphTargetWeightMap NoMorphTargets;
+		BlendMorphTargetDeltas(LODData, NoMorphTargets, Weights, Deltas);
 
 		const bool bIsCleared = Algo::AllOf(Deltas, [](float Delta) { return Delta == 0.0f; });
 		TestTrue(TEXT("Without active morph targets every delta is zero"), bIsCleared);
@@ -254,8 +271,8 @@ bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString
 
 	{
 		const float ShortWeights[] = { 1.0f };
-		BlendMorphTargetDeltas(ActiveMorphTargets, ShortWeights, LODIndex, Deltas);
-		TestEqual(TEXT("Morph targets without a weight are skipped"), Deltas[0], 1.0f, 1e-5f);
+		BlendMorphTargetDeltas(LODData, ActiveMorphTargets, ShortWeights, Deltas);
+		TestEqual(TEXT("Morph targets without a weight are skipped"), Deltas[0], 1.0f, PositionTolerance);
 	}
 
 	return true;

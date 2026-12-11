@@ -30,6 +30,7 @@ float4 MorphTargetWeights[GMorphTargetDispatchBatchSize / 4];
 float4 PositionScale;
 float2 Precision;
 uint NumGroups;
+uint SkipRecomputedTangentsOnGPU;
 
 groupshared uint LocalGroupOffsets[GMorphTargetDispatchBatchSize];
 
@@ -69,6 +70,7 @@ struct FBatchHeader
 	uint	DataOffset;
 	uint	NumElements;
 	bool	bTangents;
+	bool	bCanSkipTangentsOnGPU;
 
 	uint	IndexBits;
 	uint3	PositionBits;
@@ -100,11 +102,12 @@ FBatchHeader GetBatchHeader(uint BatchIndex)
 	if (Header.bTangents)
 	{
 		// TODO: Don't even store this. Need to handle two different batch header sizes.
-		uint4 Data2				= MorphDataBuffer.Load4(BaseAddress + 24);
-		Header.TangentZBits.x	= BitFieldExtractU32(Data2.x, 5, 0);
-		Header.TangentZBits.y	= BitFieldExtractU32(Data2.x, 5, 5);
-		Header.TangentZBits.z	= BitFieldExtractU32(Data2.x, 5, 10);
-		Header.TangentZMin		= int3(Data2.yzw);
+		uint4 Data2					= MorphDataBuffer.Load4(BaseAddress + 24);
+		Header.TangentZBits.x		= BitFieldExtractU32(Data2.x, 5, 0);
+		Header.TangentZBits.y		= BitFieldExtractU32(Data2.x, 5, 5);
+		Header.TangentZBits.z		= BitFieldExtractU32(Data2.x, 5, 10);
+		Header.bCanSkipTangentsOnGPU = BitFieldExtractU32(Data2.x, 1, 15) != 0;
+		Header.TangentZMin			= int3(Data2.yzw);
 	}
 	
 	return Header;
@@ -147,7 +150,7 @@ void GPUMorphUpdateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 		InterlockedAdd(MorphVertexBuffer[DestVertexAddress + 1], asuint(QuantizedPositionOffset.y));
 		InterlockedAdd(MorphVertexBuffer[DestVertexAddress + 2], asuint(QuantizedPositionOffset.z));
 
-		if (BatchHeader.bTangents)
+		if (BatchHeader.bTangents && !(SkipRecomputedTangentsOnGPU != 0 && BatchHeader.bCanSkipTangentsOnGPU))
 		{
 			const int3 LocalTangent = BitStreamReader_Read3_RO(MorphDataBuffer, InputStream, BatchHeader.TangentZBits, TANGENTZ_MAX_BITS);
 			const float3 TangentZDelta = float3(LocalTangent + BatchHeader.TangentZMin) * Precision.y;

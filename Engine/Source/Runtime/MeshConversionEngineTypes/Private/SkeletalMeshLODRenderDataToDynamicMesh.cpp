@@ -18,12 +18,11 @@ using namespace UE::Geometry;
 
 namespace UE::Geometry::SkeletalMeshLODRenderDataToDynamicMeshLocals
 {
-	// Morph targets and the list of skin weight profiles live on the USkeletalMesh, outside its RenderData
+	// Morph target names and the list of skin weight profiles live on the USkeletalMesh, outside its RenderData
 	struct FMeshAssetData
 	{
-		TConstArrayView<TObjectPtr<UMorphTarget>> MorphTargets;
+		TConstArrayView<FName> MorphTargetNames;
 		TConstArrayView<FSkinWeightProfileInfo> SkinWeightProfiles;
-		int32 LODIndex = 0;
 	};
 }
 
@@ -47,7 +46,7 @@ static bool ConvertLODRenderData(
 
 	OutputMesh = FDynamicMesh3();
 	OutputMesh.EnableTriangleGroups();
-	const bool bWantMorphTargets = Options.bWantMorphTargets && !AssetData.MorphTargets.IsEmpty();
+	const bool bWantMorphTargets = Options.bWantMorphTargets && !AssetData.MorphTargetNames.IsEmpty();
 	const bool bWantSkinWeightProfiles = Options.bWantSkinWeights && Options.bWantSkinWeightProfiles && !AssetData.SkinWeightProfiles.IsEmpty();
 	if (Options.bWantNormals || Options.bWantTangents || Options.bWantUVs || Options.bWantVertexColors || Options.bWantMaterialIDs || bWantMorphTargets || bWantSkinWeightProfiles)
 	{
@@ -393,15 +392,16 @@ static bool ConvertLODRenderData(
 	{
 		const FVector3f BuildScale(Options.BuildScale);
 		TArray<FVector3f> SrcDeltas;
-		for (const TObjectPtr<UMorphTarget>& MorphTarget : AssetData.MorphTargets)
+		for (int32 MorphIndex = 0; MorphIndex < AssetData.MorphTargetNames.Num(); ++MorphIndex)
 		{
-			if (!MorphTarget || !MorphTarget->HasDataForLOD(AssetData.LODIndex))
+			const FName MorphName = AssetData.MorphTargetNames[MorphIndex];
+			if (MorphName == NAME_None || !SkeletalMeshResources->HasMorphTargetData(MorphIndex))
 			{
 				continue;
 			}
 
-			// Cooked builds may keep only the GPU copy of the deltas
-			FMorphTargetDeltaIterator DeltaIterator = MorphTarget->GetDeltaIteratorForLOD(AssetData.LODIndex);
+			// Cooked builds keep CPU deltas only when CPU access is enabled; Convert runs on the game thread before stream-out advances PendingFirstLODIdx.
+			FMorphTargetDeltaIterator DeltaIterator = SkeletalMeshResources->GetMorphTargetDeltaIterator(MorphIndex);
 			if (DeltaIterator.AtEnd())
 			{
 				continue;
@@ -421,7 +421,7 @@ static bool ConvertLODRenderData(
 			{
 				MorphTargetAttribute->SetValue(DstVID, SrcDeltas[ToSrcVID[DstVID]]);
 			}
-			OutputMesh.Attributes()->AttachMorphTargetAttribute(MorphTarget->GetFName(), MorphTargetAttribute);
+			OutputMesh.Attributes()->AttachMorphTargetAttribute(MorphName, MorphTargetAttribute);
 		}
 	}
 
@@ -476,9 +476,9 @@ bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
 	const FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
 
 	SkeletalMeshLODRenderDataToDynamicMeshLocals::FMeshAssetData AssetData;
-	AssetData.MorphTargets = SkeletalMesh->GetMorphTargets();
+	// Callers pass an up-to-date RenderData whose morph slots match GetMorphTargetNames() 1:1.
+	AssetData.MorphTargetNames = SkeletalMesh->GetMorphTargetNames();
 	AssetData.SkinWeightProfiles = SkeletalMesh->GetSkinWeightProfiles();
-	AssetData.LODIndex = LODIndex;
 
 	const bool bHasVertexColors = LODRenderData.StaticVertexBuffers.ColorVertexBuffer.GetAllowCPUAccess();
 	return ConvertLODRenderData(&LODRenderData, SkeletalMesh->GetRefSkeleton(), AssetData, Options, OutputMesh, bHasVertexColors,

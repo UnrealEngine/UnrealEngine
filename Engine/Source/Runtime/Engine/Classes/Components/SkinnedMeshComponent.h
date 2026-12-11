@@ -165,8 +165,8 @@ enum class ESkinWeightProfileLayer : uint8
 	Secondary,		/** Secondary skin weight profile layer */
 };
 
-/** WeightIndex is an into the MorphTargetWeights array */
-using FMorphTargetWeightMap = TMap<const UMorphTarget* /* MorphTarget */, int32 /* WeightIndex */>;
+/** Maps an active morph target's index on USkinnedAsset::GetMorphTargetNames() to its weight slot in MorphTargetWeights */
+using FMorphTargetWeightMap = TMap<int32 /* MorphIndex */, int32 /* WeightIndex */>;
 
 /** Vertex skin weight info supplied for a component override. */
 USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/Engine.KismetRenderingLibrary.MakeSkinWeightInfo", HasNativeBreak = "/Script/Engine.KismetRenderingLibrary.BreakSkinWeightInfo"))

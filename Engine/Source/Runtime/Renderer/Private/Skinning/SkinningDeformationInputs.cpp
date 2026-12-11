@@ -3,6 +3,7 @@
 
 #include "Skinning/SkinningDeformationInputs.h"
 #include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheRecomputeTangents.h"
 
 #include "Algo/AnyOf.h"
 #include "Animation/MorphTarget.h"
@@ -104,6 +105,7 @@ namespace UE::DeformationInputs
 		FVector2f Precision = FVector2f::ZeroVector;
 		uint32 FirstGroup = 0;
 		uint32 NumGroups = 0;
+		uint32 SkipRecomputedTangentsOnGPU = 0;
 	};
 
 	enum class EDeformation : uint8
@@ -131,6 +133,8 @@ namespace UE::DeformationInputs
 
 		/** The deformations whose ranges this update writes; cloth writes whenever present. */
 		EDeformation Writes = EDeformation::None;
+
+		bool bCanSkipRasterRecomputedTangentsOnGPU = false;
 	};
 
 	/** One graph's update, from the recorded mesh object updates through the gathered work to the passes. */
@@ -197,9 +201,9 @@ namespace UE::DeformationInputs
 	}
 
 	void BlendMorphTargetDeltas(
-		const TMap<const UMorphTarget*, int32>& ActiveMorphTargets,
+		const FSkeletalMeshLODRenderData& LODData,
+		const FMorphTargetWeightMap& ActiveMorphTargets,
 		TConstArrayView<float> Weights,
-		int32 LODIndex,
 		TArrayView<float> OutDeltas)
 	{
 		FMemory::Memzero(OutDeltas.GetData(), OutDeltas.NumBytes());
@@ -215,16 +219,16 @@ namespace UE::DeformationInputs
 		TArray<float, TMemStackAllocator<>> AccumulatedAbsWeights;
 		AccumulatedAbsWeights.SetNumZeroed(NumVertices);
 
-		for (const TPair<const UMorphTarget*, int32>& ActiveMorphTarget : ActiveMorphTargets)
+		for (const TPair<int32, int32>& ActiveMorphTarget : ActiveMorphTargets)
 		{
-			const UMorphTarget* MorphTarget = ActiveMorphTarget.Key;
+			const int32 MorphIndex = ActiveMorphTarget.Key;
 			const float Weight = Weights.IsValidIndex(ActiveMorphTarget.Value) ? Weights[ActiveMorphTarget.Value] : 0.0f;
-			if (!MorphTarget || Weight == 0.0f)
+			if (Weight == 0.0f || !LODData.HasMorphTargetData(MorphIndex))
 			{
 				continue;
 			}
 
-			for (FMorphTargetDeltaIterator DeltaIt = MorphTarget->GetDeltaIteratorForLOD(LODIndex); !DeltaIt.AtEnd(); ++DeltaIt)
+			for (FMorphTargetDeltaIterator DeltaIt = LODData.GetMorphTargetDeltaIterator(MorphIndex); !DeltaIt.AtEnd(); ++DeltaIt)
 			{
 				if (DeltaIt->SourceIdx >= NumVertices)
 				{
@@ -363,6 +367,7 @@ public:
 		SHADER_PARAMETER(FVector2f, Precision)
 		SHADER_PARAMETER(uint32, FirstAccumulateGroup)
 		SHADER_PARAMETER(uint32, NumAccumulateGroups)
+		SHADER_PARAMETER(uint32, SkipRecomputedTangentsOnGPU)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -483,6 +488,10 @@ void FSkinningDeformationInputs::AddUpdate(UE::DeformationInputs::FUpdatePacket&
 	Update.RenderData = &RenderData;
 	Update.PrimitiveIndex = PrimitiveIndex;
 	Update.RayTracingLODIndex = bHasRayTracingLOD ? RayTracingLODIndex : INDEX_NONE;
+	// Only required raster-cache LODs stay guaranteed on the cache; demotable or ray-tracing LODs can skin without recomputing tangents.
+	Update.bCanSkipRasterRecomputedTangentsOnGPU =
+		MeshObject.SkinningSceneExtensionPrivateData.GetDynamicMeshBoundsIndex(LODIndex) != INDEX_NONE
+		&& UE::SkinningCache::IsRequired(ShaderPlatform);
 
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
 	const FPrimitive* KeptPrimitive = (Primitive && Primitive->RenderData == &RenderData) ? Primitive : nullptr;
@@ -571,14 +580,23 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 		TArray<UE::HLSL::FMorphAccumulateHeader, SceneRenderingAllocator> Accumulates;
 		const FMorphTargetVertexInfoBuffers* MorphBuffers = nullptr;
 		uint32 NumGroups = 0;
+		bool bSkipRecomputedTangentsOnGPU = false;
 	};
+
+	const bool bIsSkinningCacheRecomputingTangents = UE::SkinningCache::RecomputeTangents::SelectMode(
+		UE::SkinningCache::RecomputeTangents::ReadConfig().Mode,
+		UE::SkinningCache::IsRecomputeTangentsAvailable(ShaderPlatform)) != UE::SkinningCache::RecomputeTangents::EMode::Off;
 
 	TArray<FAccumulateBucket, SceneRenderingAllocator> AccumulateBuckets;
 
 	Packet.MorphRanges.Reserve(2 * Packet.Updates.Num());
 
-	const auto AddAccumulation = [&Packet, &AccumulateBuckets](const FMorphDeltaRange& Range, TConstArrayView<FMorphContribution> Contributions)
+	const auto AddAccumulation = [&Packet, &AccumulateBuckets, bIsSkinningCacheRecomputingTangents](
+		const FMorphDeltaRange& Range,
+		TConstArrayView<FMorphContribution> Contributions,
+		bool bIsSkinningCacheEligible)
 	{
+		const bool bSkipRecomputedTangentsOnGPU = bIsSkinningCacheRecomputingTangents && bIsSkinningCacheEligible;
 		const FMorphScale MorphScale = ComputeMorphScale(Contributions);
 		const uint32 Offset = GetCurrentByteOffset(Range) / sizeof(float);
 		const uint32 RangeIndex = uint32(Packet.MorphRanges.Num());
@@ -603,14 +621,14 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 				continue;
 			}
 
-			FAccumulateBucket* Bucket = AccumulateBuckets.FindByPredicate([&MorphBuffers](const FAccumulateBucket& Candidate)
+			FAccumulateBucket* Bucket = AccumulateBuckets.FindByPredicate([&MorphBuffers, bSkipRecomputedTangentsOnGPU](const FAccumulateBucket& Candidate)
 			{
-				return Candidate.MorphBuffers == &MorphBuffers;
+				return Candidate.MorphBuffers == &MorphBuffers && Candidate.bSkipRecomputedTangentsOnGPU == bSkipRecomputedTangentsOnGPU;
 			});
 
 			if (!Bucket)
 			{
-				Bucket = &AccumulateBuckets.Add_GetRef({ .MorphBuffers = &MorphBuffers });
+				Bucket = &AccumulateBuckets.Add_GetRef({ .MorphBuffers = &MorphBuffers, .bSkipRecomputedTangentsOnGPU = bSkipRecomputedTangentsOnGPU });
 			}
 
 			const uint32 NumWeightedMorphs = FMath::Min(uint32(Contribution.Weights.Num()), MorphBuffers.GetNumMorphs());
@@ -680,19 +698,24 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 		return MakeArrayView(&Packet.Uploads[SourceOffset], int32(NumFloats));
 	};
 
-	const auto WriteMorphDeltas = [&AddAccumulation, &AddUpload](const FMorphDeltaRange& Range, const FMeshObjectUpdate& Update, TConstArrayView<FMorphContribution> Contributions)
+	const auto WriteMorphDeltas = [&AddAccumulation, &AddUpload](
+		const FMorphDeltaRange& Range,
+		const FSkeletalMeshLODRenderData& RangeLODData,
+		const FMeshObjectUpdate& Update,
+		TConstArrayView<FMorphContribution> Contributions,
+		bool bIsSkinningCacheEligible)
 	{
 		const FSkeletalMeshObject::FDeformationInputs& Inputs = Update.Inputs;
 		if (!Inputs.bShouldBlendMorphsOnCPU)
 		{
-			AddAccumulation(Range, Contributions);
+			AddAccumulation(Range, Contributions, bIsSkinningCacheEligible);
 			return;
 		}
 
-		const TMap<const UMorphTarget*, int32> NoMorphTargets;
-		const TMap<const UMorphTarget*, int32>& ActiveMorphTargets = Inputs.ActiveMorphTargets ? *Inputs.ActiveMorphTargets : NoMorphTargets;
+		const FMorphTargetWeightMap NoMorphTargets;
+		const FMorphTargetWeightMap& ActiveMorphTargets = Inputs.ActiveMorphTargets ? *Inputs.ActiveMorphTargets : NoMorphTargets;
 		const TArrayView<float> Deltas = AddUpload(GetCurrentByteOffset(Range) / sizeof(float), Range.NumVertices * NumMorphDeltaFloats);
-		BlendMorphTargetDeltas(ActiveMorphTargets, Inputs.MorphTargetWeights, Range.LODIndex, Deltas);
+		BlendMorphTargetDeltas(RangeLODData, ActiveMorphTargets, Inputs.MorphTargetWeights, Deltas);
 	};
 
 	const uint32 NumRasterMorphHalves = IsMobilePlatform(ShaderPlatform) ? 1 : 2;
@@ -779,7 +802,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 						Contributions.Add({ .MorphBuffers = &External.MorphSet->MorphBuffers, .Weights = External.Weights, .bIsActive = External.bIsActive });
 					}
 
-					WriteMorphDeltas(Range, Update, Contributions);
+					WriteMorphDeltas(Range, LODData, Update, Contributions, Update.bCanSkipRasterRecomputedTangentsOnGPU);
 				}
 			}
 		}
@@ -799,7 +822,8 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 				Range.History.bHasContent = true;
 
 				const FMorphContribution Contributions[] = { { .MorphBuffers = &RayTracingLODData.MorphTargetVertexInfoBuffers, .Weights = Primitive.Morphs.TargetWeights } };
-				WriteMorphDeltas(Range, Update, Contributions);
+				// Ray-tracing-only cache entries do not run the tangent-recompute gather pass, so keep their morph tangents.
+				WriteMorphDeltas(Range, RayTracingLODData, Update, Contributions, false);
 			}
 		}
 
@@ -968,6 +992,7 @@ void FSkinningDeformationInputs::Gather(UE::DeformationInputs::FUpdatePacket& Pa
 				, .Precision = FVector2f(Bucket.MorphBuffers->GetPositionPrecision(), Bucket.MorphBuffers->GetTangentZPrecision())
 				, .FirstGroup = uint32(Packet.MorphAccumulateGroups.Num())
 				, .NumGroups = Bucket.NumGroups
+				, .SkipRecomputedTangentsOnGPU = Bucket.bSkipRecomputedTangentsOnGPU ? 1u : 0u
 			});
 
 			const uint32 FirstAccumulate = uint32(Packet.MorphAccumulates.Num());
@@ -1306,6 +1331,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 						Parameters.Precision = Dispatch.Precision;
 						Parameters.FirstAccumulateGroup = Dispatch.FirstGroup;
 						Parameters.NumAccumulateGroups = Dispatch.NumGroups;
+						Parameters.SkipRecomputedTangentsOnGPU = Dispatch.SkipRecomputedTangentsOnGPU;
 						FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FComputeShaderUtils::GetGroupCountWrapped(Dispatch.NumGroups));
 					}
 				});

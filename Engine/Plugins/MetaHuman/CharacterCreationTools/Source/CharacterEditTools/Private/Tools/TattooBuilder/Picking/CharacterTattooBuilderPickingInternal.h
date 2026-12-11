@@ -17,7 +17,6 @@
 #include "UObject/WeakObjectPtr.h"
 
 class UCharacterTattooBuilderSurfaceData;
-class UMorphTarget;
 class USkinnedAsset;
 class USkinnedMeshComponent;
 struct FCharacterTattooBuilderPosedSurface;
@@ -103,7 +102,7 @@ namespace UE::CharacterEditTools::Tattoo::Picking
 	 * renderer does), the component transform and the active morphs (deltas cached in InOutMorphCache). False when the pose is unusable.
 	 */
 	bool CapturePose(TNotNull<const USkinnedMeshComponent*> InComponent, const FPickSkinBinding& InBinding,
-		TMap<TWeakObjectPtr<const UMorphTarget>, TSharedPtr<const FPickMorphDeltas>>& InOutMorphCache,
+		TMap<int32, TSharedPtr<const FPickMorphDeltas>>& InOutMorphCache,
 		TArray<FMatrix44f>& OutRefToLocals, FTransform& OutComponentTransform, TArray<FPickActiveMorph>& OutMorphs, FText* OutError = nullptr);
 
 	/** Linear blend skinning of the binding's vertices (morphs applied to the bind positions first), then through InComponentTransform. */

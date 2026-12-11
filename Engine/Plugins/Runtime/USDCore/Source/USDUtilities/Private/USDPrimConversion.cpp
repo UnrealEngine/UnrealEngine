@@ -5447,17 +5447,21 @@ bool UnrealToUsd::CreateSkeletalAnimationBaker(
 	UnrealToUsd::ConvertJointsAttribute(RefSkeleton, JointsAttr);
 
 	// Build active morph targets array if it isn't setup already
-	TArray<TObjectPtr<UMorphTarget>>& MorphTargets = SkeletalMesh->GetMorphTargets();
-	if (Component.ActiveMorphTargets.Num() != Component.MorphTargetWeights.Num() && MorphTargets.Num() != 0)
+	const TConstArrayView<FName> MorphTargetNames = SkeletalMesh->GetMorphTargetNames();
+	if (Component.ActiveMorphTargets.Num() != Component.MorphTargetWeights.Num() && !MorphTargetNames.IsEmpty())
 	{
-		for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargets.Num(); ++MorphTargetIndex)
+		if (Component.MorphTargetWeights.Num() < MorphTargetNames.Num())
 		{
-			Component.ActiveMorphTargets.Add(MorphTargets[MorphTargetIndex], MorphTargetIndex);
+			Component.MorphTargetWeights.SetNumZeroed(MorphTargetNames.Num());
+		}
+		for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNames.Num(); ++MorphTargetIndex)
+		{
+			Component.ActiveMorphTargets.Add(MorphTargetIndex, MorphTargetIndex);
 		}
 	}
 
 	// Blend shape names
-	// Here we have to export UMorphTarget FNames in some order, then the weights in that same order. That is all.
+	// Here we have to export morph target FNames in some order, then the weights in that same order. That is all.
 	// Those work out as "channels", and USD will resolve those to match the right thing on each mesh.
 	// We sort them in weight index order so that within the Baker we just write out weights in the order they are in.
 	pxr::UsdAttribute BlendShapeWeightsAttr;
@@ -5482,9 +5486,9 @@ bool UnrealToUsd::CreateSkeletalAnimationBaker(
 		for (const FMorphTargetWeightMap::ElementType& ActiveMorphTarget : SortedMorphTargets)
 		{
 			FString BlendShapeName;
-			if (const UMorphTarget* MorphTarget = ActiveMorphTarget.Key)
+			if (MorphTargetNames.IsValidIndex(ActiveMorphTarget.Key))
 			{
-				BlendShapeName = MorphTarget->GetFName().ToString();
+				BlendShapeName = MorphTargetNames[ActiveMorphTarget.Key].ToString();
 			}
 
 			BlendShapeNames.push_back(UnrealToUsd::ConvertToken(*BlendShapeName).Get());

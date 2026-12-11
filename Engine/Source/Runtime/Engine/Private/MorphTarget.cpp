@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "Algo/AnyOf.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Serialization/MemoryArchive.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
@@ -93,6 +94,26 @@ FArchive& operator<<(FArchive& Ar, FMorphTargetLODModel& M)
 
 
 //////////////////////////////////////////////////////////////////////////
+
+FMorphTargetDeltaIterator::FMorphTargetDeltaIterator(const FMorphTargetVertexInfoBuffers& InMorphBuffers, uint32 InMorphIndex)
+{
+	if (!InMorphBuffers.IsMorphCPUDataValid()
+		|| InMorphIndex >= InMorphBuffers.GetNumMorphs()
+		|| InMorphBuffers.GetNumBatches(InMorphIndex) == 0)
+	{
+		Clear();
+		return;
+	}
+
+	Token = 0;
+	GpuMorphData = InMorphBuffers.GetDataView();
+	GpuBatchStartOffset = InMorphBuffers.GetBatchStartOffset(InMorphIndex);
+	GpuNumBatches = InMorphBuffers.GetNumBatches(InMorphIndex);
+	GpuPositionPrecision = InMorphBuffers.GetPositionPrecision();
+	GpuTangentZPrecision = InMorphBuffers.GetTangentZPrecision();
+	bUseGpuMorphData = true;
+	Advance();
+}
 
 
 UMorphTarget::UMorphTarget(const FObjectInitializer& ObjectInitializer)
