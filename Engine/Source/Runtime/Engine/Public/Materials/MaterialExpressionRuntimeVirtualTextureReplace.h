@@ -5,10 +5,13 @@
 
 #include "CoreMinimal.h"
 #include "MaterialValueType.h"
-#include "Materials/MaterialExpression.h"
 #include "UObject/ObjectMacros.h"
+#if WITH_EDITOR
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionRuntimeVirtualTextureReplace.generated.h"
 
+#if WITH_EDITOR
 /** Material output expression to switch logic for a path that renders to runtime virtual texture pages. */
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionRuntimeVirtualTextureReplace : public UMaterialExpression
@@ -37,3 +40,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

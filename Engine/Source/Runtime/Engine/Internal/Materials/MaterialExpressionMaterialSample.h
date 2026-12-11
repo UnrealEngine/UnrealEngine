@@ -8,14 +8,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Materials/MaterialExpression.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionMaterialSample.generated.h"
 
 #define ENABLE_MATERIAL_SAMPLE_PROTOTYPE 0
 
 class FMaterialCompiler;
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionMaterialSample: public UMaterialExpression
 {
@@ -40,3 +43,4 @@ class UMaterialExpressionMaterialSample: public UMaterialExpression
 
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

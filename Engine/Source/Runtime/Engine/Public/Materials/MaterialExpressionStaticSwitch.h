@@ -6,11 +6,14 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
+#if WITH_EDITOR
+#include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionStaticSwitch.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionStaticSwitch : public UMaterialExpression
 {
@@ -54,6 +57,7 @@ protected:
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
 #endif
 };
+#endif // WITH_EDITOR
 
 
 

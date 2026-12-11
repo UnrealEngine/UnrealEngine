@@ -6,11 +6,14 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
+#if WITH_EDITOR
+#include "MaterialExpressionIO.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionStaticSwitchParameter.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionStaticSwitchParameter : public UMaterialExpressionStaticBoolParameter
 {
@@ -47,3 +50,4 @@ protected:
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
 #endif
 };
+#endif // WITH_EDITOR

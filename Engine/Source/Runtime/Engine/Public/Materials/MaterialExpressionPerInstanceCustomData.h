@@ -5,10 +5,13 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionExternalCodeBase.h"
+#if WITH_EDITOR
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionPerInstanceCustomData.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionPerInstanceCustomData : public UMaterialExpressionExternalCodeBase
 {
@@ -60,3 +63,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

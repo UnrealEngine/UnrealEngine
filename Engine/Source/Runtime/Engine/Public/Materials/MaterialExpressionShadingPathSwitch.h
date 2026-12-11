@@ -6,16 +6,19 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
-#include "Materials/MaterialExpression.h"
 #include "RHIDefinitions.h"
 #include "RHIFeatureLevel.h"
 #include "MaterialQualityLevel.h"
+#if WITH_EDITOR
+#include "MaterialExpressionIO.h"
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionShadingPathSwitch.generated.h"
 
 enum EShaderPlatform : uint16;
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionShadingPathSwitch : public UMaterialExpression
 {
@@ -55,3 +58,4 @@ protected:
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
 #endif
 };
+#endif // WITH_EDITOR

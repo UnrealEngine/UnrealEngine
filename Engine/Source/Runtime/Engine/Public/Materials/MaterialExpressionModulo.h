@@ -3,9 +3,12 @@
 
 #pragma once
 
+#if WITH_EDITOR
 #include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionModulo.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionModulo : public UMaterialExpression
 {
@@ -30,3 +33,4 @@ public:
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

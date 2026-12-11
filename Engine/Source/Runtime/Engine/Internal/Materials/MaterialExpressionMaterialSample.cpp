@@ -11,6 +11,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionMaterialSample)
 
+#if WITH_EDITOR
 UMaterialExpressionMaterialSample::UMaterialExpressionMaterialSample(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -25,7 +26,6 @@ UMaterialExpressionMaterialSample::UMaterialExpressionMaterialSample(const FObje
 #endif
 }
 
-#if WITH_EDITOR 
 #if ENABLE_MATERIAL_SAMPLE_PROTOTYPE
 int32 UMaterialExpressionMaterialSample::DynamicCompile(FMaterialCompiler* Compiler, int32 OutputIndex, bool bCompilePreview)
 {

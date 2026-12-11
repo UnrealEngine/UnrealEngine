@@ -6,10 +6,13 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#if WITH_EDITOR
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionSphereMask.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionSphereMask : public UMaterialExpression
 {
@@ -52,6 +55,7 @@ public:
 	//~ End UMaterialExpression Interface
 
 };
+#endif // WITH_EDITOR
 
 
 

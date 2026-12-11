@@ -6,10 +6,13 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpressionParameter.h"
+#if WITH_EDITOR
+#include "MaterialExpressionIO.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionStaticComponentMaskParameter.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionStaticComponentMaskParameter : public UMaterialExpressionParameter
 {
@@ -76,6 +79,7 @@ public:
 	bool SetParameterValue(FName InParameterName, bool InR, bool InG, bool InB, bool InA, FGuid InExpressionGuid, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None);
 #endif
 };
+#endif // WITH_EDITOR
 
 
 

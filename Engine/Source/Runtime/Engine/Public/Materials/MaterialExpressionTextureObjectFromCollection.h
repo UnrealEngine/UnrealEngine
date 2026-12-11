@@ -4,8 +4,10 @@
 #pragma once
 
 #include "Engine/TextureCollection.h"
-#include "Materials/MaterialExpression.h"
 #include "MaterialValueType.h"
+#if WITH_EDITOR
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionTextureObjectFromCollection.generated.h"
 
 /** Describes how textures are sampled for materials */
@@ -34,6 +36,7 @@ inline EMaterialValueType MaterialValueTypeFromTextureCollectionMemberType(EText
 	return MCT_Texture2D;
 }
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionTextureObjectFromCollection : public UMaterialExpression
 {
@@ -68,3 +71,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

@@ -6,11 +6,14 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
+#if WITH_EDITOR
+#include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionMaterialProxyReplace.generated.h"
 
+#if WITH_EDITOR
 UCLASS()
 class UMaterialExpressionMaterialProxyReplace : public UMaterialExpression
 {
@@ -37,3 +40,4 @@ public:
 #endif
 	// End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

@@ -6,10 +6,13 @@
 #include "CoreMinimal.h"
 #include "MaterialValueType.h"
 #include "MaterialValueType.h"
-#include "Materials/MaterialExpression.h"
 #include "UObject/ObjectMacros.h"
+#if WITH_EDITOR
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionVirtualTextureFeatureSwitch.generated.h"
 
+#if WITH_EDITOR
 /** Material output expression to switch logic according to whether virtual texturing is supported on this project, platform and feature level. */
 UCLASS(collapsecategories, hidecategories = Object)
 class UMaterialExpressionVirtualTextureFeatureSwitch : public UMaterialExpression
@@ -39,3 +42,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

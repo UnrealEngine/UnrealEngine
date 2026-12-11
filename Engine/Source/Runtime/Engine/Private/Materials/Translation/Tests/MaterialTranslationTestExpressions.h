@@ -9,6 +9,7 @@
 
 class FMaterialEmitter;
 
+#if WITH_EDITOR
 // A custom output that runs a function of the test when built, letting translation tests emit values no material
 // expression emits, such as tuples. Hidden from the material editor.
 // Note: a UCLASS cannot be inside #if WITH_DEV_AUTOMATION_TESTS (UHT restriction).
@@ -25,3 +26,4 @@ public:
 #endif
 	virtual FString GetFunctionName() const override { return TEXT("TranslationTestOutput"); }
 };
+#endif // WITH_EDITOR

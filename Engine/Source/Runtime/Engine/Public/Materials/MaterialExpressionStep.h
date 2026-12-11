@@ -5,12 +5,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MaterialExpressionIO.h"
-#include "Materials/MaterialExpression.h"
 #include "UObject/ObjectMacros.h"
 
+#if WITH_EDITOR
+#include "MaterialExpressionIO.h"
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionStep.generated.h"
 
+#if WITH_EDITOR
 UCLASS(MinimalAPI)
 class UMaterialExpressionStep : public UMaterialExpression
 {
@@ -44,3 +47,4 @@ public:
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

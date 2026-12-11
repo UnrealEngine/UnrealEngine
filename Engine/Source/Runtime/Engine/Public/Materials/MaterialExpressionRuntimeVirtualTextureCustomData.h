@@ -6,6 +6,7 @@
 #include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionRuntimeVirtualTextureCustomData.generated.h"
 
+#if WITH_EDITOR
 /** 
  * Get the float4 custom material data stored on a Runtime Virtual Texture asset.
  * This only has valid data during the pass that writes to Runtime Virtual Texture Output.
@@ -23,3 +24,4 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR

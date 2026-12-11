@@ -6,10 +6,13 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionExternalCodeBase.h"
+#if WITH_EDITOR
+#include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionSkyLightEnvMapSample.generated.h"
 
+#if WITH_EDITOR
 UCLASS()
 class UMaterialExpressionSkyLightEnvMapSample : public UMaterialExpressionExternalCodeBase
 {
@@ -32,5 +35,6 @@ public:
 #endif
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 

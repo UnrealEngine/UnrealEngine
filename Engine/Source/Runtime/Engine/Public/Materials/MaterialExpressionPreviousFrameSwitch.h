@@ -4,9 +4,12 @@
 
 #pragma once
 #include "MaterialValueType.h"
+#if WITH_EDITOR
 #include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionPreviousFrameSwitch.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionPreviousFrameSwitch : public UMaterialExpression
 {
@@ -36,6 +39,7 @@ public:
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
+#endif // WITH_EDITOR
 
 
 

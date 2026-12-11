@@ -7,11 +7,14 @@
 #include "CoreMinimal.h"
 #include "MaterialQualityLevel.h"
 #include "UObject/ObjectMacros.h"
-#include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
+#if WITH_EDITOR
+#include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#endif // WITH_EDITOR
 #include "MaterialExpressionQualitySwitch.generated.h"
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionQualitySwitch : public UMaterialExpression
 {
@@ -51,3 +54,4 @@ protected:
 	FExpressionInput* GetEffectiveInput(FMaterialCompiler* Compiler);
 #endif
 };
+#endif // WITH_EDITOR

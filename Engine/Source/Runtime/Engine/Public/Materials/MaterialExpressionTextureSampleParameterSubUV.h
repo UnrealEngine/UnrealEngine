@@ -11,6 +11,7 @@
 
 class UTexture;
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionTextureSampleParameterSubUV : public UMaterialExpressionTextureSampleParameter2D
 {
@@ -33,3 +34,4 @@ public:
 	//~ End UMaterialExpression Interface
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR
