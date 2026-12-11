@@ -322,6 +322,14 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	
 	check(IsInGameThread());
 
+	if (bWaitingForStopCapture)
+	{
+		// The implementation finishes stopping on a later frame and this capture is cleaned up then, which would also end a capture started now.
+		UE_LOGF(LogMediaIOCore, Error, "Can not start the capture. %ls is still stopping; start it again once its state is Stopped.", *GetName());
+		MediaCaptureDetails::ShowSlateNotification();
+		return false;
+	}
+
 	DesiredCaptureOptions = InSource->CaptureOptions;
 
 	// BackBufferReady captures the final composited frame including UI, so alpha is not meaningful.
