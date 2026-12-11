@@ -22,9 +22,15 @@
 #  define ZMIJ_CPLUSPLUS __cplusplus
 #endif
 
-#if ZMIJ_CPLUSPLUS >= 202002L
+// BEGIN EPIC MOD - Some platform standard libraries have no <bit> header in C++20 mode
+#if ZMIJ_CPLUSPLUS >= 202002L && defined(__has_include)
+#  if __has_include(<bit>)
+#    include <bit>  // std::bit_cast
+#  endif
+#elif ZMIJ_CPLUSPLUS >= 202002L
 #  include <bit>  // std::bit_cast
 #endif
+// END EPIC MOD
 
 #ifdef _MSC_VER
 #  include <intrin.h>  // __lzcnt64/_umul128/__umulh
