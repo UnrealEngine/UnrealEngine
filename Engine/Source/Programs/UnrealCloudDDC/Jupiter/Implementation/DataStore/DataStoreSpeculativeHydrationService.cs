@@ -34,6 +34,10 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 	private readonly ConcurrentQueue<SpeculativeHydrationCandidate> _postReady = new();
 	private readonly ConcurrentDictionary<string, byte> _matchedAllowListEntries = new(StringComparer.Ordinal);
 	private readonly SemaphoreSlim _preReadyLimiter;
+	// Admission and the drain signal are guarded together so shutdown joins every accepted call.
+	private readonly Lock _preReadyLock = new();
+	private int _preReadyCount;
+	private TaskCompletionSource? _preReadyDrained;
 	private readonly CancellationTokenSource _stopping = new();
 	private readonly TaskCompletionSource _applicationStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	private readonly CancellationTokenRegistration _startedRegistration;
@@ -150,6 +154,34 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 
 	public async Task<bool> HydratePreReadyAsync(TableType type, KeyspaceId keyspace, string bucket, CancellationToken cancellationToken)
 	{
+		lock (_preReadyLock)
+		{
+			if (_preReadyDrained != null)
+			{
+				return false;
+			}
+			_preReadyCount++;
+		}
+		try
+		{
+			using CancellationTokenSource admission = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopping.Token);
+			return await HydratePreReadyCoreAsync(type, keyspace, bucket, admission.Token);
+		}
+		finally
+		{
+			lock (_preReadyLock)
+			{
+				_preReadyCount--;
+				if (_preReadyCount == 0)
+				{
+					_preReadyDrained?.TrySetResult();
+				}
+			}
+		}
+	}
+
+	private async Task<bool> HydratePreReadyCoreAsync(TableType type, KeyspaceId keyspace, string bucket, CancellationToken cancellationToken)
+	{
 		if (!Tables.IsLocal(type))
 		{
 			return false;
@@ -185,7 +217,8 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 		}
 		try
 		{
-			return await HydrateCandidateAsync(candidate, cancellationToken);
+			// Shared hydration outlives caller cancellation; keep ownership until it finishes.
+			return await HydrateCandidateAsync(candidate, CancellationToken.None);
 		}
 		finally
 		{
@@ -385,7 +418,18 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 		// A hydration is shared by request and background callers and cannot be cancelled once started. Ignoring the host
 		// deadline here ensures the table-log service cannot flush or dispose state underneath that hydration.
 		_ = cancellationToken;
+		Task preReady;
+		lock (_preReadyLock)
+		{
+			_preReadyDrained ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+			if (_preReadyCount == 0)
+			{
+				_preReadyDrained.TrySetResult();
+			}
+			preReady = _preReadyDrained.Task;
+		}
 		await _stopping.CancelAsync();
+		await preReady;
 		if (_postReadyTask != null)
 		{
 			await _postReadyTask;

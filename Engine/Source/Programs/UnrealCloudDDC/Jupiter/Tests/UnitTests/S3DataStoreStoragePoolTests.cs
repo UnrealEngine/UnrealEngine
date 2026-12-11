@@ -384,6 +384,64 @@ public class S3DataStoreStoragePoolTests
 		await fixture.VerifyListingAsync(KeyspaceId.FromNamespace(ns), "expected-bucket");
 	}
 
+	[TestMethod]
+	[DataRow("delimited")]
+	[DataRow("fallback")]
+	[DataRow("replication")]
+	public async Task PrefixDiscoveryRetriesTheCurrentPageAsync(string discovery)
+	{
+		using StorageFixture fixture = new();
+		fixture.Settings.SiteBucketsPerStoragePool["pool"] = new() { ["site"] = "bucket" };
+		List<string> tokens = new();
+		bool failed = false;
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.IsAny<ListObjectsV2Request>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((ListObjectsV2Request request, CancellationToken _) =>
+			{
+				if (request.Prefix == "Objects/Blob/")
+				{
+					if (discovery == "fallback" && request.Delimiter != null)
+					{
+						return new ListObjectsV2Response();
+					}
+					if (discovery != "fallback")
+					{
+						return new ListObjectsV2Response { CommonPrefixes = new() { "Objects/Blob/pool/" } };
+					}
+				}
+				tokens.Add(request.ContinuationToken ?? "first");
+				if (request.ContinuationToken != null && !failed)
+				{
+					failed = true;
+					throw DataStoreS3RetryTests.Throttle();
+				}
+				string prefix = request.ContinuationToken == null ? "ab" : "cd";
+				return new ListObjectsV2Response
+				{
+					CommonPrefixes = discovery == "fallback" ? new() : new() { $"Objects/Blob/pool/{prefix}/" },
+					S3Objects = discovery == "fallback" ? new() { new() { Key = $"Objects/Blob/pool/{prefix}/segment.bulk" } } : new(),
+					IsTruncated = request.ContinuationToken == null,
+					NextContinuationToken = request.ContinuationToken == null ? "page2" : null
+				};
+			});
+		async Task<List<(KeyspaceId, string)>> ReadAsync()
+		{
+			List<(KeyspaceId, string)> result = new();
+			IAsyncEnumerable<(KeyspaceId, string)> source = discovery == "replication"
+				? fixture.Store.EnumerateReplicationPrefixesAsync(TableType.Blob, new KeyspaceId("pool"), default)
+				: fixture.Store.EnumeratePrefixesAsync(TableType.Blob, default);
+			await foreach ((KeyspaceId keyspace, string prefix) in source)
+			{
+				result.Add((keyspace, prefix));
+			}
+			return result;
+		}
+		Task<List<(KeyspaceId, string)>> read = ReadAsync();
+		await fixture.Clock.BackoffScheduled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		fixture.Clock.Advance(TimeSpan.FromSeconds(5));
+		CollectionAssert.AreEqual(new[] { (new KeyspaceId("pool"), "ab"), (new KeyspaceId("pool"), "cd") }, await read);
+		CollectionAssert.AreEqual(new[] { "first", "page2", "page2" }, tokens);
+	}
+
 	private sealed class StorageFixture : IDisposable
 	{
 		private readonly string _root = Directory.CreateTempSubdirectory("s3-datastore-pool-tests-").FullName;
@@ -397,6 +455,7 @@ public class S3DataStoreStoragePoolTests
 			UseMultiPartUpload = false
 		};
 		public AmazonS3Store Store { get; }
+		public S3RetryTestClock Clock { get; } = new();
 		public FileInfo LocalFile { get; }
 
 		public StorageFixture()
@@ -408,7 +467,7 @@ public class S3DataStoreStoragePoolTests
 			BufferedPayloadFactory payloadFactory = new(Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(monitor => monitor.CurrentValue == payloadOptions), tracer, NullLogger<BufferedPayloadFactory>.Instance);
 			S3StorageBackendFactory factory = new(Client.Object, options, tracer, NullLogger<AmazonStorageBackend>.Instance, payloadFactory);
 			Store = new AmazonS3Store(Client.Object, options, Mock.Of<IOptionsMonitor<JupiterSettings>>(monitor => monitor.CurrentValue == jupiter),
-				Policies.Object, NullLogger<AmazonS3Store>.Instance, factory, Mock.Of<IServiceProvider>());
+				Policies.Object, NullLogger<AmazonS3Store>.Instance, factory, Mock.Of<IServiceProvider>(), Clock);
 			LocalFile = new FileInfo(Path.Combine(_root, "segment.bulk"));
 		}
 

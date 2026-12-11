@@ -5,6 +5,7 @@ using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -35,6 +36,13 @@ namespace Jupiter.Implementation
 	public class AmazonS3Store : IBlobStore, IMultipartBlobStore, IDataStoreObjectStore
 	{
 		private readonly IAmazonS3 _amazonS3;
+		private const int MaxDataStoreReadAttempts = 2;
+		private readonly TimeProvider _timeProvider;
+		private readonly Counter<long> _dataStoreReadOutcomes = DataStoreTelemetry.Meter.CreateCounter<long>("datastore.s3.operations", description: "DataStore S3 read outcomes and scheduled retries.");
+		private readonly UpDownCounter<long> _activeDataStoreReads = DataStoreTelemetry.Meter.CreateUpDownCounter<long>("datastore.s3.active", description: "Active DataStore S3 reads, including SDK retries and backoff.");
+		private readonly Histogram<double> _dataStoreReadDuration = DataStoreTelemetry.Meter.CreateHistogram<double>("datastore.s3.duration", "ms", "DataStore S3 read time including SDK retries and backoff.");
+		private readonly Histogram<double> _dataStoreRetryBackoff = DataStoreTelemetry.Meter.CreateHistogram<double>("datastore.s3.backoff", "ms", "Time spent waiting before retrying an exhausted S3 throttle.");
+
 		private IBlobIndex? _blobIndex = null;
 		private readonly Lock _blobIndexLock = new Lock();
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
@@ -46,14 +54,25 @@ namespace Jupiter.Implementation
 		private readonly ConcurrentDictionary<string, AmazonStorageBackend> _backends = new ConcurrentDictionary<string, AmazonStorageBackend>();
 
 		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, S3StorageBackendFactory storageFactory, IServiceProvider provider)
+			: this(amazonS3, settings, jupiterSettings, namespacePolicyResolver, logger, storageFactory, provider, TimeProvider.System)
+		{
+		}
+
+		internal AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, S3StorageBackendFactory storageFactory, IServiceProvider provider, TimeProvider timeProvider)
 		{
 			_amazonS3 = amazonS3;
+			_timeProvider = timeProvider;
 			_namespacePolicyResolver = namespacePolicyResolver;
 			_logger = logger;
 			_storageFactory = storageFactory;
 			_provider = provider;
 			_settings = settings.CurrentValue;
 			_jupiterSettings = jupiterSettings.CurrentValue;
+			if (_logger.IsEnabled(LogLevel.Information))
+			{
+				_logger.LogInformation("DataStore S3 reads use SDK retry mode {RetryMode}, max retries {MaxErrorRetry}, throttle retries {ThrottleRetries}; startup retries throttling until cancellation, runtime reads allow {MaxAttempts} SDK calls per page/download",
+					_amazonS3.Config.RetryMode, _amazonS3.Config.MaxErrorRetry, _amazonS3.Config.ThrottleRetries, MaxDataStoreReadAttempts);
+			}
 		}
 
 		private AmazonStorageBackend GetBackend(NamespaceId ns, string? region = null)
@@ -383,6 +402,131 @@ namespace Jupiter.Implementation
 
 		#region IDataStoreObjectStore
 
+		// AsyncLocal follows nested reconciliation workers without changing the object-store or table-log contracts.
+		// A disposed scope cannot grant startup retries to work which outlives reconciliation.
+		private static readonly AsyncLocal<DataStoreStartupScope?> s_dataStoreStartup = new();
+
+		internal sealed class DataStoreStartupScope : IDisposable
+		{
+			private readonly DataStoreStartupScope? _previous;
+			private readonly CancellationTokenSource _lifetime;
+			private int _disposed;
+			internal CancellationToken Token { get; }
+			internal bool Active => Volatile.Read(ref _disposed) == 0;
+
+			internal DataStoreStartupScope(CancellationToken cancellationToken)
+			{
+				if (!cancellationToken.CanBeCanceled)
+				{
+					throw new ArgumentException("Startup retries require a cancellable lifetime", nameof(cancellationToken));
+				}
+				_lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				Token = _lifetime.Token;
+				_previous = s_dataStoreStartup.Value;
+				s_dataStoreStartup.Value = this;
+			}
+
+			public void Dispose()
+			{
+				if (Interlocked.Exchange(ref _disposed, 1) != 0)
+				{
+					return;
+				}
+				s_dataStoreStartup.Value = _previous;
+				try
+				{
+					_lifetime.Cancel();
+				}
+				finally
+				{
+					_lifetime.Dispose();
+				}
+			}
+		}
+
+		private async Task<T> ExecuteDataStoreReadAsync<T>(Func<CancellationToken, Task<T>> action, string operation, string bucket, string path, int page, CancellationToken cancellationToken)
+		{
+			DataStoreStartupScope? startup = s_dataStoreStartup.Value;
+			if (startup is { Active: false })
+			{
+				startup = null;
+			}
+			CancellationToken startupToken = startup?.Token ?? CancellationToken.None;
+			string retryPolicy = startup == null ? "bounded" : "startup";
+			int? maxAttempts = startup == null ? MaxDataStoreReadAttempts : null;
+			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, startupToken);
+			CancellationToken token = linked.Token;
+			long started = _timeProvider.GetTimestamp();
+			string outcome = "failed";
+			int attempt = 0;
+			KeyValuePair<string, object?> operationTag = new("operation", operation);
+			_activeDataStoreReads.Add(1, operationTag);
+			try
+			{
+				while (true)
+				{
+					token.ThrowIfCancellationRequested();
+					attempt++;
+					try
+					{
+						// A successful action may have published a file; cancellation cannot undo that commit.
+						T result = await action(token);
+						outcome = "success";
+						if (attempt > 1)
+						{
+							_logger.LogInformation("DataStore S3 {Operation} recovered for {Bucket} {Path}, page {Page}, after {Attempts} SDK calls and {ElapsedMs} ms",
+								operation, bucket, path, page, attempt, _timeProvider.GetElapsedTime(started).TotalMilliseconds);
+						}
+						return result;
+					}
+					catch (AmazonS3Exception exception) when (IsDataStoreThrottle(exception))
+					{
+						token.ThrowIfCancellationRequested();
+						if (attempt == maxAttempts)
+						{
+							outcome = "exhausted";
+							_logger.LogError(exception, "DataStore S3 {Operation} exhausted {MaxAttempts} SDK calls for {Bucket} {Path}, page {Page}, after {ElapsedMs} ms; status {Status}, error {ErrorCode}, AWS request {RequestId}",
+								operation, MaxDataStoreReadAttempts, bucket, path, page, _timeProvider.GetElapsedTime(started).TotalMilliseconds, (int)exception.StatusCode, exception.ErrorCode, exception.RequestId);
+							throw;
+						}
+
+						// Back off after the SDK gives up; jitter repeated startup retries to avoid synchronized bursts.
+						int maxDelayMs = Math.Min(30000, 5000 * (1 << Math.Min(attempt - 1, 3)));
+						TimeSpan delay = TimeSpan.FromMilliseconds(Random.Shared.Next(1000, maxDelayMs + 1));
+						_dataStoreReadOutcomes.Add(1, operationTag, new KeyValuePair<string, object?>("outcome", "retried"));
+						_logger.LogWarning("Retrying DataStore S3 {Operation} for {Bucket} {Path}, page {Page}, policy {RetryPolicy}, after SDK call {Attempt}/{MaxAttempts} and {ElapsedMs} ms; delay {DelayMs} ms, status {Status}, error {ErrorCode}, AWS request {RequestId}",
+							operation, bucket, path, page, retryPolicy, attempt, maxAttempts, _timeProvider.GetElapsedTime(started).TotalMilliseconds, delay.TotalMilliseconds, (int)exception.StatusCode, exception.ErrorCode, exception.RequestId);
+						long backoffStarted = _timeProvider.GetTimestamp();
+						try
+						{
+							await Task.Delay(delay, _timeProvider, token);
+						}
+						finally
+						{
+							_dataStoreRetryBackoff.Record(_timeProvider.GetElapsedTime(backoffStarted).TotalMilliseconds, operationTag);
+						}
+					}
+				}
+			}
+			catch (OperationCanceledException) when (linked.IsCancellationRequested)
+			{
+				outcome = "cancelled";
+				_logger.LogWarning("DataStore S3 {Operation} cancelled for {Bucket} {Path}, page {Page}, after {Attempts} SDK calls and {ElapsedMs} ms",
+					operation, bucket, path, page, attempt, _timeProvider.GetElapsedTime(started).TotalMilliseconds);
+				throw;
+			}
+			finally
+			{
+				KeyValuePair<string, object?> outcomeTag = new("outcome", outcome);
+				_dataStoreReadOutcomes.Add(1, operationTag, outcomeTag);
+				_dataStoreReadDuration.Record(_timeProvider.GetElapsedTime(started).TotalMilliseconds, operationTag, outcomeTag);
+				_activeDataStoreReads.Add(-1, operationTag);
+			}
+		}
+
+		private static bool IsDataStoreThrottle(AmazonS3Exception exception) => exception.StatusCode == HttpStatusCode.TooManyRequests ||
+			(exception.StatusCode == HttpStatusCode.ServiceUnavailable && (exception.ErrorCode == "SlowDown" || exception.ErrorCode == "503 SlowDown"));
+
 		public async Task PutFileAsync(KeyspaceId keyspaceId, FileInfo localPath, string remotePath, CancellationToken cancellationToken)
 		{
 			await using Stream s = localPath.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -439,13 +583,14 @@ namespace Jupiter.Implementation
 		{
 			ListObjectsV2Request request = new() { BucketName = bucket, Prefix = root, Delimiter = "/" };
 			HashSet<string> seen = new(StringComparer.Ordinal);
+			int page = 0;
 			ListObjectsV2Response response;
 			do
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				try
 				{
-					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+					response = await ExecuteDataStoreReadAsync(token => _amazonS3.ListObjectsV2Async(request, token), "LIST", request.BucketName, request.Prefix, ++page, cancellationToken);
 				}
 				catch (AmazonS3Exception exception) when (ignoreMissingBucket && exception.ErrorCode == "NoSuchBucket")
 				{
@@ -530,12 +675,13 @@ namespace Jupiter.Implementation
 				Delimiter = "/",
 			};
 
+			int page = 0;
 			ListObjectsV2Response response;
 			do
 			{
 				try
 				{
-					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+					response = await ExecuteDataStoreReadAsync(token => _amazonS3.ListObjectsV2Async(request, token), "LIST", request.BucketName, request.Prefix, ++page, cancellationToken);
 				}
 				catch (AmazonS3Exception e)
 				{
@@ -582,12 +728,13 @@ namespace Jupiter.Implementation
 			};
 
 			Dictionary<string, HashSet<string>> foundPrefixes = new Dictionary<string, HashSet<string>>();
+			int page = 0;
 			ListObjectsV2Response response;
 			do
 			{
 				try
 				{
-					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+					response = await ExecuteDataStoreReadAsync(token => _amazonS3.ListObjectsV2Async(request, token), "LIST", request.BucketName, request.Prefix, ++page, cancellationToken);
 				}
 				catch (AmazonS3Exception e)
 				{
@@ -697,7 +844,11 @@ namespace Jupiter.Implementation
 		public async Task<bool> GetFileAsync(KeyspaceId keyspaceId, string remotePath, FileInfo localFile, CancellationToken cancellationToken)
 		{
 			string bucketName = GetBackend(keyspaceId).GetBucketName();
+			return await ExecuteDataStoreReadAsync(token => DownloadFileAsync(bucketName, remotePath, localFile, token), "GET", bucketName, remotePath, page: 0, cancellationToken);
+		}
 
+		private async Task<bool> DownloadFileAsync(string bucketName, string remotePath, FileInfo localFile, CancellationToken cancellationToken)
+		{
 			string temporaryPath = $"{localFile.FullName}.{Guid.NewGuid():N}{TemporaryDownloadExtension}";
 
 			GetObjectResponse? response = null;
@@ -711,6 +862,8 @@ namespace Jupiter.Implementation
 				// Retain the last modified time in S3 rather then use the time when it was locally written (now)
 				File.SetLastWriteTimeUtc(temporaryPath, response.LastModified.ToUniversalTime());
 
+				// Check cancellation before publishing the completed file.
+				cancellationToken.ThrowIfCancellationRequested();
 				File.Move(temporaryPath, localFile.FullName, overwrite: true);
 			}
 			catch (AmazonS3Exception e)
@@ -724,16 +877,24 @@ namespace Jupiter.Implementation
 			}
 			finally
 			{
-				response?.Dispose();
-
-				// nothing to delete once the rename succeeded, this only cleans up after a failed download
-				try
+				if (response != null)
 				{
-					File.Delete(temporaryPath);
-				}
-				catch (Exception)
-				{
-					// we tried deleting this but failed, giving up
+					try
+					{
+						response.Dispose();
+					}
+					finally
+					{
+						// Clean up even if the response fails to dispose; local failures must stop S3 retries.
+						try
+						{
+							File.Delete(temporaryPath);
+						}
+						catch (DirectoryNotFoundException)
+						{
+							// A missing parent also means no partial download remains.
+						}
+					}
 				}
 			}
 
@@ -750,12 +911,13 @@ namespace Jupiter.Implementation
 				Prefix = remotePath
 			};
 
+			int page = 0;
 			ListObjectsV2Response response;
 			do
 			{
 				try
 				{
-					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+					response = await ExecuteDataStoreReadAsync(token => _amazonS3.ListObjectsV2Async(request, token), "LIST", request.BucketName, request.Prefix, ++page, cancellationToken);
 				}
 				catch (AmazonS3Exception e)
 				{

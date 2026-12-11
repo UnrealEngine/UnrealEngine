@@ -69,7 +69,7 @@ namespace Jupiter
 			bool shouldPoll = ShouldStartPolling();
 			_logger.LogInformation("Polling service {Service} initialized, will poll: {WillPoll}.", _serviceName, shouldPoll);
 
-			await OnStartingAsync(_state);
+			await OnStartingAsync(_state, cancellationToken);
 
 			if (shouldPoll)
 			{
@@ -153,6 +153,9 @@ namespace Jupiter
 		{
 			return Task.CompletedTask;
 		}
+
+		/// <summary>Runs before polling starts, forwarding to the existing hook for services without startup cancellation.</summary>
+		protected virtual Task OnStartingAsync(T state, CancellationToken cancellationToken) => OnStartingAsync(state);
 
 		protected virtual Task OnStartingAsync(T state)
 		{

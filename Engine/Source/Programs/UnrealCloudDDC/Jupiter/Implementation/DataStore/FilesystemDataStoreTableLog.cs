@@ -683,12 +683,13 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		{
 			_logger.LogInformation("Found {CountMissing} missing segments and {CountLocalOnly} local segments for {Prefix} in {Keyspace} of type {Type}. Reconciling differences.", filesToDownload.Count, filesToUpload.Count, _prefix, _keyspaceId, _type);
 		}
-		Task uploadTask = Parallel.ForEachAsync(filesToUpload, cancellationToken, async (fi, token) =>
+		using CancellationTokenSource transfers = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		Task uploadTask = Parallel.ForEachAsync(filesToUpload, transfers.Token, async (fi, token) =>
 		{
 			await _objectStore.PutFileAsync(_keyspaceId, fi, _remotePathBase + fi.Name, token);
 		});
 
-		Task downloadTask = Parallel.ForEachAsync(filesToDownload, cancellationToken, async (fi, token) =>
+		Task downloadTask = Parallel.ForEachAsync(filesToDownload, transfers.Token, async (fi, token) =>
 		{
 			string remotePath = _remotePathBase + fi.Name;
 			if (!await _objectStore.GetFileAsync(_keyspaceId, remotePath, fi, token))
@@ -706,7 +707,20 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 			}
 		});
 
-		await Task.WhenAll(uploadTask, downloadTask);
+		await Task.WhenAll(CancelSiblingOnFailureAsync(uploadTask), CancelSiblingOnFailureAsync(downloadTask));
+
+		async Task CancelSiblingOnFailureAsync(Task transfer)
+		{
+			try
+			{
+				await transfer;
+			}
+			catch
+			{
+				await transfers.CancelAsync();
+				throw;
+			}
+		}
 	}
 
 	public async Task DropPartitionAsync(CancellationToken cancellationToken)

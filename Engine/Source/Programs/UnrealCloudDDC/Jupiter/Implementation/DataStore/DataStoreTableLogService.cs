@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Jupiter.Common;
 using Jupiter.Implementation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -226,41 +227,46 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			{
 				using DataStoreOperation span = _tracer.BeginDataStoreOperation("datastore.reconcileRemotePrefixes").SetAttribute("operation.name", "datastore.reconcileRemotePrefixes").SetAttribute("tableType", type.ToString());
 				ConcurrentBag<Task<bool>> pendingHydrationTasks = new ConcurrentBag<Task<bool>>();
-				await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (entry, innertoken) =>
+				try
 				{
-					KeyspaceId keyspaceId = entry.keyspace;
-					string prefix = entry.prefix;
-
-					HashSet<string> prefixes = processedPrefixes.GetOrAdd(keyspaceId, id => new HashSet<string>());
-					lock (prefixes)
+					await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (entry, innertoken) =>
 					{
-						prefixes.Add(prefix);
-					}
+						KeyspaceId keyspaceId = entry.keyspace;
+						string prefix = entry.prefix;
 
-					// make sure we have all the segments of this prefix available locally; this needs to be as fast as possible as it
-					// blocks startup.
-					IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
-					_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-					await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
+						HashSet<string> prefixes = processedPrefixes.GetOrAdd(keyspaceId, id => new HashSet<string>());
+						lock (prefixes)
+						{
+							prefixes.Add(prefix);
+						}
 
-					SpeculativeHydrationSelection selection = SpeculativeHydration.SelectPhases(type, keyspaceId, prefix);
-					if (selection.PreReady)
-					{
-						Interlocked.Increment(ref countOfAttemptedHydrations);
-						pendingHydrationTasks.Add(SpeculativeHydration.HydratePreReadyAsync(type, keyspaceId, prefix, innertoken));
-					}
-					if (selection.PostReady)
-					{
-						SpeculativeHydration.QueuePostReady(type, keyspaceId, prefix);
-					}
+						// make sure we have all the segments of this prefix available locally; this needs to be as fast as possible as it
+						// blocks startup.
+						IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
+						_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+						await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
 
-					//_logger.LogInformation("Finished processing log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
-					int i = Interlocked.Increment(ref countOfRemotePrefixes);
-					PrintProgress(i);
-				});
+						SpeculativeHydrationSelection selection = SpeculativeHydration.SelectPhases(type, keyspaceId, prefix);
+						if (selection.PreReady)
+						{
+							Interlocked.Increment(ref countOfAttemptedHydrations);
+							pendingHydrationTasks.Add(SpeculativeHydration.HydratePreReadyAsync(type, keyspaceId, prefix, innertoken));
+						}
+						if (selection.PostReady)
+						{
+							SpeculativeHydration.QueuePostReady(type, keyspaceId, prefix);
+						}
 
-				bool[] hydrationResults = await Task.WhenAll(pendingHydrationTasks);
-				countOfHydratedRemotePrefixes = hydrationResults.Count(hydrated => hydrated);
+						//_logger.LogInformation("Finished processing log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
+						int i = Interlocked.Increment(ref countOfRemotePrefixes);
+						PrintProgress(i);
+					});
+				}
+				finally
+				{
+					bool[] hydrationResults = await Task.WhenAll(pendingHydrationTasks);
+					countOfHydratedRemotePrefixes = hydrationResults.Count(hydrated => hydrated);
+				}
 
 				span.SetAttribute("countOfPrefixes", countOfRemotePrefixes);
 				span.SetAttribute("countOfHydratedPrefixes", countOfHydratedRemotePrefixes);
@@ -270,49 +276,55 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				using DataStoreOperation span = _tracer.BeginDataStoreOperation("datastore.reconcileLocalPrefixes").SetAttribute("operation.name", "datastore.reconcileLocalPrefixes").SetAttribute("tableType", type.ToString());
 				// verify consistency on any prefix that only exists locally
 				ConcurrentBag<Task<bool>> pendingHydrationTasks = new ConcurrentBag<Task<bool>>();
-				await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks },
-					async (tuple, innertoken) =>
-					{
-						KeyspaceId keyspaceId = tuple.Item1;
-						string prefix = tuple.Item2;
-
-						bool prefixProcessed = false;
-						if (processedPrefixes.TryGetValue(keyspaceId, out HashSet<string>? prefixes))
+				try
+				{
+					await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks },
+						async (tuple, innertoken) =>
 						{
-							if (prefixes.TryGetValue(prefix, out _))
+							KeyspaceId keyspaceId = tuple.Item1;
+							string prefix = tuple.Item2;
+
+							bool prefixProcessed = false;
+							if (processedPrefixes.TryGetValue(keyspaceId, out HashSet<string>? prefixes))
 							{
-								prefixProcessed = true;
+								if (prefixes.TryGetValue(prefix, out _))
+								{
+									prefixProcessed = true;
+								}
 							}
+
+							if (!prefixProcessed)
+							{
+								// this prefix only exists locally
+								IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
+								//_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+								await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
+
+								//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+								SpeculativeHydrationSelection selection = SpeculativeHydration.SelectPhases(type, keyspaceId, prefix);
+								if (selection.PreReady)
+								{
+									Interlocked.Increment(ref countOfAttemptedHydrations);
+									pendingHydrationTasks.Add(SpeculativeHydration.HydratePreReadyAsync(type, keyspaceId, prefix, innertoken));
+								}
+								if (selection.PostReady)
+								{
+									SpeculativeHydration.QueuePostReady(type, keyspaceId, prefix);
+								}
+
+								//_logger.LogInformation("Finished processing log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+							}
+
+							int i = Interlocked.Increment(ref countOfLocalPrefixes);
+							PrintProgress(i);
 						}
-
-						if (!prefixProcessed)
-						{
-							// this prefix only exists locally
-							IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
-							//_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-							await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
-
-							//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-							SpeculativeHydrationSelection selection = SpeculativeHydration.SelectPhases(type, keyspaceId, prefix);
-							if (selection.PreReady)
-							{
-								Interlocked.Increment(ref countOfAttemptedHydrations);
-								pendingHydrationTasks.Add(SpeculativeHydration.HydratePreReadyAsync(type, keyspaceId, prefix, innertoken));
-							}
-							if (selection.PostReady)
-							{
-								SpeculativeHydration.QueuePostReady(type, keyspaceId, prefix);
-							}
-
-							//_logger.LogInformation("Finished processing log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-						}
-
-						int i = Interlocked.Increment(ref countOfLocalPrefixes);
-						PrintProgress(i);
-					}
-				);
-				bool[] hydrationResults = await Task.WhenAll(pendingHydrationTasks);
-				countOfHydratedLocalPrefixes = hydrationResults.Count(hydrated => hydrated);
+					);
+				}
+				finally
+				{
+					bool[] hydrationResults = await Task.WhenAll(pendingHydrationTasks);
+					countOfHydratedLocalPrefixes = hydrationResults.Count(hydrated => hydrated);
+				}
 
 				// different populations: every prefix on local disk, versus only the local-only ones this pass hydrated
 				span.SetAttribute("countOfPrefixes", countOfLocalPrefixes);
@@ -387,7 +399,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			(phase.Mode == SpeculativeHydrationMode.AllowList && phase.AllowList.Exists(selector => selector.Namespace == "*" && selector.Bucket == "*"));
 	}
 
-	protected override async Task OnStartingAsync(DataStoreTableLogServicePollingState state)
+	protected override async Task OnStartingAsync(DataStoreTableLogServicePollingState state, CancellationToken cancellationToken)
 	{
 		if (!_settings.CurrentValue.Enabled)
 		{
@@ -398,21 +410,44 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		
 		using DataStoreOperation _ = _tracer.BeginDataStoreOperation("datastore.startup").SetAttribute("operation.name", "datastore.startup");
 
-		_logger.LogInformation("Starting data store reconcile with object store");
+		int configuredParallelism = _settings.CurrentValue.MaxParallelReconcileTasks;
+		_logger.LogInformation("Starting data store reconcile with object store; prefix parallelism {PrefixParallelism}, processors {ProcessorCount}",
+			configuredParallelism == -1 ? Environment.ProcessorCount : configuredParallelism, Environment.ProcessorCount);
 
+		using CancellationTokenSource startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, StoppingToken,
+			_provider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None);
 		long startTimestamp = Stopwatch.GetTimestamp();
+		string outcome = "failed";
+		try
+		{
+			startup.Token.ThrowIfCancellationRequested();
+			using (AmazonS3Store.DataStoreStartupScope retryScope = new(startup.Token))
+			{
+				await ReconcilePrefixesAsync(startup.Token);
+			}
+			startup.Token.ThrowIfCancellationRequested();
+			SpeculativeHydration.WarnAboutUnmatchedAllowListEntries();
 
-		// Download any missing log entry on startup
-		await ReconcilePrefixesAsync(CancellationToken.None);
-		SpeculativeHydration.WarnAboutUnmatchedAllowListEntries();
-
-		double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
-		_startupReconcileDuration.Record(elapsedMs);
-
-		// kestrel is the last hosted service to start, so nothing is served until this returns - this duration is what the
-		// kubernetes startup probe budget has to cover
-		_logger.LogInformation("Finished data store reconcile with object store in {ElapsedMs} ms", elapsedMs);
-		_flushSweep.Start();
+			// Kestrel starts after this service; mandatory reconciliation gates readiness.
+			_flushSweep.Start();
+			outcome = "success";
+		}
+		catch (OperationCanceledException) when (startup.IsCancellationRequested)
+		{
+			outcome = "cancelled";
+			throw;
+		}
+		catch (Exception exception)
+		{
+			_logger.LogError(exception, "Data store startup reconcile failed");
+			throw;
+		}
+		finally
+		{
+			double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+			_startupReconcileDuration.Record(elapsedMs, new KeyValuePair<string, object?>("outcome", outcome));
+			_logger.LogInformation("Data store startup reconcile ended with {Outcome} after {ElapsedMs} ms", outcome, elapsedMs);
+		}
 	}
 
 	private async Task IncrementallyHydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
