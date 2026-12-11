@@ -478,7 +478,7 @@ namespace UE::CharacterEditToolsEditor::Tattoo::Tests::AssemblyServicesTests
 				{
 					for (int32 BX = 0; BX < Block; ++BX)
 					{
-						const uint8* P = InBGRA + (int64(InY * Block + BY) * InWidth + (X * Block + BX)) * 4;
+						const uint8* P = InBGRA + ((int64(InY) * Block + BY) * InWidth + (X * Block + BX)) * 4;
 						const FLinearColor L(FColor(P[2], P[1], P[0], P[3]));
 						const double A = P[3] / 255.0;
 						SumA += A;

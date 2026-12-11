@@ -433,13 +433,18 @@ bool FCharacterTattooBuilderEditorServices::SaveOutputTextures(const FOutputSave
 	AlphaDesc.bHighQualityCompression = false;
 	OutTextures.Color = MakeOutputTexture(ColorDesc, MoveTemp(BGRA));
 	OutTextures.Alpha = MakeOutputTexture(AlphaDesc, MoveTemp(Gray));
+	if (!OutTextures.Color || !OutTextures.Alpha)
+	{
+		OutError = FText::Format(LOCTEXT("SaveCreateTextures", "The tattoo textures for '{0}' could not be created."), FText::FromString(InRequest.Color->GetName()));
+		return false;
+	}
 	const double EndSeconds = FPlatformTime::Seconds();
 	UE_LOGF(LogCharacterTattooBuilderOutputs, Verbose,
 		"Tattoo builder: saved '%ls' (%dx%d, dilated %d rings: %ls) as '%ls' + '%ls' in %.1f ms (read %.1f ms: GPU dilate + encode + readback %.1f ms, copy %.1f ms; alpha split %.1f ms; textures %.1f ms)",
 		*InRequest.Color->GetName(), Width, Height, bDilated ? InRequest.DilateRings : 0, bDilated ? TEXT("GPU") : TEXT("CPU, no dilation"), *OutTextures.Color->GetPathName(),
 		*OutTextures.Alpha->GetPathName(), (EndSeconds - StartSeconds) * 1000.0, (ReadSeconds - StartSeconds) * 1000.0, Timings.GpuMs, Timings.CopyMs, (SplitSeconds - ReadSeconds) * 1000.0,
 		(EndSeconds - SplitSeconds) * 1000.0);
-	return OutTextures.Color && OutTextures.Alpha;
+	return true;
 }
 
 bool FCharacterTattooBuilderEditorServices::ApplyOutputsToMaterial(UMaterialInstanceConstant* InMaterial, const FCharacterTattooBuilderMaterialBinding& InBinding,

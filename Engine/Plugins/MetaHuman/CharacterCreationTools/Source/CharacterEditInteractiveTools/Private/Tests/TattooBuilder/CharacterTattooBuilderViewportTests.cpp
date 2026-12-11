@@ -96,6 +96,7 @@ namespace UE::CharacterEditInteractiveTools::Tattoo::Tests
 	 */
 	static UCharacterTattooBuilderSurfaceData* MakeGrid(int32 InCells, float InCellCm, const FString& InRevision)
 	{
+		check(InCells > 0);
 		UCharacterTattooBuilderSurfaceData* Data = NewObject<UCharacterTattooBuilderSurfaceData>(GetTransientPackage(), NAME_None, RF_Transient);
 		for (int32 Y = 0; Y <= InCells; ++Y)
 		{
