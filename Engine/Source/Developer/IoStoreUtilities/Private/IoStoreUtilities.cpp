@@ -1111,7 +1111,7 @@ private:
 	bool bDeferredContainerCompression = false;
 };
 
-void SortPackagesInLoadOrderRecursive(TArray<FCookedPackage*>& Result, FCookedPackage* Package, TArray<FCookedPackage*>& S, TArray<FCookedPackage*>& P, int32& C, const TMap<FCookedPackage*, TArray<FCookedPackage*>>& ReverseEdges)
+static void SortPackagesInLoadOrderRecursive(TArray<FCookedPackage*>& Result, FCookedPackage* Package, TArray<FCookedPackage*>& S, TArray<FCookedPackage*>& P, int32& C, const TMap<FCookedPackage*, TArray<FCookedPackage*>>& ReverseEdges)
 {
 	Package->PreOrderNumber = C;
 	++C;
@@ -1152,7 +1152,7 @@ void SortPackagesInLoadOrderRecursive(TArray<FCookedPackage*>& Result, FCookedPa
 	}
 }
 
-void SortPackagesInLoadOrder(TArray<FCookedPackage*>& Packages, const TMap<FPackageId, FCookedPackage*>& PackagesMap)
+static void SortPackagesInLoadOrder(TArray<FCookedPackage*>& Packages, const TMap<FPackageId, FCookedPackage*>& PackagesMap)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SortPackagesInLoadOrder);
 	Algo::Sort(Packages, [](const FCookedPackage* A, const FCookedPackage* B)
@@ -2011,7 +2011,7 @@ static TUniquePtr<FIoStoreReader> CreateIoStoreReader(const TCHAR* Path, const F
 	}
 }
 
-TArray<TUniquePtr<FIoStoreReader>> CreatePatchSourceReaders(const TArray<FString>& Files, const FIoStoreArguments& Arguments)
+static TArray<TUniquePtr<FIoStoreReader>> CreatePatchSourceReaders(const TArray<FString>& Files, const FIoStoreArguments& Arguments)
 {
 	TArray<TUniquePtr<FIoStoreReader>> Readers;
 	for (const FString& PatchSourceContainerFile : Files)
@@ -2937,7 +2937,7 @@ void LogWriterResults(
 	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(PatchReportBorderLength, '-'));
 }
 
-void LogContainerPackageInfo(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
+static void LogContainerPackageInfo(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
 {
 	uint64 TotalStoreSize = 0;
 	uint64 TotalPackageCount = 0;
@@ -4851,7 +4851,7 @@ static FName RemapLocalizationPathIfNeeded(const FString& Path)
 	return NAME_None;
 }
 
-void ProcessRedirects(const FIoStoreArguments& Arguments, const TMap<FPackageId, FCookedPackage*>& PackagesMap)
+static void ProcessRedirects(const FIoStoreArguments& Arguments, const TMap<FPackageId, FCookedPackage*>& PackagesMap)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessRedirects);
 
@@ -4901,7 +4901,7 @@ static void SortContainerPackagesById(TConstArrayView<TUniquePtr<FContainerTarge
 	}
 }
 
-void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOptional)
+static void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOptional)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateContainerHeader);
 	FIoContainerHeader& Header = bIsOptional ? ContainerTarget.OptionalSegmentHeader : ContainerTarget.Header;
@@ -6722,7 +6722,7 @@ bool DumpIoStoreContainerInfo(const TCHAR* InContainerFilename, const FKeyChain&
 	return true;
 }
 
-int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
+static int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
 {
 	UE_LOGF(LogIoStore, Display, "Building patch...");
 	TUniquePtr<FIoStoreWriterContext> IoStoreWriterContext(new FIoStoreWriterContext());
@@ -6894,7 +6894,7 @@ static int32 FindAndExtractPackages(
 	return bAllSucceeded ? 0 : 1;
 }
 
-void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackageId, TPair<FName, FName>>& AllChunksInfoMap, const FString& ContainerFilePath, FChunkEntryCsv* Out)
+static void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackageId, TPair<FName, FName>>& AllChunksInfoMap, const FString& ContainerFilePath, FChunkEntryCsv* Out)
 {
 	FString TocFileName = FPaths::ChangeExtension(ContainerFilePath, TEXT("utoc"));
 
@@ -7459,7 +7459,7 @@ bool LegacyListIoStoreContainer(
 	return true;
 }
 
-int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
+static int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 {
 	FString ContainerPath;
 	if (FParse::Value(InCommandLine, TEXT("Container="), ContainerPath) == false)
@@ -9328,7 +9328,7 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 	return true;
 }
 
-int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FString& ProjectName, const ITargetPlatform* TargetPlatform)
+static int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FString& ProjectName, const ITargetPlatform* TargetPlatform)
 {
 	FString PlatformName = TargetPlatform->PlatformName();
 	FString CookedOutputPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved"), TEXT("Cooked"), PlatformName);
@@ -9592,7 +9592,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	return 0;
 }
 
-int32 GenerateZenFileSystemManifest(ITargetPlatform* TargetPlatform)
+static int32 GenerateZenFileSystemManifest(ITargetPlatform* TargetPlatform)
 {
 	FString OutputDirectory = FPaths::Combine(*FPaths::ProjectDir(), TEXT("Saved"), TEXT("Cooked"), TEXT("[Platform]"));
 	OutputDirectory = FPaths::ConvertRelativePathToFull(OutputDirectory);
@@ -9613,7 +9613,7 @@ int32 GenerateZenFileSystemManifest(ITargetPlatform* TargetPlatform)
 	return 0;
 }
 
-bool ExtractFilesWriter(const FString& SrcFileName, const FString& DestFileName, const FIoChunkId& ChunkId, const uint8* Data, uint64 DataSize)
+static bool ExtractFilesWriter(const FString& SrcFileName, const FString& DestFileName, const FIoChunkId& ChunkId, const uint8* Data, uint64 DataSize)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(WriteFile);
 	TUniquePtr<FArchive> FileHandle(IFileManager::Get().CreateFileWriter(*DestFileName));
@@ -9642,7 +9642,7 @@ bool ExtractFilesFromIoStoreContainer(
 	return ProcessFilesFromIoStoreContainer(InContainerFilename, InDestPath, InKeyChain, InFilter, ExtractFilesWriter, OutOrderMap, OutUsedEncryptionKeys, bOutIsSigned, -1);
 }
 
-FString MakeSafeDestEntry(const FString& NormalizedDestRoot, const FString& EntryFileName)
+static FString MakeSafeDestEntry(const FString& NormalizedDestRoot, const FString& EntryFileName)
 {
 	FString DestFilename = FPaths::ConvertRelativePathToFull(NormalizedDestRoot / EntryFileName);
 	if (!FPaths::IsUnderDirectory(DestFilename, NormalizedDestRoot))
@@ -10242,7 +10242,7 @@ static TMap<FString, uint64> GetMaxIoStorePartitionSizeOverride(TConstArrayView<
 	return MaxPartitionSizeOverrideMap;
 }
 
-bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWriterSettings& WriterSettings)
+static bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWriterSettings& WriterSettings)
 {
 	IOSTORE_CPU_SCOPE(ParseContainerGenerationArguments);
 	if (FParse::Param(FCommandLine::Get(), TEXT("sign")))
