@@ -8,6 +8,9 @@ public class AnimationBlueprintEditor : ModuleRules
 {
 	public AnimationBlueprintEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module enables AutoRTFM for callbacks bound to FBlueprintCoreDelegates::OnScriptException.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
                 "SkeletonEditor",

@@ -9,6 +9,9 @@ public class CaptureManagerIngestBlueprint : ModuleRules
 {
 	public CaptureManagerIngestBlueprint(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module enables AutoRTFM for callbacks bound to FBlueprintCoreDelegates::OnScriptException.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[]

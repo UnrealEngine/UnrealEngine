@@ -9,6 +9,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public StateTreeTestSuite(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module enables AutoRTFM for callbacks bound to FBlueprintCoreDelegates::OnScriptException.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 			bAllowUETypesInNamespaces = true;

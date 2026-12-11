@@ -427,7 +427,7 @@ class FBlueprintCoreDelegates
 {
 public:
 	// Callback for debugging events such as a breakpoint (Object that triggered event, active stack frame, Info)
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnScriptDebuggingEvent, const UObject*, const struct FFrame&, const FBlueprintExceptionInfo&);
+	using FOnScriptDebuggingEvent = TMulticastDelegate<void(const UObject*, const struct FFrame&, const FBlueprintExceptionInfo&), FTransactionallySafeDelegateUserPolicy>;
 	// Callback for blueprint profiling signals
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnScriptInstrumentEvent, const FScriptInstrumentationSignal& );
 	// Callback for blueprint instrumentation enable/disable events
@@ -517,11 +517,11 @@ struct FBlueprintContextTracker : TThreadSingleton<FBlueprintContextTracker>
 	}
 
 	/** Delegate called from EnterScriptContext, could be called on any thread! This can be used to detect entries into script from native code */
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnEnterScriptContext, const struct FBlueprintContextTracker&, const UObject*, const UFunction*);
+	using FOnEnterScriptContext = TMulticastDelegate<void(const struct FBlueprintContextTracker&, const UObject*, const UFunction*), FTransactionallySafeDelegateUserPolicy>;
 	COREUOBJECT_API static FOnEnterScriptContext OnEnterScriptContext;
 
 	/** Delegate called from ExitScriptContext, could be called on any thread! This can be used to clean up debugging context */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnExitScriptContext, const struct FBlueprintContextTracker&);
+	using FOnExitScriptContext = TMulticastDelegate<void(const struct FBlueprintContextTracker&), FTransactionallySafeDelegateUserPolicy>;
 	COREUOBJECT_API static FOnExitScriptContext OnExitScriptContext;
 
 private:
