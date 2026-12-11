@@ -370,9 +370,8 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Get the /Script/ package of another module, to add types to it. Its only flags are this module's kind (editor,
-		/// developer, uncooked or runtime), which the ScriptPackage specifier requires to be the owning module's kind, so
-		/// the package has that kind without the owner and adding types never changes the owner's flags.
+		/// Get the /Script/ package of another module, to add types to it. It has no flags: the owning module's construction
+		/// alone sets the package's kind, so a module of another kind that may share it never changes the owner's flags.
 		/// </summary>
 		/// <param name="moduleName">Short name of the module whose package it is, or its /Script/ path</param>
 		/// <returns>The shared package, or this module's own package when the name is this module's</returns>
@@ -405,8 +404,7 @@ namespace EpicGames.UHT.Types
 				{
 					return package;
 				}
-				EPackageFlags kindFlags = ScriptPackage.PackageFlags & (EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
-				package = new(this, packageName, kindFlags) { IsSharedScriptPackage = true, OwnerPackageFlags = owner?.ScriptPackage.PackageFlags };
+				package = new(this, packageName, EPackageFlags.None) { IsSharedScriptPackage = true, OwnerPackageFlags = owner?.ScriptPackage.PackageFlags };
 				_packages.Add(packageName, package);
 				return package;
 			}
@@ -414,19 +412,35 @@ namespace EpicGames.UHT.Types
 
 		/// <summary>
 		/// The package keeps the owner's flags, which tell the cooker and loader whether its types exist in a cooked game,
-		/// so a module may only add types to the package of a module of the same kind
+		/// so a module may only add types to the package of a module of the same kind. The one exception is a developer
+		/// module adding types to a runtime module's package (IsDeveloperShareOfRuntimePackage).
 		/// </summary>
 		/// <param name="package">A package from GetSharedScriptPackage</param>
 		/// <returns>The error when the kinds differ, otherwise null</returns>
 		public string? GetSharedScriptPackageKindError(UhtPackage package)
 		{
-			const EPackageFlags KindFlags = EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly;
-			if (package.OwnerPackageFlags is EPackageFlags ownerFlags && (ownerFlags & KindFlags) != (ScriptPackage.PackageFlags & KindFlags))
+			if (package.OwnerPackageFlags is EPackageFlags ownerFlags && (ownerFlags & PackageKindFlags) != (ScriptPackage.PackageFlags & PackageKindFlags) &&
+				!IsDeveloperShareOfRuntimePackage(package))
 			{
-				return $"ScriptPackage={package.SourceName} needs module {ShortName} to be of the same kind as module {package.SourceName["/Script/".Length..]} (editor, developer, uncooked or runtime)";
+				return $"ScriptPackage={package.SourceName} needs module {ShortName} to be of the same kind as module {package.SourceName["/Script/".Length..]} (editor, developer, uncooked or runtime), or a developer module sharing a runtime module's package";
 			}
 			return null;
 		}
+
+		/// <summary>
+		/// True when a developer module adds types to the package of a runtime module. A cooked game has the package but never
+		/// the types, so UHT requires each class to be optional (cooked only into optional data, which a game doesn't load), and
+		/// each struct and enum to be used only by such classes or by editor-only properties.
+		/// </summary>
+		/// <param name="package">A package from GetSharedScriptPackage</param>
+		/// <returns>True for a developer module's share of a runtime module's package</returns>
+		public static bool IsDeveloperShareOfRuntimePackage(UhtPackage package)
+		{
+			return package.IsSharedScriptPackage && package.OwnerPackageFlags is EPackageFlags ownerFlags && (ownerFlags & PackageKindFlags) == EPackageFlags.None &&
+				(package.Module.ScriptPackage.PackageFlags & PackageKindFlags) == EPackageFlags.Developer;
+		}
+
+		private const EPackageFlags PackageKindFlags = EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly;
 
 		/// <summary>
 		/// Try to fetch a cached version of the file from the input cache

@@ -23,7 +23,7 @@ TEST_CASE("RenderAssets::ScriptPackage::TypesKeepEnginePath", "[RenderAssets][Sc
 	UPackage* Package = Class->GetOutermost();
 	CHECK(Package->GetFName() == FName(TEXT("/Script/Engine")));
 	CHECK(Package->HasAnyPackageFlags(PKG_CompiledIn));
-	// The package has the kind of the modules that construct it, which UHT requires to match its owner's
+	// A module that shares the package never gives it a kind; only Engine's own construction would, and Engine is runtime
 	CHECK(!Package->HasAnyPackageFlags(PKG_EditorOnly | PKG_Developer | PKG_UncookedOnly));
 
 	// The module's own types stay in its own package

@@ -94,4 +94,55 @@ bool FLoadingTests_ScriptPackage_TypesKeepEnginePath::RunTest(const FString& Par
 	return true;
 }
 
+// MaterialBuild is only in targets with the editor
+#if WITH_EDITOR
+/**
+ * Types of the developer module MaterialBuild with ScriptPackage=Engine are in Engine's package without changing its flags,
+ * and an object of them saves and loads in the editor with that path.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLoadingTests_ScriptPackage_DeveloperTypesKeepEnginePath, TEXT(TEST_NAME_ROOT ".ScriptPackage.DeveloperTypesKeepEnginePath"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLoadingTests_ScriptPackage_DeveloperTypesKeepEnginePath::RunTest(const FString& Parameters)
+{
+	using namespace UE::Engine::Tests::ScriptPackage;
+
+	UClass* Class = FindObject<UClass>(nullptr, TEXT("/Script/Engine.ScriptPackageDeveloperTestObject"));
+	if (!TestNotNull(TEXT("MaterialBuild's class is found at its Engine path"), Class))
+	{
+		return false;
+	}
+	UPackage* EnginePackage = UEngine::StaticClass()->GetOutermost();
+	TestTrue(TEXT("MaterialBuild's class is in Engine's package object"), Class->GetOutermost() == EnginePackage);
+	TestTrue(TEXT("It is optional, so cooked games never need it"), Class->HasAnyClassFlags(CLASS_Optional));
+	TestNotNull(TEXT("Struct at the Engine path"), FindObject<UScriptStruct>(nullptr, TEXT("/Script/Engine.ScriptPackageDeveloperTestStruct")));
+	TestNotNull(TEXT("Enum at the Engine path"), FindObject<UEnum>(nullptr, TEXT("/Script/Engine.EScriptPackageDeveloperTestEnum")));
+	TestFalse(TEXT("Engine's package keeps its runtime flags"), EnginePackage->HasAnyPackageFlags(PKG_EditorOnly | PKG_Developer | PKG_UncookedOnly));
+
+	const FStructProperty* StructProperty = CastField<FStructProperty>(Class->FindPropertyByName(TEXT("Struct")));
+	if (!TestNotNull(TEXT("Struct property"), StructProperty))
+	{
+		return false;
+	}
+
+	FLoadingTestsScope LoadingTestScope(this,
+		[Class, StructProperty](FLoadingTestsScope& Scope)
+		{
+			UObject* Inner = NewObject<UObject>(Scope.Object1, Class, TEXT("ScriptPackageDeveloperObject"));
+			SetIntProperty(StructProperty->ContainerPtrToValuePtr<void>(Inner), StructProperty->Struct, TEXT("Value"), 42);
+			Scope.Object1->HardReference = Inner;
+		});
+
+	LoadingTestScope.LoadObjects();
+
+	UAsyncLoadingTests_Shared* LoadedOuter = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath1);
+	UObject* Loaded = LoadedOuter ? LoadedOuter->HardReference.Get() : nullptr;
+	if (!TestTrue(TEXT("The object of MaterialBuild's class loads with the class at the Engine path"), Loaded != nullptr && Loaded->GetClass() == Class))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Its struct value loads"), GetIntProperty(StructProperty->ContainerPtrToValuePtr<void>(Loaded), StructProperty->Struct, TEXT("Value")), 42);
+	return true;
+}
+
+#endif // WITH_EDITOR
+
 #endif // WITH_DEV_AUTOMATION_TESTS

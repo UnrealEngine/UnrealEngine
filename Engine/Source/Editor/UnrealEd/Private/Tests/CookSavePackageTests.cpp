@@ -5,6 +5,7 @@
 
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
+#include "Curves/CurveFloat.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/FieldPath.h"
@@ -107,16 +108,23 @@ public:
 	virtual void WritePackageData(const IPackageWriter::FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive,
 		const TArray<FFileRegion>& FileRegions) override
 	{
-		PackageBytes = TArray64<uint8>(ExportsArchive.GetData(), ExportsArchive.TotalSize());
+		(Info.MultiOutputIndex == 0 ? PackageBytes : OptionalPackageBytes) = TArray64<uint8>(ExportsArchive.GetData(), ExportsArchive.TotalSize());
 		FLooseCookedPackageWriter::WritePackageData(Info, ExportsArchive, FileRegions);
 	}
 
-	/** The header and exports of the last WritePackageData. */
+	/** The header and exports of the last WritePackageData of the game package. */
 	TArray64<uint8> PackageBytes;
+
+	/** The header and exports of the last WritePackageData of the optional package, which only SAVE_Optional writes. */
+	TArray64<uint8> OptionalPackageBytes;
 };
 
-/** Cook-saves Root's package for TargetPlatform without a cooker. OutPackageBytes receives the header and exports. */
-FSavePackageResultStruct CookSave(UObject* Root, const ITargetPlatform* TargetPlatform, TArray64<uint8>* OutPackageBytes = nullptr)
+/**
+ * Cook-saves Root's package for TargetPlatform without a cooker. OutPackageBytes receives the header and exports, and
+ * OutOptionalPackageBytes those of the optional package that SAVE_Optional in SaveFlags adds, as -EDITOROPTIONAL cooks do.
+ */
+FSavePackageResultStruct CookSave(UObject* Root, const ITargetPlatform* TargetPlatform, TArray64<uint8>* OutPackageBytes = nullptr,
+	uint32 SaveFlags = SAVE_None, TArray64<uint8>* OutOptionalPackageBytes = nullptr)
 {
 	UPackage* Package = Root->GetPackage();
 	const FString OutputPath = FPaths::ProjectSavedDir() / TEXT("Temp/CookSavePackageTests");
@@ -134,6 +142,7 @@ FSavePackageResultStruct CookSave(UObject* Root, const ITargetPlatform* TargetPl
 	FSavePackageArgs SaveArgs;
 	SaveArgs.ArchiveCookData = &CookData;
 	SaveArgs.TopLevelFlags = RF_Public;
+	SaveArgs.SaveFlags = SaveFlags;
 	SaveArgs.bWarnOfLongFilename = false;
 	SaveArgs.bSlowTask = false;
 	SaveArgs.SavePackageContext = &SavePackageContext;
@@ -141,6 +150,10 @@ FSavePackageResultStruct CookSave(UObject* Root, const ITargetPlatform* TargetPl
 	if (OutPackageBytes)
 	{
 		*OutPackageBytes = MoveTemp(PackageWriter->PackageBytes);
+	}
+	if (OutOptionalPackageBytes)
+	{
+		*OutOptionalPackageBytes = MoveTemp(PackageWriter->OptionalPackageBytes);
 	}
 	return Result;
 }
@@ -230,6 +243,51 @@ bool FTransientOverrideOmitsPropertyNameTest::RunTest(const FString& Parameters)
 
 	Export->ClearFlags(RF_Standalone);
 	Export->MarkAsGarbage();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeveloperTypeInRuntimePackageCooksOnlyToOptionalTest,
+	"System.Core.Cooker.SavePackage.DeveloperTypeInRuntimePackageCooksOnlyToOptional",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeveloperTypeInRuntimePackageCooksOnlyToOptionalTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+
+	// MaterialBuild's optional class in /Script/Engine, a runtime package: a cooked game has the package but not the class.
+	// For a game platform, the class must only reach the optional package that -EDITOROPTIONAL cooks write.
+	UClass* DeveloperClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.ScriptPackageDeveloperTestObject"));
+	if (!TestNotNull(TEXT("MaterialBuild's class at its Engine path"), DeveloperClass))
+	{
+		return false;
+	}
+	// The game platform of the machine running the editor, named like its ini platform
+	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
+	const ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
+	const ITargetPlatform* TargetPlatform = RunningPlatform ? TargetPlatformManager.FindTargetPlatform(RunningPlatform->IniPlatformName()) : nullptr;
+	if (!TestNotNull(TEXT("Game platform of the running platform"), TargetPlatform))
+	{
+		return false;
+	}
+
+	UPackage* Package = CreatePackage(*(TEXT("/Temp/CookSavePackageTest_") + FGuid::NewGuid().ToString()));
+	Package->MarkAsFullyLoaded();
+	UCurveFloat* Root = NewObject<UCurveFloat>(Package, TEXT("Root"), RF_Public | RF_Standalone);
+	// Public, so the save harvests it although nothing references it
+	NewObject<UObject>(Root, DeveloperClass, TEXT("DeveloperObject"), RF_Public);
+
+	TArray64<uint8> PackageBytes;
+	TArray64<uint8> OptionalPackageBytes;
+	const FSavePackageResultStruct Result = SavePackageTests::CookSave(Root, TargetPlatform, &PackageBytes, SAVE_Optional, &OptionalPackageBytes);
+
+	if (TestTrue(TEXT("The cook-save succeeds"), Result.IsSuccessful() && !PackageBytes.IsEmpty()))
+	{
+		TestFalse(TEXT("The game package doesn't name the class"), SavePackageTests::ContainsName(PackageBytes, DeveloperClass->GetFName()));
+		TestTrue(TEXT("The optional package names the class"), SavePackageTests::ContainsName(OptionalPackageBytes, DeveloperClass->GetFName()));
+	}
+
+	Root->ClearFlags(RF_Standalone);
+	Root->MarkAsGarbage();
 	return true;
 }
 

@@ -2515,7 +2515,100 @@ namespace EpicGames.UHT.Types
 			}
 
 			Validate((UhtStruct)Outer, this, options);
+			ValidateDeveloperShareReferences();
 			return options;
+		}
+
+		/// <summary>
+		/// A type a developer module adds to a runtime module's package is missing from cooked games, which still have the
+		/// package. So in runtime modules only what a cooked game never loads may use it: editor-only properties, functions
+		/// inside #if WITH_EDITOR or WITH_EDITORONLY_DATA, and optional classes and classes inside #if WITH_EDITOR (with their
+		/// partials and functions). Editor, developer and uncooked-only modules are never in a cooked game, so their types may
+		/// use it.
+		/// </summary>
+		private void ValidateDeveloperShareReferences()
+		{
+			const EPackageFlags NonRuntimeFlags = EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly;
+			if (PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly) || Module.ScriptPackage.PackageFlags.HasAnyFlags(NonRuntimeFlags))
+			{
+				return;
+			}
+			for (UhtType? outer = Outer; outer != null; outer = outer.Outer)
+			{
+				if (outer.DefineScope.HasAnyFlags(UhtDefineScope.Editor | UhtDefineScope.EditorOnlyData))
+				{
+					return;
+				}
+				UhtClass? classObj = outer is UhtPartial partial ? partial.OwnerClass : outer as UhtClass;
+				if (classObj != null)
+				{
+					if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Optional) || classObj.DefineScope.HasAnyFlags(UhtDefineScope.Editor))
+					{
+						return;
+					}
+					break;
+				}
+			}
+
+			// One collector per thread, since validation runs for every property of every module
+			DeveloperShareReferenceCollector collector = s_developerShareReferenceCollector ??= new();
+			collector.Field = null;
+			foreach (UhtProperty property in EnumerateChildProperties(UhtDepth.Deep))
+			{
+				property.CollectReferencesInternal(collector, true, false);
+			}
+			if (collector.Field != null)
+			{
+				this.LogError($"'{SourceName}' uses '{collector.Field.SourceName}', which developer module {collector.Field.Module.ShortName} adds to the package of a runtime module, " +
+					"so it must be editor-only or in an Optional class");
+			}
+		}
+
+		[ThreadStatic]
+		private static DeveloperShareReferenceCollector? s_developerShareReferenceCollector;
+
+		/// <summary>
+		/// Finds the first type a property references that a developer module adds to a runtime module's package
+		/// </summary>
+		private sealed class DeveloperShareReferenceCollector : IUhtReferenceCollector
+		{
+			public UhtField? Field { get; set; }
+
+			public void AddObjectReference(UhtObject? obj, UhtSingletonType type)
+			{
+				Check(obj);
+			}
+
+			private void Check(UhtObject? obj)
+			{
+				// Package, not Outer: a delegate signature's outer may be a class
+				if (Field == null && obj is UhtField field && UhtModule.IsDeveloperShareOfRuntimePackage(field.Package))
+				{
+					Field = field;
+				}
+			}
+
+			public void AddDeclaration(UhtObject obj)
+			{
+			}
+
+			public void AddSingleton(UhtField field)
+			{
+			}
+
+			public void AddExportType(UhtField field)
+			{
+			}
+
+			// Some properties name their types only here, such as TInstancedStruct its struct
+			public void AddForwardDeclaration(UhtField field)
+			{
+				Check(field);
+			}
+
+			public void AddForwardDeclaration(UhtNamespace? namespaceObj, string? declaration)
+			{
+			}
 		}
 
 		private void LogShadowingError(UhtType shadows)

@@ -1917,6 +1917,12 @@ namespace EpicGames.UHT.Types
 			// Make sure the verse functions match up
 			ValidateVerseFunctions();
 
+			// A developer module's class in a runtime module's package must never be needed by a cooked game
+			if (Outer is UhtPackage package && UhtModule.IsDeveloperShareOfRuntimePackage(package) && !ClassFlags.HasAnyFlags(EClassFlags.Optional))
+			{
+				this.LogError($"Class '{SourceName}' of developer module {Module.ShortName} is in the package of runtime module {package.SourceName["/Script/".Length..]}, so it must be Optional");
+			}
+
 			// If we have a super class
 			if (SuperClass != null)
 			{
