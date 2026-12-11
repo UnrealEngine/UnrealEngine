@@ -89,6 +89,9 @@ namespace UE::MaterialBuild
 	 * @param	Expression	The expression node to inspect.
 	 */
 	UE_API bool IsDynamicParameter(const UMaterialExpression* Expression);
+
+	/** Fixup feature level nodes that haven't set the SM6 pin. Returns true if a fixup was needed. */
+	UE_API bool FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions);
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -117,9 +120,6 @@ namespace UE::MaterialBuild
 	 * @param Comments  Array of comments to fix
 	 */
 	UE_API void FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments);
-
-	/** Fixup feature level nodes that haven't set the SM6 pin. Returns true if a fixup was needed. */
-	UE_API bool FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions);
 #endif // WITH_EDITORONLY_DATA
 }
 

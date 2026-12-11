@@ -235,7 +235,6 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 	}
 	virtual void Material_PostLoadEditorOnlyPre(UMaterial&) override {}
 	virtual void Material_PostLoadEditorOnlyExpressions(UMaterial&) override {}
-	virtual void Material_PostLoadEditorOnlyPost(UMaterial&) override {}
 	virtual bool Material_UpdateLightmassTextureTracking(UMaterial&) override { return false; }
 	virtual void Material_AppendReferencedTextureGuids(const UMaterial&, TArray<FGuid>&) override {}
 	virtual bool Material_IterateDependentFunctions(const UMaterial&, TFunctionRef<bool(UMaterialFunctionInterface*)>) override { return true; }
@@ -261,10 +260,11 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 	virtual bool MaterialFunction_IsDependent(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction) override { return OtherFunction == &Function; }
 	virtual bool MaterialFunction_IterateDependentFunctions(const UMaterialFunction&, TFunctionRef<bool(UMaterialFunctionInterface*)>) override { return true; }
 	virtual void MaterialFunctionLayerBlend_PostLoadEditorOnly(UMaterialFunctionMaterialLayerBlend&) override {}
-	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression&, const FPackageFileVersion&, int32, int32) override {}
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression&, const FPackageFileVersion&, int32, int32) override {}
+
 	virtual void AnalyzeMaterialCachedExpressionData(FMaterialCachedExpressionData&, UMaterial&, const FMaterialLayersFunctions*) override {}
 	virtual void ValidateMaterialCachedExpressionData(FMaterialCachedExpressionData&, const UMaterialInterface&) override {}
 

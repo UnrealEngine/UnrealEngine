@@ -2661,10 +2661,6 @@ void UMaterial::PostLoad()
 	UE::Materials::GetMaterialBuildHost().Material_PostLoadEditorPostPropagate(*this);
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-	UE::Materials::GetMaterialBuildHost().Material_PostLoadEditorOnlyPost(*this);
-#endif
-
 	checkf(CachedExpressionData, TEXT("Missing cached expression data for material, should have been either serialized or created during PostLoad"));
 
 	for (const FMaterialParameterCollectionInfo& CollectionInfo : CachedExpressionData->ParameterCollectionInfos)

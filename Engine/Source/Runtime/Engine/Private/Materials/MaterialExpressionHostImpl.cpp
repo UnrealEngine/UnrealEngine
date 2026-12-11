@@ -31,16 +31,12 @@
 
 #if WITH_EDITOR
 IEditorMaterialGraphProvider* GEditorMaterialGraphProvider = nullptr;
-#endif
 
-#if WITH_EDITORONLY_DATA
 //Reorder the output index for any FExpressionInput connected to a UMaterialExpressionBreakMaterialAttributes.
 //If the order of pins in the material results or the make/break attributes nodes changes
 //then the OutputIndex stored in any FExpressionInput coming from UMaterialExpressionBreakMaterialAttributes will be wrong and needs reordering.
 void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer)
 {
-#if WITH_EDITOR
-	// Without the editor no expression class exists, so no input can come from a Break Material Attributes expression.
 	if (Input && Input->Expression && Input->Expression->IsA(UMaterialExpressionBreakMaterialAttributes::StaticClass()))
 	{
 		if (UEVer < VER_UE4_MATERIAL_ATTRIBUTES_REORDERING)
@@ -97,16 +93,11 @@ void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersi
 			}
 		}
 	}
-#endif // WITH_EDITOR
 }
-#endif // WITH_EDITORONLY_DATA
-
-#if WITH_EDITORONLY_DATA
 
 namespace UE::Materials::Private
 {
 
-#if WITH_EDITOR
 struct FConnectionMask
 {
 	bool Mask;
@@ -180,7 +171,6 @@ static int32 FindInputPinIndexOfProperty(UMaterialExpression& Expression, const 
 
 	return PinIndex;
 }
-#endif // WITH_EDITOR
 
 void MaterialExpression_ReorderMaterialAttributeInputsImpl(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer)
 {
@@ -190,7 +180,6 @@ void MaterialExpression_ReorderMaterialAttributeInputsImpl(UMaterialExpression& 
 	}
 }
 
-#if WITH_EDITOR
 int32 MaterialCompiler_ErrorImpl(FMaterialCompiler& Compiler, const TCHAR* Message)
 {
 	// Goes through Errorf rather than Error so that the message is capped at Errorf's 2048-character buffer, the same as
@@ -398,8 +387,6 @@ bool MaterialExpression_GetGraphNodeTitleImpl(const UMaterialExpression& Express
 	return false;
 }
 
-#endif // WITH_EDITOR
-
 } // namespace UE::Materials::Private
 
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR

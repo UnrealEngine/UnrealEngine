@@ -135,7 +135,6 @@ public:
 	virtual void Material_SerializeEditorOnly(UMaterial& Material, FArchive& Ar) = 0;
 	virtual void Material_PostLoadEditorOnlyPre(UMaterial& Material) = 0;
 	virtual void Material_PostLoadEditorOnlyExpressions(UMaterial& Material) = 0;
-	virtual void Material_PostLoadEditorOnlyPost(UMaterial& Material) = 0;
 	virtual bool Material_UpdateLightmassTextureTracking(UMaterial& Material) = 0;
 	virtual void Material_AppendReferencedTextureGuids(const UMaterial& Material, TArray<FGuid>& OutGuids) = 0;
 	virtual bool Material_IterateDependentFunctions(const UMaterial& Material, TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) = 0;
@@ -159,15 +158,15 @@ public:
 	virtual bool MaterialFunction_IsDependent(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction) = 0;
 	virtual bool MaterialFunction_IterateDependentFunctions(const UMaterialFunction& Function, TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) = 0;
 	virtual void MaterialFunctionLayerBlend_PostLoadEditorOnly(UMaterialFunctionMaterialLayerBlend& Blend) = 0;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITOR
 	/**
 	 * Fixes up the connections of Expression's inputs to Break Material Attributes expressions in data saved before the
 	 * attribute order changed.
 	 */
 	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer) = 0;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITOR
 	// Cached expression data analysis
 	virtual void AnalyzeMaterialCachedExpressionData(FMaterialCachedExpressionData& CachedData, UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides) = 0;
 	virtual void ValidateMaterialCachedExpressionData(FMaterialCachedExpressionData& CachedData, const UMaterialInterface& Material) = 0;

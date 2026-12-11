@@ -22,11 +22,8 @@ struct FSubstrateOperator;
 // MaterialExpressionHostImpl.cpp, and the Engine material build host forwards to them.
 namespace UE::Materials::Private
 {
-#if WITH_EDITORONLY_DATA
-	void MaterialExpression_ReorderMaterialAttributeInputsImpl(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer);
-#endif // WITH_EDITORONLY_DATA
-
 #if WITH_EDITOR
+	void MaterialExpression_ReorderMaterialAttributeInputsImpl(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer);
 	int32 MaterialCompiler_ErrorImpl(FMaterialCompiler& Compiler, const TCHAR* Message);
 	FSubstrateOperator* MaterialExpression_SubstrateTopologyFromCompilerImpl(UMaterialExpression& Expression, FMaterialCompiler& Compiler, UMaterialExpression* Parent, int32 OutputIndex);
 	void MaterialExpression_BuildUnsupportedImpl(UMaterialExpression& Expression, FMaterialEmitter& Emitter);

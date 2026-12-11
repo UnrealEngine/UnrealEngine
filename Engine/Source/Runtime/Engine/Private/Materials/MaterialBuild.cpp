@@ -28,7 +28,6 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
-#include "Materials/MaterialExpressionFeatureLevelSwitch.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
@@ -80,6 +79,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "Logging/MessageLog.h"
 #include "Materials/IMaterialBuildEngineHost.h"
+#include "Materials/MaterialExpressionFeatureLevelSwitch.h"
 #include "Materials/MaterialUpdateScope.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Misc/UObjectToken.h"
@@ -1775,7 +1775,9 @@ bool FMaterialBuildData::HasFlippedCoordinates()
 	// Can't be sure coords are flipped if most are set out correctly
 	return ReversedInputCount > StandardInputCount;
 }
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITOR
 bool UE::MaterialBuild::FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions)
 {
 	bool bRequiredChange = false;
@@ -1797,8 +1799,7 @@ bool UE::MaterialBuild::FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> 
 
 	return bRequiredChange;
 }
-
-#endif //WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 
 
 namespace UE::Materials::Private
@@ -1840,8 +1841,6 @@ struct FMaterialBuildAccess
 
 	static void PostLoadEditorOnlyPre(UMaterial& Material)
 	{
-	const FPackageFileVersion UEVer = Material.GetLinkerUEVersion();
-	const int32 RenderObjVer = Material.GetLinkerCustomVersion(FRenderingObjectVersion::GUID);
 	const int32 UE5MainVer = Material.GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
 	UMaterialEditorOnlyData* EditorOnly = Material.GetEditorOnlyData();
@@ -1875,6 +1874,10 @@ struct FMaterialBuildAccess
 		MoveExpressionInput(BuildData.CustomizedUVs_DEPRECATED[i], EditorOnly->CustomizedUVs[i]);
 	}
 
+#if WITH_EDITOR
+	// Only inputs from Break Material Attributes expressions need reordering, and expression classes exist only with the editor.
+	const FPackageFileVersion UEVer = Material.GetLinkerUEVersion();
+	const int32 RenderObjVer = Material.GetLinkerCustomVersion(FRenderingObjectVersion::GUID);
 	DoMaterialAttributeReorder(&BuildData.DiffuseColor_DEPRECATED, UEVer, RenderObjVer, UE5MainVer);
 	DoMaterialAttributeReorder(&BuildData.SpecularColor_DEPRECATED, UEVer, RenderObjVer, UE5MainVer);
 	DoMaterialAttributeReorder(&EditorOnly->BaseColor, UEVer, RenderObjVer, UE5MainVer);
@@ -1906,6 +1909,7 @@ struct FMaterialBuildAccess
 	DoMaterialAttributeReorder(&EditorOnly->FrontMaterial, UEVer, RenderObjVer, UE5MainVer);
 	DoMaterialAttributeReorder(&EditorOnly->SurfaceThickness, UEVer, RenderObjVer, UE5MainVer);
 	DoMaterialAttributeReorder(&EditorOnly->Displacement, UEVer, RenderObjVer, UE5MainVer);
+#endif // WITH_EDITOR
 
 	if (BuildData.ParameterGroupData_DEPRECATED.Num() > 0)
 	{
@@ -2193,6 +2197,9 @@ struct FMaterialBuildAccess
 				}
 			}
 		}
+
+		// Reads the material's expressions, so it runs after they are cached and converted above.
+		FMaterialBuildEngineFixups::UpdateUsedWithVolumetricCloud(Material);
 	}
 
 	static void PostLoadEditorPostCollections(UMaterial& Material)
@@ -2603,11 +2610,6 @@ void Material_PostLoadEditorOnlyExpressionsImpl(UMaterial& Material)
 			Expression->ConditionalPostLoad();
 		}
 	}
-}
-
-void Material_PostLoadEditorOnlyPostImpl(UMaterial& Material)
-{
-	FMaterialBuildEngineFixups::UpdateUsedWithVolumetricCloud(Material);
 }
 
 bool Material_UpdateLightmassTextureTrackingImpl(UMaterial& Material)

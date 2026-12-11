@@ -21,12 +21,10 @@ namespace UE::Materials::Private
  */
 struct FMaterialBuildEngineFixups
 {
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	/** Sets bUsedWithVolumetricCloud on volume materials saved before the flag existed. */
 	static void UpdateUsedWithVolumetricCloud(UMaterial& Material);
-#endif
 
-#if WITH_EDITOR
 	/** Rewires materials authored with diffuse and specular color inputs to base color, metallic and specular. */
 	static void BackwardsCompatibilityInputConversion(UMaterial& Material);
 

@@ -131,7 +131,6 @@ extern void FMaterialResource_GatherExpressionsForCustomInterpolatorsImpl(const 
 extern void Material_SerializeEditorOnlyImpl(UMaterial& Material, FArchive& Ar);
 extern void Material_PostLoadEditorOnlyPreImpl(UMaterial& Material);
 extern void Material_PostLoadEditorOnlyExpressionsImpl(UMaterial& Material);
-extern void Material_PostLoadEditorOnlyPostImpl(UMaterial& Material);
 extern bool Material_UpdateLightmassTextureTrackingImpl(UMaterial& Material);
 extern void Material_AppendReferencedTextureGuidsImpl(const UMaterial& Material, TArray<FGuid>& OutGuids);
 extern bool Material_IterateDependentFunctionsImpl(const UMaterial& Material, TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate);
@@ -1295,11 +1294,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 		Material_PostLoadEditorOnlyExpressionsImpl(Material);
 	}
 
-	virtual void Material_PostLoadEditorOnlyPost(UMaterial& Material) override
-	{
-		Material_PostLoadEditorOnlyPostImpl(Material);
-	}
-
 	virtual bool Material_UpdateLightmassTextureTracking(UMaterial& Material) override
 	{
 		return Material_UpdateLightmassTextureTrackingImpl(Material);
@@ -1363,10 +1357,10 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 	virtual bool MaterialFunction_IsDependent(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction) override { return MaterialFunction_IsDependentImpl(Function, OtherFunction); }
 	virtual bool MaterialFunction_IterateDependentFunctions(const UMaterialFunction& Function, TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) override { return MaterialFunction_IterateDependentFunctionsImpl(Function, Predicate); }
 	virtual void MaterialFunctionLayerBlend_PostLoadEditorOnly(UMaterialFunctionMaterialLayerBlend& Blend) override { MaterialFunctionLayerBlend_PostLoadEditorOnlyImpl(Blend); }
-	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer) override { MaterialExpression_ReorderMaterialAttributeInputsImpl(Expression, UEVer, RenderObjVer, UE5MainVer); }
-
 #endif
 #if WITH_EDITOR
+	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer) override { MaterialExpression_ReorderMaterialAttributeInputsImpl(Expression, UEVer, RenderObjVer, UE5MainVer); }
+
 	virtual void AnalyzeMaterialCachedExpressionData(FMaterialCachedExpressionData& CachedData, UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides) override
 	{
 		AnalyzeMaterialCachedExpressionDataImpl(CachedData, Material, LayersOverrides);

@@ -288,13 +288,13 @@ void UMaterialExpression::Serialize(FStructuredArchive::FRecord Record)
 	Archive.UsingCustomVersion(FRenderingObjectVersion::GUID);
 	Archive.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	const FPackageFileVersion UEVer = Archive.UEVer();
 	const int32 RenderVer = Archive.CustomVer(FRenderingObjectVersion::GUID);
 	const int32 UE5Ver = Archive.CustomVer(FUE5MainStreamObjectVersion::GUID);
 
 	UE::Materials::GetMaterialBuildHost().MaterialExpression_ReorderMaterialAttributeInputs(*this, UEVer, RenderVer, UE5Ver);
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 }
 
 void UMaterialExpression::PostInitProperties()

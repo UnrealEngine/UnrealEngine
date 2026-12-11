@@ -62,11 +62,9 @@ UE_API EMaterialQualityLevel::Type GetMaterialQualityLevelForCooking(
 	UMaterialInterface* InShaderMapOwner,
 	const EShaderPlatform InShaderPlatform,
 	const EMaterialQualityLevel::Type InQualityLevel);
-#endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
 /** TODO - This can be removed whenever VER_UE4_MATERIAL_ATTRIBUTES_REORDERING is no longer relevant. */
 UE_API void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersion&, int32 RenderObjVer, int32 UE5MainVer);
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 
 #undef UE_API
