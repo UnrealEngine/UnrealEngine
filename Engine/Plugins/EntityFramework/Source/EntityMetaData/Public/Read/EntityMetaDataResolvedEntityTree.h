@@ -39,7 +39,7 @@ class UEntityClassMetaData;
  *     FlushPendingChanges also runs on demand.
  *
  * Handles across a store rebuild (a Refresh): every node is bound again by path, and the handles of the entities still there are kept. A map
- * loaded in the editor is a new world, with a new tree: no handle of the old tree carries over (UEntityWorldMetaDataResolvedTree).
+ * loaded in the editor is a new world, with a new tree: no handle of the old tree carries over (UEntityWorldMetaData).
  *   - with no listener of any of its events, the nodes are bound again at once, in OnStoreRebuilt, so that a read right after the rebuild
  *     gets the rebuilt store;
  *   - with a listener, the nodes are bound again at the next flush, which broadcasts OnRebuilt. A consumer that keeps handles listens:
@@ -359,7 +359,7 @@ int32 GetProviderIndex()
  *   - built lazily (Build): until then store events are ignored;
  *   - updated at each flush from the store's change sets: only where the change sets say something changed, plus the template-only
  *     subtrees under those places;
- *   - the owner (UEntityWorldMetaDataResolvedTree for an editor world, a test for a hand-made store) calls OnStoreChanging, OnStoreChanged
+ *   - the owner (UEntityWorldMetaData for an editor world, a test for a hand-made store) calls OnStoreChanging, OnStoreChanged
  *     and OnStoreRebuilt from the store's events (FResolvedEntityTreeOwnerAccess), then FlushPendingChanges once per frame.
  *
  * Between a store change and the flush the tree shows the last consistent structure:
@@ -599,7 +599,7 @@ private:
 
 /**
  * The functions of an FResolvedEntityTree that only the tree's owner calls: the owner builds the tree and forwards the events of the tree's
- * store to it. The owner is UEntityWorldMetaDataResolvedTree for an editor world, or a test for a hand-made store. A consumer of the tree
+ * store to it. The owner is UEntityWorldMetaData for an editor world, or a test for a hand-made store. A consumer of the tree
  * calls none of them: it reads the tree and listens to its events.
  */
 struct FResolvedEntityTreeOwnerAccess

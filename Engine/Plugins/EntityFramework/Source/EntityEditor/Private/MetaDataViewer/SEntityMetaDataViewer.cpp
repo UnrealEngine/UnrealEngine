@@ -18,7 +18,6 @@
 #include "MetaData/Record/EntityMetaDataRecord.h"
 #include "Read/EntityMetaDataReaders.h"
 #include "EntityWorldMetaData.h"
-#include "EntityWorldMetaDataResolvedTree.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -785,16 +784,15 @@ using Editor::Viewer::SEntityMetaDataViewer;
 		}
 #endif
 
+		// The tree goes and comes with the world metadata that holds it: a new world metadata is a new tree
 		UEntityWorldMetaData* Current = UEntityWorldMetaData::Get(GetEditorWorld());
-		UEntityWorldMetaDataResolvedTree* CurrentTree = UEntityWorldMetaDataResolvedTree::Get(GetEditorWorld());
-		if (Current == WorldMetaData.Get() && CurrentTree == ResolvedTree.Get() && (!CurrentTree || TreeChangedHandle.IsValid()))
+		if (Current == WorldMetaData.Get() && (!Current || !Current->HasResolvedTree() || TreeChangedHandle.IsValid()))
 		{
 			return;
 		}
 
 		Unbind();
 		WorldMetaData = Current;
-		ResolvedTree = CurrentTree;
 		if (Current != nullptr)
 		{
 			StoreChangedHandle = Current->OnStoreChanged().AddSP(this, &SEntityMetaDataViewer::OnStoreChanged);
@@ -812,7 +810,7 @@ using Editor::Viewer::SEntityMetaDataViewer;
 		// The store the items were made from goes with the tree: its ids name nothing, or another entity, in the next one
 		bStoreEntityIdsStale = true;
 		SelectedStoreEntityNotCreated = FEntityMetaDataId();
-		// A tree removed with its subsystem (the metadata turned off) is out of reach: the bindings went with it when it was destroyed
+		// A tree removed with its world metadata (the metadata turned off) is out of reach: the bindings went with it when it was destroyed
 		if (Read::FResolvedEntityTree* Tree = GetResolvedTree())
 		{
 			Tree->OnChanged().Remove(TreeChangedHandle);
@@ -827,7 +825,6 @@ using Editor::Viewer::SEntityMetaDataViewer;
 		StoreChangedHandle.Reset();
 		bStoreChangesPending = false;
 		StoreEntitiesChanged.Reset();
-		ResolvedTree.Reset();
 		WorldMetaData.Reset();
 	}
 
@@ -839,8 +836,8 @@ using Editor::Viewer::SEntityMetaDataViewer;
 			return TreeForTests;
 		}
 #endif
-		UEntityWorldMetaDataResolvedTree* Subsystem = ResolvedTree.Get();
-		return Subsystem != nullptr && Subsystem->HasTree() ? Subsystem->GetTree() : nullptr;
+		UEntityWorldMetaData* Subsystem = WorldMetaData.Get();
+		return Subsystem != nullptr && Subsystem->HasResolvedTree() ? Subsystem->GetResolvedTree() : nullptr;
 	}
 
 	void Editor::Viewer::SEntityMetaDataViewer::OnMapChange(uint32 MapChangeFlags)
@@ -857,8 +854,7 @@ using Editor::Viewer::SEntityMetaDataViewer;
 		// The world's subsystems are still initialized: OnWorldCleanup is broadcast before they are. The editor world counts bound or not: the
 		// copies the side panel and the grid hold outlive the subsystems they were read from (the metadata turned off, then collected)
 		const UEntityWorldMetaData* Subsystem = WorldMetaData.Get();
-		const UEntityWorldMetaDataResolvedTree* TreeSubsystem = ResolvedTree.Get();
-		const bool bBoundToWorld = (Subsystem != nullptr && Subsystem->GetWorld() == World) || (TreeSubsystem != nullptr && TreeSubsystem->GetWorld() == World);
+		const bool bBoundToWorld = Subsystem != nullptr && Subsystem->GetWorld() == World;
 		if (World == nullptr || (!bBoundToWorld && World != GetEditorWorld()))
 		{
 			return;
@@ -898,7 +894,8 @@ using Editor::Viewer::SEntityMetaDataViewer;
 			ReleaseTree();
 			return;
 		}
-		// The tree subsystem is created by another listener of the same event, in an order nothing specifies
+		// The tree is created with the world metadata, before this event; the rebuild waits for the next tick all the same, once every listener
+		// of the event has run
 		RequestDeferredRebuild(/*bTree*/ true, /*bEvents*/ false);
 	}
 

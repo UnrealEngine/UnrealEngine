@@ -26,10 +26,11 @@ namespace UE::EntityEditor::MetaDataOutliner
 
 /**
  * Shows the entities of the editor worlds that are not loaded in the outliner: one mirror (FEntityMetaDataOutlinerMirror) per editor world
- * that has a resolved entity tree (UEntityWorldMetaDataResolvedTree), which keeps one row per tree node (FEntityMetaDataTag).
+ * that has a resolved entity tree (UEntityWorldMetaData::GetResolvedTree), which keeps one row per tree node (FEntityMetaDataTag).
  *
  * Results:
- *   - a mirror starts with its world's tree (OnTreeCreated), or late for the worlds that already have one, and goes with it (OnTreeRemoving);
+ *   - a mirror starts with its world's tree (OnResolvedTreeCreated), or late for the worlds that already have one, and goes with it
+ *     (OnResolvedTreeRemoving);
  *   - the mirrors apply their queued tree changes once per TEDS update, after it completed;
  *   - a loaded entity row hides its metadata row: an observer of FEntityTag pushes a command that tells the mirror of the entity's world,
  *     which links the two in its next pass;

@@ -83,7 +83,7 @@ namespace UE::EntityMetaData
 
 		/**
 		 * Presents the nodes of the tree. The world and the tree must outlive the proxies: destroy them in
-		 * UEntityWorldMetaDataResolvedTree::OnTreeRemoving at the latest. RequestAssets defaults to asynchronous loads through the asset
+		 * UEntityWorldMetaData::OnResolvedTreeRemoving at the latest. RequestAssets defaults to asynchronous loads through the asset
 		 * manager's FStreamableManager, skipping the assets whose package has no file.
 		 */
 		UE_API FEntityMetaDataProxies(UWorld& InWorld, Read::FResolvedEntityTree& InTree, FRequestProxyAssets InRequestAssets = FRequestProxyAssets());

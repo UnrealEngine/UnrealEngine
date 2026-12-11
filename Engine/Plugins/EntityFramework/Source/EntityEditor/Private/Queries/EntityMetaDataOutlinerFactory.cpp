@@ -16,7 +16,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/World.h"
-#include "EntityWorldMetaDataResolvedTree.h"
+#include "EntityWorldMetaData.h"
 #include "HAL/IConsoleManager.h"
 #include "MetaDataOutliner/EntityMetaDataNodeColumn.h"
 #include "MetaDataOutliner/EntityMetaDataOutlinerIntegration.h"
@@ -157,8 +157,8 @@ void UEntityMetaDataOutlinerFactory::PostRegister(UE::Editor::DataStorage::ICore
 {
 	Storage = &DataStorage;
 
-	TreeCreatedHandle = UEntityWorldMetaDataResolvedTree::OnTreeCreated().AddUObject(this, &UEntityMetaDataOutlinerFactory::HandleTreeCreated);
-	TreeRemovingHandle = UEntityWorldMetaDataResolvedTree::OnTreeRemoving().AddUObject(this, &UEntityMetaDataOutlinerFactory::HandleTreeRemoving);
+	TreeCreatedHandle = UEntityWorldMetaData::OnResolvedTreeCreated().AddUObject(this, &UEntityMetaDataOutlinerFactory::HandleTreeCreated);
+	TreeRemovingHandle = UEntityWorldMetaData::OnResolvedTreeRemoving().AddUObject(this, &UEntityMetaDataOutlinerFactory::HandleTreeRemoving);
 	UpdateCompletedHandle = DataStorage.OnUpdateCompleted().AddUObject(this, &UEntityMetaDataOutlinerFactory::HandleUpdateCompleted);
 	EndLoadPackageHandle = FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UEntityMetaDataOutlinerFactory::HandleEndLoadPackage);
 
@@ -172,8 +172,8 @@ void UEntityMetaDataOutlinerFactory::PostRegister(UE::Editor::DataStorage::ICore
 
 void UEntityMetaDataOutlinerFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	UEntityWorldMetaDataResolvedTree::OnTreeCreated().Remove(TreeCreatedHandle);
-	UEntityWorldMetaDataResolvedTree::OnTreeRemoving().Remove(TreeRemovingHandle);
+	UEntityWorldMetaData::OnResolvedTreeCreated().Remove(TreeCreatedHandle);
+	UEntityWorldMetaData::OnResolvedTreeRemoving().Remove(TreeRemovingHandle);
 	DataStorage.OnUpdateCompleted().Remove(UpdateCompletedHandle);
 	FCoreUObjectDelegates::OnEndLoadPackage.Remove(EndLoadPackageHandle);
 	TreeCreatedHandle.Reset();
@@ -323,9 +323,9 @@ void UEntityMetaDataOutlinerFactory::StartMirror(UWorld* InWorld, UE::EntityMeta
 
 	// The outliner needs the tree built, and may be the first to ask: the build broadcasts OnRebuilt to the mirror. A tree created with its
 	// world is built on an empty store and its nodes arrive with the OnRebuilt that follows the store's scan
-	if (UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(InWorld))
+	if (UEntityWorldMetaData* WorldMetaData = UEntityWorldMetaData::Get(InWorld))
 	{
-		TreeSubsystem->BuildTreeIfNeeded();
+		WorldMetaData->BuildResolvedTreeIfNeeded();
 	}
 
 	// A listener of that build may have removed the tree, and the mirror with it: the two calls below then do nothing
@@ -346,12 +346,12 @@ void UEntityMetaDataOutlinerFactory::StartMirrorsForExistingWorlds()
 
 	for (UWorld* World : Worlds)
 	{
-		UEntityWorldMetaDataResolvedTree* TreeSubsystem = IsValid(World) ? UEntityWorldMetaDataResolvedTree::Get(World) : nullptr;
-		if (TreeSubsystem == nullptr || !TreeSubsystem->HasTree() || FindMirror(World).IsValid())
+		UEntityWorldMetaData* WorldMetaData = IsValid(World) ? UEntityWorldMetaData::Get(World) : nullptr;
+		if (WorldMetaData == nullptr || !WorldMetaData->HasResolvedTree() || FindMirror(World).IsValid())
 		{
 			continue;
 		}
-		if (UE::EntityMetaData::Read::FResolvedEntityTree* Tree = TreeSubsystem->GetTree())
+		if (UE::EntityMetaData::Read::FResolvedEntityTree* Tree = WorldMetaData->GetResolvedTree())
 		{
 			StartMirror(World, *Tree);
 		}

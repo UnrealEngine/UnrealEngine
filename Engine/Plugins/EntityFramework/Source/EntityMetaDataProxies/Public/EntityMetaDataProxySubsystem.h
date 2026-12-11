@@ -13,8 +13,8 @@
 #define UE_API ENTITYMETADATAPROXIES_API
 
 /**
- * Presents the entities of an editor world that are not loaded, from the world's resolved entity tree (UEntityWorldMetaDataResolvedTree,
- * see UE::EntityMetaData::FEntityMetaDataProxies). A consumer of that subsystem, which knows nothing of this one: only created where it
+ * Presents the entities of an editor world that are not loaded, from the world's resolved entity tree (UEntityWorldMetaData::GetResolvedTree, see
+ * UE::EntityMetaData::FEntityMetaDataProxies). A consumer of that tree, which knows nothing of this subsystem: only created where the tree
  * is (editor worlds, with SceneGraph.EntityMetaData.Enabled), when worlds load without their external entities
  * (SceneGraph.EntityMetaData.DontLoadExternalEntities), and unless SceneGraph.EntityMetaData.Proxies is turned off.
  */

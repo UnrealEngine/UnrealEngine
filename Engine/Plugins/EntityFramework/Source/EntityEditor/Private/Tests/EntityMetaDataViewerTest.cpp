@@ -23,7 +23,6 @@
 #include "EntityMetaDataStore.h"
 #include "EntityMetaDataViewerTestTypes.h"
 #include "EntityWorldMetaData.h"
-#include "EntityWorldMetaDataResolvedTree.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "HAL/IConsoleManager.h"
@@ -540,7 +539,7 @@ namespace UE::EntityMetaData::Tests::Viewer
 			return;
 		}
 
-		// Creates the class and world metadata, then the resolved entity tree (UE::EntityMetaData::OnEnabledChanged)
+		// Creates the class and world metadata, and the world metadata starts its resolved entity tree (ApplyEntityMetaDataEnabledChange)
 		EnabledCVar->Set(true, ECVF_SetByCode);
 		bSubsystemsEnabledByTest = true;
 	}
@@ -553,7 +552,7 @@ namespace UE::EntityMetaData::Tests::Viewer
 		}
 
 		bSubsystemsEnabledByTest = false;
-		// Removes the resolved entity tree, then the world and class metadata (UE::EntityMetaData::OnEnabledChanged)
+		// Removes the world metadata, which stops its resolved entity tree first, then the class metadata (ApplyEntityMetaDataEnabledChange)
 		IConsoleVariable* EnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.EntityMetaData.Enabled"));
 		if (EnabledCVar == nullptr)
 		{
@@ -2175,16 +2174,16 @@ namespace UE::EntityMetaData::Tests::Viewer
 			It("ShowsTheEditorWorldStore", [this]()
 			{
 				UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-				UEntityWorldMetaDataResolvedTree* ResolvedTree = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
-				if (!FSlateApplication::IsInitialized() || !ResolvedTree || !ResolvedTree->HasTree())
+				UEntityWorldMetaData* WorldMetaData = UEntityWorldMetaData::Get(EditorWorld);
+				if (!FSlateApplication::IsInitialized() || !WorldMetaData || !WorldMetaData->HasResolvedTree())
 				{
-					AddError(TEXT("No Slate application or no UEntityWorldMetaDataResolvedTree on the editor world"));
+					AddError(TEXT("No Slate application or no resolved entity tree on the editor world"));
 					return;
 				}
 
 				const TSharedRef<Editor::Viewer::SEntityMetaDataViewer> Viewer = SNew(Editor::Viewer::SEntityMetaDataViewer);
 				// The tree lists what loading builds: one item per node of the resolved entity tree, plus the removed entities it lists
-				TestEqual(TEXT("One item per node of the resolved entity tree, and per removed entity listed"), Viewer->GetModel().Num(), ResolvedTree->GetTree()->Num() + Viewer->GetModel().NumRemoved());
+				TestEqual(TEXT("One item per node of the resolved entity tree, and per removed entity listed"), Viewer->GetModel().Num(), WorldMetaData->GetResolvedTree()->Num() + Viewer->GetModel().NumRemoved());
 			});
 
 			// A hand-made store's tree shown by the viewer: a change set that reaches the selected X through its parent A updates A's row in

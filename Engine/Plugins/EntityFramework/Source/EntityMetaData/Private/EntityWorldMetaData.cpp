@@ -16,6 +16,7 @@
 #include "EntityMetaDataPackageScan.h"
 #include "EntityMetaDataTestHooksPrivate.h"
 #include "Read/EntityMetaDataResolve.h"
+#include "Read/EntityMetaDataResolvedEntityTree.h" // The complete tree type, for the destructor compiled with this class's generated code
 #include "MetaData/Record/EntityMetaDataRecord.h"
 #include "MetaData/GeneratedStructs/EntityMetaDataGeneratedStructs.h"
 #include "Compose/EntityMetaDataCompose.h"
@@ -196,6 +197,22 @@ void UEntityWorldMetaData::Initialize(FSubsystemCollectionBase& Collection)
 			CheckComposeInputsOnNextTick();
 		}
 	});
+
+	// Last: the tree's store handlers are bound before the first Refresh (PostInitialize); OnResolvedTreeCreated handlers may build it at once.
+	// A world being loaded is not initialized yet here: UWorld::InitWorld creates its subsystems before it flags the world initialized. An
+	// initialized world means the metadata was turned on at run time (only a test switches SceneGraph.EntityMetaData.Enabled): the tree then
+	// starts after the first Refresh (PostInitialize), so that the store is read before the tree exists and no build of the tree runs inside
+	// that Refresh.
+	// @todo_sg_metadata Remove the late start once a turn-off of the metadata asked during the tree's build takes the cleanup path of a removal
+	// asked from the tree's own stack instead of being refused: started early, the tree builds inside the first Refresh (every automation test
+	// checks it after each flush), where a turn-off from its listener is refused with an ensure
+	const UWorld* World = GetWorld();
+	bStartTreeAfterFirstRefresh = World != nullptr && World->IsInitialized();
+	UE_LOGF(LogEntityMetaData, Verbose, "UEntityWorldMetaData of '%ls': world initialized already: %ls, the resolved entity tree starts %ls", *GetNameSafe(World), bStartTreeAfterFirstRefresh ? TEXT("yes") : TEXT("no"), bStartTreeAfterFirstRefresh ? TEXT("after the first Refresh") : TEXT("now"));
+	if (!bStartTreeAfterFirstRefresh)
+	{
+		StartResolvedTree();
+	}
 }
 
 void UEntityWorldMetaData::PostInitialize()
@@ -206,10 +223,20 @@ void UEntityWorldMetaData::PostInitialize()
 
 	// The world package is fully loaded at this point; read the entity metadata its file (and external entity packages) hold
 	Refresh();
+
+	// The metadata turned on at run time: the tree starts once the store is read (Initialize)
+	if (bStartTreeAfterFirstRefresh)
+	{
+		bStartTreeAfterFirstRefresh = false;
+		StartResolvedTree();
+	}
 }
 
 void UEntityWorldMetaData::PreDeinitialize()
 {
+	// The tree goes before the store is reset: its final flush reads the store, and OnResolvedTreeRemoving comes before the reset
+	FlushResolvedTreeBeforeStop();
+	StopResolvedTree();
 	StopAndResetStore();
 
 	Super::PreDeinitialize();
@@ -218,7 +245,10 @@ void UEntityWorldMetaData::PreDeinitialize()
 void UEntityWorldMetaData::Deinitialize()
 {
 	// A subsystem removed from a world that is not initialized or is being cleaned up gets no PreDeinitialize first
-	// (FWorldSubsystemCollection::OnPreRemoveSubsystem): the watcher and the bindings are dropped here. Does nothing when PreDeinitialize ran
+	// (FWorldSubsystemCollection::OnPreRemoveSubsystem), nor one removed from inside its own Initialize (at a world's load, a listener of the
+	// tree's build from an OnResolvedTreeCreated handler turned the metadata off): the tree, the watcher and the bindings are dropped here, the
+	// tree with no flush. Does nothing when PreDeinitialize ran
+	StopResolvedTree();
 	StopAndResetStore();
 	UE_LOGF(LogEntityMetaData, Verbose, "UEntityWorldMetaData deinitialized for world '%ls'", *GetNameSafe(GetWorld()));
 

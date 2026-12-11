@@ -60,8 +60,8 @@ void Private::ApplyEntityMetaDataEnabledChange()
 		return;
 	}
 	// Compared with what exists rather than with the variable's previous value: a value from an ini is applied before this callback is bound.
-	// Off, the world metadata of an editor world counts too: GEditor exists before the editor's subsystems are initialized, so a value set in
-	// between creates the world metadata without the class metadata
+	// Off, the world metadata of an editor world counts too, as a safeguard: no world metadata exists without the class metadata (the editor
+	// initializes its subsystems before it creates its first world, and a value set before that creates nothing)
 	const bool bEnabledNow = IsEnabled();
 	if (bEnabledNow)
 	{
@@ -88,7 +88,13 @@ void Private::ApplyEntityMetaDataEnabledChange()
 		// in its PostInitialize, which the world's subsystem collection calls on a subsystem added after the world's own PostInitialize
 		FSubsystemCollectionBase::ActivateExternalSubsystem(UEntityClassMetaData::StaticClass());
 		FSubsystemCollectionBase::ActivateExternalSubsystem(UEntityWorldMetaData::StaticClass());
-		OnEnabledChanged().Broadcast(true);
+		// A listener of a tree built during the activation (an OnResolvedTreeCreated handler reads the tree) may have turned the metadata off:
+		// that turn-off ran at the end of the build and broadcast false, so true is not broadcast after it. Tested on the variable, which that
+		// turn-off set: before the editor's subsystems exist the activation creates nothing, and true is broadcast all the same
+		if (IsEnabled())
+		{
+			OnEnabledChanged().Broadcast(true);
+		}
 	}
 	else
 	{

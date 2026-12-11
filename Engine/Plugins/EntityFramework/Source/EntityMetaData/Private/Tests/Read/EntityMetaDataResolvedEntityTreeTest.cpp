@@ -8,7 +8,6 @@
 #include "Editor.h"
 #include "EntityClassMetaData.h"
 #include "EntityWorldMetaData.h"
-#include "EntityWorldMetaDataResolvedTree.h"
 #include "EntityMetaDataEnabledForTests.h"
 #include "EntityMetaDataPackageScan.h"
 #include "Read/EntityMetaDataResolve.h"
@@ -1296,9 +1295,9 @@ bool FEntityMetaDataResolvedTreeDuplicateChildNameTest::RunTest(const FString& P
 }
 
 /**
- * The editor world's resolved entity tree (UEntityWorldMetaDataResolvedTree) through real saves, each change set checked (every flush also checks the
- * tree against a fresh walk: SceneGraph.EntityMetaData.ResolvedTree.VerifyAfterFlush). Content: a prefab P whose template root has a child
- * entity Cab (a transform 10 along X); a map M with two instances of P, TreeI and TreeJ.
+ * The editor world's resolved entity tree (UEntityWorldMetaData::GetResolvedTree) through real saves, each change set checked (every flush
+ * also checks the tree against a fresh walk: SceneGraph.EntityMetaData.ResolvedTree.VerifyAfterFlush). Content: a prefab P whose template
+ * root has a child entity Cab (a transform 10 along X); a map M with two instances of P, TreeI and TreeJ.
  *   1. P gains a child Lights and is saved: a node for Lights under each instance; TreeI and its Cab keep their handles; TreeI updated with its
  *      subtree (a class was dropped in the batch: P's template values may have changed at any depth).
  *   2. TreeI is moved and M saved: TreeI updated with its subtree (its local transform changed); the world transforms of TreeI's subtree are
@@ -1347,10 +1346,10 @@ bool FEntityMetaDataResolvedTreeSavesTest::RunTest(const FString& Parameters)
 	UTEST_NOT_NULL("TreeI and TreeJ placed", J);
 	UTEST_TRUE("M saved", UE::EntityMetaData::Tests::Utils::SaveOwnedDirtyPackages({ Folder }, /*bInSaveMapPackages*/ true));
 
-	UEntityWorldMetaDataResolvedTree* Subsystem = UEntityWorldMetaDataResolvedTree::Get(World);
-	UTEST_NOT_NULL("The world's resolved entity tree", Subsystem);
-	UTEST_NOT_NULL("The world's resolved entity tree has a tree", Subsystem->GetTree());
-	FResolvedEntityTree& Tree = *Subsystem->GetTree();
+	UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(World);
+	UTEST_NOT_NULL("The world's resolved entity tree", TreeOwner);
+	UTEST_NOT_NULL("The world's resolved entity tree has a tree", TreeOwner->GetResolvedTree());
+	FResolvedEntityTree& Tree = *TreeOwner->GetResolvedTree();
 	Tree.FlushPendingChanges();
 	TArray<FResolvedEntityTreeChanges> Changed;
 	TArray<FResolvedEntityTreeChanges> Rebuilt;
@@ -1362,13 +1361,13 @@ bool FEntityMetaDataResolvedTreeSavesTest::RunTest(const FString& Parameters)
 	{
 		Rebuilt.Add(InChanges);
 	});
-	const TWeakObjectPtr<UEntityWorldMetaDataResolvedTree> WeakSubsystem(Subsystem);
+	const TWeakObjectPtr<UEntityWorldMetaData> WeakOwner(TreeOwner);
 	ON_SCOPE_EXIT
 	{
-		if (UEntityWorldMetaDataResolvedTree* Alive = WeakSubsystem.Get(); Alive != nullptr && Alive->HasTree())
+		if (UEntityWorldMetaData* Alive = WeakOwner.Get(); Alive != nullptr && Alive->HasResolvedTree())
 		{
-			Alive->GetTree()->OnChanged().Remove(ChangedHandle);
-			Alive->GetTree()->OnRebuilt().Remove(RebuiltHandle);
+			Alive->GetResolvedTree()->OnChanged().Remove(ChangedHandle);
+			Alive->GetResolvedTree()->OnRebuilt().Remove(RebuiltHandle);
 		}
 	};
 	auto FindNamed = [&Tree](FResolvedEntityId InParent, const TCHAR* InBaseName)
@@ -1581,7 +1580,7 @@ bool FEntityMetaDataResolvedTreeRefreshWithoutListenerTest::RunTest(const FStrin
 
 	UEntityWorldMetaData* WorldMetaData = UEntityWorldMetaData::Get(World);
 	UTEST_NOT_NULL("The world metadata", WorldMetaData);
-	// The test's own tree on the world's store, given the store's events as UEntityWorldMetaDataResolvedTree gives them to the world's tree
+	// The test's own tree on the world's store, given the store's events as UEntityWorldMetaData gives them to the world's tree
 	const TUniquePtr<FResolvedEntityTree> OwnTree = UE::EntityMetaData::Tests::Utils::MakeBuiltTree(WorldMetaData->GetStore(), UEntityClassMetaData::Get());
 	FResolvedEntityTree* Tree = OwnTree.Get();
 	const FDelegateHandle StoreChangingHandle = WorldMetaData->OnStoreChanging().AddLambda([Tree](const FEntityMetaDataStore& InStore, const FEntityMetaDataPendingChanges& InPending) { FResolvedEntityTreeOwnerAccess::OnStoreChanging(*Tree, InStore, InPending); });
@@ -1694,10 +1693,11 @@ bool FEntityMetaDataResolvedTreeFindByPathPastNodelessTest::RunTest(const FStrin
 }
 
 /**
- * The editor world's tree subsystem follows SceneGraph.EntityMetaData.Enabled set at run time (UE::EntityMetaData::OnEnabledChanged).
+ * The editor world's tree follows SceneGraph.EntityMetaData.Enabled set at run time (UE::EntityMetaData::OnEnabledChanged), with the world
+ * metadata that holds it.
  *
  * Removed: a store event the tree received and has not flushed yet (the store rebuilt, which the tree answers by binding every node again)
- * is applied and broadcast (OnRebuilt) before the tree goes; then the subsystem is gone and gives no tree.
+ * is applied and broadcast (OnRebuilt) before the tree goes; then the world metadata is gone and gives no tree.
  *
  * Turned off from the tree's own OnRebuilt: the flush on the stack goes on with the tree. The change of the variable waits for the metadata to
  * be out of use (the flush holds it), so the subsystems go at the end of the flush, never during its broadcast.
@@ -1713,13 +1713,13 @@ bool FEntityMetaDataResolvedTreeEnabledAtRunTimeTest::RunTest(const FString& Par
 	{
 		UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, false);
 		UTEST_TRUE("SceneGraph.EntityMetaData.Enabled set off", Enabled.CheckApplied(*this));
-		UTEST_NULL("Off: no tree subsystem", UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
+		UTEST_NULL("Off: no world metadata, so no tree", UEntityWorldMetaData::Get(EditorWorld));
 		Enabled.Variable->Set(true, ECVF_SetByCode);
 		UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(EditorWorld);
-		UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
+		UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(EditorWorld);
 		UTEST_NOT_NULL("On: the world metadata", MetaData);
-		UTEST_NOT_NULL("On: the tree subsystem", TreeSubsystem);
-		FResolvedEntityTree* Tree = TreeSubsystem->GetTree();
+		UTEST_NOT_NULL("On: the world metadata holding the tree", TreeOwner);
+		FResolvedEntityTree* Tree = TreeOwner->GetResolvedTree();
 		UTEST_NOT_NULL("On: the tree", Tree);
 		int32 NumTreeChanges = 0;
 		bool bAllUpdatedReported = false;
@@ -1732,9 +1732,9 @@ bool FEntityMetaDataResolvedTreeEnabledAtRunTimeTest::RunTest(const FString& Par
 		// block's locals, destroyed by then
 		ON_SCOPE_EXIT
 		{
-			if (UEntityWorldMetaDataResolvedTree* AliveSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld); AliveSubsystem != nullptr && AliveSubsystem->HasTree())
+			if (UEntityWorldMetaData* AliveOwner = UEntityWorldMetaData::Get(EditorWorld); AliveOwner != nullptr && AliveOwner->HasResolvedTree())
 			{
-				AliveSubsystem->GetTree()->OnRebuilt().Remove(RebuiltHandle);
+				AliveOwner->GetResolvedTree()->OnRebuilt().Remove(RebuiltHandle);
 			}
 		};
 		MetaData->OnStoreRebuilt().Broadcast(MetaData->GetStore());
@@ -1742,8 +1742,8 @@ bool FEntityMetaDataResolvedTreeEnabledAtRunTimeTest::RunTest(const FString& Par
 		Enabled.Variable->Set(false, ECVF_SetByCode);
 		TestEqual(TEXT("Off: the tree bound its nodes again before it went"), NumTreeChanges, 1);
 		TestTrue(TEXT("Off: the tree reported every node as updated"), bAllUpdatedReported);
-		TestNull(TEXT("Off: no tree subsystem again"), UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
-		TestFalse(TEXT("Off: the removed tree subsystem gives no tree"), TreeSubsystem->HasTree());
+		TestNull(TEXT("Off: no world metadata, so no tree, again"), UEntityWorldMetaData::Get(EditorWorld));
+		TestFalse(TEXT("Off: the removed world metadata gives no tree"), TreeOwner->HasResolvedTree());
 	}
 
 	// Turned off from the tree's own OnRebuilt
@@ -1751,35 +1751,35 @@ bool FEntityMetaDataResolvedTreeEnabledAtRunTimeTest::RunTest(const FString& Par
 		UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, true);
 		UTEST_TRUE("SceneGraph.EntityMetaData.Enabled set on", Enabled.CheckApplied(*this));
 		UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(EditorWorld);
-		UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
-		UTEST_NOT_NULL("The tree subsystem", TreeSubsystem);
-		FResolvedEntityTree* Tree = TreeSubsystem != nullptr ? TreeSubsystem->GetTree() : nullptr;
+		UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(EditorWorld);
+		UTEST_NOT_NULL("The world metadata holding the tree", TreeOwner);
+		FResolvedEntityTree* Tree = TreeOwner != nullptr ? TreeOwner->GetResolvedTree() : nullptr;
 		UTEST_NOT_NULL("The world metadata", MetaData);
 		UTEST_NOT_NULL("The tree", Tree);
-		bool bSubsystemDuringBroadcast = false;
+		bool bOwnerDuringBroadcast = false;
 		bool bUpdatingDuringBroadcast = false;
 		IConsoleVariable* Variable = Enabled.Variable;
-		const FDelegateHandle RebuiltHandle = Tree->OnRebuilt().AddLambda([Variable, EditorWorld, &bSubsystemDuringBroadcast, &bUpdatingDuringBroadcast](const FResolvedEntityTree& InTree, const FResolvedEntityTreeChanges& InChanges)
+		const FDelegateHandle RebuiltHandle = Tree->OnRebuilt().AddLambda([Variable, EditorWorld, &bOwnerDuringBroadcast, &bUpdatingDuringBroadcast](const FResolvedEntityTree& InTree, const FResolvedEntityTreeChanges& InChanges)
 		{
 			Variable->Set(false, ECVF_SetByCode);
-			bSubsystemDuringBroadcast = UEntityWorldMetaDataResolvedTree::Get(EditorWorld) != nullptr;
+			bOwnerDuringBroadcast = UEntityWorldMetaData::Get(EditorWorld) != nullptr;
 			bUpdatingDuringBroadcast = InTree.IsUpdating();
 		});
 		// Runs before the cvar's restore, as above
 		ON_SCOPE_EXIT
 		{
-			if (UEntityWorldMetaDataResolvedTree* AliveSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld); AliveSubsystem != nullptr && AliveSubsystem->HasTree())
+			if (UEntityWorldMetaData* AliveOwner = UEntityWorldMetaData::Get(EditorWorld); AliveOwner != nullptr && AliveOwner->HasResolvedTree())
 			{
-				AliveSubsystem->GetTree()->OnRebuilt().Remove(RebuiltHandle);
+				AliveOwner->GetResolvedTree()->OnRebuilt().Remove(RebuiltHandle);
 			}
 		};
 		MetaData->OnStoreRebuilt().Broadcast(MetaData->GetStore());
 		Tree->FlushPendingChanges();
 		TestTrue(TEXT("During the broadcast: the tree says it is updating"), bUpdatingDuringBroadcast);
-		TestTrue(TEXT("During the broadcast: the tree subsystem still exists"), bSubsystemDuringBroadcast);
-		TestNull(TEXT("After the flush: no tree subsystem"), UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
+		TestTrue(TEXT("During the broadcast: the world metadata holding the tree still exists"), bOwnerDuringBroadcast);
+		TestNull(TEXT("After the flush: no world metadata, so no tree"), UEntityWorldMetaData::Get(EditorWorld));
 		TestNull(TEXT("After the flush: no world metadata"), UEntityWorldMetaData::Get(EditorWorld));
-		TestFalse(TEXT("After the flush: the removed tree subsystem gives no tree"), TreeSubsystem->HasTree());
+		TestFalse(TEXT("After the flush: the removed world metadata gives no tree"), TreeOwner->HasResolvedTree());
 	}
 	return true;
 }
@@ -1787,8 +1787,8 @@ bool FEntityMetaDataResolvedTreeEnabledAtRunTimeTest::RunTest(const FString& Par
 /**
  * A tree listener turns SceneGraph.EntityMetaData.Enabled off during FlushPendingChanges. The change of the variable waits for the metadata to
  * be out of use, which the flush holds to its end, so the subsystems are removed at the end of the flush, and the tree is destroyed with its
- * subsystem before the flush returns to its caller. That caller reads nothing of the tree after the flush: the subsystem gives no tree any
- * more. The metadata turned on again makes a new subsystem with a tree of its own.
+ * world metadata before the flush returns to its caller. That caller reads nothing of the tree after the flush: the world metadata gives no
+ * tree any more. The metadata turned on again makes a new world metadata with a tree of its own.
  *
  * The tree's destruction is seen through a capture of its own listener: a shared token that only that listener holds, released with the
  * tree.
@@ -1802,9 +1802,9 @@ bool FEntityMetaDataResolvedTreeDestroyedByItsFlushTest::RunTest(const FString& 
 	UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, true);
 	UTEST_TRUE("SceneGraph.EntityMetaData.Enabled set on", Enabled.CheckApplied(*this));
 	UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(EditorWorld);
-	UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
-	UTEST_NOT_NULL("The tree subsystem", TreeSubsystem);
-	FResolvedEntityTree* Tree = TreeSubsystem != nullptr ? TreeSubsystem->GetTree() : nullptr;
+	UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(EditorWorld);
+	UTEST_NOT_NULL("The world metadata holding the tree", TreeOwner);
+	FResolvedEntityTree* Tree = TreeOwner != nullptr ? TreeOwner->GetResolvedTree() : nullptr;
 	UTEST_NOT_NULL("The world metadata", MetaData);
 	UTEST_NOT_NULL("The tree", Tree);
 	TSharedPtr<int32> Token = MakeShared<int32>(0);
@@ -1817,28 +1817,29 @@ bool FEntityMetaDataResolvedTreeDestroyedByItsFlushTest::RunTest(const FString& 
 	Token.Reset();
 	MetaData->OnStoreRebuilt().Broadcast(MetaData->GetStore());
 	Tree->FlushPendingChanges();
-	TestNull(TEXT("After the flush: no tree subsystem"), UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
-	TestFalse(TEXT("After the flush: the removed tree subsystem gives no tree"), TreeSubsystem->HasTree());
-	// The tree is not read from here on: once its subsystem is gone it may be freed memory
+	TestNull(TEXT("After the flush: no world metadata, so no tree"), UEntityWorldMetaData::Get(EditorWorld));
+	TestFalse(TEXT("After the flush: the removed world metadata gives no tree"), TreeOwner->HasResolvedTree());
+	// The tree is not read from here on: once its world metadata is gone it may be freed memory
 	TestFalse(TEXT("After the flush: the tree is destroyed"), TreeAlive.IsValid());
 
 	Variable->Set(true, ECVF_SetByCode);
-	UEntityWorldMetaDataResolvedTree* NewTreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
-	UTEST_NOT_NULL("On again: a tree subsystem", NewTreeSubsystem);
-	TestTrue(TEXT("On again: a new tree subsystem"), NewTreeSubsystem != TreeSubsystem);
-	TestTrue(TEXT("On again: the new subsystem has a tree"), NewTreeSubsystem->HasTree());
+	UEntityWorldMetaData* NewTreeOwner = UEntityWorldMetaData::Get(EditorWorld);
+	UTEST_NOT_NULL("On again: a world metadata", NewTreeOwner);
+	TestTrue(TEXT("On again: a new world metadata"), NewTreeOwner != TreeOwner);
+	TestTrue(TEXT("On again: the new world metadata has a tree"), NewTreeOwner->HasResolvedTree());
 	return true;
 }
 
 /**
- * A tree listener turns SceneGraph.EntityMetaData.Enabled off from the OnRebuilt of the build that the subsystem makes when the store announces
- * a change (OnStoreChanging, while every flush is checked against a walk). The build holds the metadata use scope, so the subsystems are
- * removed at the end of the build, and the subsystem's handler returns without reading the tree it no longer has.
+ * A tree listener turns SceneGraph.EntityMetaData.Enabled off from the OnRebuilt of the build that the world's tree makes when the store
+ * announces a change (OnStoreChanging, while every flush is checked against a walk). The build holds the metadata use scope, so the subsystems
+ * are removed at the end of the build, and the tree's handler returns without reading the tree it no longer has.
  *
- * The tree is not built yet: the metadata is turned on at run time, so the world metadata read its world before the tree subsystem existed,
- * and the tree builds at the store's next event. The listener is bound from OnTreeCreated, and the store's announcement is an empty one.
+ * The tree is not built yet: the metadata is turned on at run time, so the world metadata read its world before its tree started (the end of
+ * its PostInitialize), and the tree builds at the store's next event. The listener is bound from OnResolvedTreeCreated, and the store's announcement
+ * is an empty one.
  *
- * Another handler of OnTreeCreated may read the tree, which builds it inside the turn-on: the listener then turns the metadata off from
+ * Another handler of OnResolvedTreeCreated may read the tree, which builds it inside the turn-on: the listener then turns the metadata off from
  * that build, no announcement is needed, and the same result is checked. The outliner of the editor is such a handler, and is turned off
  * here, so that the build at the store's announcement is the one this test runs.
  */
@@ -1855,11 +1856,17 @@ bool FEntityMetaDataResolvedTreeTurnedOffByItsFirstBuildTest::RunTest(const FStr
 	UTEST_TRUE("SceneGraph.EntityMetaData.Outliner.Enabled set off", OutlinerEnabled.CheckApplied(*this));
 	IConsoleVariable* Variable = Enabled.Variable;
 	bool bRebuilt = false;
+	// Set by the cleanup, whose GetResolvedTree may build a tree that was not built yet: the listener then leaves the metadata on
+	bool bCleaningUp = false;
 	FDelegateHandle RebuiltHandle;
-	const FDelegateHandle CreatedHandle = UEntityWorldMetaDataResolvedTree::OnTreeCreated().AddLambda([Variable, &bRebuilt, &RebuiltHandle](UWorld* InWorld, FResolvedEntityTree& InTree)
+	const FDelegateHandle CreatedHandle = UEntityWorldMetaData::OnResolvedTreeCreated().AddLambda([Variable, &bRebuilt, &bCleaningUp, &RebuiltHandle](UWorld* InWorld, FResolvedEntityTree& InTree)
 	{
-		RebuiltHandle = InTree.OnRebuilt().AddLambda([Variable, &bRebuilt](const FResolvedEntityTree& InRebuiltTree, const FResolvedEntityTreeChanges& InChanges)
+		RebuiltHandle = InTree.OnRebuilt().AddLambda([Variable, &bRebuilt, &bCleaningUp](const FResolvedEntityTree& InRebuiltTree, const FResolvedEntityTreeChanges& InChanges)
 		{
+			if (bCleaningUp)
+			{
+				return;
+			}
 			bRebuilt = true;
 			Variable->Set(false, ECVF_SetByCode);
 		});
@@ -1868,27 +1875,93 @@ bool FEntityMetaDataResolvedTreeTurnedOffByItsFirstBuildTest::RunTest(const FStr
 	// destroyed by then
 	ON_SCOPE_EXIT
 	{
-		UEntityWorldMetaDataResolvedTree::OnTreeCreated().Remove(CreatedHandle);
-		if (UEntityWorldMetaDataResolvedTree* AliveSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld); AliveSubsystem != nullptr && AliveSubsystem->HasTree())
+		bCleaningUp = true;
+		UEntityWorldMetaData::OnResolvedTreeCreated().Remove(CreatedHandle);
+		if (UEntityWorldMetaData* AliveOwner = UEntityWorldMetaData::Get(EditorWorld); AliveOwner != nullptr && AliveOwner->HasResolvedTree())
 		{
-			AliveSubsystem->GetTree()->OnRebuilt().Remove(RebuiltHandle);
+			AliveOwner->GetResolvedTree()->OnRebuilt().Remove(RebuiltHandle);
 		}
 	};
 	Variable->Set(true, ECVF_SetByCode);
-	// A handler of OnTreeCreated that reads the tree built it inside the turn-on: the listener turned the metadata off from that build
+	// A handler of OnResolvedTreeCreated that reads the tree built it inside the turn-on: the listener turned the metadata off from that build
 	if (!bRebuilt)
 	{
 		UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(EditorWorld);
-		UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
+		UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(EditorWorld);
 		UTEST_NOT_NULL("On, the tree not built yet: the world metadata", MetaData);
-		UTEST_NOT_NULL("On, the tree not built yet: the tree subsystem", TreeSubsystem);
+		UTEST_NOT_NULL("On, the tree not built yet: the world metadata holding the tree", TreeOwner);
 
 		MetaData->OnStoreChanging().Broadcast(MetaData->GetStore(), UE::EntityMetaData::FEntityMetaDataPendingChanges());
-		TestFalse(TEXT("After the announcement: the removed tree subsystem gives no tree"), TreeSubsystem->HasTree());
+		TestFalse(TEXT("After the announcement: the removed world metadata gives no tree"), TreeOwner->HasResolvedTree());
 	}
 	TestTrue(TEXT("The tree was built, and its listener turned the metadata off"), bRebuilt);
-	TestNull(TEXT("After the build: no tree subsystem"), UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
+	TestNull(TEXT("After the build: no world metadata, so no tree"), UEntityWorldMetaData::Get(EditorWorld));
 	TestNull(TEXT("After the build: no world metadata"), UEntityWorldMetaData::Get(EditorWorld));
+	return true;
+}
+
+/**
+ * The metadata turned on at run time with the outliner of the editor on: the outliner builds the tree from OnResolvedTreeCreated, inside the
+ * turn-on, and a listener of that build turns SceneGraph.EntityMetaData.Enabled off. The turn-off runs at the end of the build, still inside
+ * the turn-on: UE::EntityMetaData::OnEnabledChanged broadcasts false once, and the turn-on broadcasts no true after it, so the last value a
+ * listener heard matches the variable.
+ *
+ * Example: before the turn-on the listener of OnEnabledChanged has heard nothing; after it, it has heard one value, false, and the editor
+ * world has no world metadata.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEntityMetaDataResolvedTreeTurnedOffFromTheOutlinersBuildTest, UE_ENTITY_METADATA_AUTOMATIC_TESTS ".ResolvedTree.TurnedOffFromTheOutlinersBuildAtTheTurnOn", UE_ENTITY_METADATA_AUTOMATIC_TEST_FLAGS)
+bool FEntityMetaDataResolvedTreeTurnedOffFromTheOutlinersBuildTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::EntityMetaData::Tests::ResolvedTree;
+	UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	UTEST_NOT_NULL("Editor world", EditorWorld);
+	UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, false);
+	UTEST_TRUE("SceneGraph.EntityMetaData.Enabled set off", Enabled.CheckApplied(*this));
+	// The outliner of the editor builds the tree as soon as it is created, inside the turn-on
+	UE::EntityMetaData::Tests::Utils::FScopedBoolCVar OutlinerEnabled(TEXT("SceneGraph.EntityMetaData.Outliner.Enabled"), true);
+	UTEST_TRUE("SceneGraph.EntityMetaData.Outliner.Enabled set on", OutlinerEnabled.CheckApplied(*this));
+	IConsoleVariable* Variable = Enabled.Variable;
+	bool bRebuilt = false;
+	// Set by the cleanup, whose GetResolvedTree may build a tree that was not built yet: the listener then leaves the metadata on
+	bool bCleaningUp = false;
+	FDelegateHandle RebuiltHandle;
+	// Bound after the outliner, so called before it: binds the listener before the outliner's handler builds the tree
+	const FDelegateHandle CreatedHandle = UEntityWorldMetaData::OnResolvedTreeCreated().AddLambda([Variable, &bRebuilt, &bCleaningUp, &RebuiltHandle](UWorld* InWorld, FResolvedEntityTree& InTree)
+	{
+		RebuiltHandle = InTree.OnRebuilt().AddLambda([Variable, &bRebuilt, &bCleaningUp](const FResolvedEntityTree& InRebuiltTree, const FResolvedEntityTreeChanges& InChanges)
+		{
+			if (bCleaningUp)
+			{
+				return;
+			}
+			bRebuilt = true;
+			Variable->Set(false, ECVF_SetByCode);
+		});
+	});
+	TArray<bool> EnabledValues;
+	const FDelegateHandle EnabledHandle = UE::EntityMetaData::OnEnabledChanged().AddLambda([&EnabledValues](bool bInEnabled)
+	{
+		EnabledValues.Add(bInEnabled);
+	});
+	// Runs before the cvars' restore: their restore turns the metadata on again, and broadcasts to listeners writing locals destroyed by then
+	ON_SCOPE_EXIT
+	{
+		bCleaningUp = true;
+		UEntityWorldMetaData::OnResolvedTreeCreated().Remove(CreatedHandle);
+		UE::EntityMetaData::OnEnabledChanged().Remove(EnabledHandle);
+		if (UEntityWorldMetaData* AliveOwner = UEntityWorldMetaData::Get(EditorWorld); AliveOwner != nullptr && AliveOwner->HasResolvedTree())
+		{
+			AliveOwner->GetResolvedTree()->OnRebuilt().Remove(RebuiltHandle);
+		}
+	};
+	Variable->Set(true, ECVF_SetByCode);
+	if (!TestTrue(TEXT("The outliner built the tree inside the turn-on, and the build's listener turned the metadata off"), bRebuilt))
+	{
+		return false;
+	}
+	TestNull(TEXT("After the turn-on: no world metadata"), UEntityWorldMetaData::Get(EditorWorld));
+	TestEqual(TEXT("OnEnabledChanged was broadcast once"), EnabledValues.Num(), 1);
+	TestTrue(TEXT("OnEnabledChanged's last value is false, as the variable"), EnabledValues.Num() > 0 && !EnabledValues.Last());
 	return true;
 }
 
@@ -1899,8 +1972,8 @@ bool FEntityMetaDataResolvedTreeTurnedOffByItsFirstBuildTest::RunTest(const FStr
  *
  * Example: a listener of the editor world's tree sets SceneGraph.EntityMetaData.Enabled off at the dump's flush. The dump file
  * (Saved/EntityMetaData/<world>_<time>.txt) is written before the metadata is turned off (UE::EntityMetaData::OnEnabledChanged), and the
- * tree subsystem is gone once the command returns. The order is read from the dump folder when the turn-off is broadcast: one more dump
- * file of the world than before the command.
+ * world metadata, and the tree with it, is gone once the command returns. The order is read from the dump folder when the turn-off is
+ * broadcast: one more dump file of the world than before the command.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEntityMetaDataResolvedTreeDumpDefersTurnOffTest, UE_ENTITY_METADATA_AUTOMATIC_TESTS ".ResolvedTree.DumpDefersATurnOffMadeDuringItsFlush", UE_ENTITY_METADATA_AUTOMATIC_TEST_FLAGS)
 bool FEntityMetaDataResolvedTreeDumpDefersTurnOffTest::RunTest(const FString& Parameters)
@@ -1911,9 +1984,9 @@ bool FEntityMetaDataResolvedTreeDumpDefersTurnOffTest::RunTest(const FString& Pa
 	UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, true);
 	UTEST_TRUE("SceneGraph.EntityMetaData.Enabled set on", Enabled.CheckApplied(*this));
 	UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(EditorWorld);
-	UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
-	UTEST_NOT_NULL("The tree subsystem", TreeSubsystem);
-	FResolvedEntityTree* Tree = TreeSubsystem != nullptr ? TreeSubsystem->GetTree() : nullptr;
+	UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(EditorWorld);
+	UTEST_NOT_NULL("The world metadata holding the tree", TreeOwner);
+	FResolvedEntityTree* Tree = TreeOwner != nullptr ? TreeOwner->GetResolvedTree() : nullptr;
 	UTEST_NOT_NULL("The world metadata", MetaData);
 	UTEST_NOT_NULL("The tree", Tree);
 
@@ -1964,9 +2037,9 @@ bool FEntityMetaDataResolvedTreeDumpDefersTurnOffTest::RunTest(const FString& Pa
 	// Runs before the cvar's restore: a tree that outlived the turn-off (a failed check) keeps no listener of this test
 	ON_SCOPE_EXIT
 	{
-		if (UEntityWorldMetaDataResolvedTree* AliveSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld); AliveSubsystem != nullptr && AliveSubsystem->HasTree())
+		if (UEntityWorldMetaData* AliveOwner = UEntityWorldMetaData::Get(EditorWorld); AliveOwner != nullptr && AliveOwner->HasResolvedTree())
 		{
-			AliveSubsystem->GetTree()->OnRebuilt().Remove(RebuiltHandle);
+			AliveOwner->GetResolvedTree()->OnRebuilt().Remove(RebuiltHandle);
 		}
 	};
 	// A rebuilt store for the dump's flush to apply
@@ -1976,7 +2049,7 @@ bool FEntityMetaDataResolvedTreeDumpDefersTurnOffTest::RunTest(const FString& Pa
 	TestEqual(TEXT("The dump wrote its file"), CountDumpFiles(), NumDumpsBefore + 1);
 	TestTrue(TEXT("The metadata was turned off by the listener"), bTurnedOff);
 	TestEqual(TEXT("The turn-off waited until the dump was written"), NumDumpsAtTurnOff, NumDumpsBefore + 1);
-	TestNull(TEXT("After the command: no tree subsystem"), UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
+	TestNull(TEXT("After the command: no world metadata, so no tree"), UEntityWorldMetaData::Get(EditorWorld));
 	return true;
 }
 
@@ -2038,9 +2111,9 @@ bool FEntityMetaDataResolvedTreeNestedCoreTickTest::RunTest(const FString& Param
 	UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, true);
 	UTEST_TRUE("SceneGraph.EntityMetaData.Enabled set on", Enabled.CheckApplied(*this));
 	UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(EditorWorld);
-	UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
-	UTEST_NOT_NULL("The tree subsystem", TreeSubsystem);
-	FResolvedEntityTree* Tree = TreeSubsystem != nullptr ? TreeSubsystem->GetTree() : nullptr;
+	UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(EditorWorld);
+	UTEST_NOT_NULL("The world metadata holding the tree", TreeOwner);
+	FResolvedEntityTree* Tree = TreeOwner != nullptr ? TreeOwner->GetResolvedTree() : nullptr;
 	UTEST_NOT_NULL("The world metadata", MetaData);
 	UTEST_NOT_NULL("The tree", Tree);
 	// Leaves nothing pending from before the test
@@ -2062,12 +2135,12 @@ bool FEntityMetaDataResolvedTreeNestedCoreTickTest::RunTest(const FString& Param
 	});
 	ON_SCOPE_EXIT
 	{
-		if (TreeSubsystem->HasTree())
+		if (TreeOwner->HasResolvedTree())
 		{
 			Tree->OnRebuilt().Remove(ChangedHandle);
 		}
 	};
-	// The subsystem schedules its flush ticker for this store event; the test flushes first, as a consumer that cannot wait for the tick does
+	// The world's tree schedules its flush ticker for this store event; the test flushes first, as a consumer that cannot wait for the tick does
 	MetaData->OnStoreRebuilt().Broadcast(MetaData->GetStore());
 	Tree->FlushPendingChanges();
 	TestEqual(TEXT("One OnRebuilt in the flush"), NumChanged, 1);
@@ -2080,10 +2153,10 @@ bool FEntityMetaDataResolvedTreeNestedCoreTickTest::RunTest(const FString& Param
 }
 
 /**
- * A consumer follows the editor world's tree through the static events alone. SceneGraph.EntityMetaData.Enabled turned on makes the tree
- * subsystem: OnTreeCreated gives the editor world and the subsystem's tree, once, and the tree's build broadcasts its OnRebuilt. Turned off
- * with a rebuilt store pending: the subsystem's final flush binds the nodes again and broadcasts the tree's OnRebuilt first, then
- * OnTreeRemoving gives the same world and tree, once, and the subsystem gives no tree from then on.
+ * A consumer follows the editor world's tree through the static events alone. SceneGraph.EntityMetaData.Enabled turned on makes the world
+ * metadata and its tree: OnResolvedTreeCreated gives the editor world and the world metadata's tree, once, and the tree's build broadcasts its
+ * OnRebuilt. Turned off with a rebuilt store pending: the world metadata's final flush binds the nodes again and broadcasts the tree's
+ * OnRebuilt first, then OnResolvedTreeRemoving gives the same world and tree, once, and the world metadata gives no tree from then on.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEntityMetaDataResolvedTreeCreatedRemovingEventsTest, UE_ENTITY_METADATA_AUTOMATIC_TESTS ".ResolvedTree.TreeCreatedAndRemovingEvents", UE_ENTITY_METADATA_AUTOMATIC_TEST_FLAGS)
 bool FEntityMetaDataResolvedTreeCreatedRemovingEventsTest::RunTest(const FString& Parameters)
@@ -2093,16 +2166,16 @@ bool FEntityMetaDataResolvedTreeCreatedRemovingEventsTest::RunTest(const FString
 	UTEST_NOT_NULL("Editor world", EditorWorld);
 	UE::EntityMetaData::Tests::Utils::FScopedBoolCVar Enabled(UE::EntityMetaData::Tests::Utils::SettingNames::MetaDataEnabled, false);
 	UTEST_TRUE("SceneGraph.EntityMetaData.Enabled set off", Enabled.CheckApplied(*this));
-	UTEST_NULL("Off: no tree subsystem", UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
+	UTEST_NULL("Off: no world metadata, so no tree", UEntityWorldMetaData::Get(EditorWorld));
 
-	// The order the consumer saw: 'C' for OnTreeCreated, 'U' for an OnRebuilt of the tree, 'R' for OnTreeRemoving
+	// The order the consumer saw: 'C' for OnResolvedTreeCreated, 'U' for an OnRebuilt of the tree, 'R' for OnResolvedTreeRemoving
 	FString Seen;
 	UWorld* CreatedWorld = nullptr;
 	FResolvedEntityTree* CreatedTree = nullptr;
 	UWorld* RemovingWorld = nullptr;
 	FResolvedEntityTree* RemovingTree = nullptr;
 	FDelegateHandle ChangedHandle;
-	const FDelegateHandle CreatedHandle = UEntityWorldMetaDataResolvedTree::OnTreeCreated().AddLambda([&Seen, &CreatedWorld, &CreatedTree, &ChangedHandle](UWorld* InWorld, FResolvedEntityTree& InTree)
+	const FDelegateHandle CreatedHandle = UEntityWorldMetaData::OnResolvedTreeCreated().AddLambda([&Seen, &CreatedWorld, &CreatedTree, &ChangedHandle](UWorld* InWorld, FResolvedEntityTree& InTree)
 	{
 		Seen += TEXT("C");
 		CreatedWorld = InWorld;
@@ -2112,7 +2185,7 @@ bool FEntityMetaDataResolvedTreeCreatedRemovingEventsTest::RunTest(const FString
 			Seen += TEXT("U");
 		});
 	});
-	const FDelegateHandle RemovingHandle = UEntityWorldMetaDataResolvedTree::OnTreeRemoving().AddLambda([&Seen, &RemovingWorld, &RemovingTree, &ChangedHandle](UWorld* InWorld, FResolvedEntityTree& InTree)
+	const FDelegateHandle RemovingHandle = UEntityWorldMetaData::OnResolvedTreeRemoving().AddLambda([&Seen, &RemovingWorld, &RemovingTree, &ChangedHandle](UWorld* InWorld, FResolvedEntityTree& InTree)
 	{
 		Seen += TEXT("R");
 		RemovingWorld = InWorld;
@@ -2120,37 +2193,37 @@ bool FEntityMetaDataResolvedTreeCreatedRemovingEventsTest::RunTest(const FString
 		InTree.OnRebuilt().Remove(ChangedHandle);
 	});
 	// Runs before the cvar's restore, whose final flush would broadcast to a handler writing Seen (destroyed by then) when a failed check
-	// returns while the tree subsystem is alive
+	// returns while the world metadata is alive
 	ON_SCOPE_EXIT
 	{
-		UEntityWorldMetaDataResolvedTree::OnTreeCreated().Remove(CreatedHandle);
-		UEntityWorldMetaDataResolvedTree::OnTreeRemoving().Remove(RemovingHandle);
-		UEntityWorldMetaDataResolvedTree* AliveSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
-		if (AliveSubsystem != nullptr && AliveSubsystem->HasTree())
+		UEntityWorldMetaData::OnResolvedTreeCreated().Remove(CreatedHandle);
+		UEntityWorldMetaData::OnResolvedTreeRemoving().Remove(RemovingHandle);
+		UEntityWorldMetaData* AliveOwner = UEntityWorldMetaData::Get(EditorWorld);
+		if (AliveOwner != nullptr && AliveOwner->HasResolvedTree())
 		{
-			AliveSubsystem->GetTree()->OnRebuilt().Remove(ChangedHandle);
+			AliveOwner->GetResolvedTree()->OnRebuilt().Remove(ChangedHandle);
 		}
 	};
 
 	Enabled.Variable->Set(true, ECVF_SetByCode);
 	UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(EditorWorld);
-	UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(EditorWorld);
+	UEntityWorldMetaData* TreeOwner = UEntityWorldMetaData::Get(EditorWorld);
 	UTEST_NOT_NULL("On: the world metadata", MetaData);
-	UTEST_NOT_NULL("On: the tree subsystem", TreeSubsystem);
-	FResolvedEntityTree* Tree = TreeSubsystem->GetTree();
+	UTEST_NOT_NULL("On: the world metadata holding the tree", TreeOwner);
+	FResolvedEntityTree* Tree = TreeOwner->GetResolvedTree();
 	UTEST_NOT_NULL("On: the tree", Tree);
-	TestEqual(TEXT("On: OnTreeCreated broadcast once, then the OnRebuilt of the tree's build"), Seen, FString(TEXT("CU")));
-	TestTrue(TEXT("On: OnTreeCreated gave the editor world"), CreatedWorld == EditorWorld);
-	TestTrue(TEXT("On: OnTreeCreated gave the subsystem's tree"), CreatedTree == Tree);
+	TestEqual(TEXT("On: OnResolvedTreeCreated broadcast once, then the OnRebuilt of the tree's build"), Seen, FString(TEXT("CU")));
+	TestTrue(TEXT("On: OnResolvedTreeCreated gave the editor world"), CreatedWorld == EditorWorld);
+	TestTrue(TEXT("On: OnResolvedTreeCreated gave the world metadata's tree"), CreatedTree == Tree);
 
 	MetaData->OnStoreRebuilt().Broadcast(MetaData->GetStore());
 	TestTrue(TEXT("On: the rebuilt store waits for the tree's next flush"), Tree->HasPendingChanges());
 	Enabled.Variable->Set(false, ECVF_SetByCode);
-	TestEqual(TEXT("Off: the final flush's OnRebuilt, then OnTreeRemoving once"), Seen, FString(TEXT("CUUR")));
-	TestTrue(TEXT("Off: OnTreeRemoving gave the editor world"), RemovingWorld == EditorWorld);
-	TestTrue(TEXT("Off: OnTreeRemoving gave the same tree"), RemovingTree == Tree);
-	TestNull(TEXT("Off: no tree subsystem again"), UEntityWorldMetaDataResolvedTree::Get(EditorWorld));
-	TestFalse(TEXT("Off: the removed tree subsystem gives no tree"), TreeSubsystem->HasTree());
+	TestEqual(TEXT("Off: the final flush's OnRebuilt, then OnResolvedTreeRemoving once"), Seen, FString(TEXT("CUUR")));
+	TestTrue(TEXT("Off: OnResolvedTreeRemoving gave the editor world"), RemovingWorld == EditorWorld);
+	TestTrue(TEXT("Off: OnResolvedTreeRemoving gave the same tree"), RemovingTree == Tree);
+	TestNull(TEXT("Off: no world metadata, so no tree, again"), UEntityWorldMetaData::Get(EditorWorld));
+	TestFalse(TEXT("Off: the removed world metadata gives no tree"), TreeOwner->HasResolvedTree());
 	FTSTicker::GetCoreTicker().Tick(0.0f);
 	TestEqual(TEXT("After the next tick: no other event"), Seen, FString(TEXT("CUUR")));
 	return true;

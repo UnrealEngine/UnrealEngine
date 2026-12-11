@@ -6,7 +6,7 @@
 #include "Engine/World.h"
 #include "EntityMetaDataPackageScan.h"
 #include "EntityMetaDataProxiesLog.h"
-#include "EntityWorldMetaDataResolvedTree.h"
+#include "EntityWorldMetaData.h"
 #include "HAL/IConsoleManager.h"
 #include "MassEntitySubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
@@ -66,7 +66,7 @@ bool UEntityMetaDataProxySubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 bool UEntityMetaDataProxySubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
-	// Where UEntityWorldMetaDataResolvedTree is
+	// Where UEntityWorldMetaData, which holds the world's resolved entity tree, is
 	return WorldType == EWorldType::Editor;
 }
 
@@ -77,7 +77,7 @@ void UEntityMetaDataProxySubsystem::Initialize(FSubsystemCollectionBase& Collect
 	// The proxies are Mass entities of the world
 	Collection.InitializeDependency<UMassEntitySubsystem>();
 
-	TreeRemovingHandle = UEntityWorldMetaDataResolvedTree::OnTreeRemoving().AddUObject(this, &UEntityMetaDataProxySubsystem::OnTreeRemoving);
+	TreeRemovingHandle = UEntityWorldMetaData::OnResolvedTreeRemoving().AddUObject(this, &UEntityMetaDataProxySubsystem::OnTreeRemoving);
 
 	// From the core ticker rather than from the world: outside the world tick Mass is not processing, so proxies are created right away
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UEntityMetaDataProxySubsystem::Tick));
@@ -87,7 +87,7 @@ void UEntityMetaDataProxySubsystem::PreDeinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	TickHandle.Reset();
-	UEntityWorldMetaDataResolvedTree::OnTreeRemoving().Remove(TreeRemovingHandle);
+	UEntityWorldMetaData::OnResolvedTreeRemoving().Remove(TreeRemovingHandle);
 	TreeRemovingHandle.Reset();
 	Proxies.Reset();
 
@@ -106,11 +106,11 @@ bool UEntityMetaDataProxySubsystem::Tick(float DeltaTime)
 {
 	if (!Proxies)
 	{
-		// From the first tick the world has a tree: GetTree builds it, and the proxies then follow it. Also once a test turned the
+		// From the first tick the world has a tree: GetResolvedTree builds it, and the proxies then follow it. Also once a test turned the
 		// metadata off and on again, which removes the tree and makes another
 		UWorld* World = GetWorld();
-		UEntityWorldMetaDataResolvedTree* TreeSubsystem = UEntityWorldMetaDataResolvedTree::Get(World);
-		UE::EntityMetaData::Read::FResolvedEntityTree* Tree = TreeSubsystem && TreeSubsystem->HasTree() ? TreeSubsystem->GetTree() : nullptr;
+		UEntityWorldMetaData* WorldMetaData = UEntityWorldMetaData::Get(World);
+		UE::EntityMetaData::Read::FResolvedEntityTree* Tree = WorldMetaData && WorldMetaData->HasResolvedTree() ? WorldMetaData->GetResolvedTree() : nullptr;
 		if (World && Tree)
 		{
 			Proxies = MakeUnique<UE::EntityMetaData::FEntityMetaDataProxies>(*World, *Tree);

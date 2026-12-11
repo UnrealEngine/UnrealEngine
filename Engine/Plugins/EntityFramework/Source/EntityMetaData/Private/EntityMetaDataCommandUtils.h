@@ -49,7 +49,8 @@ void LogNoWorldMetaData(const UWorld* InWorld);
  *
  * Results:
  *   - IsEnabled no longer matches whether the subsystems exist: creates or removes UEntityClassMetaData and the UEntityWorldMetaData of the
- *     editor worlds, around the OnEnabledChanged broadcast;
+ *     editor worlds, around the OnEnabledChanged broadcast; a turn-on that a listener of a tree built during it turned off again broadcasts
+ *     no true (that turn-off broadcast false);
  *   - they already match: nothing.
  *
  * It handles these cases:

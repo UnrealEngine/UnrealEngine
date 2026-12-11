@@ -10,10 +10,16 @@
 #include "EntityMetaDataPackageWatcher.h"
 #include "EntityMetaDataStore.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/UniquePtr.h"
 
 #include "EntityWorldMetaData.generated.h"
 
 #define UE_API ENTITYMETADATA_API
+
+namespace UE::EntityMetaData::Read
+{
+class FResolvedEntityTree;
+}
 
 /**
  * World subsystem holding editor-side metadata about the entities of an editor world, read from package headers on disk without loading
@@ -467,6 +473,146 @@ private:
 	FDelegateHandle ClassesInvalidatedHandle;
 	FDelegateHandle PluginMountedHandle;
 	FDelegateHandle ModulesChangedHandle;
+
+	//~ Begin resolved entity tree: implemented in EntityWorldMetaDataResolvedTree.cpp
+public:
+	/**
+	 * The resolved entity tree of the world (UE::EntityMetaData::Read::FResolvedEntityTree), on this store: every entity loading the world
+	 * would create, with a handle per entity.
+	 *
+	 * Results:
+	 *   - the tree is kept up to date from this store's change sets, usually once per frame (at most once per flush);
+	 *   - a consumer of the world's entities (a tool listing them, a proxy drawing them) listens to the tree instead of the store's events.
+	 *
+	 * The tree is built:
+	 *   - on the first GetResolvedTree or BuildResolvedTreeIfNeeded. The outliner of the editor asks for every editor world when the world's tree
+	 *     is created (SceneGraph.EntityMetaData.Outliner.Enabled, on by default); with it off, a world nobody asks about costs nothing;
+	 *   - at the store's first event when the tree is checked after each flush (Read::Private::IsVerifyResolvedTreeAfterFlushEnabled: every
+	 *     automation test, or SceneGraph.EntityMetaData.ResolvedTree.VerifyAfterFlush).
+	 *
+	 * Store changes are applied:
+	 *   - at the next core tick (a one-shot core ticker added by the first change); a core tick run inside the tree's own update leaves them for
+	 *     the tick after;
+	 *   - or at once, by FResolvedEntityTree::FlushPendingChanges.
+	 *
+	 * At a store rebuild (a Refresh), every node of a built tree is bound again by path, and the handles of the entities still there are kept:
+	 *   - at once when nothing listens to the tree, so that a read right after the rebuild gets the rebuilt store;
+	 *   - at the next flush when something listens, which broadcasts OnRebuilt.
+	 *
+	 * Lifetime:
+	 *   - created with this world metadata (the same world types and the same SceneGraph.EntityMetaData.Enabled gate): started as the last thing
+	 *     Initialize does, before the world metadata reads its world (PostInitialize);
+	 *   - created and removed with it too when a test turns the metadata on or off at run time (UE::EntityMetaData::OnEnabledChanged; the console
+	 *     cannot change it). Turned on, the tree starts after the world metadata read its world (the end of PostInitialize);
+	 *   - removed with its world (the world's cleanup) or with the metadata turned off. Turned off, the world metadata flushes the tree first, so a
+	 *     consumer gets the last changes; its world's collection has already removed the world metadata then (Get gives null), so a listener of
+	 *     that flush uses the tree it is given. Turned off from a listener of the tree, the removal waits for the end of the outermost
+	 *     FMetaDataUseScope, so that flush runs once the tree's own flush is over, with its caller still on the stack, and broadcasts (OnChanged,
+	 *     or OnRebuilt after a store rebuild) only when changes arrived meanwhile. At the world's cleanup nothing is flushed, nor while the tree
+	 *     is updating (a flush is refused then): the changes since the last flush are dropped with the tree. Then GetResolvedTree is refused;
+	 *   - the tree is destroyed with the world metadata's removal, right after OnResolvedTreeRemoving and before the store is reset. A tree
+	 *     pointer is not kept across anything that can remove the world metadata (a flush or a build whose listener turns the metadata off, a
+	 *     world's cleanup): reach the tree through the world metadata (Get, then HasResolvedTree, GetResolvedTree), or hold an FMetaDataUseScope
+	 *     across the use, which delays a turn-off of the metadata until it ends. A world metadata removed while its tree is updating (its build,
+	 *     its flush or a provider's compute on the stack: a tree listener cleaned up the world) does not destroy the tree: it leaks it, with an
+	 *     ensure;
+	 *   - a consumer learns that a tree is created from OnResolvedTreeCreated and that it goes from OnResolvedTreeRemoving, both static, for
+	 *     every editor world and every cause (a world loaded or cleaned up, the metadata turned on or off). In OnResolvedTreeRemoving it drops
+	 *     its tree pointer and its handles and removes its delegates of the tree, and reads nothing: the world metadata's final flush, when the
+	 *     metadata is turned off, comes before OnResolvedTreeRemoving, so its OnChanged or OnRebuilt still reaches the consumer. A consumer that
+	 *     starts after a world was loaded gets that world's tree from Get(World)->GetResolvedTree().
+	 *
+	 * The tree follows the store through the store's own events (OnStoreChanging, OnStoreChanged, OnStoreRebuilt), bound when it starts.
+	 *
+	 * GetResolvedTree: the tree, built on first use. Null, with an ensure, when the tree is not started yet or once the world metadata is
+	 * deinitialized (HasResolvedTree): no store event would update it. The pointer is not kept across anything that can remove the world
+	 * metadata (the metadata turned off, the world cleaned up), as the tree is destroyed with it: ask the world metadata again, or hold an
+	 * FMetaDataUseScope across the use, which delays a turn-off of the metadata until it ends.
+	 */
+	UE_API UE::EntityMetaData::Read::FResolvedEntityTree* GetResolvedTree();
+
+	/** Whether GetResolvedTree gives a tree: false before the tree starts, and once the world metadata is deinitialized. */
+	UE_API bool HasResolvedTree() const;
+
+	/**
+	 * Builds the tree when nobody did yet, which broadcasts OnRebuilt to its listeners. For a consumer that bound the tree it was given by
+	 * OnResolvedTreeCreated and needs it built. Does nothing when there is no tree (HasResolvedTree).
+	 */
+	UE_API void BuildResolvedTreeIfNeeded();
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnResolvedTreeCreated, UWorld* /*World*/, UE::EntityMetaData::Read::FResolvedEntityTree& /*Tree*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnResolvedTreeRemoving, UWorld* /*World*/, UE::EntityMetaData::Read::FResolvedEntityTree& /*Tree*/);
+
+	/**
+	 * Broadcast when an editor world's tree is created: with a world being loaded (the end of Initialize), and when a test turns the metadata on
+	 * at run time (the end of PostInitialize, before UE::EntityMetaData::OnEnabledChanged(true)). The tree is not built yet and its store may
+	 * not be read yet: the handler binds the tree's OnChanged and OnRebuilt, keeps the tree, and builds it with GetResolvedTree or
+	 * BuildResolvedTreeIfNeeded: unless the tree is checked after every flush (an automation test, or
+	 * SceneGraph.EntityMetaData.ResolvedTree.VerifyAfterFlush), only these two build it, and a tree that is not built broadcasts nothing. The
+	 * world's entities then arrive through OnRebuilt once the store is read. Static: bound once, for every world.
+	 */
+	static UE_API FOnResolvedTreeCreated& OnResolvedTreeCreated();
+
+	/**
+	 * Broadcast before an editor world's tree is released: at the world's cleanup, or when the metadata is turned off. The handler drops its
+	 * handles and its pointer to the tree, and removes its delegates of the tree; it does not flush the tree or read its store. The tree is
+	 * destroyed when the handlers return (leaked, with an ensure, while it is updating), and the store is reset after that. Broadcast once for
+	 * every tree that was created; the world is null when the world metadata has lost it by then, so a handler finds what it holds from the tree.
+	 */
+	static UE_API FOnResolvedTreeRemoving& OnResolvedTreeRemoving();
+
+private:
+	/**
+	 * Makes the tree on Store, binds the store's events, and broadcasts OnResolvedTreeCreated. Called as the last thing Initialize does, or at
+	 * the end of PostInitialize when the metadata was turned on at run time (bStartTreeAfterFirstRefresh). The tree is not built here, but a
+	 * handler of OnResolvedTreeCreated may build it (the outliner of the editor does), and a listener of that build may turn the metadata off,
+	 * which removes this world metadata and its tree before the call returns: nothing may follow the call.
+	 */
+	void StartResolvedTree();
+
+	/**
+	 * Called by PreDeinitialize, before StopResolvedTree. Removed from a live world (the metadata turned off at run time, OnEnabledChanged), the
+	 * changes received since the last flush are applied, and checked, before the tree goes. Not at a world's cleanup, and not while the tree is
+	 * updating, when a flush is refused (StopResolvedTree reports that case).
+	 */
+	void FlushResolvedTreeBeforeStop();
+
+	/**
+	 * Broadcasts OnResolvedTreeRemoving, removes the flush ticker and the store bindings, and destroys the tree (leaked, with an ensure, while it is
+	 * updating). Called before the store is reset; does nothing more when called again.
+	 */
+	void StopResolvedTree();
+
+	/**
+	 * Builds the tree now when it is checked after each flush (Read::Private::IsVerifyResolvedTreeAfterFlushEnabled) and nobody built it yet.
+	 * True when it built it.
+	 */
+	bool BuildResolvedTreeIfVerifyAfterFlushEnabled();
+
+	void OnStoreChangingForResolvedTree(const UE::EntityMetaData::FEntityMetaDataStore& InStore, const UE::EntityMetaData::FEntityMetaDataPendingChanges& InPending);
+	void OnStoreChangedForResolvedTree(const UE::EntityMetaData::FEntityMetaDataStore& InStore, const UE::EntityMetaData::FEntityMetaDataChanges& InChanges);
+	void OnStoreRebuiltForResolvedTree(const UE::EntityMetaData::FEntityMetaDataStore& InStore);
+
+	/** Adds the one-shot ticker that flushes the tree at the next core tick, unless it is already added. */
+	void ScheduleResolvedTreeFlush();
+	bool OnResolvedTreeFlushTick(float InDeltaTime);
+
+	/**
+	 * The tree, on Store. Declared after Store and the store's events, so that it is destroyed before them. The handlers above are bound to those
+	 * events by StartResolvedTree and removed by StopResolvedTree, the only place the tree is reset. StopResolvedTree can run from inside a
+	 * handler (a listener of a build that handler makes turns the metadata off), so a handler reads the tree after such a build only once it
+	 * has checked that the tree is still there.
+	 */
+	TUniquePtr<UE::EntityMetaData::Read::FResolvedEntityTree> ResolvedTree;
+
+	FDelegateHandle ResolvedTreeStoreChangingHandle;
+	FDelegateHandle ResolvedTreeStoreChangedHandle;
+	FDelegateHandle ResolvedTreeStoreRebuiltHandle;
+	FTSTicker::FDelegateHandle ResolvedTreeFlushTickHandle;
+
+	/** Set by Initialize when the world was initialized already (the metadata turned on at run time): PostInitialize starts the tree. */
+	bool bStartTreeAfterFirstRefresh = false;
+	//~ End resolved entity tree
 };
 
 #undef UE_API

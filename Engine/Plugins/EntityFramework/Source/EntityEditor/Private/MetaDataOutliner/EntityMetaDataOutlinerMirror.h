@@ -84,7 +84,7 @@ namespace UE::EntityEditor::MetaDataOutliner
 		void QueueExistingNodes();
 
 		/**
-		 * The tree is going away (UEntityWorldMetaDataResolvedTree::OnTreeRemoving), or the mirror is stopped. Removes the tree's delegates and,
+		 * The tree is going away (UEntityWorldMetaData::OnResolvedTreeRemoving), or the mirror is stopped. Removes the tree's delegates and,
 		 * when bRemoveRows, every row the mirror created. Reads nothing from the tree or its store. Not called from inside Tick (ensure):
 		 * Tick keeps using what this empties.
 		 */

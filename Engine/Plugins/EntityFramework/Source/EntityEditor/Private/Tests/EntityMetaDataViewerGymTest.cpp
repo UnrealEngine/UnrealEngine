@@ -13,7 +13,6 @@
 #include "EntityMetaDataPackageScan.h"
 #include "EntityMetaDataStore.h"
 #include "EntityWorldMetaData.h"
-#include "EntityWorldMetaDataResolvedTree.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
@@ -229,8 +228,8 @@ namespace UE::EntityMetaData::Tests::ViewerGym
 		static constexpr const TCHAR* MetaDataEnabledName = TEXT("SceneGraph.EntityMetaData.Enabled");
 
 		/**
-		 * Set when entity metadata did not run: turning the variable on creates the class and world metadata, then the resolved entity
-		 * tree, and restoring it removes them in the reverse order (UE::EntityMetaData::OnEnabledChanged).
+		 * Set when entity metadata did not run: turning the variable on creates the class and world metadata, which starts its resolved
+		 * entity tree, and restoring it removes them in the reverse order (ApplyEntityMetaDataEnabledChange).
 		 */
 		TOptional<FScopedBoolSettingOn> EnabledSetting;
 

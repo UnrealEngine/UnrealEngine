@@ -91,7 +91,7 @@ namespace UE::EntityEditor::MetaDataOutliner::Tests
 		return World;
 	}
 
-	/** A hand-made store and its tree, driven as a world's tree subsystem drives them: store events forwarded, flushed on demand. */
+	/** A hand-made store and its tree, driven as UEntityWorldMetaData drives a world's tree: store events forwarded, flushed on demand. */
 	struct FTreeHarness
 	{
 		FEntityMetaDataStore Store;

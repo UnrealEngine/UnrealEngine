@@ -25,7 +25,6 @@ class SSearchBox;
 class SVerticalBox;
 class STableViewBase;
 class UEntityWorldMetaData;
-class UEntityWorldMetaDataResolvedTree;
 class UWorld;
 
 namespace UE::EntityMetaData::Editor::Viewer
@@ -37,7 +36,7 @@ namespace UE::EntityMetaData::Editor::Viewer
 	 * storage (External, External children, From a save in this editor), state (Removed at <level>, Not saved by the map, Not created on load
 	 * (<why>)) and metadata count, the
 	 * selected entity's metadata, read-only, and the Events panel: what the store reacted to, from FEntityMetaDataEventLog. Follows the world's
-	 * resolved entity tree (UEntityWorldMetaDataResolvedTree): each of the tree's change sets (once per frame, however many packages a Save All
+	 * resolved entity tree (UEntityWorldMetaData::GetResolvedTree): each of the tree's change sets (once per frame, however many packages a Save All
 	 * applies) updates the items it names and keeps every other item, so expansion and selection stay; the tree's rebuild (a Refresh) fills the
 	 * tree again (Rebuild), keeping the expanded and selected entities by path; a map change empties it, then fills it again. New events rebuild the Events panel once, on the next
 	 * tick.
@@ -281,7 +280,7 @@ namespace UE::EntityMetaData::Editor::Viewer
 		/**
 		 * SceneGraph.EntityMetaData.Enabled changed (UE::EntityMetaData::OnEnabledChanged), which only a test does from code: the console
 		 * cannot change it. Off: the viewer lets go of the tree and of everything it read from it (the items, the side panel, the levels
-		 * report), before the subsystems go. On: bound again at the next tick, once every subsystem the event creates exists.
+		 * report), before the subsystems go. On: bound again at the next tick, once every listener of the event has run (the tree already exists).
 		 */
 		void OnMetaDataEnabledChanged(bool bInEnabled);
 
@@ -362,8 +361,8 @@ namespace UE::EntityMetaData::Editor::Viewer
 		void OnGetEventChildren(FEventItemPtr Item, TArray<FEventItemPtr>& OutChildren);
 		void OnEventSelectionChanged(FEventItemPtr InItem, ESelectInfo::Type InSelectInfo);
 
+		/** The world metadata bound to, which holds the world's resolved entity tree (GetResolvedTree). */
 		TWeakObjectPtr<UEntityWorldMetaData> WorldMetaData;
-		TWeakObjectPtr<UEntityWorldMetaDataResolvedTree> ResolvedTree;
 		FDelegateHandle TreeChangedHandle;
 		FDelegateHandle TreeRebuiltHandle;
 		FDelegateHandle StoreChangedHandle;

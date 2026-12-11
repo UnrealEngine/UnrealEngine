@@ -16,8 +16,9 @@ namespace UE::EntityMetaData
 	 * command line sets it before the editor starts. For tests only.
 	 *
 	 * On, UEntityClassMetaData and the UEntityWorldMetaData of every editor world are created (and read) before the broadcast; off, they are
-	 * removed after it, so a listener still reads the world metadata it is about to lose. A subsystem made on top of the world metadata
-	 * creates or removes itself from it. Game thread.
+	 * removed after it, so a listener still reads the world metadata it is about to lose. The world's resolved entity tree comes and goes with
+	 * its world metadata (UEntityWorldMetaData::OnResolvedTreeCreated before true, OnResolvedTreeRemoving after false). A turn-on during which a
+	 * listener of a tree built in it (from an OnResolvedTreeCreated handler) turns the metadata off again broadcasts only that false. Game thread.
 	 */
 	UE_API FOnEnabledChanged& OnEnabledChanged();
 }

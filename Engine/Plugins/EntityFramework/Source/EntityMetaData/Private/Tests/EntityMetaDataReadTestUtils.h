@@ -9,7 +9,7 @@
 
 #include "Tests/EntityMetaDataTestUtils.h"
 #include "EntityMetaDataTestHooksPrivate.h"
-#include "EntityWorldMetaDataResolvedTree.h"
+#include "EntityWorldMetaData.h"
 #include "MetaData/MeshComponentMetaData.h"
 #include "MetaData/Read/TransformComponentMetaData.h"
 #include "Read/EntityMetaDataNodeReaders.h"
@@ -115,7 +115,7 @@ int32 CompareLevelComponentOperations(FAutomationTestBase& InTest, const UE::Ent
 /**
  * A resolved entity tree of InStore, built: what a test reads an entity through, a record or a template-only entity alike (its node, with the
  * node readers of EntityMetaDataNodeReaders.h). Make it once the store is composed; after the store changes, make it again (or give it the
- * store's changes and flush it, as UEntityWorldMetaDataResolvedTree does for a world).
+ * store's changes and flush it, as UEntityWorldMetaData does for a world).
  *
  * Example: a hand-made store with the record Truck_1, an instance of a prefab P_Truck whose template has a child Trailer:
  * MakeBuiltTree(Store, ClassMetaData)->FindByStoreEntity(Truck_1's id) is Truck_1's node, and FindChild of it named Trailer is Trailer's.
@@ -128,23 +128,23 @@ inline TUniquePtr<UE::EntityMetaData::Read::FResolvedEntityTree> MakeBuiltTree(c
 }
 
 /**
- * The resolved entity tree of InWorld's store (UEntityWorldMetaDataResolvedTree), built and flushed: the store's changes since the last frame
- * are applied first, so the nodes are those of the store as it is. Null when the world has no world metadata, or when a listener of the tree
- * turned the metadata off during the build or the flush (the tree went with its subsystem).
+ * The resolved entity tree of InWorld's store (UEntityWorldMetaData::GetResolvedTree), built and flushed: the store's changes since the last
+ * frame are applied first, so the nodes are those of the store as it is. Null when the world has no world metadata, or when a listener of the
+ * tree turned the metadata off during the build or the flush (the tree went with its world metadata).
  */
 inline UE::EntityMetaData::Read::FResolvedEntityTree* GetFlushedWorldTree(const UWorld* InWorld)
 {
-	UEntityWorldMetaDataResolvedTree* Subsystem = UEntityWorldMetaDataResolvedTree::Get(InWorld);
-	if (Subsystem == nullptr || !Subsystem->HasTree())
+	UEntityWorldMetaData* MetaData = UEntityWorldMetaData::Get(InWorld);
+	if (MetaData == nullptr || !MetaData->HasResolvedTree())
 	{
 		return nullptr;
 	}
-	UE::EntityMetaData::Read::FResolvedEntityTree* Tree = Subsystem->GetTree();
+	UE::EntityMetaData::Read::FResolvedEntityTree* Tree = MetaData->GetResolvedTree();
 	if (Tree != nullptr)
 	{
 		Tree->FlushPendingChanges();
 	}
-	return Subsystem->HasTree() ? Tree : nullptr;
+	return MetaData->HasResolvedTree() ? Tree : nullptr;
 }
 
 /** What a template-only entity reads from metadata (GetTemplateOnlyEntities). */
