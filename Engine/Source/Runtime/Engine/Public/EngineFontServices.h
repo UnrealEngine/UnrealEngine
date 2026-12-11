@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "Rendering/SlateRenderer.h"
 
-class FSlateFontCache;
+class FFontCache;
 class FSlateFontMeasure;
 
 /** 
@@ -28,7 +28,7 @@ public:
 	static ENGINE_API FEngineFontServices& Get();
 
 	/** Get the font cache to use for the current thread */
-	ENGINE_API TSharedPtr<FSlateFontCache> GetFontCache();
+	ENGINE_API TSharedPtr<FFontCache> GetFontCache();
 
 	/** Get the font measure to use for the current thread */
 	ENGINE_API TSharedPtr<FSlateFontMeasure> GetFontMeasure();

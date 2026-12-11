@@ -188,7 +188,7 @@ void ResizeFontBitmap(const int32 SrcWidth, const int32 SrcHeight, const TArray<
 } // namespace SlateFontRendererUtils
 
 
-FSlateFontRenderer::FSlateFontRenderer(const FFreeTypeLibrary* InFTLibrary, FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache)
+FFontRenderer::FFontRenderer(const FFreeTypeLibrary* InFTLibrary, FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache)
 	: FTLibrary(InFTLibrary)
 	, FTCacheDirectory(InFTCacheDirectory)
 	, CompositeFontCache(InCompositeFontCache)
@@ -198,7 +198,7 @@ FSlateFontRenderer::FSlateFontRenderer(const FFreeTypeLibrary* InFTLibrary, FFre
 	check(CompositeFontCache);
 }
 
-uint16 FSlateFontRenderer::GetMaxHeight(const FSlateFontInfo& InFontInfo, const float InScale) const
+uint16 FFontRenderer::GetMaxHeight(const FSlateFontInfo& InFontInfo, const float InScale) const
 {
 #if WITH_FREETYPE
 	// Just get info for the null character 
@@ -221,7 +221,7 @@ uint16 FSlateFontRenderer::GetMaxHeight(const FSlateFontInfo& InFontInfo, const 
 #endif // WITH_FREETYPE
 }
 
-int16 FSlateFontRenderer::GetBaseline(const FSlateFontInfo& InFontInfo, const float InScale) const
+int16 FFontRenderer::GetBaseline(const FSlateFontInfo& InFontInfo, const float InScale) const
 {
 #if WITH_FREETYPE
 	// Just get info for the null character 
@@ -242,7 +242,7 @@ int16 FSlateFontRenderer::GetBaseline(const FSlateFontInfo& InFontInfo, const fl
 #endif // WITH_FREETYPE
 }
 
-void FSlateFontRenderer::GetUnderlineMetrics(const FSlateFontInfo& InFontInfo, const float InScale, int16& OutUnderlinePos, int16& OutUnderlineThickness) const
+void FFontRenderer::GetUnderlineMetrics(const FSlateFontInfo& InFontInfo, const float InScale, int16& OutUnderlinePos, int16& OutUnderlineThickness) const
 {
 #if WITH_FREETYPE
 	const FFontData& FontData = CompositeFontCache->GetDefaultFontData(InFontInfo);
@@ -263,7 +263,7 @@ void FSlateFontRenderer::GetUnderlineMetrics(const FSlateFontInfo& InFontInfo, c
 	}
 }
 
-void FSlateFontRenderer::GetStrikeMetrics(const FSlateFontInfo& InFontInfo, const float InScale, int16& OutStrikeLinePos, int16& OutStrikeLineThickness) const
+void FFontRenderer::GetStrikeMetrics(const FSlateFontInfo& InFontInfo, const float InScale, int16& OutStrikeLinePos, int16& OutStrikeLineThickness) const
 {
 #if WITH_FREETYPE
 	const FFontData& FontData = CompositeFontCache->GetDefaultFontData(InFontInfo);
@@ -285,7 +285,7 @@ void FSlateFontRenderer::GetStrikeMetrics(const FSlateFontInfo& InFontInfo, cons
 	}
 }
 
-bool FSlateFontRenderer::HasKerning(const FFontData& InFontData) const
+bool FFontRenderer::HasKerning(const FFontData& InFontData) const
 {
 #if WITH_FREETYPE
 	FT_Face FontFace = GetFontFace(InFontData);
@@ -301,7 +301,7 @@ bool FSlateFontRenderer::HasKerning(const FFontData& InFontData) const
 #endif // WITH_FREETYPE
 }
 
-int8 FSlateFontRenderer::GetKerning(const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, const float InScale) const
+int8 FFontRenderer::GetKerning(const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, const float InScale) const
 {
 #if WITH_FREETYPE
 	FT_Face FontFace = GetFontFace(InFontData);
@@ -328,7 +328,7 @@ int8 FSlateFontRenderer::GetKerning(const FFontData& InFontData, const float InS
 	return 0;
 }
 
-TSharedPtr<FFreeTypeKerningCache> FSlateFontRenderer::GetKerningCache(const FFontData& InFontData, const uint32 FontRenderSize) const
+TSharedPtr<FFreeTypeKerningCache> FFontRenderer::GetKerningCache(const FFontData& InFontData, const uint32 FontRenderSize) const
 {
 #if WITH_FREETYPE
 	FT_Face FontFace = GetFontFace(InFontData);
@@ -338,7 +338,7 @@ TSharedPtr<FFreeTypeKerningCache> FSlateFontRenderer::GetKerningCache(const FFon
 #endif // WITH_FREETYPE
 }
 
-bool FSlateFontRenderer::CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel) const
+bool FFontRenderer::CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel) const
 {
 	bool bReturnVal = false;
 
@@ -352,7 +352,7 @@ bool FSlateFontRenderer::CanLoadCodepoint(const FFontData& InFontData, const UTF
 
 #if WITH_FREETYPE
 
-FFreeTypeFaceGlyphData FSlateFontRenderer::GetFontFaceForCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel) const
+FFreeTypeFaceGlyphData FFontRenderer::GetFontFaceForCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel) const
 {
 	FFreeTypeFaceGlyphData ReturnVal;
 	const bool bOverrideFallback = InCodepoint == SlateFontRendererUtils::InvalidSubChar;
@@ -419,7 +419,7 @@ FFreeTypeFaceGlyphData FSlateFontRenderer::GetFontFaceForCodepoint(const FFontDa
 
 #endif // WITH_FREETYPE
 
-bool FSlateFontRenderer::GetRenderData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FCharacterRenderData& OutRenderData) const
+bool FFontRenderer::GetRenderData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FCharacterRenderData& OutRenderData) const
 {
 #if WITH_FREETYPE
 
@@ -545,7 +545,7 @@ void RenderOutlineRows(FT_Library Library, FT_Outline* Outline, FRasterizerSpanL
 	FT_Outline_Render(Library, Outline, &RasterParams);
 }
 
-bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InFaceGlyphData, const float InScale, const FFontOutlineSettings& InOutlineSettings, FCharacterRenderData& OutRenderData) const
+bool FFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InFaceGlyphData, const float InScale, const FFontOutlineSettings& InOutlineSettings, FCharacterRenderData& OutRenderData) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_FreetypeRenderGlyph);
 
@@ -559,7 +559,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 	const float BitmapAtlasScale = FreeTypeUtils::GetBitmapAtlasScale(Face);
 	float ScaledOutlineSize = FMath::RoundToFloat(InOutlineSettings.OutlineSize * InScale);
 
-	OutRenderData.ContentType = ESlateFontAtlasContentType::Alpha;
+	OutRenderData.ContentType = EFontAtlasContentType::Alpha;
 	OutRenderData.bSupportsOutline = FT_IS_SCALABLE(Face);
 
 	int32 OutlineXOffset = 0;
@@ -694,7 +694,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 // Available from FreeType2-2.10.0 onwards 
 		if (Slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA)
 		{
-			OutRenderData.ContentType = ESlateFontAtlasContentType::Color;
+			OutRenderData.ContentType = EFontAtlasContentType::Color;
 			Bitmap = &Slot->bitmap;
 		}
 		else if (Slot->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
@@ -709,9 +709,9 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 			Bitmap = &Slot->bitmap;
 		}
 
-		check(Bitmap && ((Bitmap->pixel_mode == FT_PIXEL_MODE_GRAY && OutRenderData.ContentType == ESlateFontAtlasContentType::Alpha) || (Slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA && OutRenderData.ContentType == ESlateFontAtlasContentType::Color)));
+		check(Bitmap && ((Bitmap->pixel_mode == FT_PIXEL_MODE_GRAY && OutRenderData.ContentType == EFontAtlasContentType::Alpha) || (Slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA && OutRenderData.ContentType == EFontAtlasContentType::Color)));
 
-		const uint32 BytesPerPixel = GetSlateFontAtlasContentBytesPerPixel(OutRenderData.ContentType);
+		const uint32 BytesPerPixel = GetFontAtlasContentBytesPerPixel(OutRenderData.ContentType);
 		OutRenderData.RawPixels.Reset();
 		OutRenderData.RawPixels.AddUninitialized(Bitmap->rows * Bitmap->width * BytesPerPixel);
 
@@ -726,7 +726,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 			}
 
 			// Grayscale images not using 256 colors need to convert their gray range to a 0-255 range
-			if(OutRenderData.ContentType == ESlateFontAtlasContentType::Alpha && Bitmap->num_grays != 256)
+			if(OutRenderData.ContentType == EFontAtlasContentType::Alpha && Bitmap->num_grays != 256)
 			{
 				const int32 GrayBoost = 255 / (Bitmap->num_grays - 1);
 				for(uint8& RawPixel : OutRenderData.RawPixels)
@@ -754,7 +754,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 			ensure(ScaledHeight <= std::numeric_limits<int16>::max());
 
 			TArray<uint8> ScaledRawPixels;
-			if (OutRenderData.ContentType == ESlateFontAtlasContentType::Alpha)
+			if (OutRenderData.ContentType == EFontAtlasContentType::Alpha)
 			{
 				check(BytesPerPixel == 1);
 				SlateFontRendererUtils::ResizeFontBitmap<1>(OutRenderData.SizeX, OutRenderData.SizeY, OutRenderData.RawPixels, ScaledWidth, ScaledHeight, ScaledRawPixels);
@@ -787,7 +787,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 	return true;
 }
 
-FT_Face FSlateFontRenderer::GetFontFace(const FFontData& InFontData) const
+FT_Face FFontRenderer::GetFontFace(const FFontData& InFontData) const
 {
 	TSharedPtr<FFreeTypeFace> FaceAndMemory = CompositeFontCache->GetFontFace(InFontData);
 	return (FaceAndMemory.IsValid() && !FaceAndMemory->IsFaceLoading()) ? FaceAndMemory->GetFace() : nullptr;

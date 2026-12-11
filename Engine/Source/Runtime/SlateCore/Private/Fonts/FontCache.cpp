@@ -128,25 +128,25 @@ FAutoConsoleVariableRef CVarFlushFontCache(
 	TEXT("Flush the font cache."));
 #endif
 
-static bool bSlateSdfTextEnable = true;
+static bool bSdfTextEnable = true;
 
-void OnSlateSdfTextEnablementChanged(IConsoleVariable* Var);
+static void HandleSdfTextEnableChanged(IConsoleVariable* Var);
 
-FAutoConsoleVariableRef CVarSlateSdfTextEnable(
+FAutoConsoleVariableRef CVarSdfTextEnable(
 	TEXT("UI.SlateSDFText.Enable"),
-	bSlateSdfTextEnable,
+	bSdfTextEnable,
 	TEXT("Enables signed distance field-based text rendering in Slate"),
-	FConsoleVariableDelegate::CreateStatic(OnSlateSdfTextEnablementChanged));
+	FConsoleVariableDelegate::CreateStatic(HandleSdfTextEnableChanged));
 
 
-FAutoConsoleVariableShadow ShadowCVarSlateSdfTextEnable(TEXT("SlateSdfText.Enable"), TEXT("UI.SlateSDFText.Enable"));
+FAutoConsoleVariableShadow ShadowCVarSdfTextEnable(TEXT("SlateSdfText.Enable"), TEXT("UI.SlateSDFText.Enable"));
 
-bool IsSlateSdfTextFeatureEnabled()
+bool IsSdfTextFeatureEnabled()
 {
-	return bSlateSdfTextEnable;
+	return bSdfTextEnable;
 }
 
-void OnSlateSdfTextEnablementChanged(IConsoleVariable*)
+static void HandleSdfTextEnableChanged(IConsoleVariable*)
 {
 	UE::FontCore::GetFontCoreHost().OnSdfTextEnablementChanged();
 }
@@ -210,7 +210,7 @@ FShapedGlyphEntryKey::FShapedGlyphEntryKey(const FShapedGlyphFaceData& InFontFac
 *
 */
 
-FSdfGlyphEntryKey::FSdfGlyphEntryKey(const TWeakPtr<FFreeTypeFace> InFontFace, uint32 InGlyphIndex, ESlateFontAtlasContentType InAtlasContentType, int32 InPpem, float InEmOuterSpread, float InEmInnerSpread)
+FSdfGlyphEntryKey::FSdfGlyphEntryKey(const TWeakPtr<FFreeTypeFace> InFontFace, uint32 InGlyphIndex, EFontAtlasContentType InAtlasContentType, int32 InPpem, float InEmOuterSpread, float InEmInnerSpread)
 	: FontFace(InFontFace)
 	, GlyphIndex(InGlyphIndex)
 	, AtlasContentType(InAtlasContentType)
@@ -396,7 +396,7 @@ TOptional<int32> FShapedGlyphSequence::GetMeasuredWidth(const int32 InStartIndex
 	return TOptional<int32>();
 }
 
-FShapedGlyphSequence::FGlyphOffsetResult FShapedGlyphSequence::GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const int32 InStartOffset) const
+FShapedGlyphSequence::FGlyphOffsetResult FShapedGlyphSequence::GetGlyphAtOffset(FFontCache& InFontCache, const int32 InHorizontalOffset, const int32 InStartOffset) const
 {
 	if (GlyphsToRender.Num() == 0)
 	{
@@ -434,7 +434,7 @@ FShapedGlyphSequence::FGlyphOffsetResult FShapedGlyphSequence::GetGlyphAtOffset(
 	}
 }
 
-TOptional<FShapedGlyphSequence::FGlyphOffsetResult> FShapedGlyphSequence::GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InStartIndex, const int32 InEndIndex, const int32 InHorizontalOffset, const int32 InStartOffset, const bool InIncludeKerningWithPrecedingGlyph) const
+TOptional<FShapedGlyphSequence::FGlyphOffsetResult> FShapedGlyphSequence::GetGlyphAtOffset(FFontCache& InFontCache, const int32 InStartIndex, const int32 InEndIndex, const int32 InHorizontalOffset, const int32 InStartOffset, const bool InIncludeKerningWithPrecedingGlyph) const
 {
 	int32 CurrentOffset = InStartOffset;
 	const FShapedGlyphEntry* MatchedGlyph = nullptr;
@@ -485,7 +485,7 @@ TOptional<FShapedGlyphSequence::FGlyphOffsetResult> FShapedGlyphSequence::GetGly
 	return TOptional<FGlyphOffsetResult>();
 }
 
-bool FShapedGlyphSequence::HasFoundGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const FShapedGlyphEntry& InCurrentGlyph, const int32 InCurrentGlyphIndex, int32& InOutCurrentOffset, const FShapedGlyphEntry*& OutMatchedGlyph) const
+bool FShapedGlyphSequence::HasFoundGlyphAtOffset(FFontCache& InFontCache, const int32 InHorizontalOffset, const FShapedGlyphEntry& InCurrentGlyph, const int32 InCurrentGlyphIndex, int32& InOutCurrentOffset, const FShapedGlyphEntry*& OutMatchedGlyph) const
 {
 	// Skip any glyphs that don't represent any characters (these are additional glyphs when a character produces multiple glyphs, and we process them below when we find their primary glyph, so can ignore them now)
 	if (InCurrentGlyph.NumCharactersInGlyph == 0)
@@ -736,7 +736,7 @@ FShapedGlyphSequence::EEnumerateGlyphsResult FShapedGlyphSequence::EnumerateVisu
 	return (bStartIndexInRange && bEndIndexInRange) ? EEnumerateGlyphsResult::EnumerationComplete : EEnumerateGlyphsResult::EnumerationFailed;
 }
 
-FCharacterList::FCharacterList( const FSlateFontKey& InFontKey, FSlateFontCache& InFontCache )
+FCharacterList::FCharacterList( const FSlateFontKey& InFontKey, FFontCache& InFontCache )
 	: FontKey( InFontKey )
 	, FontCache( InFontCache )
 #if WITH_EDITORONLY_DATA
@@ -964,23 +964,23 @@ const FCharacterEntry* FCharacterList::CacheCharacter(TCHAR Character)
 	return nullptr;
 }
 
-FSlateFontCache::FSlateFontCache( TSharedRef<ISlateFontAtlasFactory> InFontAtlasFactory, ESlateTextureAtlasThreadId InOwningThread)
-	: FSlateFlushableAtlasCache(&FontAtlasFlushParams)
+FFontCache::FFontCache( TSharedRef<IFontAtlasFactory> InFontAtlasFactory, ETextureAtlasThreadId InOwningThread)
+	: FFlushableAtlasCache(&FontAtlasFlushParams)
 	, FTLibrary( new FFreeTypeLibrary() )
 	, FTCacheDirectory( new FFreeTypeCacheDirectory() )
 	, CompositeFontCache( MakeShared<FCompositeFontCache>( FTLibrary.Get() ) )
-	, FontRenderer( new FSlateFontRenderer( FTLibrary.Get(), FTCacheDirectory.Get(), CompositeFontCache.Get() ) )
-	, TextShaper( new FSlateTextShaper( FTCacheDirectory.Get(), CompositeFontCache.Get(), FontRenderer.Get(), this ) )
-	, SdfGenerator(FSlateSdfGenerator::create())
+	, FontRenderer( new FFontRenderer( FTLibrary.Get(), FTCacheDirectory.Get(), CompositeFontCache.Get() ) )
+	, TextShaper( new FTextShaper( FTCacheDirectory.Get(), CompositeFontCache.Get(), FontRenderer.Get(), this ) )
+	, SdfGenerator(FFontSdfGenerator::create())
 	, FontAtlasFactory( InFontAtlasFactory )
 	, bFlushRequested( false )
 	, OwningThread(InOwningThread)
 	, EllipsisText(NSLOCTEXT("FontCache", "TextOverflowIndicator", "\u2026"))
 {
-	FInternationalization::Get().OnCultureChanged().AddRaw(this, &FSlateFontCache::HandleCultureChanged);
+	FInternationalization::Get().OnCultureChanged().AddRaw(this, &FFontCache::HandleCultureChanged);
 }
 
-FSlateFontCache::~FSlateFontCache()
+FFontCache::~FFontCache()
 {
 	UE::Slate::Private::IncrementFontCacheGeneration();
 
@@ -996,23 +996,23 @@ FSlateFontCache::~FSlateFontCache()
 	FTLibrary.Reset();
 }
 
-int32 FSlateFontCache::GetNumAtlasPages() const
+int32 FFontCache::GetNumAtlasPages() const
 {
 	return GrayscaleFontAtlasIndices.Num() + ColorFontAtlasIndices.Num() + MsdfFontAtlasIndices.Num();
 }
 
-FSlateShaderResource* FSlateFontCache::GetAtlasPageResource(const int32 InIndex) const
+FSlateShaderResource* FFontCache::GetAtlasPageResource(const int32 InIndex) const
 {
 	return AllFontTextures[GetAllFontTexturesIndex(InIndex)]->GetSlateTexture();
 }
 
-bool FSlateFontCache::IsAtlasPageResourceAlphaOnly(const int32 InIndex) const
+bool FFontCache::IsAtlasPageResourceAlphaOnly(const int32 InIndex) const
 {
-	return AllFontTextures[GetAllFontTexturesIndex(InIndex)]->GetContentType() == ESlateFontAtlasContentType::Alpha;
+	return AllFontTextures[GetAllFontTexturesIndex(InIndex)]->GetContentType() == EFontAtlasContentType::Alpha;
 }
 
 #if WITH_ATLAS_DEBUGGING
-TOptional<FFontAtlasSlotInfo> FSlateFontCache::GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const
+TOptional<FFontAtlasSlotInfo> FFontCache::GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const
 {
 	if (!AllFontTextures.IsValidIndex(AtlasIndex)) //The currently selected texture page can become empty for a short amount of time when flushing cache, so prevent crash when flushing with Font Atlas Visualizer open!
 	{
@@ -1020,7 +1020,7 @@ TOptional<FFontAtlasSlotInfo> FSlateFontCache::GetAtlasSlotInfoAtPosition(FIntPo
 	}
 
 	const int32 TextureIndex = GetAllFontTexturesIndex(AtlasIndex);
-	const FSlateTextureAtlas& Atlas = static_cast<FSlateFontAtlas&>(AllFontTextures[TextureIndex].Get());
+	const FTextureAtlas& Atlas = static_cast<FFontAtlas&>(AllFontTextures[TextureIndex].Get());
 
 	const FAtlasedTextureSlot* Slot = Atlas.GetSlotAtPosition(InPosition);
 	if (Slot)
@@ -1126,7 +1126,7 @@ TOptional<FFontAtlasSlotInfo> FSlateFontCache::GetAtlasSlotInfoAtPosition(FIntPo
 }
 #endif
 
-bool FSlateFontCache::AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FShapedGlyphFontAtlasData& OutAtlasData)
+bool FFontCache::AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FShapedGlyphFontAtlasData& OutAtlasData)
 {
 	// Render the glyph
 	FCharacterRenderData RenderData;
@@ -1155,7 +1155,7 @@ bool FSlateFontCache::AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const 
 	return OutAtlasData.Valid;
 }
 
-bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset )
+bool FFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset )
 {
 	SCOPED_NAMED_EVENT(Slate_FontAtlas_GlyphInsertion, FColor::Orange);
 	FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasGlyphInsertion);
@@ -1164,7 +1164,7 @@ bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint
 	const FIntPoint FontAtlasSize = FontAtlasFactory->GetAtlasSize(InRenderData.ContentType);
 	if (InRenderData.SizeX > FontAtlasSize.X || InRenderData.SizeY > FontAtlasSize.Y)
 	{
-		TSharedPtr<ISlateFontTexture> NonAtlasedTexture = FontAtlasFactory->CreateNonAtlasedTexture(InRenderData.SizeX, InRenderData.SizeY, InRenderData.ContentType, InRenderData.RawPixels);
+		TSharedPtr<IFontTexture> NonAtlasedTexture = FontAtlasFactory->CreateNonAtlasedTexture(InRenderData.SizeX, InRenderData.SizeY, InRenderData.ContentType, InRenderData.RawPixels);
 		if (NonAtlasedTexture.IsValid())
 		{
 			INC_DWORD_STAT_BY(STAT_SlateNumFontNonAtlasedTextures, 1);
@@ -1223,13 +1223,13 @@ bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint
 	TArray<uint8>* FontAtlasIndicesPtr = NULL;
 	switch (InRenderData.ContentType)
 	{
-		case ESlateFontAtlasContentType::Alpha:
+		case EFontAtlasContentType::Alpha:
 			FontAtlasIndicesPtr = &GrayscaleFontAtlasIndices;
 			break;
-		case ESlateFontAtlasContentType::Color:
+		case EFontAtlasContentType::Color:
 			FontAtlasIndicesPtr = &ColorFontAtlasIndices;
 			break;
-		case ESlateFontAtlasContentType::Msdf:
+		case EFontAtlasContentType::Msdf:
 			FontAtlasIndicesPtr = &MsdfFontAtlasIndices;
 			break;
 		default:
@@ -1242,7 +1242,7 @@ bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint
 
 	for (const uint8 FontAtlasIndex : *FontAtlasIndicesPtr)
 	{
-		FSlateFontAtlas& FontAtlas = static_cast<FSlateFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
+		FFontAtlas& FontAtlas = static_cast<FFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
 		checkSlow(FontAtlas.GetContentType() == InRenderData.ContentType);
 
 		// Add the character to the texture
@@ -1261,7 +1261,7 @@ bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint
 		return false;
 	}
 
-	TSharedRef<FSlateFontAtlas> FontAtlas = FontAtlasFactory->CreateFontAtlas(InRenderData.ContentType);
+	TSharedRef<FFontAtlas> FontAtlas = FontAtlasFactory->CreateFontAtlas(InRenderData.ContentType);
 	OutTextureIndex = (uint8)AllFontTextures.Add(FontAtlas);
 	FontAtlasIndicesPtr->Add(OutTextureIndex);
 
@@ -1350,12 +1350,12 @@ namespace UE::Slate::FontCache::Private
 	}
 }
 
-FShapedGlyphSequenceRef FSlateFontCache::ShapeBidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
+FShapedGlyphSequenceRef FFontCache::ShapeBidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
 {
 	return ShapeBidirectionalText(*InText, 0, InText.Len(), InFontInfo, InFontScale, InBaseDirection, InTextShapingMethod, OutLoadingFontFaces);
 }
 
-FShapedGlyphSequenceRef FSlateFontCache::ShapeBidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
+FShapedGlyphSequenceRef FFontCache::ShapeBidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
 {
 	return UE::Slate::FontCache::Private::ShapeInTheOpen(OutLoadingFontFaces, [&](TArray<TWeakPtr<FFreeTypeFace>>* LoadingFontFaces)
 	{
@@ -1363,12 +1363,12 @@ FShapedGlyphSequenceRef FSlateFontCache::ShapeBidirectionalText( const TCHAR* In
 	});
 }
 
-FShapedGlyphSequenceRef FSlateFontCache::ShapeUnidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
+FShapedGlyphSequenceRef FFontCache::ShapeUnidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
 {
 	return ShapeUnidirectionalText(*InText, 0, InText.Len(), InFontInfo, InFontScale, InTextDirection, InTextShapingMethod, OutLoadingFontFaces);
 }
 
-FShapedGlyphSequenceRef FSlateFontCache::ShapeUnidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
+FShapedGlyphSequenceRef FFontCache::ShapeUnidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces) const
 {
 	return UE::Slate::FontCache::Private::ShapeInTheOpen(OutLoadingFontFaces, [&](TArray<TWeakPtr<FFreeTypeFace>>* LoadingFontFaces)
 	{
@@ -1376,7 +1376,7 @@ FShapedGlyphSequenceRef FSlateFontCache::ShapeUnidirectionalText( const TCHAR* I
 	});
 }
 
-FCharacterList& FSlateFontCache::GetCharacterList( const FSlateFontInfo &InFontInfo, float FontScale, const FFontOutlineSettings& InOutlineSettings )
+FCharacterList& FFontCache::GetCharacterList( const FSlateFontInfo &InFontInfo, float FontScale, const FFontOutlineSettings& InOutlineSettings )
 {
 	// Create a key for looking up each character
 	const FSlateFontKey FontKey( InFontInfo, InOutlineSettings, FontScale );
@@ -1401,12 +1401,12 @@ FCharacterList& FSlateFontCache::GetCharacterList( const FSlateFontInfo &InFontI
 
 	FCharacterList* const NewCharacterList = FontToCharacterListCache.Add(FontKey, MakeUnique<FCharacterList>(FontKey, *this)).Get();
 	// The key holds the font info, whose composite font and font objects the transaction may have made.
-	RemoveCacheEntryOnAbort(*this, [](FSlateFontCache& Cache) -> auto& { return Cache.FontToCharacterListCache; },
+	RemoveCacheEntryOnAbort(*this, [](FFontCache& Cache) -> auto& { return Cache.FontToCharacterListCache; },
 		FontKey, NewCharacterList);
 	return *NewCharacterList;
 }
 
-FShapedGlyphFontAtlasData FSlateFontCache::GetShapedGlyphFontAtlasData( const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings )
+FShapedGlyphFontAtlasData FFontCache::GetShapedGlyphFontAtlasData( const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings )
 {
 	uint8 CachedTypeIndex = (uint8)(InOutlineSettings.OutlineSize <= 0 ? EFontCacheAtlasDataType::Regular : EFontCacheAtlasDataType::Outline);
 
@@ -1478,13 +1478,13 @@ static float CeilSdfHalfSpread(float InEmSpread, float Ppem)
 	return PixelSpread/Ppem;
 }
 
-FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings)
+FSdfGlyphFontAtlasData FFontCache::GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings)
 {
 	LLM_SCOPE_BYTAG(UI_Text);
 
 	if (!InShapedGlyph.bIsVisible
 		|| InShapedGlyph.FontFaceData->RasterizationMode == EFontRasterizationMode::Bitmap
-		|| !IsSlateSdfTextFeatureEnabled())
+		|| !IsSdfTextFeatureEnabled())
 	{
 		return { /* EarlyCheckIfCannotUseSdf */ };
 	}
@@ -1504,8 +1504,8 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 	float EmInnerSpread = FMath::Clamp(2.f/TargetPpem, 0.05f, 0.25f);
 	float EmOuterSpread = FMath::Min(EmInnerSpread + EmOutlineSize, 8.f);
 
-	FSlateSdfGenerator::ESdfType SdfType = FSlateSdfGenerator::ESdfType::MultichannelAndSimple;
-	ESlateFontAtlasContentType AtlasType = ESlateFontAtlasContentType::Msdf;
+	FFontSdfGenerator::ESdfType SdfType = FFontSdfGenerator::ESdfType::MultichannelAndSimple;
+	EFontAtlasContentType AtlasType = EFontAtlasContentType::Msdf;
 	TArray<uint8>* FontAtlasIndicesPtr = &MsdfFontAtlasIndices;
 	switch (InShapedGlyph.FontFaceData->RasterizationMode)
 	{
@@ -1514,14 +1514,14 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 			checkNoEntry();
 			break;
 		case EFontRasterizationMode::Msdf:
-			SdfType = FSlateSdfGenerator::ESdfType::MultichannelAndSimple;
-			AtlasType = ESlateFontAtlasContentType::Msdf;
+			SdfType = FFontSdfGenerator::ESdfType::MultichannelAndSimple;
+			AtlasType = EFontAtlasContentType::Msdf;
 			FontAtlasIndicesPtr = &MsdfFontAtlasIndices;
 			break;
 		case EFontRasterizationMode::Sdf:
 		case EFontRasterizationMode::SdfApproximation:
-			SdfType = FSlateSdfGenerator::ESdfType::Simple;
-			AtlasType = ESlateFontAtlasContentType::Alpha;
+			SdfType = FFontSdfGenerator::ESdfType::Simple;
+			AtlasType = EFontAtlasContentType::Alpha;
 			FontAtlasIndicesPtr = &GrayscaleFontAtlasIndices;
 			break;
 	}
@@ -1529,7 +1529,7 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 	auto TryRespawn = [&](const FSdfGlyphFontAtlasData& GlyphAtlasData) -> bool
 	{
 		const FSdfGlyphEntryKey GlyphKey(InShapedGlyph.FontFaceData->FontFace, InShapedGlyph.GlyphIndex, AtlasType, SdfPpem, GlyphAtlasData.EmOuterSpread, GlyphAtlasData.EmInnerSpread);
-		FSlateSdfGenerator::FRequestDescriptor SdfRequestDescriptor = { 
+		FFontSdfGenerator::FRequestDescriptor SdfRequestDescriptor = { 
 			GlyphKey.FontFace,
 			GlyphKey.GlyphIndex,
 			SdfType,
@@ -1537,14 +1537,14 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 			GlyphAtlasData.EmInnerSpread,
 			GlyphKey.Ppem
 		};
-		FSlateSdfGenerator::FRequestOutputInfo SdfRequestInfo = {};
+		FFontSdfGenerator::FRequestOutputInfo SdfRequestInfo = {};
 		SdfRequestInfo.ImageWidth = GlyphAtlasData.USize;
 		SdfRequestInfo.ImageHeight = GlyphAtlasData.VSize;
 		SdfRequestInfo.BearingX = GlyphAtlasData.HorizontalOffset;
 		SdfRequestInfo.BearingY = GlyphAtlasData.VerticalOffset;
-		const FSlateSdfGenerator::ERequestResponse RespawnStatus = SdfGenerator->Respawn(SdfRequestDescriptor, SdfRequestInfo);
-		check(RespawnStatus != FSlateSdfGenerator::ERequestResponse::BAD_REQUEST);
-		return RespawnStatus == FSlateSdfGenerator::ERequestResponse::SUCCESS;
+		const FFontSdfGenerator::ERequestResponse RespawnStatus = SdfGenerator->Respawn(SdfRequestDescriptor, SdfRequestInfo);
+		check(RespawnStatus != FFontSdfGenerator::ERequestResponse::BAD_REQUEST);
+		return RespawnStatus == FFontSdfGenerator::ERequestResponse::SUCCESS;
 	};
 
 	// Has the atlas data already been cached on the glyph?
@@ -1625,7 +1625,7 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 		}
 	}
 
-	SCOPED_NAMED_EVENT_TEXT("FSlateFontCache::GetSdfGlyphFontAtlasData_GlyphInsertion", FColor::Orange);
+	SCOPED_NAMED_EVENT_TEXT("FFontCache::GetSdfGlyphFontAtlasData_GlyphInsertion", FColor::Orange);
 	FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheSdfGlyphInsertion);
 
 #if !UE_BUILD_SHIPPING
@@ -1633,7 +1633,7 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 #endif
 
 	// Not cached at all... create a new entry
-	FSlateSdfGenerator::FRequestDescriptor SdfRequestDescriptor = { 
+	FFontSdfGenerator::FRequestDescriptor SdfRequestDescriptor = { 
 		GlyphKey.FontFace,
 		GlyphKey.GlyphIndex,
 		SdfType,
@@ -1641,29 +1641,29 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 		EmInnerSpread,
 		GlyphKey.Ppem
 	};
-	FSlateSdfGenerator::FRequestOutputInfo SdfRequestOutputInfo = {};
+	FFontSdfGenerator::FRequestOutputInfo SdfRequestOutputInfo = {};
 	FCharacterRenderData PlaceholderRenderData;
-	const FSlateSdfGenerator::ERequestResponse SpawnStatus = bPlaceholderOnly ?
+	const FFontSdfGenerator::ERequestResponse SpawnStatus = bPlaceholderOnly ?
 		SdfGenerator->MakePlaceholder(SdfRequestDescriptor, SdfRequestOutputInfo, PlaceholderRenderData.RawPixels) :
 		SdfGenerator->SpawnWithPlaceholder(SdfRequestDescriptor, SdfRequestOutputInfo, PlaceholderRenderData.RawPixels);
 	TSharedRef<FSdfGlyphFontAtlasData> NewAtlasData = MakeShareable(new FSdfGlyphFontAtlasData());
 
 	switch (SpawnStatus)
 	{
-		case FSlateSdfGenerator::ERequestResponse::SUCCESS:
+		case FFontSdfGenerator::ERequestResponse::SUCCESS:
 			break;
-		case FSlateSdfGenerator::ERequestResponse::SDF_UNAVAILABLE:
+		case FFontSdfGenerator::ERequestResponse::SDF_UNAVAILABLE:
 			NewAtlasData->bSupportsSdf = false;
 			NewAtlasData->Valid = true;
 			SdfGlyphToAtlasData.Add(GlyphKey, NewAtlasData);
 			return FinalizeEntry(NewAtlasData);
-		case FSlateSdfGenerator::ERequestResponse::BUSY:
+		case FFontSdfGenerator::ERequestResponse::BUSY:
 			// This can happen if font is still loading
 			return { };
-		case FSlateSdfGenerator::ERequestResponse::PLACEHOLDER_ONLY:
+		case FFontSdfGenerator::ERequestResponse::PLACEHOLDER_ONLY:
 			NewAtlasData->bPendingRespawn = !bPlaceholderOnly;
 			break;
-		case FSlateSdfGenerator::ERequestResponse::BAD_REQUEST:
+		case FFontSdfGenerator::ERequestResponse::BAD_REQUEST:
 		default:
 			checkNoEntry();
 			return { };
@@ -1697,7 +1697,7 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 		return { };
 	}
 
-	auto TryAddToAtlas = [&](FSlateFontAtlas& FontAtlas, uint8 FontAtlasIndex) -> bool
+	auto TryAddToAtlas = [&](FFontAtlas& FontAtlas, uint8 FontAtlasIndex) -> bool
 	{
 		if (bPlaceholderAvailable)
 		{
@@ -1732,7 +1732,7 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 	check(FontAtlasIndicesPtr);
 	for (const uint8 FontAtlasIndex : *FontAtlasIndicesPtr)
 	{
-		FSlateFontAtlas& FontAtlas = static_cast<FSlateFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
+		FFontAtlas& FontAtlas = static_cast<FFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
 		if (TryAddToAtlas(FontAtlas, FontAtlasIndex))
 		{
 			SdfTaskToAtlasData.Add(FSdfGlyphTaskKey(GlyphKey, EmOuterSpread, EmInnerSpread), NewAtlasData);
@@ -1747,7 +1747,7 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 		return { /*AtlasHasTooManyTexturesTryAgainLater*/ };
 	}
 
-	TSharedRef<FSlateFontAtlas> FontAtlas = FontAtlasFactory->CreateFontAtlas(AtlasType);
+	TSharedRef<FFontAtlas> FontAtlas = FontAtlasFactory->CreateFontAtlas(AtlasType);
 	const uint8 TextureIndex = (uint8)AllFontTextures.Add(FontAtlas);
 	FontAtlasIndicesPtr->Add(TextureIndex);
 
@@ -1774,12 +1774,12 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 }
 
 
-FShapedGlyphSequenceRef FSlateFontCache::ShapeOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale)
+FShapedGlyphSequenceRef FFontCache::ShapeOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale)
 {
 	return ShapeBidirectionalText(EllipsisText.ToString(), InFontInfo, InFontScale, TextBiDi::ETextDirection::LeftToRight, GetDefaultTextShapingMethod());
 }
 
-const FFontData& FSlateFontCache::GetDefaultFontData( const FSlateFontInfo& InFontInfo ) const
+const FFontData& FFontCache::GetDefaultFontData( const FSlateFontInfo& InFontInfo ) const
 {
 	return CompositeFontCache->GetDefaultFontData(InFontInfo);
 }
@@ -1798,7 +1798,7 @@ namespace UE::Slate::FontCache::Private
 	};
 }
 
-const FFontData& FSlateFontCache::GetFontDataForCodepoint( const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint, float& OutScalingFactor ) const
+const FFontData& FFontCache::GetFontDataForCodepoint( const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint, float& OutScalingFactor ) const
 {
 	using UE::Slate::FontCache::Private::FFontDataAndScale;
 	const FFontDataAndScale Result = AutoRTFM::Open([this, &InFontInfo, InCodepoint]()
@@ -1811,17 +1811,17 @@ const FFontData& FSlateFontCache::GetFontDataForCodepoint( const FSlateFontInfo&
 	return *Result.FontData;
 }
 
-bool FSlateFontCache::HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const
+bool FFontCache::HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const
 {
 	return CompositeFontCache->HasLoadedFontForCodepoint(InFontInfo, InCodepoint);
 }
 
-uint16 FSlateFontCache::GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const
+uint16 FFontCache::GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const
 {
 	return FontRenderer->GetMaxHeight(InFontInfo, FontScale);
 }
 
-int16 FSlateFontCache::GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale ) const
+int16 FFontCache::GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale ) const
 {
 	return FontRenderer->GetBaseline(InFontInfo, FontScale);
 }
@@ -1840,7 +1840,7 @@ namespace UE::Slate::FontCache::Private
 	};
 }
 
-void FSlateFontCache::GetUnderlineMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutUnderlinePos, int16& OutUnderlineThickness ) const
+void FFontCache::GetUnderlineMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutUnderlinePos, int16& OutUnderlineThickness ) const
 {
 	using UE::Slate::FontCache::Private::FLineMetrics;
 	const FLineMetrics Metrics = AutoRTFM::Open([this, &InFontInfo, FontScale]()
@@ -1853,7 +1853,7 @@ void FSlateFontCache::GetUnderlineMetrics( const FSlateFontInfo& InFontInfo, con
 	OutUnderlineThickness = Metrics.Thickness;
 }
 
-void FSlateFontCache::GetStrikeMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutStrikeLinePos, int16& OutStrikeLineThickness ) const
+void FFontCache::GetStrikeMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutStrikeLinePos, int16& OutStrikeLineThickness ) const
 {
 	using UE::Slate::FontCache::Private::FLineMetrics;
 	const FLineMetrics Metrics = AutoRTFM::Open([this, &InFontInfo, FontScale]()
@@ -1866,38 +1866,38 @@ void FSlateFontCache::GetStrikeMetrics( const FSlateFontInfo& InFontInfo, const 
 	OutStrikeLineThickness = Metrics.Thickness;
 }
 
-int8 FSlateFontCache::GetKerning( const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, float Scale ) const
+int8 FFontCache::GetKerning( const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, float Scale ) const
 {
 	return FontRenderer->GetKerning(InFontData, InSize, First, Second, Scale);
 }
 
-bool FSlateFontCache::HasKerning( const FFontData& InFontData ) const
+bool FFontCache::HasKerning( const FFontData& InFontData ) const
 {
 	return FontRenderer->HasKerning(InFontData);
 }
 
-bool FSlateFontCache::CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel) const
+bool FFontCache::CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel) const
 {
 	return FontRenderer->CanLoadCodepoint(InFontData, InCodepoint, MaxFallbackLevel);
 }
 
-const TSet<FName>& FSlateFontCache::GetFontAttributes( const FFontData& InFontData ) const
+const TSet<FName>& FFontCache::GetFontAttributes( const FFontData& InFontData ) const
 {
 	return CompositeFontCache->GetFontAttributes(InFontData);
 }
 
-TArray<FString> FSlateFontCache::GetAvailableFontSubFaces(FFontFaceDataConstRef InMemory) const
+TArray<FString> FFontCache::GetAvailableFontSubFaces(FFontFaceDataConstRef InMemory) const
 {
 	// FreeType runs in the open, and AutoRTFM::Open hands the names to the closed as a closed copy
 	return AutoRTFM::Open([this, &InMemory]() { return FFreeTypeFace::GetAvailableSubFaces(FTLibrary.Get(), InMemory); });
 }
 
-TArray<FString> FSlateFontCache::GetAvailableFontSubFaces(const FString& InFilename) const
+TArray<FString> FFontCache::GetAvailableFontSubFaces(const FString& InFilename) const
 {
 	return AutoRTFM::Open([this, &InFilename]() { return FFreeTypeFace::GetAvailableSubFaces(FTLibrary.Get(), InFilename); });
 }
 
-void FSlateFontCache::RequestFlushCache(const FString& FlushReason)
+void FFontCache::RequestFlushCache(const FString& FlushReason)
 {
 	if (!bFlushRequested)
 	{
@@ -1913,7 +1913,7 @@ void FSlateFontCache::RequestFlushCache(const FString& FlushReason)
 	}
 }
 
-void FSlateFontCache::FlushObject( const UObject* const InObject )
+void FFontCache::FlushObject( const UObject* const InObject )
 {
 	if (InObject)
 	{
@@ -1923,7 +1923,7 @@ void FSlateFontCache::FlushObject( const UObject* const InObject )
 	}
 }
 
-void FSlateFontCache::FlushCompositeFont(const FCompositeFont& InCompositeFont)
+void FFontCache::FlushCompositeFont(const FCompositeFont& InCompositeFont)
 {
 	CompositeFontCache->FlushCompositeFont(InCompositeFont);
 }
@@ -1985,7 +1985,7 @@ struct FFontCacheStatsKey
 	float FontSkew;
 };
 
-void FSlateFontCache::ConditionalDumpFontCacheStats() const
+void FFontCache::ConditionalDumpFontCacheStats() const
 {
 	if (bDumpFontCacheStats)
 	{
@@ -2011,9 +2011,9 @@ void FSlateFontCache::ConditionalDumpFontCacheStats() const
 		}
 
 		int FontAtlasPixelTotalCount = 0;
-		for (const TSharedRef<ISlateFontTexture>& FontTexture : AllFontTextures)
+		for (const TSharedRef<IFontTexture>& FontTexture : AllFontTextures)
 		{
-			ISlateFontTexture& SlateFontTexture = FontTexture.Get();
+			IFontTexture& SlateFontTexture = FontTexture.Get();
 			const FSlateShaderResource* SlateShaderResource = SlateFontTexture.GetSlateTexture();
 			check(SlateShaderResource);
  
@@ -2068,7 +2068,7 @@ void FSlateFontCache::ConditionalDumpFontCacheStats() const
 }
 #endif
 
-bool FSlateFontCache::ConditionalFlushCache()
+bool FFontCache::ConditionalFlushCache()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheConditionalFlush);
 	FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheConditionalFlush);
@@ -2099,27 +2099,27 @@ bool FSlateFontCache::ConditionalFlushCache()
 	return bFlushed;
 }
 
-void FSlateFontCache::UpdateCache()
+void FFontCache::UpdateCache()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheUpdate);
 	FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheUpdate);
 
-	const bool bSdfEnabled = IsSlateSdfTextFeatureEnabled();
+	const bool bSdfEnabled = IsSdfTextFeatureEnabled();
 
 	if (bSdfEnabled)
 	{
 		SdfGenerator->Update(
-			[this](const FSlateSdfGenerator::FRequestDescriptor InRequestDescriptor, TArray<uint8> InRawPixels)
+			[this](const FFontSdfGenerator::FRequestDescriptor InRequestDescriptor, TArray<uint8> InRawPixels)
 			{
-				ESlateFontAtlasContentType AtlasType = ESlateFontAtlasContentType::Msdf;
+				EFontAtlasContentType AtlasType = EFontAtlasContentType::Msdf;
 				switch (InRequestDescriptor.SdfType)
 				{
-					case FSlateSdfGenerator::ESdfType::Simple:
-					case FSlateSdfGenerator::ESdfType::Perpendicular:
-						AtlasType = ESlateFontAtlasContentType::Alpha;
+					case FFontSdfGenerator::ESdfType::Simple:
+					case FFontSdfGenerator::ESdfType::Perpendicular:
+						AtlasType = EFontAtlasContentType::Alpha;
 						break;
-					case FSlateSdfGenerator::ESdfType::MultichannelAndSimple:
-						AtlasType = ESlateFontAtlasContentType::Msdf;
+					case FFontSdfGenerator::ESdfType::MultichannelAndSimple:
+						AtlasType = EFontAtlasContentType::Msdf;
 						break;
 					default:
 						checkNoEntry();
@@ -2137,8 +2137,8 @@ void FSlateFontCache::UpdateCache()
 					if (FoundAtlasData && (*FoundAtlasData)->bSupportsSdf)
 					{
 						check(AllFontTextures.IsValidIndex((*FoundAtlasData)->TextureIndex) &&
-							  (InRequestDescriptor.SdfType == FSlateSdfGenerator::ESdfType::MultichannelAndSimple ? MsdfFontAtlasIndices : GrayscaleFontAtlasIndices).Contains((*FoundAtlasData)->TextureIndex));
-						FSlateFontAtlas& FontAtlas = static_cast<FSlateFontAtlas&>(AllFontTextures[(*FoundAtlasData)->TextureIndex].Get());
+							  (InRequestDescriptor.SdfType == FFontSdfGenerator::ESdfType::MultichannelAndSimple ? MsdfFontAtlasIndices : GrayscaleFontAtlasIndices).Contains((*FoundAtlasData)->TextureIndex));
+						FFontAtlas& FontAtlas = static_cast<FFontAtlas&>(AllFontTextures[(*FoundAtlasData)->TextureIndex].Get());
 						FDeferredCharacterRenderData RenderData;
 						RenderData.StartU = (*FoundAtlasData)->StartU;
 						RenderData.StartV = (*FoundAtlasData)->StartV;
@@ -2156,7 +2156,7 @@ void FSlateFontCache::UpdateCache()
 	{
 		for (const uint8 FontAtlasIndex : FontAtlasIndices)
 		{
-			FSlateFontAtlas& FontAtlas = static_cast<FSlateFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
+			FFontAtlas& FontAtlas = static_cast<FFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
 			FontAtlas.ConditionalUpdateTexture();
 		}
 	};
@@ -2180,7 +2180,7 @@ void FSlateFontCache::UpdateCache()
 }
 
 #if !UE_BUILD_SHIPPING
-void FSlateFontCache::UpdateAtlasDiagnostics()
+void FFontCache::UpdateAtlasDiagnostics()
 {
 	// The stats count since the last frame, so they have to be cleared on every cache that
 	// accumulated them - including the render cache, which returns below without publishing.
@@ -2203,7 +2203,7 @@ void FSlateFontCache::UpdateAtlasDiagnostics()
 	{
 		for (const uint8 FontAtlasIndex : FontAtlasIndices)
 		{
-			const FSlateFontAtlas& FontAtlas = static_cast<const FSlateFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
+			const FFontAtlas& FontAtlas = static_cast<const FFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
 			NumAllocatedSlots += FontAtlas.GetNumAllocatedSlots();
 		}
 	};
@@ -2251,11 +2251,11 @@ void FSlateFontCache::UpdateAtlasDiagnostics()
 }
 #endif
 
-void FSlateFontCache::ReleaseResources()
+void FFontCache::ReleaseResources()
 {
 	UE::Slate::Private::IncrementFontCacheGeneration();
 
-	for (const TSharedRef<ISlateFontTexture>& FontTexture : AllFontTextures)
+	for (const TSharedRef<IFontTexture>& FontTexture : AllFontTextures)
 	{
 		FontTexture->ReleaseRenderingResources();
 	}
@@ -2263,7 +2263,7 @@ void FSlateFontCache::ReleaseResources()
 	OnReleaseResourcesDelegate.Broadcast(*this);
 }
 
-bool FSlateFontCache::FlushCache()
+bool FFontCache::FlushCache()
 {
 	if ( IsInGameThread() )
 	{
@@ -2298,7 +2298,7 @@ bool FSlateFontCache::FlushCache()
 	return false;
 }
 
-void FSlateFontCache::FlushData()
+void FFontCache::FlushData()
 {
 	UE::Slate::Private::IncrementFontCacheGeneration();
 
@@ -2317,7 +2317,7 @@ void FSlateFontCache::FlushData()
 		UE::FontCore::GetFontCoreHost().OnFontCacheFlushed();
 	}
 
-	if (IsSlateSdfTextFeatureEnabled())
+	if (IsSdfTextFeatureEnabled())
 	{
 		SdfGenerator->Flush();
 	}
@@ -2337,7 +2337,7 @@ void FSlateFontCache::FlushData()
 	SdfTaskToAtlasData.Empty();
 }
 
-SIZE_T FSlateFontCache::GetFontDataAssetResidentMemory(const UObject* FontDataAsset) const
+SIZE_T FFontCache::GetFontDataAssetResidentMemory(const UObject* FontDataAsset) const
 {
 	return CompositeFontCache->GetFontDataAssetResidentMemory(FontDataAsset);
 }
@@ -2357,9 +2357,9 @@ namespace UE::Slate::FontCache::Private
 	};
 }
 
-bool FSlateFontCache::EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceData)
+bool FFontCache::EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceData)
 {
-	if (!IsSlateSdfTextFeatureEnabled() || !FontFaceData->GetPreprocessedFontGeometries().IsEmpty() || !FontFaceData->HasData())
+	if (!IsSdfTextFeatureEnabled() || !FontFaceData->GetPreprocessedFontGeometries().IsEmpty() || !FontFaceData->HasData())
 	{
 		return false;
 	}
@@ -2390,12 +2390,12 @@ bool FSlateFontCache::EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceDa
 }
 #endif
 
-int32 FSlateFontCache::ConvertCombinedAtlasIndexToAllFontTexturesIndex(const int32 InCombinedIndex) const
+int32 FFontCache::ConvertCombinedAtlasIndexToAllFontTexturesIndex(const int32 InCombinedIndex) const
 {
 	return GetAllFontTexturesIndex(InCombinedIndex);
 }
 
-int32 FSlateFontCache::GetAllFontTexturesIndex(const int32 InIndex) const
+int32 FFontCache::GetAllFontTexturesIndex(const int32 InIndex) const
 {
 	int32 Index = InIndex;
 	if (Index < GrayscaleFontAtlasIndices.Num())
@@ -2416,7 +2416,7 @@ int32 FSlateFontCache::GetAllFontTexturesIndex(const int32 InIndex) const
 	return 0;
 }
 
-void FSlateFontCache::FlushFontObjects()
+void FFontCache::FlushFontObjects()
 {
 	check(IsInGameThread());
 
@@ -2445,7 +2445,7 @@ void FSlateFontCache::FlushFontObjects()
 	}
 }
 
-void FSlateFontCache::HandleCultureChanged()
+void FFontCache::HandleCultureChanged()
 {
 	// The culture has changed, so request the font cache be flushed once it is safe to do so
 	// We don't flush immediately as the request may come in from a different thread than the one that owns the font cache

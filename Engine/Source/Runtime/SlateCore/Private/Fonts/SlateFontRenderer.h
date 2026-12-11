@@ -55,12 +55,12 @@ void AppendGlyphFlags(const FFreeTypeFace& InFace, const FFontData& InFontData, 
 /**
  * Bridging point between FreeType and the Slate font system.
  * This class, via the instances you pass to its constructor, knows how to correctly render a Slate font.
- * Runs in the open: it calls into FreeType and fills the shared FreeType caches (see the AutoRTFM note on FSlateFontCache).
+ * Runs in the open: it calls into FreeType and fills the shared FreeType caches (see the AutoRTFM note on FFontCache).
  */
-class AUTORTFM_OPEN FSlateFontRenderer
+class AUTORTFM_OPEN FFontRenderer
 {
 public:
-	FSlateFontRenderer(const FFreeTypeLibrary* InFTLibrary, FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache);
+	FFontRenderer(const FFreeTypeLibrary* InFTLibrary, FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache);
 
 	/**
 	 * @return The global max height for any character in the default font

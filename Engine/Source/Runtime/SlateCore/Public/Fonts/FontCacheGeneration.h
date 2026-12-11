@@ -10,7 +10,7 @@
 namespace UE::Slate
 {
 	/**
-	 * A number that changes when any FSlateFontCache drops cached character data or atlas textures. Never 0. Can be read from any thread.
+	 * A number that changes when any FFontCache drops cached character data or atlas textures. Never 0. Can be read from any thread.
 	 * Code that keeps data copied from FCharacterEntry or from a font atlas texture must drop that data when the number changes.
 	 */
 	UE_API uint32 GetFontCacheGeneration();

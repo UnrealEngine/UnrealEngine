@@ -7,7 +7,7 @@
 /* FSlateRenderingPolicy interface
  *****************************************************************************/
 
-TSharedRef<class FSlateFontCache> FSlateRenderingPolicy::GetFontCache() const
+TSharedRef<class FFontCache> FSlateRenderingPolicy::GetFontCache() const
 {
 	return FontServices->GetFontCache();
 }

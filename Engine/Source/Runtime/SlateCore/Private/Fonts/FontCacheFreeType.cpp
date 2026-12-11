@@ -388,7 +388,7 @@ FFreeTypeFace::FFreeTypeFace(const FFreeTypeLibrary* InFTLibrary, FFontFaceDataC
 	: FTFace(nullptr)
 	, bPendingAsyncLoad(true)
 #if WITH_ATLAS_DEBUGGING
-	, OwnerThread(GetCurrentSlateTextureAtlasThreadId())
+	, OwnerThread(GetCurrentTextureAtlasThreadId())
 #endif
 #endif // WITH_FREETYPE
 {
@@ -401,7 +401,7 @@ FFreeTypeFace::FFreeTypeFace(const EFontLayoutMethod InLayoutMethod)
 	: FTFace(nullptr)
 	, bPendingAsyncLoad(true)
 #if WITH_ATLAS_DEBUGGING
-	, OwnerThread(GetCurrentSlateTextureAtlasThreadId())
+	, OwnerThread(GetCurrentTextureAtlasThreadId())
 #endif
 #endif // WITH_FREETYPE
 {
@@ -479,7 +479,7 @@ FFreeTypeFace::FFreeTypeFace(const FFreeTypeLibrary* InFTLibrary, const FString&
 	: FTFace(nullptr)
 	, FTStreamHandler(InFilename)
 #if WITH_ATLAS_DEBUGGING
-	, OwnerThread(GetCurrentSlateTextureAtlasThreadId())
+	, OwnerThread(GetCurrentTextureAtlasThreadId())
 #endif
 #endif // WITH_FREETYPE
 {

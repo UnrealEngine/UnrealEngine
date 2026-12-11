@@ -109,7 +109,7 @@ struct FCharacterRenderData
 	/** The horizontal distance from the origin to the leftmost border of the character */
 	int16 HorizontalOffset = 0;
 	/** Type of glyph rasterization */
-	ESlateFontAtlasContentType ContentType = ESlateFontAtlasContentType::Alpha;
+	EFontAtlasContentType ContentType = EFontAtlasContentType::Alpha;
 	/** True if the rendered character supports outlines, false otherwise */
 	bool bSupportsOutline = false;
 };
@@ -133,10 +133,10 @@ struct FDeferredCharacterRenderData
 /**
  * Interface to all Slate font textures, both atlased and non-atlased
  */
-class ISlateFontTexture
+class IFontTexture
 {
 public:
-	virtual ~ISlateFontTexture() = default;
+	virtual ~IFontTexture() = default;
 
 	/**
 	 * Returns the texture resource used by Slate
@@ -151,7 +151,7 @@ public:
 	/**
 	 * Returns the type of content in the texture
 	 */
-	virtual ESlateFontAtlasContentType GetContentType() const = 0;
+	virtual EFontAtlasContentType GetContentType() const = 0;
 
 	/**
 	 * Releases rendering resources of this texture
@@ -170,18 +170,18 @@ public:
 /** 
  * Representation of a texture for fonts in which characters are packed tightly based on their bounding rectangle 
  */
-class FSlateFontAtlas : public ISlateFontTexture, public FSlateTextureAtlas
+class FFontAtlas : public IFontTexture, public FTextureAtlas
 {
 public:
-	UE_API FSlateFontAtlas(uint32 InWidth, uint32 InHeight, ESlateFontAtlasContentType InContentType, ESlateTextureAtlasPaddingStyle InPaddingStyle);
-	UE_API virtual ~FSlateFontAtlas();
+	UE_API FFontAtlas(uint32 InWidth, uint32 InHeight, EFontAtlasContentType InContentType, ETextureAtlasPaddingStyle InPaddingStyle);
+	UE_API virtual ~FFontAtlas();
 
-	//~ Begin ISlateFontTexture interface 
-	UE_API virtual ESlateFontAtlasContentType GetContentType() const override final;
+	//~ Begin IFontTexture interface 
+	UE_API virtual EFontAtlasContentType GetContentType() const override final;
 	virtual FSlateShaderResource* GetAtlasTexture() const override { return GetSlateTexture(); }
 	virtual void ReleaseRenderingResources() override { ReleaseResources(); }
 	UE_API virtual void GetAtlasDataCopy(TArray<uint8>& OutData) const override;
-	//~ End ISlateFontTexture interface
+	//~ End IFontTexture interface
 
 	/**
 	 * Flushes all cached data.
@@ -211,16 +211,21 @@ public:
 	void EndDeferredAddCharacter( const FDeferredCharacterRenderData& CharInfo );
 
 protected:
-	ESlateFontAtlasContentType ContentType;
+	EFontAtlasContentType ContentType;
 };
 
-class ISlateFontAtlasFactory
+class IFontAtlasFactory
 {
 public:
-	virtual ~ISlateFontAtlasFactory() = default;
-	virtual FIntPoint GetAtlasSize(ESlateFontAtlasContentType InContentType) const = 0;
-	virtual TSharedRef<FSlateFontAtlas> CreateFontAtlas(ESlateFontAtlasContentType InContentType) const = 0;
-	virtual TSharedPtr<ISlateFontTexture> CreateNonAtlasedTexture(const uint32 InWidth, const uint32 InHeight, ESlateFontAtlasContentType InContentType, const TArray<uint8>& InRawData) const = 0;
+	virtual ~IFontAtlasFactory() = default;
+	virtual FIntPoint GetAtlasSize(EFontAtlasContentType InContentType) const = 0;
+	virtual TSharedRef<FFontAtlas> CreateFontAtlas(EFontAtlasContentType InContentType) const = 0;
+	virtual TSharedPtr<IFontTexture> CreateNonAtlasedTexture(const uint32 InWidth, const uint32 InHeight, EFontAtlasContentType InContentType, const TArray<uint8>& InRawData) const = 0;
 };
+
+// Slate-prefixed names for the types above; Slate and its callers keep using these.
+using ISlateFontTexture = IFontTexture;
+using FSlateFontAtlas = FFontAtlas;
+using ISlateFontAtlasFactory = IFontAtlasFactory;
 
 #undef UE_API

@@ -432,7 +432,7 @@ private:
 		const UObject* FontMaterial;
 		const struct FFontOutlineSettings* OutlineSettings;
 		const FSlateDrawElement* DrawElement;
-		class FSlateFontCache* FontCache;
+		class FFontCache* FontCache;
 		const FSlateRenderTransform* RenderTransform;
 		float TextBaseline;
 		float MaxHeight;

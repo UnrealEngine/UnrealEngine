@@ -11,34 +11,34 @@ UE_TRACE_CHANNEL_DEFINE(SlateFontAtlasChannel,
 	"Per-slot font atlas packing detail (slot search and pixel copy); "
 	"one event per glyph inserted, so off by default (use 'trace.enable cpu,slatefontatlas').");
 
-FSlateFontAtlas::FSlateFontAtlas(uint32 InWidth, uint32 InHeight, ESlateFontAtlasContentType InContentType, ESlateTextureAtlasPaddingStyle InPaddingStyle)
-	: FSlateTextureAtlas(InWidth, InHeight, GetSlateFontAtlasContentBytesPerPixel(InContentType), InPaddingStyle, true), ContentType(InContentType)
+FFontAtlas::FFontAtlas(uint32 InWidth, uint32 InHeight, EFontAtlasContentType InContentType, ETextureAtlasPaddingStyle InPaddingStyle)
+	: FTextureAtlas(InWidth, InHeight, GetFontAtlasContentBytesPerPixel(InContentType), InPaddingStyle, true), ContentType(InContentType)
 {
 }
 
-FSlateFontAtlas::~FSlateFontAtlas()
+FFontAtlas::~FFontAtlas()
 {
 }	
 
-ESlateFontAtlasContentType FSlateFontAtlas::GetContentType() const
+EFontAtlasContentType FFontAtlas::GetContentType() const
 {
 	return ContentType;
 }
 
-void FSlateFontAtlas::GetAtlasDataCopy(TArray<uint8>& OutData) const
+void FFontAtlas::GetAtlasDataCopy(TArray<uint8>& OutData) const
 {
 	OutData = AtlasData;
 }
 
-const FAtlasedTextureSlot* FSlateFontAtlas::AddCharacter( const FCharacterRenderData& RenderData )
+const FAtlasedTextureSlot* FFontAtlas::AddCharacter( const FCharacterRenderData& RenderData )
 {
 	check(RenderData.ContentType == GetContentType());
 
-	// Deliberately duplicates FSlateTextureAtlas::AddTexture rather than calling it, so slot search and
+	// Deliberately duplicates FTextureAtlas::AddTexture rather than calling it, so slot search and
 	// pixel copy can be timed for fonts alone; the shared base also serves the Slate image atlas.
 	const FAtlasedTextureSlot* NewSlot = nullptr;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::FindSlotForTexture", SlateFontAtlasChannel);
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FFontAtlas::FindSlotForTexture", SlateFontAtlasChannel);
 		FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasFindSlot);
 
 		NewSlot = FindSlotForTexture(RenderData.SizeX, RenderData.SizeY);
@@ -49,7 +49,7 @@ const FAtlasedTextureSlot* FSlateFontAtlas::AddCharacter( const FCharacterRender
 	if (NewSlot && RenderData.SizeX > 0 && RenderData.SizeY > 0)
 	{
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::CopyDataIntoSlot", SlateFontAtlasChannel);
+			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FFontAtlas::CopyDataIntoSlot", SlateFontAtlasChannel);
 			FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasCopyPixels);
 
 			CopyDataIntoSlot(NewSlot, RenderData.RawPixels);
@@ -61,11 +61,11 @@ const FAtlasedTextureSlot* FSlateFontAtlas::AddCharacter( const FCharacterRender
 	return NewSlot;
 }
 
-bool FSlateFontAtlas::BeginDeferredAddCharacter(const int16 InWidth, const int16 InHeight, FDeferredCharacterRenderData& OutCharInfo)
+bool FFontAtlas::BeginDeferredAddCharacter(const int16 InWidth, const int16 InHeight, FDeferredCharacterRenderData& OutCharInfo)
 {
 	if (InWidth > 0 && InHeight > 0)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::FindSlotForTextureDeferred", SlateFontAtlasChannel);
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FFontAtlas::FindSlotForTextureDeferred", SlateFontAtlasChannel);
 		FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasFindSlotDeferred);
 
 		if (const FAtlasedTextureSlot* NewSlot = FindSlotForTexture(InWidth, InHeight))
@@ -80,13 +80,13 @@ bool FSlateFontAtlas::BeginDeferredAddCharacter(const int16 InWidth, const int16
 	return false;
 }
 
-void FSlateFontAtlas::EndDeferredAddCharacter(const FDeferredCharacterRenderData& CharInfo)
+void FFontAtlas::EndDeferredAddCharacter(const FDeferredCharacterRenderData& CharInfo)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::CopyDataIntoSlotDeferred", SlateFontAtlasChannel);
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FFontAtlas::CopyDataIntoSlotDeferred", SlateFontAtlasChannel);
 	FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasCopyPixelsDeferred);
 
-	const uint32 Padding = (PaddingStyle == ESlateTextureAtlasPaddingStyle::NoPadding) ? 0 : 1;
-	if (CharInfo.USize > 0 && CharInfo.VSize > 0 && CharInfo.StartU >= (int16)Padding && CharInfo.StartV >= (int16)Padding && CharInfo.RawPixels.Num() == GetSlateFontAtlasContentBytesPerPixel(ContentType) * CharInfo.USize * CharInfo.VSize)
+	const uint32 Padding = (PaddingStyle == ETextureAtlasPaddingStyle::NoPadding) ? 0 : 1;
+	if (CharInfo.USize > 0 && CharInfo.VSize > 0 && CharInfo.StartU >= (int16)Padding && CharInfo.StartV >= (int16)Padding && CharInfo.RawPixels.Num() == GetFontAtlasContentBytesPerPixel(ContentType) * CharInfo.USize * CharInfo.VSize)
 	{
 		const FAtlasedTextureSlot Subregion(CharInfo.StartU - Padding,
 											CharInfo.StartV - Padding,
@@ -98,7 +98,7 @@ void FSlateFontAtlas::EndDeferredAddCharacter(const FDeferredCharacterRenderData
 	}
 }
 
-void FSlateFontAtlas::Flush()
+void FFontAtlas::Flush()
 {
 	SCOPED_NAMED_EVENT(Slate_FontAtlas_Flush, FColor::Red);
 

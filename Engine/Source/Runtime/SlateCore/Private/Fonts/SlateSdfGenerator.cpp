@@ -306,7 +306,7 @@ bool FFreeTypeShapeBuilder::Build(TSharedPtr<FFreeTypeFace> InFace,
  */
 class alignas(PLATFORM_CACHE_LINE_SIZE) FSdfGeneratorTask
 {
-	FSlateSdfGenerator::FRequestDescriptor Descriptor;
+	FFontSdfGenerator::FRequestDescriptor Descriptor;
 	TArray<uint8> OutputPixels;
 	msdfgen::Shape MsdfgenShape;
 	FGlyphSdfMapping GlyphSdfMapping;
@@ -335,22 +335,22 @@ public:
 
 	void DoOutlineDecomposition();
 
-	FSlateSdfGenerator::ERequestResponse Prepare(const FSlateSdfGenerator::FRequestDescriptor& InDescriptor, FSlateSdfGenerator::FRequestOutputInfo& OutOutputInfo);
-	void End(const FSlateSdfGenerator::FForEachRequestDoneCallback& Callback);
+	FFontSdfGenerator::ERequestResponse Prepare(const FFontSdfGenerator::FRequestDescriptor& InDescriptor, FFontSdfGenerator::FRequestOutputInfo& OutOutputInfo);
+	void End(const FFontSdfGenerator::FForEachRequestDoneCallback& Callback);
 	void Reset();
 
 	void MakePlaceholder(TArray<uint8>& OutRawPixels) const;
 
 };
 
-static int32 GetNumSdfChannels(FSlateSdfGenerator::ESdfType InSdfType)
+static int32 GetNumSdfChannels(FFontSdfGenerator::ESdfType InSdfType)
 {
 	switch (InSdfType)
 	{
-		case FSlateSdfGenerator::ESdfType::Simple:
-		case FSlateSdfGenerator::ESdfType::Perpendicular:
+		case FFontSdfGenerator::ESdfType::Simple:
+		case FFontSdfGenerator::ESdfType::Perpendicular:
 			return 1;
-		case FSlateSdfGenerator::ESdfType::MultichannelAndSimple:
+		case FFontSdfGenerator::ESdfType::MultichannelAndSimple:
 			return 4;
 		default:
 			checkNoEntry();
@@ -358,7 +358,7 @@ static int32 GetNumSdfChannels(FSlateSdfGenerator::ESdfType InSdfType)
 	return 0;
 }
 
-FSlateSdfGenerator::ERequestResponse FSdfGeneratorTask::Prepare(const FSlateSdfGenerator::FRequestDescriptor& InDescriptor, FSlateSdfGenerator::FRequestOutputInfo& OutOutputInfo)
+FFontSdfGenerator::ERequestResponse FSdfGeneratorTask::Prepare(const FFontSdfGenerator::FRequestDescriptor& InDescriptor, FFontSdfGenerator::FRequestOutputInfo& OutOutputInfo)
 {
 	// Runs on the requesting thread, not the worker - this is the part of SDF generation that is
 	// on the critical path, so it is timed separately from the off-thread decomposition.
@@ -369,7 +369,7 @@ FSlateSdfGenerator::ERequestResponse FSdfGeneratorTask::Prepare(const FSlateSdfG
 	TSharedPtr<FFreeTypeFace> FontFace = InDescriptor.FontFace.Pin();
 	if (FontFace && FontFace->IsFaceLoading())
 	{
-		return FSlateSdfGenerator::ERequestResponse::BUSY;
+		return FFontSdfGenerator::ERequestResponse::BUSY;
 	}
 	if (FontFace && FontFace->IsFaceValid())
 	{
@@ -388,14 +388,14 @@ FSlateSdfGenerator::ERequestResponse FSdfGeneratorTask::Prepare(const FSlateSdfG
 			OutOutputInfo.BearingX = GlyphSdfMapping.GetBearingX();
 			OutOutputInfo.BearingY = GlyphSdfMapping.GetBearingY();
 
-			return FSlateSdfGenerator::ERequestResponse::SUCCESS;
+			return FFontSdfGenerator::ERequestResponse::SUCCESS;
 		}
 	}
 	#endif
-	return FSlateSdfGenerator::ERequestResponse::SDF_UNAVAILABLE;
+	return FFontSdfGenerator::ERequestResponse::SDF_UNAVAILABLE;
 }
 
-void FSdfGeneratorTask::End(const FSlateSdfGenerator::FForEachRequestDoneCallback& Callback)
+void FSdfGeneratorTask::End(const FFontSdfGenerator::FForEachRequestDoneCallback& Callback)
 {
 	Callback(Descriptor, MoveTemp(OutputPixels));
 	Descriptor = {};
@@ -431,7 +431,7 @@ void FSdfGeneratorTask::DoOutlineDecomposition()
 
 	switch (Descriptor.SdfType)
 	{
-		case FSlateSdfGenerator::ESdfType::Simple:
+		case FFontSdfGenerator::ESdfType::Simple:
 		{
 			msdfgen::BitmapRef<float, 1> FloatBitmap(FloatPixels.GetData(), TargetWidth, TargetHeight);
 			msdfgen::generateSDF(
@@ -442,7 +442,7 @@ void FSdfGeneratorTask::DoOutlineDecomposition()
 			);
 			break;
 		}
-		case FSlateSdfGenerator::ESdfType::Perpendicular:
+		case FFontSdfGenerator::ESdfType::Perpendicular:
 		{
 			msdfgen::BitmapRef<float, 1> FloatBitmap(FloatPixels.GetData(), TargetWidth, TargetHeight);
 			msdfgen::generatePSDF(
@@ -453,7 +453,7 @@ void FSdfGeneratorTask::DoOutlineDecomposition()
 			);
 			break;
 		}
-		case FSlateSdfGenerator::ESdfType::MultichannelAndSimple:
+		case FFontSdfGenerator::ESdfType::MultichannelAndSimple:
 		{
 			msdfgen::edgeColoringInkTrap(MsdfgenShape, SDF_CORNER_ANGLE_THRESHOLD);
 
@@ -535,11 +535,11 @@ void FSdfGeneratorTask::MakePlaceholder(TArray<uint8>& OutRawPixels) const
   *
   */
 
-class FSlateSdfGeneratorImpl : public FSlateSdfGenerator
+class FFontSdfGeneratorImpl : public FFontSdfGenerator
 {
 public:
-	FSlateSdfGeneratorImpl();
-	~FSlateSdfGeneratorImpl();
+	FFontSdfGeneratorImpl();
+	~FFontSdfGeneratorImpl();
 
 	virtual ERequestResponse Spawn(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo) override;
 	virtual ERequestResponse SpawnWithPlaceholder(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo, TArray<uint8>& OutRawPixels) override;
@@ -558,7 +558,7 @@ private:
 };
 
 
-FSlateSdfGeneratorImpl::FSlateSdfGeneratorImpl() :
+FFontSdfGeneratorImpl::FFontSdfGeneratorImpl() :
 	PoolSizeChangeSink(FConsoleCommandDelegate::CreateLambda([this]()
 		{
 			UpdatePoolSize();
@@ -568,18 +568,18 @@ FSlateSdfGeneratorImpl::FSlateSdfGeneratorImpl() :
 	UpdatePoolSize();
 }
 
-FSlateSdfGeneratorImpl::~FSlateSdfGeneratorImpl()
+FFontSdfGeneratorImpl::~FFontSdfGeneratorImpl()
 {
 	Flush();
 	FreeTasks.Empty();
 	TasksPool.Empty();
 }
 
-bool FSlateSdfGeneratorImpl::UpdatePoolSize()
+bool FFontSdfGeneratorImpl::UpdatePoolSize()
 {
 	check(IsInGameThread());
 	int32 PoolSize = 0;
-	if (IsSlateSdfTextFeatureEnabled())
+	if (IsSdfTextFeatureEnabled())
 	{
 		PoolSize = CVarSlateSdfTextGeneratorPoolSize.GetValueOnGameThread();
 		if (PoolSize <= 0)
@@ -607,7 +607,7 @@ bool FSlateSdfGeneratorImpl::UpdatePoolSize()
 	return true;
 }
 
-FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::Spawn(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo)
+FFontSdfGenerator::ERequestResponse FFontSdfGeneratorImpl::Spawn(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo)
 {
 	if (FreeTasks.IsEmpty())
 	{
@@ -627,7 +627,7 @@ FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::Spawn(const FReques
 	return Result;
 }
 
-FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::SpawnWithPlaceholder(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo, TArray<uint8>& OutRawPixels)
+FFontSdfGenerator::ERequestResponse FFontSdfGeneratorImpl::SpawnWithPlaceholder(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo, TArray<uint8>& OutRawPixels)
 {
 	if (FreeTasks.IsEmpty())
 	{
@@ -653,7 +653,7 @@ FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::SpawnWithPlaceholde
 	return Result;
 }
 
-FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::Respawn(const FRequestDescriptor& InRequest, const FRequestOutputInfo& InCharInfo)
+FFontSdfGenerator::ERequestResponse FFontSdfGeneratorImpl::Respawn(const FRequestDescriptor& InRequest, const FRequestOutputInfo& InCharInfo)
 {
 	if (FreeTasks.IsEmpty())
 	{
@@ -686,7 +686,7 @@ FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::Respawn(const FRequ
 	return Result;
 }
 
-FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::MakePlaceholder(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo, TArray<uint8>& OutRawPixels)
+FFontSdfGenerator::ERequestResponse FFontSdfGeneratorImpl::MakePlaceholder(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo, TArray<uint8>& OutRawPixels)
 {
 	SdfUtils::FSdfGeneratorTask PlaceholderTask;
 	const ERequestResponse Result = PlaceholderTask.Prepare(InRequest, OutCharInfo);
@@ -697,7 +697,7 @@ FSlateSdfGenerator::ERequestResponse FSlateSdfGeneratorImpl::MakePlaceholder(con
 	return Result;
 }
 
-void FSlateSdfGeneratorImpl::Update(const FForEachRequestDoneCallback& InEnumerator)
+void FFontSdfGeneratorImpl::Update(const FForEachRequestDoneCallback& InEnumerator)
 {
 	for (auto It = StartedTasks.CreateIterator(); It; ++It)
 	{
@@ -710,7 +710,7 @@ void FSlateSdfGeneratorImpl::Update(const FForEachRequestDoneCallback& InEnumera
 	}
 }
 
-void FSlateSdfGeneratorImpl::Flush()
+void FFontSdfGeneratorImpl::Flush()
 {	
 	for (auto It = StartedTasks.CreateIterator(); It; ++It)
 	{
@@ -731,17 +731,17 @@ void FSlateSdfGeneratorImpl::Flush()
 	check(FreeTasks.Num() == TasksPool.Num());
 }
 
-FSlateSdfGenerator::FSlateSdfGenerator()
+FFontSdfGenerator::FFontSdfGenerator()
 {
 	// no inline
 }
 
-FSlateSdfGenerator::~FSlateSdfGenerator()
+FFontSdfGenerator::~FFontSdfGenerator()
 {
 	// no inline
 }
 
-FSlateSdfGenerator::Ptr FSlateSdfGenerator::create()
+FFontSdfGenerator::Ptr FFontSdfGenerator::create()
 {
-	return MakeUnique<FSlateSdfGeneratorImpl>();
+	return MakeUnique<FFontSdfGeneratorImpl>();
 }

@@ -11,7 +11,7 @@
 #include "Fonts/FontRasterizationMode.h"
 
 class FCompositeFontCache;
-class FSlateFontRenderer;
+class FFontRenderer;
 class IBreakIterator;
 
 /**
@@ -61,12 +61,12 @@ public:
 /**
  * Bridging point between HarfBuzz and the Slate font system.
  * This class, via the instances you pass to its constructor, knows how to correctly shape a Slate font.
- * Runs in the open: shaping calls into HarfBuzz, FreeType and ICU and fills the shared font caches (see the AutoRTFM note on FSlateFontCache).
+ * Runs in the open: shaping calls into HarfBuzz, FreeType and ICU and fills the shared font caches (see the AutoRTFM note on FFontCache).
  */
-class AUTORTFM_OPEN FSlateTextShaper
+class AUTORTFM_OPEN FTextShaper
 {
 public:
-	FSlateTextShaper(FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache, FSlateFontRenderer* InFontRenderer, FSlateFontCache* InFontCache);
+	FTextShaper(FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache, FFontRenderer* InFontRenderer, FFontCache* InFontCache);
 
 	FShapedGlyphSequenceRef ShapeBidirectionalText(const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo& InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod TextShapingMethod, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces);
 
@@ -92,8 +92,8 @@ private:
 
 	FFreeTypeCacheDirectory* FTCacheDirectory;
 	FCompositeFontCache* CompositeFontCache;
-	FSlateFontRenderer* FontRenderer;
-	FSlateFontCache* FontCache;
+	FFontRenderer* FontRenderer;
+	FFontCache* FontCache;
 
 	/** Unicode BiDi text detection */
 	TUniquePtr<TextBiDi::ITextBiDi> TextBiDiDetection;

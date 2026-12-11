@@ -11,7 +11,6 @@
 #define UE_API SLATECORE_API
 
 class ISlateTextureAtlasFactory;
-class FSlateTextureAtlas;
 
 //typedef TFunctionRef<TUniquePtr<FSlateTextureAtlas> (int32 AtlasSize, int32 AtlasStride, ESlateTextureAtlasPaddingStyle PaddingStyle)> FCreateAtlasFunction;
 

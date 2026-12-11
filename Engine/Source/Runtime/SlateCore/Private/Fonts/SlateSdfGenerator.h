@@ -6,11 +6,11 @@
 /**
  * Generates multi-channel signed distance fields for font glyphs.
  */
-class FSlateSdfGenerator
+class FFontSdfGenerator
 {
 public:
-	/** A unique pointer to a FSlateSdfGenerator object. */
-	using Ptr = TUniquePtr<FSlateSdfGenerator>;
+	/** A unique pointer to a FFontSdfGenerator object. */
+	using Ptr = TUniquePtr<FFontSdfGenerator>;
 
 	/** Generator's response to caller's request. */
 	enum class ERequestResponse
@@ -72,7 +72,7 @@ public:
 	using FForEachRequestDoneCallback = TFunctionRef<void(const FRequestDescriptor/*RequestId*/, 
 		TArray<uint8>/*RawPixels*/)>;
 
-	virtual ~FSlateSdfGenerator();
+	virtual ~FFontSdfGenerator();
 
 	/** Starts generating a distance field for the requested glyph. */
 	virtual ERequestResponse Spawn(const FRequestDescriptor& InRequest, FRequestOutputInfo& OutCharInfo) = 0;
@@ -87,10 +87,10 @@ public:
 	/** Flushes all started tasks. */
 	virtual void Flush() = 0;
 
-	/** Creates an instance of FSlateSdfGenerator. */
+	/** Creates an instance of FFontSdfGenerator. */
 	static Ptr create();
 
 protected:
-	FSlateSdfGenerator();
+	FFontSdfGenerator();
 
 };

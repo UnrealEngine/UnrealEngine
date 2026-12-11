@@ -107,7 +107,7 @@ private:
 	/**
 	 * Called after a font cache has released its rendering resources
 	 */
-	void HandleReleaseFontResources(const class FSlateFontCache& InFontCache);
+	void HandleReleaseFontResources(const class FFontCache& InFontCache);
 
 private:
 	/** The canvas that can be used by the game thread */

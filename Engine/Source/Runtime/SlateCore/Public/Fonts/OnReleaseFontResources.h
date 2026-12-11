@@ -6,4 +6,4 @@
 #include "Delegates/Delegate.h"
 #include "Delegates/DelegateCombinations.h"
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnReleaseFontResources, const class FSlateFontCache&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnReleaseFontResources, const class FFontCache&);

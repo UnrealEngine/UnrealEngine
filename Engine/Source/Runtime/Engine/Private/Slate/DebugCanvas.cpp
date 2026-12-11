@@ -126,7 +126,7 @@ void FDebugCanvasDrawer::ReleaseInternalTexture()
     }
 }
 
-void FDebugCanvasDrawer::HandleReleaseFontResources(const class FSlateFontCache& InFontCache)
+void FDebugCanvasDrawer::HandleReleaseFontResources(const class FFontCache& InFontCache)
 {
 	check(IsInGameThread());
 

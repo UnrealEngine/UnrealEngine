@@ -33,7 +33,7 @@ public:
 	/** Virtual destructor. */
 	virtual ~FSlateRenderingPolicy() = default;
 
-	TSharedRef<class FSlateFontCache> GetFontCache() const;
+	TSharedRef<class FFontCache> GetFontCache() const;
 	TSharedRef<class FSlateFontServices> GetFontServices() const;
 
 	virtual TSharedRef<class FSlateShaderResourceManager> GetResourceManager() const = 0;

@@ -15,7 +15,7 @@ class FSlateShaderResource;
 /**
  * Specifies the type of content of font atlas, based on which the texture format is determined.
  */
-enum class ESlateFontAtlasContentType
+enum class EFontAtlasContentType
 {
 	/** Alpha channel only (linear, formerly IsGrayscale = true) */
 	Alpha,
@@ -29,7 +29,7 @@ enum class ESlateFontAtlasContentType
  * Specifies how to handle texture atlas padding (when specified for the atlas). 
  * We only support one pixel of padding because we don't support mips or aniso filtering on atlas textures right now.
  */
-enum ESlateTextureAtlasPaddingStyle
+enum ETextureAtlasPaddingStyle
 {
 	/** Don't pad the atlas. */
 	NoPadding,
@@ -43,7 +43,7 @@ enum ESlateTextureAtlasPaddingStyle
  * The type of thread that owns a texture atlas - this is the only thread that can safely update it 
  * If you need to update this enum, keep it in sync with the LexToString overload below.
  */
-enum class ESlateTextureAtlasThreadId
+enum class ETextureAtlasThreadId
 {
 	/** Owner thread is currently unknown */
 	Unknown = -1,
@@ -53,22 +53,22 @@ enum class ESlateTextureAtlasThreadId
 	Render = 1,
 };
 
-const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId);
+const TCHAR* LexToString(ETextureAtlasThreadId ThreadId);
 
 /** 
  * Get the correct atlas thread ID based on the thread we're currently in 
  */
-UE_API ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId();
+UE_API ETextureAtlasThreadId GetCurrentTextureAtlasThreadId();
 
 /**
  * Convenience function to get the correct atlas thread ID based on the thread we're currently in as a string.
  */
-const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString();
+const TCHAR* GetCurrentTextureAtlasThreadIdAsString();
 
 /**
  * Returns the byte size of a single pixel of a font atlas with the specified content type
  */
-UE_API uint32 GetSlateFontAtlasContentBytesPerPixel(ESlateFontAtlasContentType InContentType);
+UE_API uint32 GetFontAtlasContentBytesPerPixel(EFontAtlasContentType InContentType);
 
 /**
  * Structure holding information about where a texture is located in the atlas. Inherits a linked-list interface.
@@ -88,7 +88,7 @@ struct FAtlasedTextureSlot : public TIntrusiveLinkedList<FAtlasedTextureSlot>
 	uint32 Width;
 	/** The height of the character */
 	uint32 Height;
-	/** Uniform Padding. can only be zero or one. See ESlateTextureAtlasPaddingStyle. */
+	/** Uniform Padding. can only be zero or one. See ETextureAtlasPaddingStyle. */
 	uint8 Padding;
 
 	FAtlasedTextureSlot( uint32 InX, uint32 InY, uint32 InWidth, uint32 InHeight, uint8 InPadding )
@@ -103,14 +103,14 @@ struct FAtlasedTextureSlot : public TIntrusiveLinkedList<FAtlasedTextureSlot>
 };
 
 /**
- * Base class texture atlases in Slate
+ * Base class for texture atlases
  */
-class FSlateTextureAtlas
+class FTextureAtlas
 {
 public:
-	UE_API FSlateTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, ESlateTextureAtlasPaddingStyle InPaddingStyle, bool bInUpdatesAfterInitialization );
+	UE_API FTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, ETextureAtlasPaddingStyle InPaddingStyle, bool bInUpdatesAfterInitialization );
 
-	UE_API virtual ~FSlateTextureAtlas();
+	UE_API virtual ~FTextureAtlas();
 
 	/**
 	 * Clears atlas cpu data.  It does not clear rendering data
@@ -120,7 +120,7 @@ public:
 	/**
 	 * Adds a texture to the atlas
 	 *
-	 * Note: FSlateFontAtlas::AddCharacter duplicates this body so the font path can be timed on its own.
+	 * Note: FFontAtlas::AddCharacter duplicates this body so the font path can be timed on its own.
 	 * Keep the two in sync.
 	 *
 	 * @param TextureWidth	Width of the texture
@@ -226,7 +226,7 @@ private:
 	/** Returns the amount of padding needed for the current padding style */
 	inline uint8 GetPaddingAmount() const
 	{
-		return (PaddingStyle == ESlateTextureAtlasPaddingStyle::NoPadding) ? 0 : 1;
+		return (PaddingStyle == ETextureAtlasPaddingStyle::NoPadding) ? 0 : 1;
 	}
 protected:
 	/** Actual texture data contained in the atlas */
@@ -242,7 +242,7 @@ protected:
 	/** Bytes per pixel in the atlas */
 	uint32 BytesPerPixel;
 	/** Padding style */
-	ESlateTextureAtlasPaddingStyle PaddingStyle;
+	ETextureAtlasPaddingStyle PaddingStyle;
 	/** Number of allocated slots */
 	int32 NumAllocatedSlots;
 
@@ -255,7 +255,7 @@ protected:
 	 * The type of thread that owns this atlas - this is the only thread that can safely update it 
 	 * NOTE: We don't use the thread ID here, as the render thread can be recreated if it gets suspended and resumed, giving it a new ID
 	 */
-	ESlateTextureAtlasThreadId AtlasOwnerThread;
+	ETextureAtlasThreadId AtlasOwnerThread;
 #endif
 };
 
@@ -269,12 +269,12 @@ struct FAtlasFlushParams
 };
 
 /** Base class for any atlas cache which has flushing logic to keep the number of in use pages small */
-class FSlateFlushableAtlasCache
+class FFlushableAtlasCache
 {
 public:
-	FSlateFlushableAtlasCache(const FAtlasFlushParams* InFlushParams);
+	FFlushableAtlasCache(const FAtlasFlushParams* InFlushParams);
 
-	virtual ~FSlateFlushableAtlasCache() = default;
+	virtual ~FFlushableAtlasCache() = default;
 
 	/** 
 	 * Called when this cache must be flushed 
@@ -310,5 +310,15 @@ private:
 	/** The frame counter the last time the font cache was asked to be flushed */
 	uint64 FrameCounterLastFlushRequest;
 };
+
+// Slate-prefixed names for the types and functions above; Slate and its callers keep using these.
+using ESlateFontAtlasContentType = EFontAtlasContentType;
+using ESlateTextureAtlasPaddingStyle = ETextureAtlasPaddingStyle;
+using ESlateTextureAtlasThreadId = ETextureAtlasThreadId;
+using FSlateTextureAtlas = FTextureAtlas;
+using FSlateFlushableAtlasCache = FFlushableAtlasCache;
+inline ETextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId() { return GetCurrentTextureAtlasThreadId(); }
+inline const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString() { return GetCurrentTextureAtlasThreadIdAsString(); }
+inline uint32 GetSlateFontAtlasContentBytesPerPixel(EFontAtlasContentType InContentType) { return GetFontAtlasContentBytesPerPixel(InContentType); }
 
 #undef UE_API

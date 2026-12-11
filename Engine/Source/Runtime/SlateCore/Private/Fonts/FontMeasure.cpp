@@ -47,12 +47,12 @@ struct FSlateFontMeasureCache
 #endif	// WITH_EDITORONLY_DATA
 };
 
-TSharedRef< FSlateFontMeasure > FSlateFontMeasure::Create( const TSharedRef<class FSlateFontCache>& FontCache )
+TSharedRef< FSlateFontMeasure > FSlateFontMeasure::Create( const TSharedRef<class FFontCache>& FontCache )
 {
 	return MakeShareable( new FSlateFontMeasure( FontCache ) );
 }
 
-FSlateFontMeasure::FSlateFontMeasure( const TSharedRef<class FSlateFontCache>& InFontCache )
+FSlateFontMeasure::FSlateFontMeasure( const TSharedRef<class FFontCache>& InFontCache )
 	: FontCache( InFontCache )
 {
 

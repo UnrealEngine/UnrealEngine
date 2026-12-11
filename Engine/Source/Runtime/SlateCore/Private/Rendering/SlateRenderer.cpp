@@ -18,7 +18,7 @@ FSlateDrawResult& FSlateDrawResult::operator=(FSlateDrawResult&& Other) = defaul
 /* FSlateFontCacheProvider interface
  *****************************************************************************/
 
-FSlateFontServices::FSlateFontServices(TSharedRef<class FSlateFontCache> InGameThreadFontCache, TSharedRef<class FSlateFontCache> InRenderThreadFontCache)
+FSlateFontServices::FSlateFontServices(TSharedRef<class FFontCache> InGameThreadFontCache, TSharedRef<class FFontCache> InRenderThreadFontCache)
 	: GameThreadFontCache(InGameThreadFontCache)
 	, RenderThreadFontCache(InRenderThreadFontCache)
 	, GameThreadFontMeasure(FSlateFontMeasure::Create(GameThreadFontCache))
@@ -213,7 +213,7 @@ FSlateRenderer::~FSlateRenderer()
 }
 
 
-void FSlateRenderer::HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache)
+void FSlateRenderer::HandleFontCacheReleaseResources(const class FFontCache& InFontCache)
 {
 	FlushCommands();
 }

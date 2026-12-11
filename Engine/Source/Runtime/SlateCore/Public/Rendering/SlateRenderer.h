@@ -126,7 +126,7 @@ public:
 	 * Construct the font services from the font caches (we'll create corresponding measure services ourselves)
 	 * These pointers may be the same if your renderer doesn't need a separate render thread font cache
 	 */
-	UE_API FSlateFontServices(TSharedRef<class FSlateFontCache> InGameThreadFontCache, TSharedRef<class FSlateFontCache> InRenderThreadFontCache);
+	UE_API FSlateFontServices(TSharedRef<class FFontCache> InGameThreadFontCache, TSharedRef<class FFontCache> InRenderThreadFontCache);
 
 	/**
 	 * Destruct the font services
@@ -136,12 +136,12 @@ public:
 	/**
 	 * Get the font cache to use for the current thread
 	 */
-	UE_API TSharedRef<class FSlateFontCache> GetFontCache() const;
+	UE_API TSharedRef<class FFontCache> GetFontCache() const;
 
 	/**
 	 * Get the font cache to use for the game thread
 	 */
-	TSharedRef<class FSlateFontCache> GetGameThreadFontCache() const
+	TSharedRef<class FFontCache> GetGameThreadFontCache() const
 	{
 		return GameThreadFontCache;
 	}
@@ -149,7 +149,7 @@ public:
 	/**
 	 * Get the font cache to use for the render thread
 	 */
-	TSharedRef<class FSlateFontCache> GetRenderThreadFontCache() const
+	TSharedRef<class FFontCache> GetRenderThreadFontCache() const
 	{
 		return RenderThreadFontCache;
 	}
@@ -201,10 +201,10 @@ public:
 	UE_API FOnReleaseFontResources& OnReleaseResources();
 
 private:
-	UE_API void HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache);
+	UE_API void HandleFontCacheReleaseResources(const class FFontCache& InFontCache);
 
-	TSharedRef<class FSlateFontCache> GameThreadFontCache;
-	TSharedRef<class FSlateFontCache> RenderThreadFontCache;
+	TSharedRef<class FFontCache> GameThreadFontCache;
+	TSharedRef<class FFontCache> RenderThreadFontCache;
 
 	TSharedRef<class FSlateFontMeasure> GameThreadFontMeasure;
 	TSharedRef<class FSlateFontMeasure> RenderThreadFontMeasure;
@@ -500,7 +500,7 @@ public:
 	/**
 	 * Get the font cache to use for the current thread
 	 */
-	TSharedRef<class FSlateFontCache> GetFontCache() const
+	TSharedRef<class FFontCache> GetFontCache() const
 	{
 		return SlateFontServices->GetFontCache();
 	}
@@ -670,7 +670,7 @@ private:
 	UE_API FSlateRenderer(const FSlateRenderer&);
 	UE_API FSlateRenderer& operator=(const FSlateRenderer&);
 
-	UE_API void HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache);
+	UE_API void HandleFontCacheReleaseResources(const class FFontCache& InFontCache);
 
 	/** Exposes the game thread font cache to the atlas visualizer, see GetFontAtlasProvider */
 	TUniquePtr<ISlateAtlasProvider> FontAtlasProvider;

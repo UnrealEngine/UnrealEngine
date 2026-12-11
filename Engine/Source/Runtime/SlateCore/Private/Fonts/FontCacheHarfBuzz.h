@@ -49,7 +49,7 @@ void AppendStringToBuffer(const FStringView InString, const int32 InStartIndex, 
 
 } // namespace HarfBuzzUtils
 
-/** Runs in the open: HarfBuzz is not instrumented by AutoRTFM, and its fonts are shared (see the AutoRTFM note on FSlateFontCache). */
+/** Runs in the open: HarfBuzz is not instrumented by AutoRTFM, and its fonts are shared (see the AutoRTFM note on FFontCache). */
 class AUTORTFM_OPEN FHarfBuzzFontCache
 {
 public:

@@ -724,7 +724,7 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 				{
 					if (UE::Private::FontCacheCompositeFont::IsAsyncFontLoadingAllowed())
 					{
-						LogMessages.Add(FString::Printf(TEXT("Requested to async lazy load '%s' font file with subface index %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentSlateTextureAtlasThreadIdAsString()));
+						LogMessages.Add(FString::Printf(TEXT("Requested to async lazy load '%s' font file with subface index %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentTextureAtlasThreadIdAsString()));
 						FAsyncTask<FAsyncLoadFontFaceData>* AsyncFontLoadTaskPtr = new FAsyncTask<FAsyncLoadFontFaceData>(InFontData);
 						LoadFontFaceTasks.Add(AsyncFontLoadTaskPtr);
 						AsyncFontLoadTaskPtr->StartBackgroundTask();
@@ -733,19 +733,19 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 					}
 					else
 					{
-						LogMessages.Add(FString::Printf(TEXT("Synchronously lazy loading font file '%s' with subface index %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentSlateTextureAtlasThreadIdAsString()));
+						LogMessages.Add(FString::Printf(TEXT("Synchronously lazy loading font file '%s' with subface index %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentTextureAtlasThreadIdAsString()));
 						const double FontDataLoadStartTime = FPlatformTime::Seconds();
 
 						TArray<uint8> FontFaceDataArray;
 						if (FFileHelper::LoadFileToArray(FontFaceDataArray, *FontFilename))
 						{
 							const int32 FontDataSizeKB = (FontFaceDataArray.Num() + 1023) / 1024;
-							LogMessages.Add(FString::Printf(TEXT("Took %f seconds to synchronously load lazily loaded font '%s' (%dK) on %s thread."), float(FPlatformTime::Seconds() - FontDataLoadStartTime), *FontFilename, FontDataSizeKB, GetCurrentSlateTextureAtlasThreadIdAsString()));
+							LogMessages.Add(FString::Printf(TEXT("Took %f seconds to synchronously load lazily loaded font '%s' (%dK) on %s thread."), float(FPlatformTime::Seconds() - FontDataLoadStartTime), *FontFilename, FontDataSizeKB, GetCurrentTextureAtlasThreadIdAsString()));
 
 							if (Private::IsFontFileName(FontFilename) || Private::IsFontFileData(FontFaceDataArray))
 							{
 								FaceAndMemory = MakeShared<FFreeTypeFace>(FTLibrary, FFontFaceData::MakeFontFaceData(MoveTemp(FontFaceDataArray)), InFontData.GetSubFaceIndex(), InFontData.GetLayoutMethod());
-								LogMessages.Add(FString::Printf(TEXT("Freetype font face in memory successfully created with synchronously loaded raw font file '%s' subface %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentSlateTextureAtlasThreadIdAsString()));
+								LogMessages.Add(FString::Printf(TEXT("Freetype font face in memory successfully created with synchronously loaded raw font file '%s' subface %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentTextureAtlasThreadIdAsString()));
 							}
 							else
 							{
@@ -754,7 +754,7 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 								FontFaceData->Serialize(Ar);
 
 								FaceAndMemory = MakeShared<FFreeTypeFace>(FTLibrary, FontFaceData, InFontData.GetSubFaceIndex(), InFontData.GetLayoutMethod());
-								LogMessages.Add(FString::Printf(TEXT("Freetype font face in memory successfully created with synchronously loaded cooked font file '%s' subface %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentSlateTextureAtlasThreadIdAsString()));
+								LogMessages.Add(FString::Printf(TEXT("Freetype font face in memory successfully created with synchronously loaded cooked font file '%s' subface %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentTextureAtlasThreadIdAsString()));
 							}
 						}
 					}
@@ -762,7 +762,7 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 				break;
 			case EFontLoadingPolicy::Stream:
 				{
-					LogMessages.Add(FString::Printf(TEXT("Requested to stream font file '%s' with subfontface index %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentSlateTextureAtlasThreadIdAsString()));
+					LogMessages.Add(FString::Printf(TEXT("Requested to stream font file '%s' with subfontface index %d in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentTextureAtlasThreadIdAsString()));
 					FaceAndMemory = MakeShared<FFreeTypeFace>(FTLibrary, InFontData.GetFontFilename(), InFontData.GetSubFaceIndex(), InFontData.GetLayoutMethod());
 				}
 				break;
@@ -783,7 +783,7 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 			// (Verse) can't make. A face loaded from bytes that the transaction set (FFontFaceData::SetData) would read them
 			// after the abort freed them, but only package loads, which never run in a transaction, and the editor set them.
 			FontFaceMap.Add(InFontData, FaceAndMemory);
-			LogMessages.Add(FString::Printf(TEXT("Font face '%s' subface index %d successfully added to font face map in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentSlateTextureAtlasThreadIdAsString()));
+			LogMessages.Add(FString::Printf(TEXT("Font face '%s' subface index %d successfully added to font face map in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentTextureAtlasThreadIdAsString()));
 			for (const FString& LogMessage : LogMessages)
 			{
 				UE_LOGF(LogSlate, Display, "%ls", *LogMessage);
@@ -816,7 +816,7 @@ void FCompositeFontCache::FlushCompositeFont(const FCompositeFont& InCompositeFo
 
 void FCompositeFontCache::FlushCache()
 {
-	UE_LOGF(LogSlate, Display, "Flushing composite font cache on %ls thread. Clearing %d entries in composite font map and %d entries in font face map.", GetCurrentSlateTextureAtlasThreadIdAsString(), CompositeFontToCachedDataMap.Num(), FontFaceMap.Num());
+	UE_LOGF(LogSlate, Display, "Flushing composite font cache on %ls thread. Clearing %d entries in composite font map and %d entries in font face map.", GetCurrentTextureAtlasThreadIdAsString(), CompositeFontToCachedDataMap.Num(), FontFaceMap.Num());
 	CompositeFontToCachedDataMap.Empty();
 	FontFaceMap.Empty();
 }
@@ -828,7 +828,7 @@ void FCompositeFontCache::Update()
 		bool bRefreshNeeded = false;
 		const int32 NumLoadFontFaceTasks = LoadFontFaceTasks.Num();
 		int32 NumCompletedFontFaceTasks = 0;
-		const TCHAR* CurrentThreadString = GetCurrentSlateTextureAtlasThreadIdAsString();
+		const TCHAR* CurrentThreadString = GetCurrentTextureAtlasThreadIdAsString();
 		UE_LOGF(LogSlate, Verbose, "Updating composite font cache on %ls thread. %d font loading tasks need updating.", CurrentThreadString, NumLoadFontFaceTasks);
 		for (int32 LoadTaskIndex = 0; LoadTaskIndex < LoadFontFaceTasks.Num(); LoadTaskIndex++)
 		{

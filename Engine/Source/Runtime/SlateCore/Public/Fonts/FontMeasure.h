@@ -17,7 +17,7 @@ struct FSlateFontMeasureCache;
 /**
  * Measures text with the font cache, through its character lists.
  * The measuring methods are AUTORTFM_OPEN: they fill this measure cache and the font caches, which a transaction must not
- * write (see the AutoRTFM note on FSlateFontCache), and they only return sizes and indices.
+ * write (see the AutoRTFM note on FFontCache), and they only return sizes and indices.
  * The FText overloads stay closed: getting the string of an FText can rebuild it and run its callbacks, which have to be
  * rolled back by an abort, so they get the string in the closed and then call the open FStringView overloads.
  */
@@ -25,7 +25,7 @@ class FSlateFontMeasure final : public TSharedFromThis<FSlateFontMeasure>
 {
 public:
 
-	static UE_API TSharedRef< FSlateFontMeasure > Create( const TSharedRef<class FSlateFontCache>& FontCache );
+	static UE_API TSharedRef< FSlateFontMeasure > Create( const TSharedRef<class FFontCache>& FontCache );
 
 public:
 
@@ -206,7 +206,7 @@ public:
 
 private:
 
-	FSlateFontMeasure( const TSharedRef<class FSlateFontCache>& InFontCache );
+	FSlateFontMeasure( const TSharedRef<class FFontCache>& InFontCache );
 
 	// Non-copyable: it is only used through the shared reference that Create returns
 	FSlateFontMeasure( const FSlateFontMeasure& ) = delete;
@@ -247,7 +247,7 @@ private:
 	/** Mapping Font keys to cached data */
 	mutable TMap<FSlateFontKey, TSharedPtr<FSlateFontMeasureCache>, FDefaultSetAllocator, FSlateFontKeyFuncs<TSharedPtr<FSlateFontMeasureCache>>> FontToMeasureCache;
 
-	TSharedRef<class FSlateFontCache> FontCache;
+	TSharedRef<class FFontCache> FontCache;
 };
 
 #undef UE_API

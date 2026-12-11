@@ -16,15 +16,15 @@ DEFINE_STAT(STAT_SlateTextureDataMemory);
 DECLARE_MEMORY_STAT(TEXT("Texture Atlas Memory (CPU)"), STAT_SlateTextureAtlasMemory, STATGROUP_SlateMemory);
 
 
-const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId)
+const TCHAR* LexToString(ETextureAtlasThreadId ThreadId)
 {
 	switch (ThreadId)
 	{
-		case ESlateTextureAtlasThreadId::Unknown: 
+		case ETextureAtlasThreadId::Unknown: 
 			return TEXT("Unknown");
-		case ESlateTextureAtlasThreadId::Game: 
+		case ETextureAtlasThreadId::Game: 
 			return TEXT("Game");
-		case ESlateTextureAtlasThreadId::Render: 
+		case ETextureAtlasThreadId::Render: 
 			return TEXT("Render");
 		default:
 			checkNoEntry();
@@ -33,36 +33,36 @@ const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId)
 	return TEXT("Unsupported thread ID");
 }
 
-ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId()
+ETextureAtlasThreadId GetCurrentTextureAtlasThreadId()
 {
 	// Note: For Game thread ownership, there is a point at which multiple worker threads operate on text simultaneously while the game thread is blocked
 	// Access to the font cache is controlled through mutexes so we simply need to check that we are not accessing it from the render thread
 	// Game thread access is also allowed when the game thread and render thread are the same
 	if (!IsInActualRenderingThread())
 	{
-		return ESlateTextureAtlasThreadId::Game;
+		return ETextureAtlasThreadId::Game;
 	}
 	else if (IsInRenderingThread())
 	{
-		return ESlateTextureAtlasThreadId::Render;
+		return ETextureAtlasThreadId::Render;
 	}
 
-	return ESlateTextureAtlasThreadId::Unknown;
+	return ETextureAtlasThreadId::Unknown;
 }
 
-const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString()
+const TCHAR* GetCurrentTextureAtlasThreadIdAsString()
 {
-	return LexToString(GetCurrentSlateTextureAtlasThreadId());
+	return LexToString(GetCurrentTextureAtlasThreadId());
 }
 
-uint32 GetSlateFontAtlasContentBytesPerPixel(ESlateFontAtlasContentType InContentType)
+uint32 GetFontAtlasContentBytesPerPixel(EFontAtlasContentType InContentType)
 {
 	switch (InContentType)
 	{
-		case ESlateFontAtlasContentType::Alpha:
+		case EFontAtlasContentType::Alpha:
 			return 1;
-		case ESlateFontAtlasContentType::Color:
-		case ESlateFontAtlasContentType::Msdf:
+		case EFontAtlasContentType::Color:
+		case EFontAtlasContentType::Msdf:
 			return 4;
 		default:
 			checkNoEntry();
@@ -70,10 +70,10 @@ uint32 GetSlateFontAtlasContentBytesPerPixel(ESlateFontAtlasContentType InConten
 	}
 }
 
-/* FSlateTextureAtlas helper class
+/* FTextureAtlas helper class
  *****************************************************************************/
 
-FSlateTextureAtlas::FSlateTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, ESlateTextureAtlasPaddingStyle InPaddingStyle, bool bInUpdatesAfterInitialization )
+FTextureAtlas::FTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, ETextureAtlasPaddingStyle InPaddingStyle, bool bInUpdatesAfterInitialization )
 	: AtlasData()
 	, AtlasUsedSlots(NULL)
 	, AtlasEmptySlotsMap()
@@ -85,22 +85,22 @@ FSlateTextureAtlas::FSlateTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 
 	, bNeedsUpdate( false )
 	, bUpdatesAfterInitialization(bInUpdatesAfterInitialization)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	, AtlasOwnerThread( ESlateTextureAtlasThreadId::Unknown )
+	, AtlasOwnerThread( ETextureAtlasThreadId::Unknown )
 #endif
 {
 	InitAtlasData();
 }
 
-FSlateTextureAtlas::~FSlateTextureAtlas()
+FTextureAtlas::~FTextureAtlas()
 {
 	EmptyAtlasData();
 }
 
 
-/* FSlateTextureAtlas interface
+/* FTextureAtlas interface
  *****************************************************************************/
 
-void FSlateTextureAtlas::EmptyAtlasData()
+void FTextureAtlas::EmptyAtlasData()
 {
 	// Remove all nodes
 	for (FAtlasedTextureSlot* AtlasEmptySlots : AtlasEmptySlotsMap)
@@ -133,7 +133,7 @@ void FSlateTextureAtlas::EmptyAtlasData()
 }
 
 
-const FAtlasedTextureSlot* FSlateTextureAtlas::AddTexture( uint32 TextureWidth, uint32 TextureHeight, const TArray<uint8>& Data )
+const FAtlasedTextureSlot* FTextureAtlas::AddTexture( uint32 TextureWidth, uint32 TextureHeight, const TArray<uint8>& Data )
 {
 	// Find a spot for the character in the texture
 	const FAtlasedTextureSlot* NewSlot = FindSlotForTexture(TextureWidth, TextureHeight);
@@ -149,12 +149,12 @@ const FAtlasedTextureSlot* FSlateTextureAtlas::AddTexture( uint32 TextureWidth, 
 	return NewSlot;
 }
 
-void FSlateTextureAtlas::MarkTextureDirty()
+void FTextureAtlas::MarkTextureDirty()
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	{
-		const ESlateTextureAtlasThreadId AtlasThreadId = GetCurrentSlateTextureAtlasThreadId();
-		check(AtlasThreadId != ESlateTextureAtlasThreadId::Unknown);
+		const ETextureAtlasThreadId AtlasThreadId = GetCurrentTextureAtlasThreadId();
+		check(AtlasThreadId != ETextureAtlasThreadId::Unknown);
 
 		check((GSlateLoadingThreadId != 0) || (AtlasOwnerThread == AtlasThreadId));
 	}
@@ -163,7 +163,7 @@ void FSlateTextureAtlas::MarkTextureDirty()
 	bNeedsUpdate = true;
 }
 
-void FSlateTextureAtlas::InitAtlasData()
+void FTextureAtlas::InitAtlasData()
 {
 	LLM_SCOPE_BYTAG(UI_Texture);
 
@@ -177,15 +177,15 @@ void FSlateTextureAtlas::InitAtlasData()
 	AtlasData.AddZeroed(AtlasWidth * AtlasHeight * BytesPerPixel);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	AtlasOwnerThread = GetCurrentSlateTextureAtlasThreadId();
-	check(AtlasOwnerThread != ESlateTextureAtlasThreadId::Unknown);
+	AtlasOwnerThread = GetCurrentTextureAtlasThreadId();
+	check(AtlasOwnerThread != ETextureAtlasThreadId::Unknown);
 #endif
 
 	INC_MEMORY_STAT_BY(STAT_SlateTextureAtlasMemory, AtlasData.GetAllocatedSize());
 }
 
 
-void FSlateTextureAtlas::CopyRow( const FCopyRowData& CopyRowData )
+void FTextureAtlas::CopyRow( const FCopyRowData& CopyRowData )
 {
 	const uint8* Data = CopyRowData.SrcData;
 	uint8* Start = CopyRowData.DestData;
@@ -204,7 +204,7 @@ void FSlateTextureAtlas::CopyRow( const FCopyRowData& CopyRowData )
 	{ 
 		uint8* DestPaddingPixelLeft = &Start[(DestRow * DestWidth) * BytesPerPixel];
 		uint8* DestPaddingPixelRight = DestPaddingPixelLeft + ((CopyRowData.RowWidth - 1) * BytesPerPixel);
-		if (PaddingStyle == ESlateTextureAtlasPaddingStyle::DilateBorder)
+		if (PaddingStyle == ETextureAtlasPaddingStyle::DilateBorder)
 		{
 			const uint8* FirstPixel = SourceDataAddr; 
 			const uint8* LastPixel = SourceDataAddr + ((SourceWidth - 1) * BytesPerPixel);
@@ -220,7 +220,7 @@ void FSlateTextureAtlas::CopyRow( const FCopyRowData& CopyRowData )
 	} 
 }
 
-void FSlateTextureAtlas::ZeroRow( const FCopyRowData& CopyRowData )
+void FTextureAtlas::ZeroRow( const FCopyRowData& CopyRowData )
 {
 	const uint32 SourceWidth = CopyRowData.SrcTextureWidth;
 	const uint32 DestWidth = CopyRowData.DestTextureWidth;
@@ -231,7 +231,7 @@ void FSlateTextureAtlas::ZeroRow( const FCopyRowData& CopyRowData )
 }
 
 
-void FSlateTextureAtlas::CopyDataIntoSlot( const FAtlasedTextureSlot* SlotToCopyTo, const TArray<uint8>& Data )
+void FTextureAtlas::CopyDataIntoSlot( const FAtlasedTextureSlot* SlotToCopyTo, const TArray<uint8>& Data )
 {
 	// Copy pixel data to the texture
 	uint8* Start = &AtlasData[SlotToCopyTo->Y*AtlasWidth*BytesPerPixel + SlotToCopyTo->X*BytesPerPixel];
@@ -263,7 +263,7 @@ void FSlateTextureAtlas::CopyDataIntoSlot( const FAtlasedTextureSlot* SlotToCopy
 		CopyRowData.SrcRow = 0;
 		CopyRowData.DestRow = 0;
 
-		if (PaddingStyle == ESlateTextureAtlasPaddingStyle::DilateBorder)
+		if (PaddingStyle == ETextureAtlasPaddingStyle::DilateBorder)
 		{
 			CopyRow(CopyRowData);
 		}
@@ -288,7 +288,7 @@ void FSlateTextureAtlas::CopyDataIntoSlot( const FAtlasedTextureSlot* SlotToCopy
 		CopyRowData.SrcRow = SourceHeight - 1;
 		CopyRowData.DestRow = SlotToCopyTo->Height - Padding;
 
-		if (PaddingStyle == ESlateTextureAtlasPaddingStyle::DilateBorder)
+		if (PaddingStyle == ETextureAtlasPaddingStyle::DilateBorder)
 		{
 			CopyRow(CopyRowData);
 		}
@@ -300,7 +300,7 @@ void FSlateTextureAtlas::CopyDataIntoSlot( const FAtlasedTextureSlot* SlotToCopy
 }
 
 #if WITH_ATLAS_DEBUGGING
-const FAtlasedTextureSlot* FSlateTextureAtlas::GetSlotAtPosition(FIntPoint InPosition) const
+const FAtlasedTextureSlot* FTextureAtlas::GetSlotAtPosition(FIntPoint InPosition) const
 {
 	for (FAtlasedTextureSlot::TIterator SlotIt(AtlasUsedSlots); SlotIt; SlotIt++)
 	{
@@ -321,7 +321,7 @@ const FAtlasedTextureSlot* FSlateTextureAtlas::GetSlotAtPosition(FIntPoint InPos
 }
 #endif
 
-const FAtlasedTextureSlot* FSlateTextureAtlas::FindSlotForTexture(uint32 InWidth, uint32 InHeight)
+const FAtlasedTextureSlot* FTextureAtlas::FindSlotForTexture(uint32 InWidth, uint32 InHeight)
 {
 	// Account for padding on both sides
 	const uint8 Padding = GetPaddingAmount();
@@ -402,25 +402,25 @@ const FAtlasedTextureSlot* FSlateTextureAtlas::FindSlotForTexture(uint32 InWidth
 	return nullptr;
 }
 
-int32 FSlateTextureAtlas::GetNumAllocatedSlots() const
+int32 FTextureAtlas::GetNumAllocatedSlots() const
 {
 	return NumAllocatedSlots;
 }
 
-int32 FSlateTextureAtlas::GetFreeSlotSearchIndex(uint32 InWidth, uint32 InHeight)
+int32 FTextureAtlas::GetFreeSlotSearchIndex(uint32 InWidth, uint32 InHeight)
 {
 	// Currently only bucketing by width, but leaving this open to be extended
 	return FMath::CeilLogTwo(InWidth);
 }
 
-void FSlateTextureAtlas::AddFreeSlot(uint32 InX, uint32 InY, uint32 InWidth, uint32 InHeight)
+void FTextureAtlas::AddFreeSlot(uint32 InX, uint32 InY, uint32 InWidth, uint32 InHeight)
 {
 	FAtlasedTextureSlot* NewSlot = new FAtlasedTextureSlot(InX, InY, InWidth, InHeight, GetPaddingAmount());
 	const uint32 SlotIndex = GetFreeSlotSearchIndex(InWidth, InHeight);
 	NewSlot->LinkHead(AtlasEmptySlotsMap[SlotIndex]);
 } //-V773
 
-FSlateFlushableAtlasCache::FSlateFlushableAtlasCache(const FAtlasFlushParams* InFlushParams)
+FFlushableAtlasCache::FFlushableAtlasCache(const FAtlasFlushParams* InFlushParams)
 	: FlushParams(InFlushParams)
 	// No flush was requested yet: use a frame far in the past (not 0), so the first growth beyond the limit requests a flush
 	// instead of being treated as a regrowth right after a flush, even during the first frames of the process.
@@ -434,7 +434,7 @@ FSlateFlushableAtlasCache::FSlateFlushableAtlasCache(const FAtlasFlushParams* In
 	CurrentMaxNonAtlasedTexturesBeforeFlushRequest = FlushParams->InitialMaxNonAtlasPagesBeforeFlushRequest;
 }
 
-void FSlateFlushableAtlasCache::ResetFlushCounters()
+void FFlushableAtlasCache::ResetFlushCounters()
 {
 	CurrentMaxGrayscaleAtlasPagesBeforeFlushRequest = FlushParams->InitialMaxAtlasPagesBeforeFlushRequest;
 	CurrentMaxColorAtlasPagesBeforeFlushRequest = FlushParams->InitialMaxAtlasPagesBeforeFlushRequest;
@@ -443,7 +443,7 @@ void FSlateFlushableAtlasCache::ResetFlushCounters()
 	FrameCounterLastFlushRequest = GFrameCounter;
 }
 
-void FSlateFlushableAtlasCache::UpdateFlushCounters(int32 NumGrayscale, int32 NumColor, int32 NumMsdf, int32 NumNonAtlased)
+void FFlushableAtlasCache::UpdateFlushCounters(int32 NumGrayscale, int32 NumColor, int32 NumMsdf, int32 NumNonAtlased)
 {
 	bool bFlushRequested = false;
 	bFlushRequested |= UpdateInternal(NumGrayscale, CurrentMaxGrayscaleAtlasPagesBeforeFlushRequest, FlushParams->InitialMaxAtlasPagesBeforeFlushRequest, FlushParams->GrowAtlasFrameWindow);
@@ -457,7 +457,7 @@ void FSlateFlushableAtlasCache::UpdateFlushCounters(int32 NumGrayscale, int32 Nu
 	}
 }
 
-bool FSlateFlushableAtlasCache::UpdateInternal(int32 CurrentNum, int32& MaxNum, int32 InitialMax, int32 FrameWindowNum)
+bool FFlushableAtlasCache::UpdateInternal(int32 CurrentNum, int32& MaxNum, int32 InitialMax, int32 FrameWindowNum)
 {
 	const uint64 LastFlushRequestFrameDelta = GFrameCounter - FrameCounterLastFlushRequest;
 

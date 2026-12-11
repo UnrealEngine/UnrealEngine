@@ -8,7 +8,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Text/IRun.h"
 
-class FSlateFontCache;
+class FFontCache;
 
 /** Information representing a piece of shaped text */
 struct FCachedShapedTextKey
@@ -56,7 +56,7 @@ class FShapedTextCache
 {
 public:
 	/** Create a new shaped text cache */
-	static FShapedTextCacheRef Create(const TSharedRef<FSlateFontCache>& InFontCache)
+	static FShapedTextCacheRef Create(const TSharedRef<FFontCache>& InFontCache)
 	{
 		return MakeShared<FShapedTextCache>(FPrivateToken{}, InFontCache);
 	}
@@ -114,7 +114,7 @@ public:
 	/**
 	 * Get the font cache used by this instance
 	 */
-	TSharedPtr<FSlateFontCache> GetFontCache() const
+	TSharedPtr<FFontCache> GetFontCache() const
 	{
 		return FontCachePtr.Pin();
 	}
@@ -125,14 +125,14 @@ private:
 
 public:
 	/** Constructor */
-	FShapedTextCache(FPrivateToken, const TSharedRef<FSlateFontCache>& InFontCache)
+	FShapedTextCache(FPrivateToken, const TSharedRef<FFontCache>& InFontCache)
 		: FontCachePtr(InFontCache)
 	{
 	}
 
 private:
 	/** Font cache to use when shaping text */
-	TWeakPtr<FSlateFontCache> FontCachePtr;
+	TWeakPtr<FFontCache> FontCachePtr;
 
 	/** Mapping between a cache key and the corresponding shaped text */
 	TMap<FCachedShapedTextKey, FShapedGlyphSequencePtr> CachedShapedText;

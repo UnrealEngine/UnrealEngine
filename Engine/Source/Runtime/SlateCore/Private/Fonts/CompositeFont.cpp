@@ -302,7 +302,7 @@ const UObject* FFontData::GetFontFaceAsset() const
 
 FFontRasterizationSettings FFontData::GetFontRasterizationSettings() const
 {
-	if (FontFaceAsset && IsSlateSdfTextFeatureEnabled())
+	if (FontFaceAsset && IsSdfTextFeatureEnabled())
 	{
 		const IFontFaceInterface* FontFace = CastChecked<const IFontFaceInterface>(FontFaceAsset);
 		return FontFace->GetRasterizationSettings();

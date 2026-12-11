@@ -25,14 +25,14 @@ class FFreeTypeGlyphCache;
 class FFreeTypeKerningCache;
 class FFreeTypeLibrary;
 class FShapedGlyphFaceData;
-class FSlateFontCache;
-class FSlateFontRenderer;
+class FFontCache;
+class FFontRenderer;
 class FSlateShaderResource;
-class FSlateTextShaper;
-class FSlateSdfGenerator;
+class FTextShaper;
+class FFontSdfGenerator;
 
 /** Controls whether the signed distance field rendering mode feature for text is enabled. */
-UE_API bool IsSlateSdfTextFeatureEnabled();
+UE_API bool IsSdfTextFeatureEnabled();
 
 enum class EFontCacheAtlasDataType : uint8
 {
@@ -145,7 +145,7 @@ struct FSdfGlyphFontAtlasData
 /** Information for rendering one glyph in a shaped text sequence */
 struct FShapedGlyphEntry
 {
-	friend class FSlateFontCache;
+	friend class FFontCache;
 
 	/** Provides access to the FreeType face for this glyph (not available publicly) */
 	TSharedPtr<FShapedGlyphFaceData> FontFaceData;
@@ -199,7 +199,7 @@ struct FShapedGlyphEntry
 private:
 	/** 
 	 * Pointer to the cached atlas data for this glyph entry.
-	 * This is cached on the glyph by FSlateFontCache::GetShapedGlyphFontAtlasData to avoid repeated map look ups.
+	 * This is cached on the glyph by FFontCache::GetShapedGlyphFontAtlasData to avoid repeated map look ups.
 	 * First index is to determine if this is a cached outline glyph or a regular glyph
 	 * Second index is the index of the thread dependent font cache. Index 0 is the cached value for the game thread font cache. Index 1 is the cached value for the render thread font cache.
 	 */
@@ -212,7 +212,7 @@ private:
 struct FShapedGlyphEntryKey
 {
 	friend struct FFontCacheStatsKey;
-	friend class FSlateFontCache;
+	friend class FFontCache;
 
 public:
 	FShapedGlyphEntryKey(const FShapedGlyphFaceData& InFontFaceData, uint32 InGlyphIndex, const FFontOutlineSettings& InOutlineSettings);
@@ -261,7 +261,7 @@ private:
 struct FSdfGlyphEntryKey
 {
 public:
-	FSdfGlyphEntryKey(const TWeakPtr<FFreeTypeFace> InFontFace, uint32 InGlyphIndex, ESlateFontAtlasContentType InAtlasContentType, int32 InPpem, float InEmOuterSpread, float InEmInnerSpread);
+	FSdfGlyphEntryKey(const TWeakPtr<FFreeTypeFace> InFontFace, uint32 InGlyphIndex, EFontAtlasContentType InAtlasContentType, int32 InPpem, float InEmOuterSpread, float InEmInnerSpread);
 
 	inline bool operator==(const FSdfGlyphEntryKey& Other) const
 	{
@@ -287,7 +287,7 @@ public:
 	/** The index of this glyph in the FreeType face */
 	const uint32 GlyphIndex;
 	/** Type of glyph pixel content */
-	const ESlateFontAtlasContentType AtlasContentType;
+	const EFontAtlasContentType AtlasContentType;
 	/** The pixel size at which the sdf glyph is generated */
 	const int32 Ppem;
 	/** The spread category. The spreads of a glyph entry can be arbitrary but similar values will share the same category and therefore glyph entry */
@@ -468,14 +468,14 @@ public:
 	 * Get the information for the glyph at the specified position in pixels along the string horizontally
 	 * @return The result data (see FGlyphOffsetResult)
 	 */
-	UE_API FGlyphOffsetResult GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const int32 InStartOffset = 0) const;
+	UE_API FGlyphOffsetResult GetGlyphAtOffset(FFontCache& InFontCache, const int32 InHorizontalOffset, const int32 InStartOffset = 0) const;
 
 	/**
 	 * Get the information for the glyph at the specified position in pixels along the string horizontally
 	 * @note The indices used here are relative to the start of the text we were shaped from, even if we were only shaped from a sub-section of that text
 	 * @return The result data (see FGlyphOffsetResult), or an unset value if we couldn't find the character (eg, because you started or ended on a merged ligature, or because the range is out-of-bounds)
 	 */
-	UE_API TOptional<FGlyphOffsetResult> GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InStartIndex, const int32 InEndIndex, const int32 InHorizontalOffset, const int32 InStartOffset = 0, const bool InIncludeKerningWithPrecedingGlyph = true) const;
+	UE_API TOptional<FGlyphOffsetResult> GetGlyphAtOffset(FFontCache& InFontCache, const int32 InStartIndex, const int32 InEndIndex, const int32 InHorizontalOffset, const int32 InStartOffset = 0, const bool InIncludeKerningWithPrecedingGlyph = true) const;
 
 	/**
 	 * Get the kerning value between the given entry and the next entry in the sequence
@@ -499,7 +499,7 @@ private:
 	UE_API FShapedGlyphSequence& operator=(const FShapedGlyphSequence&);
 
 	/** Helper function to share some common logic between the bound and unbound GetGlyphAtOffset functions */
-	bool HasFoundGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const FShapedGlyphEntry& InCurrentGlyph, const int32 InCurrentGlyphIndex, int32& InOutCurrentOffset, const FShapedGlyphEntry*& OutMatchedGlyph) const;
+	bool HasFoundGlyphAtOffset(FFontCache& InFontCache, const int32 InHorizontalOffset, const FShapedGlyphEntry& InCurrentGlyph, const int32 InCurrentGlyphIndex, int32& InOutCurrentOffset, const FShapedGlyphEntry*& OutMatchedGlyph) const;
 
 	/**
 	 * Enumerate all of the glyphs within the given source index range (enumerates either visually or logically)
@@ -667,12 +667,12 @@ struct FCharacterEntry
 /**
  * Manages a potentially large list of non-shaped characters
  * Characters are cached on demand in a map keyed by TCHAR, so only the characters actually used cost memory
- * Runs in the open: it is a font cache, owned by FSlateFontCache (see the AutoRTFM note there).
+ * Runs in the open: it is a font cache, owned by FFontCache (see the AutoRTFM note there).
  */
 class AUTORTFM_OPEN FCharacterList
 {
 public:
-	UE_API FCharacterList( const FSlateFontKey& InFontKey, FSlateFontCache& InFontCache );
+	UE_API FCharacterList( const FSlateFontKey& InFontKey, FFontCache& InFontCache );
 
 	/**
 	 * Gets data about how to render and measure a character.
@@ -744,7 +744,7 @@ private:
 	/** Font for this character list */
 	FSlateFontKey FontKey;
 	/** Reference to the font cache for accessing new unseen characters */
-	FSlateFontCache& FontCache;
+	FFontCache& FontCache;
 #if WITH_EDITORONLY_DATA
 	/** The history revision of the cached composite font */
 	int32 CompositeFontHistoryRevision;
@@ -781,7 +781,7 @@ struct FFontAtlasSlotInfo
  * A cache entry that is keyed by a font object is removed again when the transaction that added it aborts, because the
  * abort may free that font object. Font faces stay cached, as removing one would destroy an FT_Face that other caches use.
  */
-class FSlateFontCache : public FSlateFlushableAtlasCache, public TSharedFromThis<FSlateFontCache>
+class FFontCache : public FFlushableAtlasCache, public TSharedFromThis<FFontCache>
 {
 	friend FCharacterList;
 
@@ -792,8 +792,8 @@ public:
 	 * @param InFontAtlasFactory	Platform specific factory used to create the font atlas textures
 	 * @param InOwningThread		The thread (game or render) that owns and uses this font cache
 	 */
-	UE_API FSlateFontCache( TSharedRef<ISlateFontAtlasFactory> InFontAtlasFactory, ESlateTextureAtlasThreadId InOwningThread);
-	UE_API virtual ~FSlateFontCache();
+	UE_API FFontCache( TSharedRef<IFontAtlasFactory> InFontAtlasFactory, ETextureAtlasThreadId InOwningThread);
+	UE_API virtual ~FFontCache();
 
 	/** Get the number of atlas pages available when calling GetAtlasPageResource */
 	UE_API int32 GetNumAtlasPages() const;
@@ -921,7 +921,7 @@ public:
 	 * @param Index	The index of the texture 
 	 * @return Handle to the texture resource
 	 */
-	ISlateFontTexture* GetFontTexture( uint32 Index ) { return &AllFontTextures[Index].Get(); }
+	IFontTexture* GetFontTexture( uint32 Index ) { return &AllFontTextures[Index].Get(); }
 
 	/**
 	 * Returns the font to use from the default typeface
@@ -1063,8 +1063,8 @@ public:
 
 private:
 	// Non-copyable
-	UE_API FSlateFontCache(const FSlateFontCache&);
-	UE_API FSlateFontCache& operator=(const FSlateFontCache&);
+	UE_API FFontCache(const FFontCache&);
+	UE_API FFontCache& operator=(const FFontCache&);
 
 	/**
 	 * Returns the index for AllFontTextures array based on index in the concatenation of
@@ -1148,13 +1148,13 @@ private:
 	TSharedPtr<FCompositeFontCache> CompositeFontCache;
 
 	/** FreeType font renderer (owned by this font cache) */
-	TUniquePtr<FSlateFontRenderer> FontRenderer;
+	TUniquePtr<FFontRenderer> FontRenderer;
 
 	/** HarfBuzz text shaper (owned by this font cache) */
-	TUniquePtr<FSlateTextShaper> TextShaper;
+	TUniquePtr<FTextShaper> TextShaper;
 
 	/** Sdf Rasterizer for Freetype fonts */
-	TUniquePtr<FSlateSdfGenerator> SdfGenerator;
+	TUniquePtr<FFontSdfGenerator> SdfGenerator;
 
 	/** Mapping Font keys to cached data */
 	TMap<FSlateFontKey, TUniquePtr<FCharacterList>, FDefaultSetAllocator, FSlateFontKeyFuncs<TUniquePtr<FCharacterList>>> FontToCharacterListCache;
@@ -1168,23 +1168,23 @@ private:
 	/** Mapping unfinished signed distance field tasks to their cached atlas data */
 	TMap<FSdfGlyphTaskKey, TSharedRef<FSdfGlyphFontAtlasData>> SdfTaskToAtlasData;
 
-	/** Array of grayscale font atlas indices for use with AllFontTextures (cast the element to FSlateFontAtlas) */
+	/** Array of grayscale font atlas indices for use with AllFontTextures (cast the element to FFontAtlas) */
 	TArray<uint8> GrayscaleFontAtlasIndices;
 
-	/** Array of color font atlas indices for use with AllFontTextures (cast the element to FSlateFontAtlas) */
+	/** Array of color font atlas indices for use with AllFontTextures (cast the element to FFontAtlas) */
 	TArray<uint8> ColorFontAtlasIndices;
 
-	/** Array of multi-channel distance field font atlas indices for use with AllFontTextures (cast the element to FSlateFontAtlas) */
+	/** Array of multi-channel distance field font atlas indices for use with AllFontTextures (cast the element to FFontAtlas) */
 	TArray<uint8> MsdfFontAtlasIndices;
 
 	/** Array of any non-atlased font texture indices for use with AllFontTextures */
 	TArray<uint8> NonAtlasedTextureIndices;
 
 	/** Array of all font textures - both atlased and non-atlased */
-	TArray<TSharedRef<ISlateFontTexture>> AllFontTextures;
+	TArray<TSharedRef<IFontTexture>> AllFontTextures;
 
 	/** Factory for creating new font atlases */
-	TSharedRef<ISlateFontAtlasFactory> FontAtlasFactory;
+	TSharedRef<IFontAtlasFactory> FontAtlasFactory;
 
 	/** Whether or not we have a pending request to flush the cache when it is safe to do so */
 	volatile bool bFlushRequested;
@@ -1198,11 +1198,15 @@ private:
 	/** Called after releasing the rendering resources in ReleaseResources */
 	FOnReleaseFontResources OnReleaseResourcesDelegate;
 
-	ESlateTextureAtlasThreadId OwningThread;
+	ETextureAtlasThreadId OwningThread;
 
 	/** Overflow text string to use to replace clipped characters */
 	FText EllipsisText;
 
 };
+
+// Slate-prefixed names for the types and functions above; Slate and its callers keep using these.
+using FSlateFontCache = FFontCache;
+inline bool IsSlateSdfTextFeatureEnabled() { return IsSdfTextFeatureEnabled(); }
 
 #undef UE_API
