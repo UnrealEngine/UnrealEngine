@@ -4,6 +4,10 @@
 #include "SVerseExplorer.h"
 #include "VerseExplorerItem.h"
 
+#include "Algo/AnyOf.h"
+#include "Algo/StableSort.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
 #include "Async/Async.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
@@ -20,18 +24,35 @@
 #include "Misc/PackagePath.h"
 #include "Misc/PathViews.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/Optional.h"
+#include "Misc/StringBuilder.h"
 #include "SolEditorSettings.h"
 #include "ISolarisEditorModule.h"
 #include "SourceControlOperations.h"
+#include "Dialog/SCustomDialog.h"
+#include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "ISolarisModule.h"
+#include "SolarisLoadCompilerModule.h"
+#include "SourceControlHelpers.h"
+#include "Templates/Function.h"
+#include "Templates/UnrealTemplate.h"
 #include "ULangUEUtils.h"
+#include "VerseFileDefinitions.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/SMultiLineEditableText.h"
+#include "Widgets/Views/STreeView.h"
 #include "uLang/SourceProject/SourceFileProject.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseExplorer, Log, All);
@@ -67,6 +88,1099 @@ namespace
 				: TEXT("Graph.ConnectorFeedback.Error")));
 		}
 	};
+}
+
+/** Leaving forwarding definitions behind when Verse files move, so Verse code and content that use the old location keep working. */
+namespace VerseExplorerForwarding
+{
+	static bool bOfferForwardingDefinitions = false;
+	static FAutoConsoleVariableRef CVarOfferForwardingDefinitions(
+		TEXT("sol.VerseExplorer.OfferForwardingDefinitions"),
+		bOfferForwardingDefinitions,
+		TEXT("When Verse files are moved or renamed in the Verse Explorer, offer to leave forwarding definitions behind at their old location."));
+
+	/** Plugins of UEFN projects are named by GUID, so users know them by their friendly name and Verse path. */
+	static FText GetPluginDisplayText(const IPlugin& Plugin)
+	{
+		const FString& FriendlyName = Plugin.GetFriendlyName();
+		const FString& Name = FriendlyName.IsEmpty() ? Plugin.GetName() : FriendlyName;
+		const FString& VersePath = Plugin.GetVersePath();
+		return VersePath.IsEmpty()
+			? FText::FromString(Name)
+			: FText::Format(LOCTEXT("PluginDisplayText", "{0} ({1})"), FText::FromString(Name), FText::FromString(VersePath));
+	}
+
+	/**
+	 * Whether Directory or one of its parents up to Plugin's content directory holds a .vmodule file. The compiler still
+	 * supports legacy .vmodule files, which rename the module of their folder and merge the folders below it into that
+	 * module, so modules there can't be derived from folders.
+	 */
+	static bool HasModuleFileOnPath(const IPlugin& Plugin, const FString& Directory)
+	{
+		FString ContentDir = FPaths::ConvertRelativePathToFull(Plugin.GetContentDir());
+		FPaths::NormalizeDirectoryName(ContentDir);
+		FString CurrentDir = FPaths::ConvertRelativePathToFull(Directory);
+		FPaths::NormalizeDirectoryName(CurrentDir);
+
+		for (;;)
+		{
+			TArray<FString> ModuleFiles;
+			IFileManager::Get().FindFiles(ModuleFiles, *(CurrentDir / TEXT("*.vmodule")), /*Files*/ true, /*Directories*/ false);
+			if (!ModuleFiles.IsEmpty())
+			{
+				return true;
+			}
+			if (CurrentDir.Len() <= ContentDir.Len())
+			{
+				return false;
+			}
+			CurrentDir = FPaths::GetPath(CurrentDir);
+		}
+	}
+
+	/**
+	 * Whether Verse code in Plugin can refer to Dependency. Mirrors the dependencies FSolarisModule compiles a plugin with:
+	 * the plugins its descriptor references, whether enabled or not, plus the ones the host adds, such as the public
+	 * plugins of referenced projects. Dependencies of dependencies don't count.
+	 */
+	static bool CanVerseReference(const TSharedRef<IPlugin>& Plugin, const TSharedRef<IPlugin>& Dependency)
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+		for (const FPluginReferenceDescriptor& Reference : Plugin->GetDescriptor().Plugins)
+		{
+			if (PluginManager.FindPluginFromDescriptor(Reference) == Dependency)
+			{
+				return true;
+			}
+		}
+
+		const FOnRequestPluginOverriddenDependencies& RequestOverriddenDependencies = ISolarisModule::Get().OnRequestPluginOverriddenDependencies();
+		if (RequestOverriddenDependencies.IsBound())
+		{
+			const TOptional<TArray<TSharedRef<IPlugin>>> OverriddenDependencies = RequestOverriddenDependencies.Execute(Plugin);
+			return OverriddenDependencies.IsSet() && OverriddenDependencies->Contains(Dependency);
+		}
+		return false;
+	}
+
+	enum class EMoveChoice : uint8
+	{
+		Cancel,
+		Move,
+		MoveAndForward,
+		/** Compile all Verse packages from source, for the build information some files lack, and ask again. */
+		CompileNonIncremental,
+	};
+
+	/** An issue that prevents forwarding for every file of a move, which the move dialog lists. */
+	struct FMoveIssue
+	{
+		FText Text;
+		/** Whether a build of all Verse packages from source resolves the issue, which the dialog then offers. */
+		bool bNeedsFullBuild = false;
+	};
+
+	/** Ordered by how much a message matters for leaving forwarding definitions behind. */
+	enum class EMoveMessageSeverity : uint8
+	{
+		/**
+		 * An issue prevents leaving forwarding definitions behind for a whole file, for all files in a folder, or for every
+		 * file if it's about the whole move. Only this issue is shown, on the file or folder it's about; the files of a
+		 * blocked folder show none of their own.
+		 */
+		BlockingFile,
+		/** A definition won't be forwarded. */
+		Warning,
+		/** Other information. */
+		Info,
+		/** A definition gets a forwarding definition. */
+		Forwardable,
+	};
+
+	class IMoveTreeNode;
+	class FMoveTreeMessage;
+	class FMoveTreeFileNode;
+	class FMoveTreeFile;
+	class FMoveTreeDir;
+	using FMoveTreeNodeRef = TSharedRef<IMoveTreeNode>;
+
+	/**
+	 * A node of the move dialog's tree: a message about leaving forwarding definitions behind for a moved folder or file, or
+	 * the folder or file itself, see FMoveTreeMessage and FMoveTreeFileNode. The nodes form the tree, see FMoveTree. Its root
+	 * is the moved item, and below it are all the folders and files it moves, the empty ones too, so the tree also lists what
+	 * the move relocates.
+	 */
+	class IMoveTreeNode
+	{
+	public:
+		virtual ~IMoveTreeNode() = default;
+
+		/** The severity of a message, or the most severe message about a folder or file or anything in it, Forwardable if there is none. */
+		virtual EMoveMessageSeverity GetSeverity() const = 0;
+
+		/** What the move dialog shows for the entry: a message's text, or the name of a folder or file. */
+		virtual FText GetLabel() const = 0;
+
+		/** The entries below the entry, see FMoveTreeFileNode::Children. A message has none. */
+		virtual TConstArrayView<FMoveTreeNodeRef> GetChildren() const
+		{
+			return {};
+		}
+
+		/**
+		 * The children the move dialog shows. A folder blocked by an issue of its own only shows its messages: nothing refers
+		 * to the folders and files in it anymore. Only valid once PrepareForwarding finished, which sorts the children, see
+		 * FMoveTreeFileNode::SortChildren.
+		 */
+		virtual TConstArrayView<FMoveTreeNodeRef> GetDisplayChildren() const
+		{
+			return GetChildren();
+		}
+
+		virtual const FMoveTreeMessage* AsMessage() const { return nullptr; }
+		virtual const FMoveTreeFileNode* AsFileNode() const { return nullptr; }
+		virtual const FMoveTreeFile* AsFile() const { return nullptr; }
+		virtual const FMoveTreeDir* AsDir() const { return nullptr; }
+
+		FMoveTreeFileNode* AsFileNode() { return const_cast<FMoveTreeFileNode*>(AsConst(*this).AsFileNode()); }
+		FMoveTreeFile* AsFile() { return const_cast<FMoveTreeFile*>(AsConst(*this).AsFile()); }
+		FMoveTreeDir* AsDir() { return const_cast<FMoveTreeDir*>(AsConst(*this).AsDir()); }
+	};
+
+	/** A message about the folder or file whose entry holds it. */
+	class FMoveTreeMessage : public IMoveTreeNode
+	{
+	public:
+		FMoveTreeMessage(const EMoveMessageSeverity InSeverity, FText InText)
+			: Severity(InSeverity)
+			, Text(MoveTemp(InText))
+		{
+		}
+
+		virtual EMoveMessageSeverity GetSeverity() const override
+		{
+			return Severity;
+		}
+
+		virtual FText GetLabel() const override
+		{
+			return Text;
+		}
+
+		virtual const FMoveTreeMessage* AsMessage() const override
+		{
+			return this;
+		}
+
+	private:
+		EMoveMessageSeverity Severity;
+		FText Text;
+	};
+
+	/** What a moved folder and a moved file share: their name, the messages about them and the severity those give them. */
+	class FMoveTreeFileNode : public IMoveTreeNode
+	{
+	public:
+		FMoveTreeFileNode(FString InName)
+			: Name(MoveTemp(InName))
+		{
+		}
+
+		virtual EMoveMessageSeverity GetSeverity() const override
+		{
+			// The severity enum is ordered from most to least severe.
+			EMoveMessageSeverity Severity = EMoveMessageSeverity::Forwardable;
+			for (const FMoveTreeNodeRef& Child : Children)
+			{
+				Severity = FMath::Min(Severity, Child->GetSeverity());
+				if (Severity == EMoveMessageSeverity::BlockingFile)
+				{
+					break;
+				}
+			}
+			return Severity;
+		}
+		virtual FText GetLabel() const override
+		{
+			return FText::FromString(Name);
+		}
+		virtual TConstArrayView<FMoveTreeNodeRef> GetChildren() const override
+		{
+			return Children;
+		}
+		virtual TConstArrayView<FMoveTreeNodeRef> GetDisplayChildren() const override
+		{
+			if (HasBlockingMessage()) // Don't show other entries if there are blocking issues.
+			{
+				// Once SortChildren ran, the messages come first.
+				int32 NumMessages = 0;
+				while (NumMessages < Children.Num() && Children[NumMessages]->AsMessage())
+				{
+					++NumMessages;
+				}
+				return MakeArrayView(Children.GetData(), NumMessages);
+			}
+			return Children;
+		}
+		using IMoveTreeNode::AsFileNode;
+		virtual const FMoveTreeFileNode* AsFileNode() const override
+		{
+			return this;
+		}
+
+		const FString& GetName() const
+		{
+			return Name;
+		}
+
+		/**
+		 * Whether a message about the folder or file itself blocks it: no file in it gets a forwarding file, and only that
+		 * issue is shown. The folders and files in a blocked folder are blocked too, which FMoveTree's walks tell.
+		 */
+		bool HasBlockingMessage() const
+		{
+			return Algo::AnyOf(Children, [](const FMoveTreeNodeRef& Child)
+			{
+				return Child->AsMessage() && Child->GetSeverity() == EMoveMessageSeverity::BlockingFile;
+			});
+		}
+
+		/** Adds a message about the folder or file. */
+		void AddMessage(const EMoveMessageSeverity Severity, FText Text)
+		{
+			Children.Add(MakeShared<FMoveTreeMessage>(Severity, MoveTemp(Text)));
+		}
+
+		/** Adds a folder or file in the folder. */
+		void AddChild(const FMoveTreeNodeRef& Child)
+		{
+			Children.Add(Child);
+		}
+
+		/**
+		 * Orders the children, and theirs, as the move dialog shows them, which GetDisplayChildren relies on: by kind,
+		 * messages before folders before files, then by severity, most severe first, then folders and files by name. The sort
+		 * is stable, so messages of the same severity keep the order of the definitions in the file.
+		 */
+		void SortChildren()
+		{
+			for (const FMoveTreeNodeRef& Child : Children)
+			{
+				if (FMoveTreeFileNode* ChildNode = Child->AsFileNode())
+				{
+					ChildNode->SortChildren();
+				}
+			}
+			Algo::StableSort(Children, [](const FMoveTreeNodeRef& Left, const FMoveTreeNodeRef& Right)
+			{
+				if (bool bLeftIsMessage = Left->AsMessage() != nullptr; bLeftIsMessage != (Right->AsMessage() != nullptr))
+				{
+					return bLeftIsMessage;
+				}
+				if (bool bLeftIsDir = Left->AsDir() != nullptr; bLeftIsDir != (Right->AsDir() != nullptr))
+				{
+					return bLeftIsDir;
+				}
+				if (const EMoveMessageSeverity LeftSeverity = Left->GetSeverity(), RightSeverity = Right->GetSeverity(); LeftSeverity != RightSeverity)
+				{
+					return LeftSeverity < RightSeverity;
+				}
+				const FMoveTreeFileNode* LeftNode = Left->AsFileNode();
+				return LeftNode && LeftNode->GetName().Compare(Right->AsFileNode()->GetName(), ESearchCase::IgnoreCase) < 0;
+			});
+		}
+
+	private:
+		FString Name;
+		/** The messages about the folder or file and, for a folder, the folders and files in it, in the order SortChildren gives them. */
+		TArray<FMoveTreeNodeRef> Children;
+	};
+
+	/** A moved file. Its children are its messages. */
+	class FMoveTreeFile : public FMoveTreeFileNode
+	{
+	public:
+		using FMoveTreeFileNode::FMoveTreeFileNode;
+
+		using IMoveTreeNode::AsFile;
+		virtual const FMoveTreeFile* AsFile() const override
+		{
+			return this;
+		}
+
+		/** Whether the file has the extension Extension, case insensitive. */
+		bool HasExtension(const TCHAR* Extension) const
+		{
+			return FPaths::GetExtension(GetName()).Equals(Extension, ESearchCase::IgnoreCase);
+		}
+
+		bool IsVerseFile() const
+		{
+			return HasExtension(TEXT("verse"));
+		}
+
+		/** Whether the old file is replaced by a forwarding file. Otherwise it is deleted. */
+		bool HasForwardableDefinitions() const
+		{
+			return Algo::AnyOf(Contents.Definitions, [](const FVerseFileDefinition& Definition) { return Definition.bForwardable; });
+		}
+
+		const FVerseFileContents& GetContents() const { return Contents; }
+		FVerseFileContents& GetContents() { return Contents; }
+
+	private:
+		FVerseFileContents Contents;
+	};
+
+	/** A moved folder. Its children are its messages, then the folders and then the files in it. */
+	class FMoveTreeDir : public FMoveTreeFileNode
+	{
+	public:
+		using FMoveTreeFileNode::FMoveTreeFileNode;
+
+		using IMoveTreeNode::AsDir;
+		virtual const FMoveTreeDir* AsDir() const override
+		{
+			return this;
+		}
+	};
+
+	/**
+	 * The folders and files a move relocates: the entry of the moved folder or file, with the entries of everything in it
+	 * below it, and the disk paths of the folders it moves from and to. The entries only hold their names, so their paths
+	 * are rebuilt from the tree's as it's walked.
+	 */
+	struct FMoveTree
+	{
+		FMoveTree(FString InOldFolderPath, FString InNewFolderPath, FString InNewName, const TSharedRef<FMoveTreeFileNode>& InRoot)
+			: OldFolderPath(MoveTemp(InOldFolderPath))
+			, NewFolderPath(MoveTemp(InNewFolderPath))
+			, NewName(MoveTemp(InNewName))
+			, Root(InRoot)
+		{
+		}
+
+		/** Whether Predicate(const FMoveTreeFile&) holds for Entry, if it's a file, or for a file in it, or below it. */
+		template <typename PredicateType>
+		static bool AnyFile(const IMoveTreeNode& Entry, const PredicateType& Predicate)
+		{
+			if (const FMoveTreeFile* File = Entry.AsFile())
+			{
+				return Predicate(*File);
+			}
+			return Algo::AnyOf(Entry.GetChildren(), [&Predicate](const FMoveTreeNodeRef& Child) { return AnyFile(*Child, Predicate); });
+		}
+
+		/** Whether Predicate(const FMoveTreeFile&) holds for a moved file. */
+		template <typename PredicateType>
+		bool AnyFile(const PredicateType& Predicate) const
+		{
+			return AnyFile(*Root, Predicate);
+		}
+
+		/** Whether Entry is a Verse file, or a folder that holds one, or a folder that does. */
+		static bool HoldsVerseFiles(const IMoveTreeNode& Entry)
+		{
+			return AnyFile(Entry, [](const FMoveTreeFile& File) { return File.IsVerseFile(); });
+		}
+
+		/** Whether the move relocates a Verse file. Only those have definitions to forward. */
+		bool HoldsVerseFiles() const
+		{
+			return HoldsVerseFiles(*Root);
+		}
+
+		/**
+		 * Calls Visit(IMoveTreeNode&, FStringView OldPath, FStringView NewPath, bool bBlocked) with the moved folder or file
+		 * and every folder and file below it, each folder before what's in it, with its disk paths before and after the move,
+		 * and whether it's blocked: by an issue of its own or of a folder holding it, see FMoveTreeFileNode::HasBlockingMessage. A
+		 * blocking issue Visit adds to a folder blocks the folders and files in it on the same walk. The paths are views of
+		 * the walk's buffers, valid during the call. The order is the same on every walk.
+		 */
+		template <typename VisitorType>
+		void ForEachFolderAndFile(const VisitorType& Visit)
+		{
+			Walk(Visit);
+		}
+
+		/** Like ForEachFolderAndFile, with Visit(const IMoveTreeNode&, FStringView OldPath, FStringView NewPath, bool bBlocked). */
+		template <typename VisitorType>
+		void ForEachFolderAndFile(const VisitorType& Visit) const
+		{
+			Walk([&Visit](IMoveTreeNode& Entry, const FStringView EntryOldPath, const FStringView EntryNewPath, const bool bBlocked)
+			{
+				Visit(AsConst(Entry), EntryOldPath, EntryNewPath, bBlocked);
+			});
+		}
+
+		/** Like ForEachFolderAndFile, for the Verse files only, with Visit(FMoveTreeFile&, FStringView OldPath, FStringView NewPath, bool bBlocked). */
+		template <typename VisitorType>
+		void ForEachVerseFile(const VisitorType& Visit)
+		{
+			Walk([&Visit](IMoveTreeNode& Entry, const FStringView EntryOldPath, const FStringView EntryNewPath, const bool bBlocked)
+			{
+				if (FMoveTreeFile* File = Entry.AsFile(); File && File->IsVerseFile())
+				{
+					Visit(*File, EntryOldPath, EntryNewPath, bBlocked);
+				}
+			});
+		}
+
+		/** The disk paths of the folder that holds the moved folder or file before the move, and of the one it moves to. */
+		FString OldFolderPath;
+		FString NewFolderPath;
+		/** The name the moved folder or file has after the move: Root's unless it's renamed. */
+		FString NewName;
+		TSharedRef<FMoveTreeFileNode> Root;
+
+	private:
+		/** The walk doesn't change the entries itself, so a const tree can walk them for a visitor that takes them const. */
+		template <typename VisitorType>
+		void Walk(const VisitorType& Visit) const
+		{
+			TStringBuilder<256> EntryOldPath;
+			TStringBuilder<256> EntryNewPath;
+			FPathViews::Append(EntryOldPath, OldFolderPath, Root->GetName());
+			FPathViews::Append(EntryNewPath, NewFolderPath, NewName);
+			VisitFolderAndFiles(*Root, EntryOldPath, EntryNewPath, /*bParentBlocked*/ false, Visit);
+		}
+
+		/** Entry is a folder or file, at EntryOldPath and EntryNewPath, which hold the paths of what's in it in turn. */
+		template <typename VisitorType>
+		static void VisitFolderAndFiles(IMoveTreeNode& Entry, FStringBuilderBase& EntryOldPath, FStringBuilderBase& EntryNewPath, bool bParentBlocked, const VisitorType& Visit)
+		{
+			const FMoveTreeFileNode* Node = Entry.AsFileNode();
+			const bool bBlocked = bParentBlocked || Node->HasBlockingMessage();
+			Visit(Entry, EntryOldPath.ToView(), EntryNewPath.ToView(), bBlocked);
+			if (!Entry.AsDir())
+			{
+				return;
+			}
+
+			// Visit may have added the issue that blocks the folder.
+			const bool bBlocksContents = bBlocked || Node->HasBlockingMessage();
+			const int32 OldPathLen = EntryOldPath.Len();
+			const int32 NewPathLen = EntryNewPath.Len();
+			for (const FMoveTreeNodeRef& Child : Node->GetChildren())
+			{
+				if (const FMoveTreeFileNode* ChildNode = Child->AsFileNode())
+				{
+					FPathViews::Append(EntryOldPath, ChildNode->GetName());
+					FPathViews::Append(EntryNewPath, ChildNode->GetName());
+					VisitFolderAndFiles(*Child, EntryOldPath, EntryNewPath, bBlocksContents, Visit);
+					EntryOldPath.RemoveSuffix(EntryOldPath.Len() - OldPathLen);
+					EntryNewPath.RemoveSuffix(EntryNewPath.Len() - NewPathLen);
+				}
+			}
+		}
+	};
+
+	/** How the move dialog shows a severity. */
+	struct FSeverityIcon
+	{
+		const FSlateBrush* Brush = nullptr;
+		FSlateColor Color = FLinearColor::White;
+		FText ToolTip;
+	};
+
+	static FSeverityIcon GetSeverityIcon(const EMoveMessageSeverity Severity)
+	{
+		FSeverityIcon Icon;
+		switch (Severity)
+		{
+		case EMoveMessageSeverity::BlockingFile:
+			Icon.Brush = FAppStyle::Get().GetBrush("Icons.ErrorWithColor");
+			Icon.ToolTip = LOCTEXT("SeverityBlockingTooltip", "Blocking issue");
+			break;
+		case EMoveMessageSeverity::Warning:
+			Icon.Brush = FAppStyle::Get().GetBrush("Icons.WarningWithColor");
+			Icon.ToolTip = LOCTEXT("SeverityWarningTooltip", "Warning");
+			break;
+		case EMoveMessageSeverity::Forwardable:
+			Icon.Brush = FAppStyle::Get().GetBrush("Icons.SuccessWithColor");
+			Icon.ToolTip = LOCTEXT("SeverityForwardableTooltip", "Forwardable");
+			break;
+		case EMoveMessageSeverity::Info:
+		default:
+			// Icons.InfoWithColor is tinted with the foreground color, not blue.
+			Icon.Brush = FAppStyle::Get().GetBrush("Icons.Info");
+			Icon.Color = FStyleColors::AccentBlue;
+			Icon.ToolTip = LOCTEXT("SeverityInfoTooltip", "Information");
+			break;
+		}
+		return Icon;
+	}
+
+	/** The move dialog's messages, in a tree of the moved folders and files. */
+	class SMoveMessageTree : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SMoveMessageTree) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const FMoveTreeNodeRef& Root)
+		{
+			// The moved folder or file is the root.
+			RootEntries = { Root };
+
+			MessageStyle = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+			MessageStyle.Font.Size -= 1.0f;
+
+			ChildSlot
+			[
+				SAssignNew(TreeView, STreeView<FMoveTreeNodeRef>)
+				.TreeItemsSource(&RootEntries)
+				.SelectionMode(ESelectionMode::None)
+				.OnGetChildren_Lambda([](FMoveTreeNodeRef Entry, TArray<FMoveTreeNodeRef>& OutChildren)
+				{
+					OutChildren.Append(Entry->GetDisplayChildren());
+				})
+				.OnGenerateRow_Lambda([this](FMoveTreeNodeRef Entry, const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
+				{
+					const FSeverityIcon Icon = GetSeverityIcon(Entry->GetSeverity());
+
+					// Messages are read-only editable text, so they can be selected and copied.
+					TSharedRef<SWidget> Label = Entry->AsMessage()
+						? StaticCastSharedRef<SWidget>(SNew(SMultiLineEditableText)
+							.IsReadOnly(true)
+							.AutoWrapText(true)
+							.TextStyle(&MessageStyle)
+							.Text(Entry->GetLabel()))
+						: StaticCastSharedRef<SWidget>(SNew(STextBlock)
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+							.Text(Entry->GetLabel()));
+
+					return SNew(STableRow<FMoveTreeNodeRef>, OwnerTable)
+						.Padding(FMargin(0.0f, 2.0f))
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Top)
+							.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+							[
+								SNew(SImage)
+								.Image(Icon.Brush)
+								.ColorAndOpacity(Icon.Color)
+								.ToolTipText(Icon.ToolTip)
+							]
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							[
+								Label
+							]
+						];
+				})
+			];
+
+			for (const FMoveTreeNodeRef& Entry : RootEntries)
+			{
+				ExpandIssues(Entry);
+			}
+		}
+
+		/** Expands or collapses every folder and file. */
+		void SetAllExpanded(const bool bExpanded)
+		{
+			for (const FMoveTreeNodeRef& Entry : RootEntries)
+			{
+				SetExpandedRecursive(Entry, bExpanded);
+			}
+		}
+
+	private:
+		static bool HoldsFilesOrMessages(const IMoveTreeNode& Entry)
+		{
+			return !Entry.AsDir() || Algo::AnyOf(Entry.GetChildren(), [](const FMoveTreeNodeRef& Child) { return HoldsFilesOrMessages(*Child); });
+		}
+
+		/** Expands what has something to report: everything but folders with neither files nor messages and what will be forwarded as is. */
+		void ExpandIssues(const FMoveTreeNodeRef& Entry)
+		{
+			if (Entry->GetChildren().IsEmpty() || Entry->GetSeverity() == EMoveMessageSeverity::Forwardable || !HoldsFilesOrMessages(*Entry))
+			{
+				return;
+			}
+			TreeView->SetItemExpansion(Entry, true);
+			for (const FMoveTreeNodeRef& Child : Entry->GetDisplayChildren())
+			{
+				ExpandIssues(Child);
+			}
+		}
+
+		void SetExpandedRecursive(const FMoveTreeNodeRef& Entry, const bool bExpanded)
+		{
+			if (Entry->GetChildren().IsEmpty())
+			{
+				return;
+			}
+			TreeView->SetItemExpansion(Entry, bExpanded);
+			for (const FMoveTreeNodeRef& Child : Entry->GetDisplayChildren())
+			{
+				SetExpandedRecursive(Child, bExpanded);
+			}
+		}
+
+		TArray<FMoveTreeNodeRef> RootEntries;
+		TSharedPtr<STreeView<FMoveTreeNodeRef>> TreeView;
+		/** The normal text style with a font 1pt smaller. Rows refer to it, so it lives as long as the tree. */
+		FTextBlockStyle MessageStyle;
+	};
+
+	/**
+	 * Asks whether to move with or without forwarding. With Issues, which prevent forwarding for every file, only lists
+	 * them, and offers to compile all Verse packages from source behind those that need a full build. Otherwise shows Tree,
+	 * the moved folders and files with the messages about them, unless it's a single file without messages. Moving with
+	 * forwarding is only enabled with bHasForwardableDefinitions.
+	 */
+	static EMoveChoice ShowMoveDialog(const FMoveTree& Tree, const TArray<FMoveIssue>& Issues, const bool bHasForwardableDefinitions)
+	{
+		const TSharedRef<FMoveTreeFileNode>& Root = Tree.Root;
+		// The Compile button closes the dialog, which only knows its own buttons' choices.
+		const TSharedRef<bool> bCompileRequested = MakeShared<bool>(false);
+		const TSharedRef<TWeakPtr<SCustomDialog>> WeakDialog = MakeShared<TWeakPtr<SCustomDialog>>();
+
+		const bool bBlocked = !Issues.IsEmpty();
+		TSharedPtr<SMoveMessageTree> MessageTree;
+		TSharedRef<SVerticalBox> Content = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.Text(LOCTEXT("MoveMessage", "Moving Verse files between modules or plugins may break references. The editor can leave forwarding definitions behind to keep references working until they are fixed."))
+			];
+
+		const bool bShowsTree = !bBlocked && !Root->GetChildren().IsEmpty();
+		if (bBlocked)
+		{
+			const FSeverityIcon Icon = GetSeverityIcon(EMoveMessageSeverity::BlockingFile);
+			auto AddIssue = [&Content, &Icon, &bCompileRequested, &WeakDialog](const FMoveIssue& Issue)
+			{
+				TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Top)
+					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+					[
+						SNew(SImage)
+						.Image(Icon.Brush)
+						.ColorAndOpacity(Icon.Color)
+						.ToolTipText(Icon.ToolTip)
+					];
+				// Read-only editable text, so the issue can be selected and copied.
+				const TSharedRef<SWidget> IssueText = SNew(SMultiLineEditableText)
+					.IsReadOnly(true)
+					.AutoWrapText(true)
+					.Text(Issue.Text);
+				if (Issue.bNeedsFullBuild)
+				{
+					// The issue keeps its width, so the button follows it, and wraps if the row is too narrow for both.
+					Row->AddSlot()
+						.FillContentWidth(0.0f, 1.0f)
+						[
+							IssueText
+						];
+					Row->AddSlot()
+						.AutoWidth()
+						.VAlign(VAlign_Top)
+						.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+						[
+							SNew(SButton)
+							.Text(LOCTEXT("CompileButton", "Compile"))
+							.ToolTipText(LOCTEXT("CompileButtonTooltip", "Compile all Verse packages from source, also the unchanged ones an incremental build skips, then check the move again. Takes longer than an incremental build."))
+							.OnClicked_Lambda([bCompileRequested, WeakDialog]()
+							{
+								*bCompileRequested = true;
+								if (const TSharedPtr<SCustomDialog> Dialog = WeakDialog->Pin())
+								{
+									Dialog->RequestDestroyWindow();
+								}
+								return FReply::Handled();
+							})
+						];
+				}
+				else
+				{
+					Row->AddSlot()
+						.FillWidth(1.0f)
+						[
+							IssueText
+						];
+				}
+				Content->AddSlot()
+					.AutoHeight()
+					.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+					[
+						Row
+					];
+			};
+			for (const FMoveIssue& Issue : Issues)
+			{
+				AddIssue(Issue);
+			}
+		}
+		else if (bShowsTree)
+		{
+			Content->AddSlot()
+				.FillHeight(1.0f)
+				.Padding(0.0f, 12.0f, 0.0f, 0.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+					.Padding(8.0f)
+					[
+						SAssignNew(MessageTree, SMoveMessageTree, Root)
+					]
+				];
+		}
+
+		// Expand All and Collapse All sit at the left of the dialog's buttons, if a moved folder is shown in a tree.
+		TSharedRef<SWidget> TreeButtons = SNullWidget::NullWidget;
+		if (MessageTree && Root->AsDir())
+		{
+			auto MakeTreeButton = [&MessageTree](const FText& Label, const FText& ToolTip, const bool bExpand) -> TSharedRef<SWidget>
+			{
+				return SNew(SButton)
+					.Text(Label)
+					.ToolTipText(ToolTip)
+					.OnClicked_Lambda([WeakTree = TWeakPtr<SMoveMessageTree>(MessageTree), bExpand]()
+					{
+						if (const TSharedPtr<SMoveMessageTree> Tree = WeakTree.Pin())
+						{
+							Tree->SetAllExpanded(bExpand);
+						}
+						return FReply::Handled();
+					});
+			};
+			TreeButtons = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeTreeButton(LOCTEXT("ExpandAllButton", "Expand All"), LOCTEXT("ExpandAllButtonTooltip", "Expand every folder and file in the tree."), true)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					MakeTreeButton(LOCTEXT("CollapseAllButton", "Collapse All"), LOCTEXT("CollapseAllButtonTooltip", "Collapse every folder and file in the tree."), false)
+				];
+		}
+
+		SCustomDialog::FButton MoveAndForwardButton = SCustomDialog::FButton(LOCTEXT("MoveAndForwardButton", "Move and Forward"))
+			.SetPrimary(true)
+			.SetIsEnabled(bHasForwardableDefinitions)
+			.SetToolTipText(bHasForwardableDefinitions
+				? LOCTEXT("MoveAndForwardTooltip", "Move the files and leave forwarding definitions to the new location behind.")
+				: LOCTEXT("MoveAndForwardUnavailableTooltip", "No definition can be forwarded because of the issues above."));
+		// Otherwise the dialog focuses its last primary button, Move.
+		if (bHasForwardableDefinitions)
+		{
+			MoveAndForwardButton.SetFocus();
+		}
+
+		TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+			.Title(LOCTEXT("MoveDialogTitle", "Move Verse Files"))
+			.HAlignContent(HAlign_Fill)
+			.VAlignContent(VAlign_Fill)
+			.UseScrollBox(false)
+			.RootPadding(FMargin(16.0f))
+			// Without the default left inset, the buttons line up with both edges of the content.
+			.ButtonAreaPadding(FMargin(0.0f, 16.0f, 0.0f, 0.0f))
+			// A client size makes the dialog resizable.
+			.ClientSize(bShowsTree ? FVector2D(760.0f, 440.0f) : FVector2D(560.0f, 200.0f))
+			.Content()
+			[
+				Content
+			]
+			.BeforeButtons()
+			[
+				TreeButtons
+			]
+			.Buttons({
+				MoveAndForwardButton,
+				SCustomDialog::FButton(LOCTEXT("MoveButton", "Move"))
+					.SetPrimary(true)
+					.SetToolTipText(LOCTEXT("MoveTooltip", "Move the files.")),
+				SCustomDialog::FButton(LOCTEXT("CancelButton", "Cancel")).SetButtonRole(SCustomDialog::EButtonRole::Cancel)
+			});
+		*WeakDialog = Dialog;
+
+		const int32 ButtonIndex = Dialog->ShowModal();
+		if (*bCompileRequested)
+		{
+			return EMoveChoice::CompileNonIncremental;
+		}
+		switch (ButtonIndex)
+		{
+		case 0:  return EMoveChoice::MoveAndForward;
+		case 1:  return EMoveChoice::Move;
+		default: return EMoveChoice::Cancel;
+		}
+	}
+
+	/**
+	 * The entry of the folder or file at Path, for a folder with entries for every folder and file in it, without forwarding
+	 * yet. Like PerformItemMove, a folder move takes every folder and file on disk along, not just the ones in the explorer.
+	 * Must run before the move.
+	 */
+	static TSharedRef<FMoveTreeFileNode> CollectNodes(const FString& Path, const bool bIsDirectory)
+	{
+		FString Name = FPaths::GetCleanFilename(Path);
+		if (!bIsDirectory)
+		{
+			return MakeShared<FMoveTreeFile>(MoveTemp(Name));
+		}
+
+		TSharedRef<FMoveTreeDir> Dir = MakeShared<FMoveTreeDir>(MoveTemp(Name));
+		auto Visitor = [&Dir](const TCHAR* ChildPath, const bool bIsChildDirectory)
+		{
+			Dir->AddChild(CollectNodes(ChildPath, bIsChildDirectory));
+			return true;
+		};
+		if (!IFileManager::Get().IterateDirectory(*Path, Visitor))
+		{
+			UE_LOGF(LogVerseExplorer, Error, "Couldn't read the folder \"%ls\". Its files aren't moved when moving with forwarding definitions.", *Path);
+		}
+		return Dir;
+	}
+
+	/**
+	 * The tree of the folders and files a move of Item to NewDiskPath relocates, with the contents of the files that get a
+	 * forwarding file, and for the move dialog either the issues that prevent forwarding for every file or the messages
+	 * about leaving forwarding definitions behind, on the tree's folders and files. The files' contents aren't gathered if
+	 * there are issues for every file. OutIssues gets the issues that prevent forwarding for every file; the build lacking
+	 * data forwarding needs is the only one a build of all packages resolves, and the last. Unset if forwarding doesn't
+	 * apply to the move. Must run before the move.
+	 */
+	static TOptional<FMoveTree> PrepareForwarding(const TSharedRef<FVerseExplorerItem>& Item, const FString& NewDiskPath, TArray<FMoveIssue>& OutIssues)
+	{
+		FString OldFolderPath = FPaths::GetPath(Item->DiskPath);
+		FString NewFolderPath = FPaths::GetPath(NewDiskPath);
+		FString NewName = FPaths::GetCleanFilename(NewDiskPath);
+		if (FPaths::IsSamePath(OldFolderPath, NewFolderPath))
+		{
+			// If the path hasn't changed, for files there's no forwarding needed because their names are not part of the definitions.
+			// For folders/modules there's forwarding needed if they are being renamed.
+			if (Item->IsFile() || FPaths::GetCleanFilename(Item->DiskPath).Equals(NewName, ESearchCase::CaseSensitive))
+			{
+				return {};
+			}
+		}
+
+		const TSharedPtr<IPlugin> OldPlugin = UE::Verse::FindPluginContainingPath(Item->DiskPath);
+		const TSharedPtr<IPlugin> NewPlugin = UE::Verse::FindPluginContainingPath(NewDiskPath);
+		if (!OldPlugin || !NewPlugin || OldPlugin->GetVersePath().IsEmpty() || NewPlugin->GetVersePath().IsEmpty())
+		{
+			return {};
+		}
+
+		// 1. The moved folders and files, in the tree that shows them. Only Verse files have definitions to forward.
+		TOptional<FMoveTree> Result;
+		FMoveTree& Tree = Result.Emplace(MoveTemp(OldFolderPath), MoveTemp(NewFolderPath), MoveTemp(NewName), CollectNodes(Item->DiskPath, !Item->IsFile()));
+		if (!Tree.HoldsVerseFiles())
+		{
+			return {};
+		}
+
+		// 2. Issues that block forwarding for every file, as far as they are known without the build.
+		// The new location has no build yet, so its modules are derived from its folders, which .vmodule files can override.
+		if (Tree.AnyFile([](const FMoveTreeFile& File) { return File.HasExtension(TEXT("vmodule")); })
+			|| HasModuleFileOnPath(*OldPlugin, Item->IsFile() ? Tree.OldFolderPath : Item->DiskPath)
+			|| HasModuleFileOnPath(*NewPlugin, Tree.NewFolderPath))
+		{
+			OutIssues.Add({ LOCTEXT("ForwardingUnavailableModuleFiles", "Legacy .vmodule files are not supported.") });
+		}
+		if (OldPlugin != NewPlugin && !CanVerseReference(OldPlugin.ToSharedRef(), NewPlugin.ToSharedRef()))
+		{
+			OutIssues.Add({ FText::Format(LOCTEXT("ForwardingUnavailableDependency", "Missing plugin dependency: \"{0}\" on \"{1}\""), GetPluginDisplayText(*OldPlugin), GetPluginDisplayText(*NewPlugin)) });
+		}
+		if (!OutIssues.IsEmpty())
+		{
+			return Result;
+		}
+
+		// Without a usable build, no file can be forwarded.
+		FText BuildError;
+		if (!UE::Verse::HasUsableBuild(&BuildError))
+		{
+			OutIssues.Add({ MoveTemp(BuildError), /*bNeedsFullBuild*/ true });
+			return Result;
+		}
+
+		// The build lacks the analysis of the files of a package it built from its digest, and its internal modules, which
+		// decide whether the old modules can access the new ones. For a package that changed since, they may not match the
+		// sources anymore. The packages of all moved files matter, and the new one. A build of all packages provides what's
+		// missing.
+		TArray<FString> PackagePaths{ NewDiskPath };
+		Tree.ForEachVerseFile([&PackagePaths](const FMoveTreeFile&, const FStringView OldPath, FStringView, bool)
+		{
+			PackagePaths.Emplace(OldPath);
+		});
+		if (!UE::Verse::IsBuildCurrentFor(PackagePaths))
+		{
+			OutIssues.Add({ LOCTEXT("MissingBuildData", "Missing build data. Non-incremental build required."), /*bNeedsFullBuild*/ true });
+			return Result;
+		}
+
+		// The issue, if any, that the old module, which keeps the forwarding file, can't access the new one.
+		auto GetAccessIssue = [&NewPlugin](const FString& OldScopeVersePath, const FString& NewScopeVersePath) -> FText
+		{
+			FText AccessError;
+			const TOptional<bool> bCanAccess = UE::Verse::CanAccessModule(NewPlugin->GetVersePath(), NewScopeVersePath, OldScopeVersePath, &AccessError);
+			if (!bCanAccess.IsSet())
+			{
+				return AccessError;
+			}
+			return *bCanAccess ? FText() : FText::Format(LOCTEXT("ForwardingUnavailableAccess", "Target folder module is internal: \"{0}\""), FText::FromString(NewScopeVersePath));
+		};
+
+		// The folder the item moves into holds every new module, so its issues block forwarding for every file. For a moved
+		// file, its module is the new one.
+		const FString OldModuleVersePath = Item->IsFile() ? UE::Verse::GetFolderScopeVersePath(Item->DiskPath) : UE::Verse::GetFolderModuleVersePath(Item->DiskPath);
+		const FString TargetModuleVersePath = UE::Verse::GetFolderScopeVersePath(NewDiskPath);
+		// Verse doesn't allow a definition to share its name with one in an enclosing module. Forwarding definitions are
+		// qualified, which lets them share a name with their target in an enclosing module, but a target moved into a
+		// module below the forwarding file would itself share its name with the forwarding definition. Only a moved file
+		// can end up there: a folder can't move into itself.
+		if (Item->IsFile() && UE::Verse::IsSameOrBelowVersePath(TargetModuleVersePath, OldModuleVersePath))
+		{
+			OutIssues.Add({ FText::Format(LOCTEXT("ForwardingUnavailableNested", "Target module \"{0}\" is inside the old module \"{1}\""),
+				FText::FromString(TargetModuleVersePath), FText::FromString(OldModuleVersePath)) });
+			return Result;
+		}
+		if (const FText TargetAccessIssue = GetAccessIssue(OldModuleVersePath, TargetModuleVersePath); !TargetAccessIssue.IsEmpty())
+		{
+			OutIssues.Add({ TargetAccessIssue });
+			return Result;
+		}
+		// The forwarding definitions keep the references to the old module working, which they only can where code reaches
+		// the new module too. For a moved folder, that's the folder at its new location.
+		const FString NewModuleVersePath = Item->IsFile() ? TargetModuleVersePath : UE::Verse::GetFolderModuleVersePath(NewDiskPath);
+		if (!UE::Verse::IsAtLeastAsAccessible(NewModuleVersePath, OldModuleVersePath))
+		{
+			OutIssues.Add({ LOCTEXT("ForwardingUnavailableLessAccessible", "The target module is less accessible than the old one.") });
+			return Result;
+		}
+
+		// 3. Folders whose new module the old one can't access. In a folder move, the files of a folder share their old and new
+		// module, so the issue is shown on the folder, which then shows nothing else, and blocks everything in it. Access to
+		// a folder's new module takes access to those of the folders holding it, so the folders in a blocked folder aren't
+		// checked. Only the folders with Verse files in them, or below them, have modules to check.
+		Tree.ForEachFolderAndFile([&GetAccessIssue](IMoveTreeNode& Entry, const FStringView OldPath, const FStringView NewPath, const bool bBlocked)
+		{
+			FMoveTreeDir* Folder = Entry.AsDir();
+			if (!Folder || bBlocked || !FMoveTree::HoldsVerseFiles(Entry))
+			{
+				return;
+			}
+			const FText AccessIssue = GetAccessIssue(UE::Verse::GetFolderModuleVersePath(FString(OldPath)), UE::Verse::GetFolderModuleVersePath(FString(NewPath)));
+			if (!AccessIssue.IsEmpty())
+			{
+				Folder->AddMessage(EMoveMessageSeverity::BlockingFile, AccessIssue);
+			}
+		});
+
+		// 4. The files' contents, from the build. A blocked file gets no forwarding file, but the declarations of the other
+		// files may refer to its definitions, so the names of those are gathered.
+		TArray<FVerseFileQuery> VerseFiles;
+		Tree.ForEachVerseFile([&VerseFiles](const FMoveTreeFile&, const FStringView OldPath, FStringView, const bool bBlocked)
+		{
+			VerseFiles.Add({ FString(OldPath), bBlocked });
+		});
+		TArray<FVerseFileContents> FileContents;
+		FVerseFileContentsErrors Errors;
+		if (!UE::Verse::GetFileContents(VerseFiles, FileContents, &Errors))
+		{
+			// The build lacks the analysis of the files it didn't compile from source, such as those newer than the build. A
+			// build of all packages provides it for every file at once.
+			OutIssues.Add({ MoveTemp(Errors.BuildError), /*bNeedsFullBuild*/ true });
+			return Result;
+		}
+		// 5. Files whose contents couldn't be gathered, and the definitions that can't be forwarded from the new location, in
+		// the files that have contents, blocked or not. The results are in the order of the walk that gathered the paths.
+		int32 VerseFileIndex = 0;
+		Tree.ForEachVerseFile([&VerseFileIndex, &Errors, &FileContents](FMoveTreeFile& VerseFile, FStringView, const FStringView NewPath, const bool bBlocked)
+		{
+			const int32 Index = VerseFileIndex++;
+			if (!Errors.ContentErrors[Index].IsEmpty())
+			{
+				if (!bBlocked)
+				{
+					VerseFile.AddMessage(EMoveMessageSeverity::BlockingFile, Errors.ContentErrors[Index]);
+				}
+				return;
+			}
+
+			VerseFile.GetContents() = MoveTemp(FileContents[Index]);
+			// Check if the forwarding file can import the new scope without its definitions becoming ambiguous with their targets.
+			const FString NewScopeVersePath = UE::Verse::GetFolderScopeVersePath(FString(NewPath));
+			const auto IsNewScope = [&NewScopeVersePath](const FString& UsingPath) { return UsingPath.Equals(NewScopeVersePath, ESearchCase::CaseSensitive); };
+			for (FVerseFileDefinition& Definition : VerseFile.GetContents().Definitions)
+			{
+				if (Definition.bForwardable && Definition.DeclarationUsingPaths.ContainsByPredicate(IsNewScope))
+				{
+					Definition.bForwardable = false;
+					Definition.Reason = FText::Format(LOCTEXT("DeclarationNeedsNewScope", "refers to names from \"{0}\"."), FText::FromString(NewScopeVersePath));
+				}
+			}
+		});
+
+		// All issues that block a file are known now. A blocked file gets no forwarding file, and its contents are names only,
+		// so for the other files none of its definitions are forwarded.
+		TArray<FVerseFileContents*> AllContents;
+		Tree.ForEachVerseFile([&AllContents](FMoveTreeFile& VerseFile, FStringView, FStringView, bool)
+		{
+			AllContents.Add(&VerseFile.GetContents());
+		});
+		UE::Verse::ExcludeDefinitionsWithUnresolvableDeclarations(AllContents);
+
+		// 6. The other messages, which depend on what is forwarded. Files without blocking issues that forward a definition get
+		// a forwarding file. Other old files are deleted, since their forwarding file would only hold comments. A blocked file
+		// loses its contents, so it gets no forwarding file even for definitions that are forwardable.
+		Tree.ForEachVerseFile([](FMoveTreeFile& VerseFile, FStringView, FStringView, const bool bBlocked)
+		{
+			if (bBlocked)
+			{
+				VerseFile.GetContents() = FVerseFileContents();
+				return;
+			}
+
+			if (VerseFile.GetContents().Definitions.IsEmpty())
+			{
+				VerseFile.AddMessage(EMoveMessageSeverity::Info, LOCTEXT("FileWithoutDefinitions", "File contains no definitions."));
+			}
+
+			for (const FVerseFileDefinition& Definition : VerseFile.GetContents().Definitions)
+			{
+				if (Definition.bPlacedByMove)
+				{
+					VerseFile.AddMessage(EMoveMessageSeverity::Info,
+						FText::Format(LOCTEXT("DefinitionPlacedByMove", "\"{0}\" will not be forwarded, because it was placed by a previous move."), FText::FromString(Definition.Name)));
+				}
+				else if (!Definition.bForwardable && !Definition.bIsPublic)
+				{
+					// Being internal already rules out forwarding, whatever else the definition is.
+					VerseFile.AddMessage(EMoveMessageSeverity::Warning,
+						FText::Format(LOCTEXT("DefinitionNotPublic", "\"{0}\" will not be forwarded, because it is not public."), FText::FromString(Definition.Name)));
+				}
+				else if (!Definition.bForwardable)
+				{
+					VerseFile.AddMessage(EMoveMessageSeverity::Warning,
+						FText::Format(LOCTEXT("DefinitionNotForwardable", "\"{0}\" will not be forwarded, because it {1}"), FText::FromString(Definition.Name), Definition.Reason));
+				}
+				else
+				{
+					VerseFile.AddMessage(EMoveMessageSeverity::Forwardable,
+						FText::Format(LOCTEXT("DefinitionForwardable", "\"{0}\" will be forwarded."), FText::FromString(Definition.Name)));
+				}
+			}
+		});
+
+		// 7. Sort. The children were added in the order they were found, see FMoveTreeFileNode::SortChildren for their order.
+		Tree.Root->SortChildren();
+		return Result;
+	}
 }
 
 // ============================================================================
@@ -823,6 +1937,14 @@ FReply SVerseExplorer::OnRowAcceptDrop(const FDragDropEvent& DragDropEvent, EIte
 		LOCTEXT("DropMoveTooltip", "Move the item into this folder"),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::DropMenu_Move, WeakItem, WeakDestDir)));
+	if (VerseExplorerForwarding::bOfferForwardingDefinitions)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("DropMoveAndForward", "Move and Forward"),
+			LOCTEXT("DropMoveAndForwardTooltip", "Move the item into this folder and leave forwarding definitions behind at its old location"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::DropMenu_MoveAndForward, WeakItem, WeakDestDir)));
+	}
 	MenuBuilder.EndSection();
 
 	FSlateApplication::Get().PushMenu(
@@ -870,6 +1992,20 @@ void SVerseExplorer::DropMenu_Move(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakP
 	{
 		ExecuteMove(Item, DestDir);
 	}
+}
+
+void SVerseExplorer::DropMenu_MoveAndForward(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir)
+{
+	const TSharedPtr<FVerseExplorerItem> Item = WeakItem.Pin();
+	const TSharedPtr<FVerseExplorerItem> DestDir = WeakDestDir.Pin();
+
+	FText Reason;
+	if (!CanMoveItemInto(Item, DestDir, Reason))
+	{
+		return;
+	}
+
+	RequestItemMove(Item, DestDir->DiskPath / FPaths::GetCleanFilename(Item->DiskPath));
 }
 
 void SVerseExplorer::OnGetChildren(
@@ -1026,11 +2162,20 @@ TSharedPtr<SWidget> SVerseExplorer::OnContextMenuOpening()
 
 	FText RenameReason;
 	const bool bCanRename = CanRenameItem(Item, FString(), RenameReason);
+	const FCanExecuteAction CanRename = FCanExecuteAction::CreateLambda([bCanRename]() { return bCanRename; });
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Rename", "Rename"),
 		bCanRename ? LOCTEXT("RenameTooltip", "Rename this item") : RenameReason,
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::ContextMenu_Rename, Item), FCanExecuteAction::CreateLambda([bCanRename]() { return bCanRename; })));
+		FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::ContextMenu_Rename, Item), CanRename));
+	if (!Item->IsFile() && VerseExplorerForwarding::bOfferForwardingDefinitions)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RenameAndForward", "Rename and Forward"),
+			bCanRename ? LOCTEXT("RenameAndForwardTooltip", "Rename this folder and leave forwarding definitions behind at its old location") : RenameReason,
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::ContextMenu_RenameAndForward, Item), CanRename));
+	}
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Delete", "Delete"),
 		LOCTEXT("DeleteTooltip", "Delete this item"),
@@ -1363,8 +2508,17 @@ void SVerseExplorer::ContextMenu_CreateModule(TSharedPtr<FVerseExplorerItem> Par
 	OnInvalidateCachedPackages.ExecuteIfBound();
 }
 
+void SVerseExplorer::ContextMenu_RenameAndForward(TSharedPtr<FVerseExplorerItem> Item)
+{
+	ContextMenu_Rename(Item);
+	// Only a rename that is being edited gets committed, which resets the flag. Otherwise it would last until the next rename.
+	const TSharedPtr<SInlineEditableTextBlock>* TextBlock = Item.IsValid() ? InlineEditableTextBlocks.Find(Item->Path) : nullptr;
+	bForwardRename = TextBlock && TextBlock->IsValid() && (*TextBlock)->IsInEditMode();
+}
+
 void SVerseExplorer::ContextMenu_Rename(TSharedPtr<FVerseExplorerItem> Item)
 {
+	bForwardRename = false;
 	FText Reason;
 	if (!CanRenameItem(Item, FString(), Reason))
 	{
@@ -1383,6 +2537,7 @@ void SVerseExplorer::ContextMenu_Rename(TSharedPtr<FVerseExplorerItem> Item)
 void SVerseExplorer::OnRenameCommitted(const FText& NewText, ETextCommit::Type CommitType, TWeakPtr<FVerseExplorerItem> WeakItem)
 {
 	TSharedPtr<FVerseExplorerItem> PinnedItem = WeakItem.Pin();
+	const bool bForward = std::exchange(bForwardRename, false);
 	if (!PinnedItem.IsValid())
 	{
 		return;
@@ -1410,7 +2565,7 @@ void SVerseExplorer::OnRenameCommitted(const FText& NewText, ETextCommit::Type C
 		return;
 	}
 
-	// Before the warning, which is pointless for a name that can't be used.
+	// Before the forwarding is prepared, which takes analyzing the files, and before the warning.
 	FText Reason;
 	if (!CanRenameItem(PinnedItem, NewName, Reason))
 	{
@@ -1418,12 +2573,14 @@ void SVerseExplorer::OnRenameCommitted(const FText& NewText, ETextCommit::Type C
 		return;
 	}
 
-	if (!ConfirmVersePathBreakingChange())
+	if (bForward)
 	{
-		return;
+		RequestItemMove(PinnedItem, GetRenamedDiskPath(PinnedItem, NewName));
 	}
-
-	ExecuteRename(PinnedItem, NewName);
+	else if (ConfirmVersePathBreakingChange())
+	{
+		ExecuteRename(PinnedItem, NewName);
+	}
 }
 
 bool SVerseExplorer::ConfirmVersePathBreakingChange()
@@ -1530,6 +2687,205 @@ bool SVerseExplorer::ExecuteCopy(const TSharedPtr<FVerseExplorerItem>& Item, con
 	NotifyVerseFilesChanged({}, NewFilePaths);
 
 	RebuildTree();
+	return true;
+}
+
+bool SVerseExplorer::RequestItemMove(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewDiskPath)
+{
+	if (!Item.IsValid())
+	{
+		return false;
+	}
+
+	using namespace VerseExplorerForwarding;
+
+	const TSharedRef<FVerseExplorerItem> MovedItem = Item.ToSharedRef();
+	TOptional<FMoveTree> Tree;
+	EMoveChoice Choice = EMoveChoice::CompileNonIncremental;
+	while (Choice == EMoveChoice::CompileNonIncremental)
+	{
+		TArray<FMoveIssue> Issues;
+		if (bOfferForwardingDefinitions)
+		{
+			Tree = PrepareForwarding(MovedItem, NewDiskPath, Issues);
+		}
+		if (!Tree.IsSet())
+		{
+			Choice = ConfirmVersePathBreakingChange() ? EMoveChoice::Move : EMoveChoice::Cancel;
+			break;
+		}
+
+		// Blocked files lose their contents, so only the files that get a forwarding file have forwardable definitions.
+		const bool bHasForwardableDefinitions = Tree->AnyFile([](const FMoveTreeFile& File) { return File.HasForwardableDefinitions(); });
+		Choice = ShowMoveDialog(*Tree, Issues, bHasForwardableDefinitions);
+		if (Choice == EMoveChoice::CompileNonIncremental)
+		{
+			// Then the move is checked and asked about again, with the build information the files lacked.
+			ISolarisLoadCompilerModule::FBuildParams BuildParams;
+			BuildParams.BuildMode = ISolarisLoadCompilerModule::EBuildMode::All;
+			ISolarisLoadCompilerModule::Get().RequestRebuild(BuildParams);
+		}
+	}
+
+	bool bMoved = false;
+	switch (Choice)
+	{
+	case EMoveChoice::Move:
+		bMoved = PerformItemMove(Item, NewDiskPath);
+		break;
+	case EMoveChoice::MoveAndForward:
+		bMoved = PerformItemMoveAndForward(*Tree);
+		break;
+	case EMoveChoice::Cancel:
+	case EMoveChoice::CompileNonIncremental:
+	default:
+		return false;
+	}
+
+	if (!bMoved)
+	{
+		FMessageDialog::Open(EAppMsgType::Ok,
+			LOCTEXT("MoveFailed", "The files couldn't be moved. Something may already exist at the destination, or the files may be locked or not available from source control."),
+			LOCTEXT("MoveDialogTitle", "Move Verse Files"));
+	}
+	return bMoved;
+}
+
+bool SVerseExplorer::PerformItemMoveAndForward(const VerseExplorerForwarding::FMoveTree& Tree)
+{
+	using namespace VerseExplorerForwarding;
+
+	const FString NewDiskPath = Tree.NewFolderPath / Tree.NewName;
+	if (FPaths::FileExists(NewDiskPath) || IFileManager::Get().DirectoryExists(*NewDiskPath))
+	{
+		return false;
+	}
+
+	// The folders, each before the folders in it, and the files.
+	TArray<FString> OldFolderPaths;
+	TArray<FString> NewFolderPaths;
+	TArray<FString> OldFilePaths;
+	TArray<FString> NewFilePaths;
+	Tree.ForEachFolderAndFile([&OldFolderPaths, &NewFolderPaths, &OldFilePaths, &NewFilePaths](const IMoveTreeNode& Entry, const FStringView OldPath, const FStringView NewPath, bool)
+	{
+		if (Entry.AsDir())
+		{
+			OldFolderPaths.Emplace(OldPath);
+			NewFolderPaths.Emplace(NewPath);
+		}
+		else
+		{
+			OldFilePaths.Emplace(OldPath);
+			NewFilePaths.Emplace(NewPath);
+		}
+	});
+
+#if WITH_EDITOR
+	// Every old file is either replaced by a forwarding file, which keeps its history as an edit, or deleted. Checking
+	// them all out first makes sure source control allows either before anything changes on disk.
+	const bool bUseSourceControl = ISourceControlModule::Get().IsEnabled();
+	if (bUseSourceControl && !USourceControlHelpers::CheckOutOrAddFiles(OldFilePaths, /*bSilent*/ true))
+	{
+		return false;
+	}
+#endif
+
+	// Removes what the move created so far: the copied files, then the new folders, each after the folders in it.
+	auto DeleteCopies = [&NewFolderPaths, &NewFilePaths]()
+	{
+		for (const FString& NewFilePath : NewFilePaths)
+		{
+			IFileManager::Get().Delete(*NewFilePath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+		}
+		for (int32 Index = NewFolderPaths.Num() - 1; Index >= 0; --Index)
+		{
+			IFileManager::Get().DeleteDirectory(*NewFolderPaths[Index], /*RequireExists*/ false, /*Tree*/ false);
+		}
+	};
+	// Like PerformItemMove, a folder move takes all its folders along, including those without files.
+	for (const FString& NewFolderPath : NewFolderPaths)
+	{
+		if (!IFileManager::Get().MakeDirectory(*NewFolderPath, /*Tree*/ true))
+		{
+			DeleteCopies();
+			return false;
+		}
+	}
+	// Copy rather than move: the old files are overwritten with forwarding files afterwards.
+	for (int32 Index = 0; Index < OldFilePaths.Num(); ++Index)
+	{
+		if (IFileManager::Get().Copy(*NewFilePaths[Index], *OldFilePaths[Index], /*Replace*/ false) != COPY_OK)
+		{
+			DeleteCopies();
+			return false;
+		}
+	}
+
+	TArray<FString> PathsToDelete;
+	bool bForwardingFileFailed = false;
+	Tree.ForEachFolderAndFile([&PathsToDelete, &bForwardingFileFailed](const IMoveTreeNode& Entry, const FStringView OldFilePath, const FStringView NewFilePath, bool)
+	{
+		const FMoveTreeFile* File = Entry.AsFile();
+		if (!File)
+		{
+			return;
+		}
+		if (!File->HasForwardableDefinitions())
+		{
+			PathsToDelete.Emplace(OldFilePath);
+			return;
+		}
+
+		const FString ForwardingSource = UE::Verse::GenerateForwardingFile(File->GetContents(), File->GetName(), UE::Verse::GetFolderScopeVersePath(FString(NewFilePath)));
+		const FString ForwardingFilePath(OldFilePath);
+		if (ForwardingSource.IsEmpty() || !FFileHelper::SaveStringToFile(ForwardingSource, *ForwardingFilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			// Without its forwarding file, the old file is deleted like in a plain move, so its definitions don't exist twice.
+			UE_LOGF(LogVerseExplorer, Error, "Couldn't generate or write the forwarding file \"%ls\". The file is moved without forwarding definitions.", *ForwardingFilePath);
+			PathsToDelete.Add(ForwardingFilePath);
+			bForwardingFileFailed = true;
+		}
+	});
+
+#if WITH_EDITOR
+	// Reconcile with source control: add the files at their new paths and mark the old paths without a forwarding
+	// file for delete, which also removes them from disk.
+	if (bUseSourceControl)
+	{
+		ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FMarkForAdd>(), NewFilePaths);
+		if (!PathsToDelete.IsEmpty())
+		{
+			USourceControlHelpers::MarkFilesForDelete(PathsToDelete, /*bSilent*/ true);
+		}
+	}
+	else
+#endif
+	{
+		for (const FString& DeletedFilePath : PathsToDelete)
+		{
+			IFileManager::Get().Delete(*DeletedFilePath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+		}
+	}
+
+	// Remove the old folders that are empty now, those in a folder before it. Folders that hold forwarding files stay.
+	for (int32 Index = OldFolderPaths.Num() - 1; Index >= 0; --Index)
+	{
+		// Tree = false to only delete empty folders.
+		IFileManager::Get().DeleteDirectory(*OldFolderPaths[Index], /*RequireExists*/ false, /*Tree*/ false);
+	}
+
+	// Notify AR before the tree rebuild, which reads the new paths from it. The forwarding files stay at the old paths,
+	// which the AR already knows.
+	NotifyVerseFilesChanged(PathsToDelete, NewFilePaths);
+
+	RebuildTree();
+
+	if (bForwardingFileFailed)
+	{
+		FMessageDialog::Open(EAppMsgType::Ok,
+			LOCTEXT("ForwardingFilesFailed", "The files were moved, but some forwarding files couldn't be written. See the Output Log for details."),
+			LOCTEXT("MoveDialogTitle", "Move Verse Files"));
+	}
 	return true;
 }
 

@@ -12,6 +12,7 @@
 
 struct FVerseExplorerItem;
 class SInlineEditableTextBlock;
+namespace VerseExplorerForwarding { struct FMoveTree; }
 
 // Delegate signatures for wiring to SolarisEditorModule
 DECLARE_DELEGATE(FOnVerseFilesChanged);
@@ -130,6 +131,8 @@ private:
 
 	void DropMenu_Copy(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir);
 	void DropMenu_Move(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir);
+	/** Moves the item like DropMenu_Move, but offers to leave forwarding definitions behind, see RequestItemMove. */
+	void DropMenu_MoveAndForward(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir);
 
 	// -- Search & filter --
 
@@ -153,6 +156,8 @@ private:
 	void ContextMenu_CreateVerseFile(TSharedPtr<FVerseExplorerItem> ParentItem);
 	void ContextMenu_CreateModule(TSharedPtr<FVerseExplorerItem> ParentItem);
 	void ContextMenu_Rename(TSharedPtr<FVerseExplorerItem> Item);
+	/** Renames the folder like ContextMenu_Rename, but offers to leave forwarding definitions behind, see RequestItemMove. */
+	void ContextMenu_RenameAndForward(TSharedPtr<FVerseExplorerItem> Item);
 	void OnRenameCommitted(const FText& NewText, ETextCommit::Type CommitType, TWeakPtr<FVerseExplorerItem> WeakItem);
 	void ContextMenu_Delete(TSharedPtr<FVerseExplorerItem> Item);
 	void ContextMenu_OpenInFileExplorer(TSharedPtr<FVerseExplorerItem> Item);
@@ -172,6 +177,22 @@ private:
 
 	/** Core copy logic. Copies Item into DestDir. Returns true on success. */
 	bool ExecuteCopy(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
+
+	/**
+	 * User-initiated move or rename. Offers to leave forwarding definitions behind for moved Verse files whose plugin
+	 * supports it, and asks for confirmation otherwise. Returns true if the item was moved.
+	 */
+	bool RequestItemMove(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewDiskPath);
+
+	/**
+	 * Moves the folder or file of Tree, which VerseExplorerForwarding::PrepareForwarding builds, to its new path like
+	 * PerformItemMove, but only the folders and files in Tree, and leaves a forwarding file at the old path of each file
+	 * with forwardable definitions. The folders are created at the new path and all files are checked out and copied to
+	 * their new paths, then the old files are overwritten with their forwarding file or deleted, and old folders left empty
+	 * are removed. Fails without changes on disk if the check-out fails, and without other changes if creating the folders
+	 * or copying fails. An old file whose forwarding file can't be written is logged and deleted. Returns true on success.
+	 */
+	bool PerformItemMoveAndForward(const VerseExplorerForwarding::FMoveTree& Tree);
 
 	/** Shared move primitive: disk move + source control + Asset Registry notify + OnVerseFilesChanged + tree rebuild. Returns true on success. */
 	bool PerformItemMove(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewDiskPath);
@@ -306,4 +327,10 @@ private:
 
 	/** Map from item path to inline editable text block for rename support */
 	TMap<FName, TSharedPtr<SInlineEditableTextBlock>> InlineEditableTextBlocks;
+
+	/**
+	 * Whether the rename in progress was started by ContextMenu_RenameAndForward, so it goes through RequestItemMove when
+	 * committed. The name field calls OnRenameCommitted for both kinds of rename alike.
+	 */
+	bool bForwardRename = false;
 };
