@@ -19172,6 +19172,13 @@ private:
         const TSRef<CExprDefinition>& Definition,
         const SExprCtx& ExprCtx)
     {
+        if (!Definition->Element())
+        {
+            // A definition without a name, e.g. `:()`.
+            AppendGlitch(*Definition, EDiagnostic::ErrSemantic_ExpectedIdentifier);
+            return;
+        }
+
         if (Definition->Element()->GetNodeType() != EAstNodeType::Identifier_Unresolved)
         {
             AppendGlitch(*Definition->Element(), EDiagnostic::ErrSemantic_ExpectedIdentifier);
