@@ -15,6 +15,12 @@
 
 class FText;
 
+/**
+ * Revision control for a localization run: reads what it needs (eg, which files changed), checks out and tracks the files
+ * the run writes, and submits or reverts them at the end.
+ * The operations that change revision control are virtual, so FLocalizationReadOnlySCC can turn them into no-ops for a run
+ * that must change nothing, such as a dry run, while the run still uses it as it would any FLocalizationSCC.
+ */
 class FLocalizationSCC
 {
 public:
@@ -26,7 +32,7 @@ public:
 	};
 
 	UE_API explicit FLocalizationSCC(const EInitSCC InitSCC = EInitSCC::Commandlet);
-	UE_API ~FLocalizationSCC();
+	UE_API virtual ~FLocalizationSCC();
 
 	/** Create a FLocalizationSCC, but only if a SCC provider is enabled */
 	static UE_API TSharedPtr<FLocalizationSCC> CreateIfSCCEnabled(const EInitSCC InitSCC);
@@ -37,11 +43,11 @@ public:
 	UE_API bool EndParallelTasks(FText& OutError);
 
 	/** Attempt to check-out the given file; if called during a parallel tasks block, the file will be made writable and the check-out request deferred */
-	UE_API bool CheckOutFile(const FString& InFile, FText& OutError);
+	UE_API virtual bool CheckOutFile(const FString& InFile, FText& OutError);
 	/** Record files already opened elsewhere so a later CheckinFiles covers them. For a caller that opened a large
 	 * set in one batched operation: a run opens thousands of .po files, and a round trip each would cost more than
 	 * the run. The files must already be open; this only adds them to the set. */
-	UE_API void TrackCheckedOutFiles(const TArray<FString>& InFiles);
+	UE_API virtual void TrackCheckedOutFiles(const TArray<FString>& InFiles);
 
 	/** How many files are tracked as checked-out. CheckinFiles succeeds when there is nothing to check in, which is
 	 * correct but indistinguishable from having checked something in. */
@@ -60,14 +66,14 @@ public:
 	UE_API bool CheckinFiles(const FText& InChangeDescription, FText& OutError);
 	/** As above, and gives in OutNumCheckedIn how many files were submitted: unchanged files are reverted first, so this
 	 * is 0 when everything tracked turned out unchanged, which succeeds without submitting anything. */
-	UE_API bool CheckinFiles(const FText& InChangeDescription, FText& OutError, int32& OutNumCheckedIn);
+	UE_API virtual bool CheckinFiles(const FText& InChangeDescription, FText& OutError, int32& OutNumCheckedIn);
 	/** Reverts the tracked files that turned out unchanged and stops tracking them, leaving the rest open: what CheckinFiles
 	 * does first, for a caller that does not submit. This cannot be called during a parallel tasks block. */
-	UE_API bool RevertUnchangedFiles(FText& OutError);
+	UE_API virtual bool RevertUnchangedFiles(FText& OutError);
 	/** Attempt to revert every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
-	UE_API bool CleanUp(FText& OutError);
+	UE_API virtual bool CleanUp(FText& OutError);
 	/** Attempt to revert the given file; this cannot be called during a parallel tasks block */
-	UE_API bool RevertFile(const FString& InFile, FText& OutError);
+	UE_API virtual bool RevertFile(const FString& InFile, FText& OutError);
 	/** Check whether SCC is ready to be used; this cannot be called during a parallel tasks block */
 	UE_API bool IsReady(FText& OutError) const;
 
@@ -112,6 +118,30 @@ private:
 	std::atomic<uint16> ParallelTasksCount = 0;
 	/** True if we called Init on the SCC during construction, and need to call Close during destruction */
 	bool bDidInitSCC = false;
+};
+
+/**
+ * A FLocalizationSCC that only reads revision control: everything that would change it (checking out, tracking, submitting or
+ * reverting files) succeeds without doing anything, so it tracks no file. For a run that must change nothing, such as a dry
+ * run, which may still need to read revision control (eg, an incremental gather listing the files that changed).
+ * Parallel tasks blocks work as in FLocalizationSCC, so revision control still can't be read during one (nothing is deferred
+ * in them, as nothing is checked out).
+ * Note: It still initializes the revision control provider when constructed (see EInitSCC) and closes it when destroyed.
+ */
+class FLocalizationReadOnlySCC : public FLocalizationSCC
+{
+public:
+	UE_API explicit FLocalizationReadOnlySCC(const EInitSCC InitSCC = EInitSCC::Commandlet);
+
+	using FLocalizationSCC::CheckinFiles;
+
+	//~ FLocalizationSCC interface
+	UE_API virtual bool CheckOutFile(const FString& InFile, FText& OutError) override;
+	UE_API virtual void TrackCheckedOutFiles(const TArray<FString>& InFiles) override;
+	UE_API virtual bool CheckinFiles(const FText& InChangeDescription, FText& OutError, int32& OutNumCheckedIn) override;
+	UE_API virtual bool RevertUnchangedFiles(FText& OutError) override;
+	UE_API virtual bool CleanUp(FText& OutError) override;
+	UE_API virtual bool RevertFile(const FString& InFile, FText& OutError) override;
 };
 
 class FLocFileSCCNotifies : public ILocFileNotifies

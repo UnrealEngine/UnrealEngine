@@ -656,4 +656,39 @@ void FLocFileSCCNotifies::PostFileWrite(const FString& InFilename)
 	}
 }
 
+FLocalizationReadOnlySCC::FLocalizationReadOnlySCC(const EInitSCC InitSCC)
+	: FLocalizationSCC(InitSCC)
+{
+}
+
+bool FLocalizationReadOnlySCC::CheckOutFile(const FString& InFile, FText& OutError)
+{
+	return true;
+}
+
+void FLocalizationReadOnlySCC::TrackCheckedOutFiles(const TArray<FString>& InFiles)
+{
+}
+
+bool FLocalizationReadOnlySCC::CheckinFiles(const FText& InChangeDescription, FText& OutError, int32& OutNumCheckedIn)
+{
+	OutNumCheckedIn = 0;
+	return true;
+}
+
+bool FLocalizationReadOnlySCC::RevertUnchangedFiles(FText& OutError)
+{
+	return true;
+}
+
+bool FLocalizationReadOnlySCC::CleanUp(FText& OutError)
+{
+	return true;
+}
+
+bool FLocalizationReadOnlySCC::RevertFile(const FString& InFile, FText& OutError)
+{
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE

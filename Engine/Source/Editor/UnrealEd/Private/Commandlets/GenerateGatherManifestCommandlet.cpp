@@ -243,7 +243,7 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	// a potentially large manifest
 	// A full gather replaces the manifest whatever was gathered before, so it replaces the recorded revision whatever it was too: with the
 	// workspace revision when it's given, otherwise by clearing it, as the manifest no longer matches it
-	// Note: Dry runs leave it untouched, as they don't use revision control and their manifests are temporary
+	// Note: Dry runs leave it untouched, as their manifests are temporary (an incremental dry run reads the recorded revision, never writes it)
 	const FString WorkspaceRevision = ParamVals.FindRef(WorkspaceRevisionParam);
 	const FString LocInfoPath = UE::Localization::LocInfo::GetLocInfoPath(DestinationPath, ManifestName);
 	if (!bRunningDryRun && !WorkspaceRevision.IsEmpty())

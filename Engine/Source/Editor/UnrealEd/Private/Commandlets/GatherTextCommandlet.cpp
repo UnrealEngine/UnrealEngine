@@ -120,7 +120,7 @@ const FString UGatherTextCommandlet::UsageText
 	TEXT("    <GameName> GatherTextCommandlet -Config=<path to config ini file> [-DryRun -DisableDryRunStartCleanup -EnableDryRunEndCleanup -EnableSCC -DisableSCCSubmit -GatherType=<All | Source | Asset | Metadata> -WorkspaceRevision=<revision> -IncrementalGather]\r\n")
 	TEXT("    \r\n")
 	TEXT("    <path to config ini file> Full path to the .ini config file that defines what gather steps the commandlet will run.\r\n")
-	TEXT("    DryRun\t Runs every step without changing any real file: what a step writes goes to a _dryrun file beside the real one, which later steps read in its place, falling back to the real file when there is none. Steps that cannot run that way are skipped. Implies -DisableSCCSubmit, and revision control is not used. -Preview is a deprecated name for it.\r\n")
+	TEXT("    DryRun\t Runs every step without changing any real file: what a step writes goes to a _dryrun file beside the real one, which later steps read in its place, falling back to the real file when there is none. Steps that cannot run that way are skipped. Implies -DisableSCCSubmit, and revision control (-EnableSCC) is only read: nothing is checked out, submitted or reverted. -Preview is a deprecated name for it.\r\n")
 	TEXT("    DisableDryRunStartCleanup\t Keeps the _dryrun files already there when a dry run starts, rather than deleting them, for a caller that runs several dry run steps in a row.\r\n")
 	TEXT("    EnableDryRunEndCleanup\t Deletes the _dryrun files when a dry run ends. By default they are left for inspection.\r\n")
 	TEXT("    EnableSCC\t Enables revision control and allows the commandlet to check out files for editing.\r\n")
@@ -128,7 +128,7 @@ const FString UGatherTextCommandlet::UsageText
 	TEXT("    GatherType\t Only performs a gather on the specified type of file (currently only works in a dry run). Source only runs commandlets that gather source files. Asset only runs commandlets that gather asset files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.")
 	TEXT("Metadata only runs commandlets that gather metadata files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.\r\n")
 	TEXT("    WorkspaceRevision\t The revision control revision that the whole workspace is synced to (eg, a Perforce changelist number). Only pass it when it's known for sure. The steps that record a gather revision next to their manifest record this one; leaving this param out makes them clear the one they recorded, as their manifest no longer matches it.\r\n")
-	TEXT("    IncrementalGather\t Gathers again only the files that changed since each target's gather revision, and keeps the rest of its manifest. A target is gathered in full when that isn't possible (eg, its gather revision or the workspace revision is unknown). Needs -WorkspaceRevision and revision control.\r\n")
+	TEXT("    IncrementalGather\t Gathers again only the files that changed since each target's gather revision, and keeps the rest of its manifest. A target is gathered in full when that isn't possible (eg, its gather revision or the workspace revision is unknown). Needs -WorkspaceRevision and revision control (-EnableSCC), which a dry run only reads.\r\n")
 	);
 
 
@@ -233,8 +233,9 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
-	// A dry run changes no real file, so there is nothing for revision control to open or submit
-	const bool bEnableSourceControl = Switches.Contains(UGatherTextCommandletBase::EnableSourceControlSwitch) && !bRunningDryRun;
+	// A dry run changes no real file, so its revision control only reads: what would check out, submit or revert a file does nothing (see
+	// FLocalizationReadOnlySCC), while what reads it still works (eg, an incremental gather listing the files that changed)
+	const bool bEnableSourceControl = Switches.Contains(UGatherTextCommandletBase::EnableSourceControlSwitch);
 	const bool bDisableSubmit = Switches.Contains(UGatherTextCommandletBase::DisableSubmitSwitch) || bRunningDryRun;
 
 	// Every step of this process writes through the redirection, and reads what earlier steps of it wrote
@@ -243,7 +244,14 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	TSharedPtr<FLocalizationSCC> CommandletSourceControlInfo;
 	if (bEnableSourceControl)
 	{
-		CommandletSourceControlInfo = MakeShareable(new FLocalizationSCC());
+		if (bRunningDryRun)
+		{
+			CommandletSourceControlInfo = MakeShared<FLocalizationReadOnlySCC>();
+		}
+		else
+		{
+			CommandletSourceControlInfo = MakeShared<FLocalizationSCC>();
+		}
 
 		FText SCCErrorStr;
 		if (!CommandletSourceControlInfo->IsReady(SCCErrorStr))
@@ -278,8 +286,8 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
-	// An incremental gather lists the files that changed since each target's gather revision, so it needs revision control (-EnableSCC, which
-	// dry runs don't use)
+	// An incremental gather lists the files that changed since each target's gather revision, so it needs revision control (-EnableSCC; a dry
+	// run only reads it)
 	// Note: It only sees the changes submitted between the gather revision and the workspace revision, so the workspace must be synced to the
 	// workspace revision, without local changes (eg, on a build machine): a local change has no revision to record as the gather revision
 	bIncrementalGather = Switches.Contains(UGatherTextCommandletBase::IncrementalGatherSwitch);
@@ -287,10 +295,9 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	{
 		if (!CommandletSourceControlInfo)
 		{
-			UE_LOGFMT(LogGatherTextCommandlet, Error, "An incremental gather (-{incrementalGatherSwitch}) needs revision control (-{enableSourceControlSwitch}), which isn't used in a dry run (-{dryRunSwitch}).",
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "An incremental gather (-{incrementalGatherSwitch}) needs revision control (-{enableSourceControlSwitch}).",
 				("incrementalGatherSwitch", UGatherTextCommandletBase::IncrementalGatherSwitch),
 				("enableSourceControlSwitch", UGatherTextCommandletBase::EnableSourceControlSwitch),
-				("dryRunSwitch", UGatherTextCommandletBase::DryRunSwitch),
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 			return -1;
