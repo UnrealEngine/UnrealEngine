@@ -4,6 +4,7 @@
 #pragma once
 
 #include "DataStorage/CommonTypes.h"
+#include "Internationalization/Text.h"
 #include "TedsOperationCallbacks.h"
 
 #include "TedsOperationColumns.generated.h"
@@ -14,6 +15,15 @@ struct FOperationNameColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	FName Value;
+};
+
+/** Names the operation to users who pick among the operations of one purpose, e.g. "Asset Editor" among the Open operations. */
+USTRUCT(meta = (DisplayName = "Operation Label"))
+struct FOperationLabelColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	FText Value;
 };
 
 USTRUCT(meta = (DisplayName = "Operation Probe"))
@@ -52,6 +62,8 @@ namespace UE::Editor::DataStorage::Operations
 {
 	/** Column for the name of the operation. */
 	using FNameColumn = FOperationNameColumn;
+	/** Column for the name users see when picking among operations. */
+	using FLabelColumn = FOperationLabelColumn;
 	/** Probe call column, to test superficially if a given input is potentially acceptable for the operation. */
 	using FProbeColumn = FOperationProbeColumn;
 	/** Test call column, to query if the operation for a given input can be executed. */
