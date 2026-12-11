@@ -9,7 +9,6 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_STARTMATCHMAKING_TAG SESSIONS_TAG "[startmatchmaking]"
-#define EG_SESSIONS_STARTMATCHMAKINGEOS_TAG SESSIONS_TAG "[startmatchmaking][.EpicGame]"
 #define EG_SESSIONS_STARTMATCHMAKING_SKIP_TAG SESSIONS_TAG "[startmatchmaking][startmatchmakingskip]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
@@ -136,8 +135,13 @@ SESSIONS_TEST_CASE("If I call StartMatchmaking with an empty search filter key, 
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call StartMatchmaking with session override id less than 16 chars or more than 64, I get an error", EG_SESSIONS_STARTMATCHMAKINGEOS_TAG)
+SESSIONS_TEST_CASE("If I call StartMatchmaking with session override id less than 16 chars or more than 64, I get an error", EG_SESSIONS_STARTMATCHMAKING_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: the SessionIdOverride length check is in FSessionsEpicGame::CheckState");
+	}
+
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 
 	FAccountId AccountId;

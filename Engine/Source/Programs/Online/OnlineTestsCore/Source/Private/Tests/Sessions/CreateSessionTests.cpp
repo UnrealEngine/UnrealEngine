@@ -8,8 +8,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_CREATESESSION_TAG SESSIONS_TAG "[createsession]"
-#define EG_SESSIONS_CREATESESSIONEOS_TAG SESSIONS_TAG "[createsession][.EpicGame]"
-#define EG_SESSIONS_CREATESESSIONNULL_TAG SESSIONS_TAG "[createsession][.NULL]"
+#define EG_SESSIONS_CREATESESSION_MULTIACCOUNT_TAG SESSIONS_TAG "[createsession][MultiAccount]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
 SESSIONS_TEST_CASE("If I call CreateSession with an invalid account id, I get an error", EG_SESSIONS_CREATESESSION_TAG)
@@ -108,8 +107,13 @@ SESSIONS_TEST_CASE("If I call CreateSession with an empty custom setting name in
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call CreateSession with session override id less than 16 chars or more than 64, I get an error", EG_SESSIONS_CREATESESSIONEOS_TAG)
+SESSIONS_TEST_CASE("If I call CreateSession with session override id less than 16 chars or more than 64, I get an error", EG_SESSIONS_CREATESESSION_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: the SessionIdOverride length check is in FSessionsEpicGame::CheckState");
+	}
+
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 
 	int32 TestAccountIndex = 7;
@@ -286,8 +290,13 @@ SESSIONS_TEST_CASE("If I call CreateSession with valid data, the operation compl
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call CreateSession twice for NULL, I get an error", EG_SESSIONS_CREATESESSIONNULL_TAG)
+SESSIONS_TEST_CASE("If I call CreateSession twice for NULL, I get an error", EG_SESSIONS_CREATESESSION_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null only: the LAN beacon (FSessionsLAN::TryHostLANSession) hosts one session at a time, so a second hosted CreateSession is AlreadyPending");
+	}
+
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpFirstCreateParams;

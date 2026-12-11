@@ -15,7 +15,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_JOINSESSIONS_TAG SESSIONS_TAG "[joinsession]"
-#define EG_SESSIONS_JOINSESSIONSEOS_TAG SESSIONS_TAG "[joinsession][.EpicGame]"
+#define EG_SESSIONS_JOINSESSIONS_MULTIACCOUNT_TAG SESSIONS_TAG "[joinsession][MultiAccount]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
 SESSIONS_TEST_CASE("If I call JoinSession with an invalid account id, I get an error", EG_SESSIONS_JOINSESSIONS_TAG)
@@ -101,8 +101,13 @@ SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an e
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an error", EG_SESSIONS_JOINSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: not yet verified on other services");
+	}
+
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
 	int32 TestAccountIndex = 7;
@@ -219,8 +224,13 @@ SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an 
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call JoinSession with a valid but unregistered session id, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call JoinSession with a valid but unregistered session id, I get an error", EG_SESSIONS_JOINSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: relies on EOS server-side session lookup after the session is destroyed");
+	}
+
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 
@@ -311,8 +321,13 @@ SESSIONS_TEST_CASE("If I call JoinSession with a valid but unregistered session 
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call JoinSession for a session I'm already registered in, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call JoinSession for a session I'm already registered in, I get an error", EG_SESSIONS_JOINSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: not yet verified on other services");
+	}
+
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -386,8 +401,13 @@ SESSIONS_TEST_CASE("If I call JoinSession for a session I'm already registered i
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call JoinSession for a session that is not joinable, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call JoinSession for a session that is not joinable, I get an error", EG_SESSIONS_JOINSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: not yet verified on other services");
+	}
+
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -518,7 +538,7 @@ namespace
 		bool bExactFoundCount = true;
 		// Null sets this true: the joiner calls AddSessionMember on its own JoinSessionName; EpicGame keeps false and uses OwnerSessionName (see AddValidJoinSessionSteps).
 		bool bJoinerRegistersOnOwnName = false;
-		// The [.EpicGame] valid case sets this false (see there); the owner is still checked after CreateSession in every case.
+		// The EpicGame-only valid case sets this false (see there); the owner is still checked after CreateSession in every case.
 		bool bCheckOwnerAfterJoin = true;
 
 		FCreateSession::Params OpCreateParams;
@@ -688,8 +708,13 @@ namespace
 	}
 }
 
-SESSIONS_TEST_CASE("If I call JoinSession with valid information, the operation completes successfully", EG_SESSIONS_JOINSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call JoinSession with valid information, the operation completes successfully", EG_SESSIONS_JOINSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: EOS FindSessions filters by SessionId on the server; Null runs the LAN twin below");
+	}
+
 	FValidJoinSessionCase Case;
 	Case.OwnerSessionName = TEXT("SessionValidJoinName");
 	Case.JoinSessionName = TEXT("SessionValidJoinName2");
@@ -720,13 +745,13 @@ SESSIONS_TEST_CASE("If I call JoinSession with valid information, the joined ses
 	RunToCompletion();
 }
 
-// Null twin of the case above (that one is EpicGame-only and hidden), so the Null run covers the same flow.
+// Null twin of the EpicGame-only valid JoinSession case above (it skips on other services), so the Null run covers the same flow.
 // [findsessions_search]: needs a successful Null LAN search.
 SESSIONS_TEST_CASE("If I call JoinSession with valid information on a local LAN session, the operation completes successfully", EG_SESSIONS_JOINSESSIONS_TAG "[findsessions_search]")
 {
 	if (GetServiceType() != UE::Online::EOnlineServices::Null)
 	{
-		SKIP("Null only; EpicGame runs the hidden [.EpicGame] valid JoinSession case, other services have no valid-join case yet.");
+		SKIP("Null only; EpicGame runs the EpicGame-only valid JoinSession case, other services have no valid-join case yet.");
 	}
 
 	FValidJoinSessionCase Case;

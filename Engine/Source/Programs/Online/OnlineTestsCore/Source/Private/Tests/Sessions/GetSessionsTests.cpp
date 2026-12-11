@@ -4,6 +4,7 @@
 #include "Helpers/Sessions/CreateSessionHelper.h"
 #include "Helpers/Sessions/LeaveSessionHelper.h"
 #include "Helpers/Sessions/SendRejectSessionInviteHelper.h"
+#include "Helpers/Sessions/WaitForSessionInviteCountHelper.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Online/OnlineServicesLog.h"
 #include "EOSShared.h"
@@ -11,7 +12,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_GETSESSIONS_TAG SESSIONS_TAG "[getsessions]"
-#define EG_SESSIONS_GETSESSIONSEOS_TAG SESSIONS_TAG "[getsessions][.EpicGame]"
+#define EG_SESSIONS_GETSESSIONS_MULTIACCOUNT_TAG SESSIONS_TAG "[getsessions][MultiAccount]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
 SESSIONS_TEST_CASE("If I call GetAllSessions with an invalid account id, I get an error", EG_SESSIONS_GETSESSIONS_TAG)
@@ -516,8 +517,13 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with an invalid session invit
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid account id, but without an existing invite, I get an error", EG_SESSIONS_GETSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid account id, but without an existing invite, I get an error", EG_SESSIONS_GETSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: SendSessionInvite is NotImplemented on Null/LAN; other services not verified here");
+	}
+
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -571,8 +577,13 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid account id, but 
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call GetSessionInviteById with valid invite id, but without invite, I get an error", EG_SESSIONS_GETSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call GetSessionInviteById with valid invite id, but without invite, I get an error", EG_SESSIONS_GETSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: SendSessionInvite is NotImplemented on Null/LAN; other services not verified here");
+	}
+
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
 	int32 TestAccountIndex = 7;
@@ -620,8 +631,9 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with valid invite id, but wit
 				OpGetInviteByIdParams.SessionInviteId = InSessionInviteId;
 				RejectSessionInviteHelperParams.OpParams->SessionInviteId = InSessionInviteId;
 			})
-		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
+		.EmplaceStep<FWaitForSessionInviteCountHelper>(SecondAccountId, 1)
 		.EmplaceStep<FRejectSessionInviteHelper>(MoveTemp(RejectSessionInviteHelperParams))
+		.EmplaceStep<FWaitForSessionInviteCountHelper>(SecondAccountId, 0)
 		.EmplaceLambda([&OpGetInviteByIdParams, &FirstAccountId](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
@@ -635,8 +647,13 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with valid invite id, but wit
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid data, I get a valid reference to the session invite", EG_SESSIONS_GETSESSIONSEOS_TAG)
+SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid data, I get a valid reference to the session invite", EG_SESSIONS_GETSESSIONS_MULTIACCOUNT_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::EpicGame)
+	{
+		SKIP("EpicGame only: SendSessionInvite is NotImplemented on Null/LAN; other services not verified here");
+	}
+
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -676,11 +693,12 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid data, I get a va
 			{
 				OpGetInviteByIdParams.SessionInviteId = InSessionInviteId;
 			})
-		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
+		.EmplaceStep<FWaitForSessionInviteCountHelper>(SecondAccountId, 1)
 		.EmplaceLambda([&OpGetInviteByIdParams, &FirstAccountId](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetSessionInviteById> Result = SessionsInterface->GetSessionInviteById(MoveTemp(OpGetInviteByIdParams));
+				REQUIRE_OP(Result);
 				REQUIRE(Result.GetOkValue().SessionInvite->GetInviteId().IsValid());
 				CHECK(Result.GetOkValue().SessionInvite->GetSenderId() == FirstAccountId);
 			})
