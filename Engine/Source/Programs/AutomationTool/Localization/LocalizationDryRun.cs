@@ -19,7 +19,7 @@ namespace EpicGames.Localization
 		public const string Suffix = "_dryrun";
 
 		/// <summary>The extensions of the files the localization pipeline writes, and so the only ones cleaned up.</summary>
-		private static readonly string[] Extensions = { ".manifest", ".archive", ".po", ".locres", ".locmeta", ".csv", ".txt" };
+		private static readonly string[] Extensions = { ".manifest", ".archive", ".po", ".locres", ".locmeta", ".csv", ".txt", ".locrecord" };
 
 		/// <summary>The file a dry run writes in place of the given one: Dir/Name.ext becomes Dir/Name_dryrun.ext.</summary>
 		public static string GetDryRunPath(string FilePath)

@@ -157,6 +157,7 @@ int32 UE::Localization::FileUtil::DeleteDryRunFiles(const FString& Directory, co
 		TEXT(".locmeta"),
 		TEXT(".csv"),
 		TEXT(".txt"),
+		TEXT(".locrecord"),
 	};
 
 	if (OutNumFailed)
