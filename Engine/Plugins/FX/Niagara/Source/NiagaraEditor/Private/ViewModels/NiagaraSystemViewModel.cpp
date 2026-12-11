@@ -68,6 +68,7 @@
 #include "NiagaraWorldManager.h"
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraSystemScriptViewModel.h"
+#include "RHIGlobals.h"
 #include "ScopedTransaction.h"
 #include "ViewModels/NiagaraCurveSelectionViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
@@ -2116,6 +2117,18 @@ void FNiagaraSystemViewModel::TickCompileStatus()
 						{
 							EmitterHandle.GetEmitterData()->GetScripts(ScriptsToCheckForStatus, true);
 						}
+					}
+
+					// A GPU script whose shader the preview platform excludes is never compiled for it, so it would read as dirty forever and auto compile every frame.
+					if (UNiagaraScript::AreGpuScriptsCompiledBySystem())
+					{
+						const EShaderPlatform PreviewShaderPlatform = GShaderPlatformForFeatureLevel[UNiagaraScript::GetPreviewFeatureLevel()];
+						ScriptsToCheckForStatus.RemoveAll(
+							[PreviewShaderPlatform](const UNiagaraScript* Script)
+							{
+								return Script != nullptr && Script->IsGPUScript() && !Script->ShouldCompile(PreviewShaderPlatform);
+							}
+						);
 					}
 				}
 			}
