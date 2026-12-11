@@ -3,6 +3,7 @@
 
 #include "Cooker/CookLogPrivate.h"
 
+#include "Containers/ChunkedArray.h"
 #include "CookOnTheSide/CookLog.h"
 #include "Containers/Utf8String.h"
 #include "Cooker/CookDependency.h"
@@ -163,7 +164,8 @@ private:
 
 	FCriticalSection TableLock;
 	TArray<FString> StringTable;
-	TArray<FUtf8String> Utf8StringTable;
+	// Log records point at the characters, so the strings must keep their address when the table grows
+	TChunkedArray<FUtf8String, 2048> Utf8StringTable;
 	TArray<FUniqueLogTemplate> TemplateTable;
 };
 
@@ -433,7 +435,7 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 		{
 			SerializedString = MoveTemp(TransformedString);
 		}
-		FUtf8String& FormatString = Utf8StringTable.Emplace_GetRef(SerializedString);
+		FUtf8String& FormatString = Utf8StringTable[Utf8StringTable.Emplace(SerializedString)];
 		OutLogRecord.SetFormat(*FormatString);
 	}
 	else
@@ -448,7 +450,7 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 
 	if (TUtf8StringBuilder<64> FileStringBuilder; LoadFromCompactBinary(*It++, FileStringBuilder))
 	{
-		FUtf8String& FileString = Utf8StringTable.AddDefaulted_GetRef();
+		FUtf8String& FileString = Utf8StringTable[Utf8StringTable.Emplace()];
 		FileString = FileStringBuilder.ToString();
 		OutLogRecord.SetFile((const ANSICHAR*)*FileString);
 	}

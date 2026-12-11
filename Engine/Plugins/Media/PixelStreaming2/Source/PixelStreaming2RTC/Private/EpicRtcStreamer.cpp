@@ -1427,6 +1427,8 @@ namespace UE::PixelStreaming2
 					TArray<FPixelStreaming2SimulcastLayer> SimulcastParams = UE::PixelStreaming2::GetSimulcastParameters();
 					if (SimulcastParams.Num() > 1)
 					{
+						// The configs point into the Rids, so the array must not reallocate while it is filled
+						Rids.Reserve(SimulcastParams.Num());
 						for (int i = 0; i < SimulcastParams.Num(); ++i)
 						{
 							const FPixelStreaming2SimulcastLayer& SpatialLayer = SimulcastParams[i];
