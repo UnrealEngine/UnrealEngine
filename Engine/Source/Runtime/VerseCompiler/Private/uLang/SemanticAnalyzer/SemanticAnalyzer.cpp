@@ -20473,7 +20473,9 @@ private:
         }
         else
         {
-            if (!SemanticTypeUtils::IsUnknownType(MacroCallAst->Name()->GetResultType(*_Program)))
+            // The name may have no type, e.g. a definition in a module-level `using`, whose types aren't analyzed yet.
+            const CTypeBase* NameType = MacroCallAst->Name()->GetResultType(*_Program);
+            if (!NameType || !SemanticTypeUtils::IsUnknownType(NameType))
             {
                 AppendGlitch(*MacroCallAst->Name(), EDiagnostic::ErrSemantic_UnrecognizedMacro, "Macro name must be an identifier");
             }
