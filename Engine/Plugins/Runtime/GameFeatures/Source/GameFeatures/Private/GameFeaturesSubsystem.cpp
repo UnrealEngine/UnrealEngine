@@ -4148,6 +4148,12 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	{
 		FInstallBundlePluginProtocolMetaData ProtocolMetadata;
 		TArray<EStreamingAssetInstallMode> BundleInstallModes;
+		/**
+		 * Passed in DependencyPluginURLs and not in PluginURLs. Its bundles are held and mounted for the asset install of the
+		 * other plugins, whose on demand packages can import its content, but its own asset dependencies are not installed and
+		 * no predownloading events are broadcast for it.
+		 */
+		bool bIsDependency = false;
 	};
 
 	static constexpr const FStringView PredownloadErrorNamespace = TEXTVIEW("GameFeaturePlugin.Predownload.");
@@ -4186,8 +4192,22 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	TOptional<UE::UnifiedError::FError> IoStoreError;
 	int32 IoStorePendingInstalls = 0;
 
-	/** Names of the shader libraries this predownload opened, and is therefore responsible for closing. */
-	TArray<FString> OpenedShaderLibraries;
+	/** Names of the shader libraries this predownload holds open. */
+	TArray<FString> HeldShaderLibraries;
+
+	struct FShaderLibraryHold
+	{
+		/** Number of in-flight predownloads holding the library */
+		int32 HoldCount = 0;
+		/** A predownload opened the library, so the last one to release it closes it */
+		bool bOpenedByPredownload = false;
+	};
+	/**
+	 * Shader libraries held by in-flight predownloads. A plugin can be in several predownloads at once, as a dependency of
+	 * some, and OpenLibrary doesn't refcount, so the predownload that opened a library must not close it under the others.
+	 * Only accessed on the game thread.
+	 */
+	static inline TMap<FString, FShaderLibraryHold> ShaderLibraryHolds;
 
 	float Progress = 0.0f;
 
@@ -4299,7 +4319,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		}
 	}
 
-	void Start(TConstArrayView<FString> PluginURLs)
+	void Start(TConstArrayView<FString> PluginURLs, TConstArrayView<FString> DependencyPluginURLs)
 	{
 		if (bCanceled)
 		{
@@ -4329,7 +4349,38 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			GFPs.Emplace(URL, MaybeInstallBundleOptions.StealValue());
 		}
 
-		if (GFPs.Num() == 0)
+		// Only the plugins in PluginURLs decide whether there is anything to predownload
+		const bool bHasPluginsToPredownload = GFPs.Num() > 0;
+
+		// A dependency that can't be predownloaded fails the predownload, the same as a plugin in PluginURLs, since the asset
+		// install can import its content
+		for (const FString& URL : DependencyPluginURLs)
+		{
+			if (!bHasPluginsToPredownload ||
+				UGameFeaturesSubsystem::GetPluginURLProtocol(URL) != EGameFeaturePluginProtocol::InstallBundle)
+			{
+				continue;
+			}
+
+			TValueOrError<FInstallBundlePluginProtocolMetaData, FString> MaybeInstallBundleOptions = FInstallBundlePluginProtocolMetaData::FromString(URL);
+			if (MaybeInstallBundleOptions.HasError())
+			{
+				UE_LOGFMT(LogGameFeatures, Error, "GFP Predownload failed to parse dependency URL {URL}", ("URL", URL));
+				UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+					PredownloadErrorNamespace.Len(), PredownloadErrorNamespace.GetData(),
+					*MaybeInstallBundleOptions.GetError()));
+				SetComplete(MoveTemp(ErrorResult));
+				return;
+			}
+
+			FGameFeaturePluginIdentifier GFPIdentifier(URL);
+			if (!GFPs.Contains(GFPIdentifier))
+			{
+				GFPs.Emplace(MoveTemp(GFPIdentifier), FGFPData{ .ProtocolMetadata = MaybeInstallBundleOptions.StealValue(), .bIsDependency = true });
+			}
+		}
+
+		if (!bHasPluginsToPredownload)
 		{
 			SetComplete(MakeValue());
 			return;
@@ -4367,7 +4418,10 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 				return;
 			}
 
-			GFPSubSys.OnGameFeaturePredownloading(FString(GFPIdentifier.GetPluginName()), GFPIdentifier);
+			if (!GFPData.bIsDependency)
+			{
+				GFPSubSys.OnGameFeaturePredownloading(FString(GFPIdentifier.GetPluginName()), GFPIdentifier);
+			}
 
 			const bool bAddDependencies = true;
 			TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> MaybeInstallState = 
@@ -4396,7 +4450,11 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 				return;
 			}
 
-			GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies = InstallState.BundlesWithIoStoreOnDemand.Array();
+			// A dependency's own asset dependencies aren't installed, see FGFPData::bIsDependency
+			if (!GFPData.bIsDependency)
+			{
+				GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies = InstallState.BundlesWithIoStoreOnDemand.Array();
+			}
 			if (!GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies.IsEmpty())
 			{
 				TValueOrError<TArray<EStreamingAssetInstallMode>, FString> MaybeInstallModes =
@@ -4417,10 +4475,10 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 				check(GFPData.BundleInstallModes.Num() == GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies.Num());
 			}
 
-			bHasAssetDependencies = bHasAssetDependencies || !InstallState.BundlesWithIoStoreOnDemand.IsEmpty();
+			bHasAssetDependencies = bHasAssetDependencies || !GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies.IsEmpty();
 
 			bAllBundlesUpToDate = bAllBundlesUpToDate && 
-				InstallState.BundlesWithIoStoreOnDemand.IsEmpty() && // For now, just assume that any IAD data is not up to date
+				GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies.IsEmpty() && // For now, just assume that any IAD data is not up to date
 				InstallState.GetAllBundlesHaveState(EInstallBundleInstallState::UpToDate);
 
 			// Update metadata with fully expanded dependency list. This can only be done after all bundles are known to be available,
@@ -4604,7 +4662,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			return;
 		}
 
-		// Create a single list of all IAD assets to install
+		// Create a single list of all IAD assets to install. Dependencies have none, see FGFPData::bIsDependency
 		for (TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
 		{
 			FGFPData& GFPData = Pair.Value;
@@ -4650,7 +4708,8 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		for (const TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
 		{
 			const FGFPData& GFPData = Pair.Value;
-			if (GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies.IsEmpty())
+			// Dependencies are mounted for the install of the other plugins, which can import their content
+			if (!GFPData.bIsDependency && GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies.IsEmpty())
 			{
 				continue;
 			}
@@ -4757,32 +4816,54 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			return;
 		}
 
+		// The holds are taken before the libraries are opened, so a predownload that finds a library already open
+		// still keeps the one that opened it from closing it
+		TArray<FString> LibraryNames;
+		LibraryNames.Reserve(GFPs.Num());
+		for (const TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
+		{
+			FString LibraryName(Pair.Key.GetPluginName());
+			++ShaderLibraryHolds.FindOrAdd(LibraryName).HoldCount;
+			HeldShaderLibraries.Add(LibraryName);
+			LibraryNames.Add(MoveTemp(LibraryName));
+		}
+
 		// Opening a library blocks on a synchronous read of its header chunk and a predownload can cover many
 		// plugins at once, so keep it off the game thread.
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [Context = SharedThis(this)]
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [Context = SharedThis(this), LibraryNames = MoveTemp(LibraryNames)]
 		{
-			Context->OpenShaderLibraries();
+			TArray<FString> OpenedLibraries = OpenShaderLibraries(LibraryNames);
 
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [Context]
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [Context, OpenedLibraries = MoveTemp(OpenedLibraries)]
 			{
+				for (const FString& LibraryName : OpenedLibraries)
+				{
+					if (FShaderLibraryHold* Hold = ShaderLibraryHolds.Find(LibraryName))
+					{
+						Hold->bOpenedByPredownload = true;
+					}
+				}
+
 				Context->InstallAssetDependencies();
 			});
 		}, UE::Tasks::ETaskPriority::BackgroundHigh);
 	}
 
-	void OpenShaderLibraries()
+	/** Returns the libraries that were opened, rather than already open */
+	static TArray<FString> OpenShaderLibraries(TConstArrayView<FString> LibraryNames)
 	{
 		// There is no mounted IPlugin to hand to OpenPluginShaderLibrary here. FShaderLibraryInstance::Create
 		// clears ShaderCodeDirectory for IoStore backed libraries, so only the name matters, and plugin shader
 		// libraries are always monolithic (see FShaderCodeLibrary::OpenPluginShaderLibrary).
-		for (const TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
+		TArray<FString> OpenedLibraries;
+		for (const FString& LibraryName : LibraryNames)
 		{
-			FString LibraryName(Pair.Key.GetPluginName());
 			if (FShaderCodeLibrary::OpenLibrary(LibraryName, FString(), /*bMonolithicOnly*/ true))
 			{
-				OpenedShaderLibraries.Add(MoveTemp(LibraryName));
+				OpenedLibraries.Add(LibraryName);
 			}
 		}
+		return OpenedLibraries;
 	}
 
 	void InstallAssetDependencies()
@@ -4950,8 +5031,21 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 
 	void CloseShaderLibrariesIfPossible()
 	{
-		for (const FString& LibraryName : OpenedShaderLibraries)
+		for (const FString& LibraryName : HeldShaderLibraries)
 		{
+			FShaderLibraryHold& Hold = ShaderLibraryHolds.FindChecked(LibraryName);
+			if (--Hold.HoldCount > 0)
+			{
+				continue;
+			}
+
+			const bool bOpenedByPredownload = Hold.bOpenedByPredownload;
+			ShaderLibraryHolds.Remove(LibraryName);
+			if (!bOpenedByPredownload)
+			{
+				continue;
+			}
+
 			// Once a state machine has mounted the plugin it owns the library, and CloseLibrary does not
 			// refcount opens, so closing here would tear it out from under a live GFP. Test the plugin rather
 			// than the machine's state since transition states between two destination state don't have a well defined order.
@@ -4964,7 +5058,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			FShaderCodeLibrary::CloseLibrary(LibraryName);
 		}
 
-		OpenedShaderLibraries.Empty();
+		HeldShaderLibraries.Empty();
 	}
 
 	// CancelUpdateContent cancels every request for a bundle, so a bundle another in-flight predownload holds is left
@@ -5066,7 +5160,10 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			}
 
 			// Only send this if a GFP is not using the bundle
-			GFPSubSys.OnGameFeaturePostPredownloading(FString(GFPIdentifier.GetPluginName()), GFPIdentifier);
+			if (!GFPData.bIsDependency)
+			{
+				GFPSubSys.OnGameFeaturePostPredownloading(FString(GFPIdentifier.GetPluginName()), GFPIdentifier);
+			}
 
 			ReleaseList.Append(GFPData.ProtocolMetadata.InstallBundles);
 		}
@@ -5090,11 +5187,16 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 
 TSharedRef<FGameFeaturePluginPredownloadHandle> UGameFeaturesSubsystem::PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete /*= nullptr*/, TUniqueFunction<void(float)> OnProgress /*= nullptr*/, bool bWaitForBundlesToRelease /*= false*/)
 {
+	return PredownloadGameFeaturePlugins(PluginURLs, TConstArrayView<FString>(), MoveTemp(OnComplete), MoveTemp(OnProgress), bWaitForBundlesToRelease);
+}
+
+TSharedRef<FGameFeaturePluginPredownloadHandle> UGameFeaturesSubsystem::PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, TConstArrayView<FString> DependencyPluginURLs, TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete /*= nullptr*/, TUniqueFunction<void(float)> OnProgress /*= nullptr*/, bool bWaitForBundlesToRelease /*= false*/)
+{
 	TSharedRef<FGameFeaturePluginPredownloadContext> Context = MakeShared<FGameFeaturePluginPredownloadContext>();
 	Context->OnComplete = MoveTemp(OnComplete);
 	Context->OnProgress = MoveTemp(OnProgress);
 	Context->bWaitForBundlesToRelease = bWaitForBundlesToRelease;
-	Context->Start(PluginURLs);
+	Context->Start(PluginURLs, DependencyPluginURLs);
 
 	return Context;
 }

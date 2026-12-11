@@ -811,6 +811,16 @@ public:
 	 */
 	UE_API TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, 
 		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr, bool bWaitForBundlesToRelease = false);
+
+	/**
+	 * As above, but the plugins in DependencyPluginURLs are only held and mounted while the asset dependencies of PluginURLs are
+	 * installed, since their on demand packages can import content of those plugins. The asset dependencies of DependencyPluginURLs
+	 * are not installed and no predownloading events are broadcast for them; predownload them separately when that is needed.
+	 * A dependency that can't be predownloaded fails the predownload, the same as a plugin in PluginURLs, since the asset install
+	 * can import its content. DependencyPluginURLs should contain all dependencies of PluginURLs.
+	 */
+	UE_API TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, TConstArrayView<FString> DependencyPluginURLs,
+		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr, bool bWaitForBundlesToRelease = false);
 	friend struct FGameFeaturePluginPredownloadContext;
 
 	/** Determine the initial feature state for a built-in plugin */
