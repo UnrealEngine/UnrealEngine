@@ -7,14 +7,18 @@
 
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
+#include "PCGPin.h"
 #include "Elements/PCGActorSelector.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Math/UnrealMathUtility.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #include "MeshPartition.h"
 #include "MeshPartitionCompiledSection.h"
+#include "MeshPartitionDefinition.h"
 #include "MeshPartitionStaticMeshComponent.h"
 
 #if WITH_EDITOR
@@ -30,6 +34,26 @@
 namespace UE::MeshPartition
 {
 
+UPCGGetMeshTerrainSectionSettings::UPCGGetMeshTerrainSectionSettings()
+{
+	MeshPartitionActorSelector.ActorFilter = EPCGActorFilter::AllWorldActors;
+	MeshPartitionActorSelector.ActorSelection = EPCGActorSelection::ByClass;
+	MeshPartitionActorSelector.ActorSelectionClass = AMeshPartition::StaticClass();
+	MeshPartitionActorSelector.bSelectMultiple = true;
+
+	// The selection is always of mesh partition actors, and all of the matching ones are used.
+	MeshPartitionActorSelector.bShowActorSelectionClass = false;
+	MeshPartitionActorSelector.bShowSelectMultiple = false;
+	MeshPartitionActorSelector.bShowIncludeChildren = false;
+	MeshPartitionActorSelector.bShowIgnoreSelfAndChildren = false;
+
+	// Sections are tested against the generation bounds themselves, so the mesh partition actors are not filtered by bounds.
+	MeshPartitionActorSelector.bShowMustOverlapSelf = false;
+
+	// Isolated actors are never mesh partitions, so including them cannot add to the selection.
+	MeshPartitionActorSelector.bShowIncludeIsolatedActors = false;
+}
+
 #if WITH_EDITOR
 FText UPCGGetMeshTerrainSectionSettings::GetDefaultNodeTitle() const
 {
@@ -40,7 +64,44 @@ FText UPCGGetMeshTerrainSectionSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Emits one Mesh Terrain Section data per mesh terrain section that overlaps the generation volume.");
 }
+
+EPCGChangeType UPCGGetMeshTerrainSectionSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
+
+	// Switching to or from the From Input actor filter adds or removes the input pin, which requires a graph recompilation.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGGetMeshTerrainSectionSettings, MeshPartitionActorSelector)
+		&& PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FPCGActorSelectorSettings, ActorFilter))
+	{
+		ChangeType |= EPCGChangeType::Structural;
+	}
+
+	return ChangeType;
+}
 #endif // WITH_EDITOR
+
+FPCGDataTypeIdentifier UPCGGetMeshTerrainSectionSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
+{
+	check(InPin);
+
+	// The output type is always the declared one, whatever is connected to the optional actor input pin.
+	return InPin->Properties.AllowedTypes;
+}
+
+TArray<FPCGPinProperties> UPCGGetMeshTerrainSectionSettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties;
+
+	if (MeshPartitionActorSelector.ActorFilter == EPCGActorFilter::FromInput)
+	{
+		PinProperties.Emplace(PCGPinConstants::DefaultInputLabel,
+			EPCGDataType::Any,
+			/*bAllowMultipleConnections=*/true,
+			/*bAllowMultipleData=*/true);
+	}
+
+	return PinProperties;
+}
 
 TArray<FPCGPinProperties> UPCGGetMeshTerrainSectionSettings::OutputPinProperties() const
 {
@@ -114,6 +175,27 @@ double FPCGGetMeshTerrainSectionElement::GetSectionOverlapScore(
 	return Score;
 }
 
+bool FPCGGetMeshTerrainSectionElement::PrepareDataInternal(FPCGContext* InContext) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGetMeshTerrainSectionElement::PrepareDataInternal);
+
+	const UPCGGetMeshTerrainSectionSettings* Settings = InContext->GetInputSettings<UPCGGetMeshTerrainSectionSettings>();
+	check(Settings);
+
+	if (Settings->MeshPartitionActorSelector.ActorFilter != EPCGActorFilter::FromInput)
+	{
+		return true;
+	}
+
+	FPCGLoadObjectsFromPathContext* Context = static_cast<FPCGLoadObjectsFromPathContext*>(InContext);
+	return Context->InitializeAndRequestLoad(PCGPinConstants::DefaultInputLabel,
+		Settings->MeshPartitionActorSelector.ActorReferenceSelector,
+		{},
+		/*bPersistAllData=*/false,
+		/*bSilenceErrorOnEmptyObjectPath=*/true,
+		/*bSynchronousLoad=*/false);
+}
+
 bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGetMeshTerrainSectionElement::ExecuteInternal);
@@ -165,19 +247,53 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		}
 	};
 
-	FPCGActorSelectorSettings ActorSelector;
-	ActorSelector.ActorFilter = EPCGActorFilter::AllWorldActors;
-	ActorSelector.ActorSelection = EPCGActorSelection::ByClass;
-	ActorSelector.bSelectMultiple = true;
-
 	auto SelfIgnoreCheck = [](const AActor*) -> bool { return true; };
+
+	TArray<AActor*> ActorsFromInput;
+	if (Settings->MeshPartitionActorSelector.ActorFilter == EPCGActorFilter::FromInput)
+	{
+		const FPCGLoadObjectsFromPathContext* LoadContext = static_cast<const FPCGLoadObjectsFromPathContext*>(InContext);
+		for (const TTuple<FSoftObjectPath, int32, int32>& Path : LoadContext->PathsToObjectsAndDataIndex)
+		{
+			if (AActor* Actor = Cast<AActor>(Path.Get<0>().ResolveObject()))
+			{
+				ActorsFromInput.AddUnique(Actor);
+			}
+		}
+	}
+
+	// A mesh partition actor's own bounds are not representative of its sections' bounds, so the selection is not filtered by bounds.
+	// Each section is tested against the generation bounds instead.
+	auto FindSelectedMeshPartitions = [Settings, ExecutionSource, &SelfIgnoreCheck, &ActorsFromInput]() -> TArray<AMeshPartition*>
+	{
+		auto BoundsCheck = [](const AActor*) -> bool { return true; };
+
+		TArray<AMeshPartition*> MeshPartitions;
+		for (AActor* Actor : PCGActorSelector::FindActors(Settings->MeshPartitionActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck, ActorsFromInput))
+		{
+			if (AMeshPartition* MeshPartition = Cast<AMeshPartition>(Actor))
+			{
+				MeshPartitions.Add(MeshPartition);
+			}
+		}
+
+		return MeshPartitions;
+	};
+
+	// Compared by path, so the filter needs neither the definition nor a compiled section's parent mesh partition to be loaded.
+	const FTopLevelAssetPath DefinitionPath = Settings->MeshPartitionDefinition.ToSoftObjectPath().GetAssetPath();
+	const bool bFilterByDefinition = DefinitionPath.IsValid();
 
 	UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
 
 	if (World && World->IsGameWorld())
 	{
 		// Runtime path: enumerate ACompiledSection actors directly.
-		ActorSelector.ActorSelectionClass = ACompiledSection::StaticClass();
+		FPCGActorSelectorSettings CompiledSectionSelector;
+		CompiledSectionSelector.ActorFilter = EPCGActorFilter::AllWorldActors;
+		CompiledSectionSelector.ActorSelection = EPCGActorSelection::ByClass;
+		CompiledSectionSelector.ActorSelectionClass = ACompiledSection::StaticClass();
+		CompiledSectionSelector.bSelectMultiple = true;
 
 		// Only source surfaces contribute to scattering. Render bounds also include skirts that cross cell boundaries.
 		auto BoundsCheck = [&InputBounds](const AActor* Actor) -> bool
@@ -186,7 +302,14 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 			return Section && GetSectionOverlapScore(InputBounds, Section->GetMeshComponents()) > 0.0;
 		};
 
-		TArray<AActor*> CompiledSectionActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
+		// The default selection is every mesh partition in the world. Sections are then emitted without looking at their parent,
+		// so they do not depend on the parent mesh partition actor being resolvable.
+		const bool bSelectsEveryMeshPartition = Settings->MeshPartitionActorSelector.ActorFilter == EPCGActorFilter::AllWorldActors
+			&& Settings->MeshPartitionActorSelector.ActorSelection == EPCGActorSelection::ByClass
+			&& Settings->MeshPartitionActorSelector.IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Ignore;
+		const TArray<AMeshPartition*> SelectedMeshPartitions = bSelectsEveryMeshPartition ? TArray<AMeshPartition*>() : FindSelectedMeshPartitions();
+
+		TArray<AActor*> CompiledSectionActors = PCGActorSelector::FindActors(CompiledSectionSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
 		for (AActor* Actor : CompiledSectionActors)
 		{
 			if (ACompiledSection* CompiledSection = Cast<ACompiledSection>(Actor))
@@ -194,6 +317,16 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 				const bool bInSelected = Settings->SelectedBuildVariants.Contains(CompiledSection->GetBuildInfo().BuildVariantName);
 				const bool bSkip = Settings->bExcludeSelectedBuildVariants ? bInSelected : !bInSelected;
 				if (bSkip)
+				{
+					continue;
+				}
+
+				if (!bSelectsEveryMeshPartition && !SelectedMeshPartitions.Contains(CompiledSection->GetParentMegaMesh()))
+				{
+					continue;
+				}
+
+				if (bFilterByDefinition && CompiledSection->GetBuildInfo().MegaMeshDefinitionPath != DefinitionPath)
 				{
 					continue;
 				}
@@ -207,23 +340,19 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 	else
 	{
 		// Editor path: preview sections are owned by the partition's editor component, not top-level world actors.
-		// The mesh partition actor's own bounds are not representative of its preview sections' bounds, so bounds filtering is deferred until we iterate preview sections below.
-		ActorSelector.ActorSelectionClass = AMeshPartition::StaticClass();
-
-		auto BoundsCheck = [](const AActor*) -> bool { return true; };
-
-		TArray<AActor*> MeshPartitionActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
+		TArray<AMeshPartition*> MeshPartitions = FindSelectedMeshPartitions();
+		if (bFilterByDefinition)
+		{
+			MeshPartitions.RemoveAll([&DefinitionPath](const AMeshPartition* MeshPartition)
+			{
+				return FTopLevelAssetPath(MeshPartition->GetMeshPartitionDefinition()) != DefinitionPath;
+			});
+		}
 
 		// While a partition's preview sections are rebuilding, the existing actors are still valid but queued for destruction once the new build completes.
 		// Emitting them now would feed downstream consumers actors that go null mid-execution. Check again next tick.
-		for (AActor* PartitionActor : MeshPartitionActors)
+		for (AMeshPartition* MeshPartition : MeshPartitions)
 		{
-			AMeshPartition* MeshPartition = Cast<AMeshPartition>(PartitionActor);
-			if (!MeshPartition)
-			{
-				continue;
-			}
-
 			UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
 			if (EditorComponent && EditorComponent->IsAnyPreviewSectionBuildActive())
 			{
@@ -244,17 +373,20 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 			}
 		}
 
+		const bool bSelectsByTag = Settings->MeshPartitionActorSelector.ActorFilter == EPCGActorFilter::AllWorldActors
+			&& Settings->MeshPartitionActorSelector.ActorSelection == EPCGActorSelection::ByTag;
+
 		FPCGDynamicTrackingHelper DynamicTracking;
-		DynamicTracking.EnableAndInitialize(InContext, /*NumKeysPerActor=*/2 * MeshPartitionActors.Num());
+		DynamicTracking.EnableAndInitialize(InContext, /*NumKeysPerActor=*/2 * MeshPartitions.Num() + (bSelectsByTag ? 1 : 0));
 
-		for (AActor* Actor : MeshPartitionActors)
+		if (bSelectsByTag)
 		{
-			AMeshPartition* MeshPartition = Cast<AMeshPartition>(Actor);
-			if (!MeshPartition)
-			{
-				continue;
-			}
+			// Tagging or untagging an actor changes which mesh partitions are selected.
+			DynamicTracking.AddToTracking(FPCGSelectionKey(Settings->MeshPartitionActorSelector), /*bIsCulled=*/false);
+		}
 
+		for (AMeshPartition* MeshPartition : MeshPartitions)
+		{
 			UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent());
 			if (!EditorComponent)
 			{

@@ -214,14 +214,14 @@ struct FPCGActorSelectorSettings
 	EPCGActorFilter ActorFilter = EPCGActorFilter::Self;
 
 	/** Filters out actors that do not overlap the source component bounds. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (EditCondition = "ActorFilter==EPCGActorFilter::AllWorldActors", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (EditCondition = "bShowMustOverlapSelf && ActorFilter==EPCGActorFilter::AllWorldActors", EditConditionHides))
 	bool bMustOverlapSelf = false;
 
 	/** Whether to consider child actors. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (EditCondition = "bShowIncludeChildren && ActorFilter!=EPCGActorFilter::AllWorldActors", EditConditionHides))
 	bool bIncludeChildren = false;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (EditCondition = "bShowIncludeIsolatedActors", EditConditionHides, HideEditConditionToggle))
 	EPCGIsolatedActorIncludeFlag IncludeIsolatedActors = EPCGIsolatedActorIncludeFlag::Ignore;
 
 	/** Enables/disables fine-grained actor filtering options. */
@@ -257,7 +257,13 @@ struct FPCGActorSelectorSettings
 	bool bShowActorFilter = true;
 
 	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
+	bool bShowMustOverlapSelf = true;
+
+	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
 	bool bShowIncludeChildren = true;
+
+	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
+	bool bShowIncludeIsolatedActors = true;
 
 	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
 	bool bShowActorSelection = true;
