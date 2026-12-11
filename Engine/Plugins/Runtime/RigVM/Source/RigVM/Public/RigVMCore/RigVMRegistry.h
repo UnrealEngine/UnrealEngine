@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Async/TransactionallySafeSharedRecursiveMutex.h"
 #include "Concepts/Enum.h"
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
@@ -10,7 +11,6 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include "RigVMRegistryHandle.h"
 #include "RigVMCore/RigVMTraits.h"
 #include "RigVMDispatchFactory.h"
@@ -621,77 +621,29 @@ protected:
 		UE_NODISCARD_CTOR explicit FConditionalScopeLock(const FRigVMRegistry_RWLock& InRegistry, ELockType InLockType, bool bInLockEnabled = true)
 			: FRigVMRegistryHandleLock(&InRegistry, bInLockEnabled)
 			, Registry(const_cast<FRigVMRegistry_RWLock*>(&InRegistry))
-			, DesiredLockType(InLockType)
+			, AcquiredLockType(InLockType)
 		{
 			if (!bLockEnabled)
 			{
 				return;
 			}
 
-			checkSlow(DesiredLockType == LockType_Read || DesiredLockType == LockType_Write);
+			checkSlow(AcquiredLockType == LockType_Read || AcquiredLockType == LockType_Write);
 
-			// First, take the actual underlying lock.
-			if (DesiredLockType == LockType_Read)
+			// FSharedRecursiveMutex does not allow acquiring a shared lock while this thread already
+			// holds an exclusive lock; acquire recursively as exclusive instead.
+			if (AcquiredLockType == LockType_Read && Registry->Lock.IsLockedByCurrentThread())
 			{
-				// Only attempt to lock if we're not already holding a write lock.
-				if (Registry->WriteLockOwnerThread == FPlatformTLS::GetCurrentThreadId())
-				{
-					bLockEnabled = false;
-					return;
-				}
-				
-				Registry->Lock.ReadLock();
-			}
-			else if (DesiredLockType == LockType_Write)
-			{
-				// Same re-entrancy guard the read path applies: a second write lock on the owning thread is
-				// undefined behaviour and usually a deadlock. Advanced Copy workflows that process many assets
-				// can double-write-lock: resolving a user-defined type loads its asset while the registry is
-				// still locked from an earlier asset, and that load calls back into the registry.
-				if (Registry->WriteLockOwnerThread == FPlatformTLS::GetCurrentThreadId())
-				{
-					bLockEnabled = false;
-					return;
-				}
-
-				Registry->Lock.WriteLock();
-				UE_AUTORTFM_OPEN
-				{
-					Registry->WriteLockOwnerThread.store(FPlatformTLS::GetCurrentThreadId());
-				};
+				AcquiredLockType = LockType_Write;
 			}
 
-			// Increment the matching lock count within the RigVM registry.
-			int32 CurrentLockCount = 0;
-			UE_AUTORTFM_OPEN
+			if (AcquiredLockType == LockType_Read)
 			{
-				CurrentLockCount = ++Registry->LockCount;
-			};
-
-			// Handle rollback for the lock count.
-			AutoRTFM::PushOnAbortHandler(Registry, [Registry = this->Registry]
-			{
-				int32 RollbackLockCount = --Registry->LockCount;
-
-				// If we are rolling back the initial lock, invalidate the lock type.
-				if (RollbackLockCount == 0)
-				{
-					Registry->LockType.store(LockType_Invalid);
-				}
-			});
-
-			if (CurrentLockCount == 1)
-			{
-				// If we have taken the initial lock, update the lock type.
-				UE_AUTORTFM_OPEN
-				{
-					Registry->LockType.store(DesiredLockType);
-				};
+				Registry->Lock.LockShared(SharedLockLink);
 			}
 			else
 			{
-				// We should never have more than one write lock!
-				ensure(DesiredLockType != LockType_Write);
+				Registry->Lock.Lock();
 			}
 		}
 
@@ -702,43 +654,13 @@ protected:
 				return;
 			}
 
-			// Decrement the matching lock count within the RigVM registry.
-			int32 CurrentLockCount = 0;
-			UE_AUTORTFM_OPEN
+			if (AcquiredLockType == LockType_Read)
 			{
-				CurrentLockCount = --Registry->LockCount;
-			};
-
-			// Since we have balanced out the increment above, remove our OnAbort handler.
-			AutoRTFM::PopOnAbortHandler(Registry);
-
-			// If we have released the final lock, invalidate the lock type.
-			if (CurrentLockCount == 0)
-			{
-				UE_AUTORTFM_OPEN
-				{
-					Registry->LockType.store(LockType_Invalid);
-				};
+				Registry->Lock.UnlockShared(SharedLockLink);
 			}
-
-			// Finally, release the actual underlying lock.
-			if (DesiredLockType == LockType_Read)
+			else
 			{
-				ensure(CurrentLockCount >= 0);
-				
-				// If we were already holding the write lock, we didn't apply a subsequent read lock.
-				ensure (Registry->WriteLockOwnerThread != FPlatformTLS::GetCurrentThreadId());
-
-				Registry->Lock.ReadUnlock();
-			}
-			else if (DesiredLockType == LockType_Write)
-			{
-				ensure(CurrentLockCount == 0);
-				UE_AUTORTFM_OPEN
-				{
-					Registry->WriteLockOwnerThread.store(static_cast<uint32>(-1));
-				};
-				Registry->Lock.WriteUnlock();
+				Registry->Lock.Unlock();
 			}
 		}
 
@@ -754,7 +676,8 @@ protected:
 
 	private:
 		FRigVMRegistry_RWLock* Registry;
-		ELockType DesiredLockType;
+		UE::Core::Private::FSharedRecursiveMutexLink SharedLockLink;
+		ELockType AcquiredLockType;
 
 		UE_NONCOPYABLE(FConditionalScopeLock);
 	};
@@ -1708,17 +1631,12 @@ private:
 
 	FRigVMRegistry_RWLock(bool bInIsGlobalRegistry);
 
-	static void EnsureLocked(ELockType InLockType);
-
 	UE_API void Initialize_NoLock();
 	
 	UE_API static void SuspendGlobalUnmount();
 	UE_API static void ResumeGlobalUnmount();
 
-	mutable FTransactionallySafeRWLock Lock;
-	mutable std::atomic<ELockType> LockType = LockType_Invalid;
-	mutable std::atomic<int32> LockCount = 0;
-	mutable std::atomic<uint32> WriteLockOwnerThread = static_cast<uint32>(-1);
+	mutable UE::FTransactionallySafeSharedRecursiveMutex Lock;
 	
 
 	// Notifies other system that types have been added/removed, and template permutations have been updated

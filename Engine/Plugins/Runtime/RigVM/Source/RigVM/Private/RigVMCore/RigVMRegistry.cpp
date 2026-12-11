@@ -3650,39 +3650,3 @@ void FRigVMRegistry_RWLock::Initialize_NoLock()
 
 	FCoreDelegates::CleanupUnloadingObjects.AddRaw(this, &FRigVMRegistry_RWLock::OnCleanupUnloadingObjects);
 }
-
-void FRigVMRegistry_RWLock::EnsureLocked(ELockType InLockType)
-{
-	check(InLockType != LockType_Invalid);
-
-	const FRigVMRegistry_RWLock& Registry = Get();
-	ELockType CurrentLockType = LockType_Invalid;
-
-	UE_AUTORTFM_OPEN
-	{
-		CurrentLockType = Registry.LockType.load();
-	};
-
-	switch (InLockType)
-	{
-		case LockType_Read:
-		{
-			ensureMsgf(
-				(CurrentLockType == LockType_Read) ||
-				(CurrentLockType == LockType_Write),
-				TEXT("The Registry is not locked for reading yet - access to the NoLock registry is only possible after locking the RWLock registry (by using its public API calls)."));
-			break;
-		}
-		case LockType_Write:
-		{
-			ensureMsgf(
-				(CurrentLockType == LockType_Write),
-				TEXT("The Registry is not locked for writing yet - access to the NoLock registry is only possible after locking the RWLock registry (by using its public API calls)."));
-			break;
-		}
-		default:
-		{
-			break;
-		}
-	}
-}

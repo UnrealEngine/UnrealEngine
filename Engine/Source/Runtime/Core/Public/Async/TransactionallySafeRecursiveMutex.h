@@ -42,13 +42,19 @@ concept CAllowsTryLockShared = requires(MutexType& M, ArgsType&&... Args)
 };
 
 template <typename MutexType>
-concept CAllowsIsLocked = requires(MutexType& M)
+concept CAllowsIsLocked = requires(const MutexType& M)
 {
 	{ M.IsLocked() } -> std::same_as<bool>;
 };
 
 template <typename MutexType>
-concept CAllowsIsLockShared = requires(MutexType& M)
+concept CAllowsIsLockedByCurrentThread = requires(const MutexType& M)
+{
+	{ M.IsLockedByCurrentThread() } -> std::same_as<bool>;
+};
+
+template <typename MutexType>
+concept CAllowsIsLockShared = requires(const MutexType& M)
 {
 	{ M.IsLockShared() } -> std::same_as<bool>;
 };
@@ -213,6 +219,17 @@ struct TTransactionallySafeMutex
 		requires UE::Private::CAllowsIsLocked<LockType>
 	{
  		return State->Mutex.IsLocked();
+	}
+
+	/**
+	 * Returns whether the current thread holds the underlying mutex exclusively.
+	 * A lock acquired in a closed transaction remains held until the transaction nest ends,
+	 * even after the caller invokes Unlock().
+	 */
+	AUTORTFM_OPEN [[nodiscard]] bool IsLockedByCurrentThread() const
+		requires UE::Private::CAllowsIsLockedByCurrentThread<LockType>
+	{
+		return State->Mutex.IsLockedByCurrentThread();
 	}
 
 	/**

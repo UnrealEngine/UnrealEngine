@@ -25540,7 +25540,8 @@ void URigVMController::RegisterUseOfTemplate(const URigVMTemplateNode* InNode)
 	FRigVMController_CommonTypePerTemplate& TypesForTemplate = Settings->TemplateDefaultTypes.FindOrAdd(Notation);
 
 	FRigVMRegistryReadLock ReadLock;
-	const FString TypesString = FRigVMTemplate::GetStringFromArgumentTypes(Template->GetTypesForPermutation(ResolvedPermutation), ReadLock);
+	const FRigVMTemplateTypeMap Types = Template->GetTypesForPermutation_NoLock(ResolvedPermutation, ReadLock);
+	const FString TypesString = FRigVMTemplate::GetStringFromArgumentTypes(Types, ReadLock);
 	int32& Count = TypesForTemplate.Counts.FindOrAdd(TypesString);
 	Count++;
 }
