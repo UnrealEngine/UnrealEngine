@@ -318,50 +318,324 @@ STATS_TEST_CASE("Verify UpdateStats updates the stats to correct values if given
 	// TODO
 }
 
+// Helpers for the QueryStats and ResetStats cases below.
+// "Fail message" in the case names is checked as the error the op returns. Every case uses the Null stat config ids
+// (OnlineTests DefaultEngine.ini [OnlineServices.Stats]) and Null error codes, so each SKIPs on other services.
+// InvalidUser for a local user that is not logged in is the FStatsCommon check (StatsCommon.cpp:93-95, :170-172) and the
+// convention other OnlineTestsCore suites already pin (Achievements, Leaderboards); IStats does not document error codes.
+namespace NullStatsQueryStatsResetStatsTodoBodies
+{
+	// A valid Null account id (non-zero handle) that the Null id registry never issued: not logged in, no stats.
+	// Pass distinct handles for distinct unknown users. Only meaningful on Null (callers SKIP elsewhere).
+	// Call it qualified: PresenceTests.cpp has a file-static function of the same name, which unity builds make ambiguous.
+	FAccountId MakeUnknownNullAccountId(uint32 Handle)
+	{
+		return FAccountId(UE::Online::EOnlineServices::Null, Handle);
+	}
+
+	// Runs QueryStats and copies the returned map on success; fails the step if the query fails.
+	void QueryStatsExpectOk(FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services, const FAccountId& LocalAccountId, const FAccountId& TargetAccountId, const TArray<FString>& StatNames, TMap<FString, FStatValue>& OutStats)
+	{
+		Services->GetStatsInterface()->QueryStats({ LocalAccountId, TargetAccountId, StatNames }).OnComplete([Promise = MoveTemp(Promise), &OutStats](const TOnlineResult<FQueryStats>& Result) mutable
+		{
+			CHECK_OP(Result);
+			if (Result.IsOk())
+			{
+				OutStats = Result.GetOkValue().Stats;
+			}
+			Promise->SetValue(Result.IsOk());
+		});
+	}
+
+	// Runs QueryStats and checks it fails with one of the allowed errors.
+	void QueryStatsExpectError(FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services, const FAccountId& LocalAccountId, const FAccountId& TargetAccountId, const TArray<FString>& StatNames, std::initializer_list<UE::Online::FOnlineError> AllowedErrors)
+	{
+		TArray<UE::Online::FOnlineError> Allowed(AllowedErrors);
+		Services->GetStatsInterface()->QueryStats({ LocalAccountId, TargetAccountId, StatNames }).OnComplete([Promise = MoveTemp(Promise), Allowed = MoveTemp(Allowed)](const TOnlineResult<FQueryStats>& Result) mutable
+		{
+			// Runs inside an online completion callback: CHECK, don't REQUIRE.
+			CAPTURE(Result);
+			CHECK_FALSE(Result.IsOk());
+			if (!Result.IsOk())
+			{
+				CHECK(Allowed.Contains(Result.GetErrorValue()));
+			}
+			Promise->SetValue(true);
+		});
+	}
+}
+
 // QueryStats tests
 STATS_TEST_CASE("Verify QueryStats returns a fail message if the local user is not logged in")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: unissued Null account id and InvalidUser error code"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	const FAccountId NotLoggedInAccountId = NullStatsQueryStatsResetStatsTodoBodies::MakeUnknownNullAccountId(0x00FFFFFB);
+
+	// No login step: nobody is logged in.
+	GetPipeline()
+		.EmplaceLambda([&NotLoggedInAccountId](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE_FALSE(Services->GetAuthInterface()->IsLoggedIn(NotLoggedInAccountId));
+		})
+		.EmplaceAsyncLambda([&NotLoggedInAccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectError(MoveTemp(Promise), Services, NotLoggedInAccountId, NotLoggedInAccountId, { "Stat_Use_Set" }, { Errors::InvalidUser() });
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify QueryStats returns a fail message if the given local user ID does not match the actual local user ID")
 {
-	// TODO
+	// On Null a mismatched local user reduces to 'not logged in' (single IsLoggedIn check; Null has no Logout, UE-421291).
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: unissued Null account id, Null stat config and InvalidUser error code"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+	const FAccountId OtherLocalAccountId = NullStatsQueryStatsResetStatsTodoBodies::MakeUnknownNullAccountId(0x00FFFFFA);
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100); // never the config default (0)
+	TMap<FString, FStatValue> QueriedStats;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId, &ExpectedSet](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue(ExpectedSet) } } } });
+		})
+		.EmplaceLambda([&OtherLocalAccountId](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE_FALSE(Services->GetAuthInterface()->IsLoggedIn(OtherLocalAccountId));
+		})
+		.EmplaceAsyncLambda([&AccountId, &OtherLocalAccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Local user id is not the logged-in user; target is the logged-in user, who has stats.
+			QueryStatsExpectError(MoveTemp(Promise), Services, OtherLocalAccountId, AccountId, { "Stat_Use_Set" }, { Errors::InvalidUser() });
+		})
+		.EmplaceAsyncLambda([&AccountId, &QueriedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Control: the same query with the real local user succeeds, so the error above comes from the local user id.
+			QueryStatsExpectOk(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Set" }, QueriedStats);
+		})
+		.EmplaceLambda([&QueriedStats, &ExpectedSet](const IOnlineServicesPtr& Services)
+		{
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead.
+			REQUIRE(QueriedStats.Contains("Stat_Use_Set"));
+			CHECK_EQUAL(QueriedStats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify QueryStats returns a fail message if given an invalid target user ID")
+// Hidden: FStatsCommon::QueryStats checks only the local user (StatsCommon.cpp:93); for any target it reads the cache and
+// ReadStatsFromCache (StatsCommon.cpp:328-330) fills config defaults, so an invalid target completes Ok with default values.
+// InvalidUser or InvalidParams is accepted. Open contract question for the IStats owner; UE-421736.
+STATS_TEST_CASE("Verify QueryStats returns a fail message if given an invalid target user ID", "[.][NullBug_StatsNoParamCheck]")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: Null stat config and error code"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+	const FAccountId InvalidTargetAccountId; // default-constructed: handle 0, IsValid() is false
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)FMath::RandRange(1, 100)) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountId, &InvalidTargetAccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectError(MoveTemp(Promise), Services, AccountId, InvalidTargetAccountId, { "Stat_Use_Set" }, { Errors::InvalidUser(), Errors::InvalidParams() });
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify QueryStats returns an empty map if given an empty StatNames array")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: Null stat config ids"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+	TMap<FString, FStatValue> QueriedStats;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// The user has stats, so an empty result comes from the empty StatNames, not from missing stats.
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)FMath::RandRange(1, 100)) }, { "Stat_Type_Bool", FStatValue(false) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountId, &QueriedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Sentinel: replaced only if the query succeeds and returns its map, so Num() == 0 below proves the returned map is empty.
+			QueriedStats.Add(TEXT("Sentinel_Overwritten_By_Query"), FStatValue((int64)-1));
+			QueryStatsExpectOk(MoveTemp(Promise), Services, AccountId, AccountId, {}, QueriedStats);
+		})
+		.EmplaceLambda([&QueriedStats](const IOnlineServicesPtr& Services)
+		{
+			CHECK(QueriedStats.Num() == 0);
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify QueryStats returns a fail message if given a StatNames array with an invalid stat")
+// Hidden: ReadStatsFromCache (StatsCommon.cpp:336-339) only logs a warning for a stat name with no definition and QueryStats
+// completes Ok without it. InvalidParams is expected, as the hidden TriggerEvent case in StatsCacheEventTests.cpp expects;
+// IStats::QueryStats does not document it. Open contract question for the IStats owner; UE-421736.
+STATS_TEST_CASE("Verify QueryStats returns a fail message if given a StatNames array with an invalid stat", "[.][NullBug_StatsNoParamCheck]")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: Null stat config and error code"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)FMath::RandRange(1, 100)) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectError(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Not_Configured" }, { Errors::InvalidParams() });
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify QueryStats returns a fail message if given a StatNames array with one valid stat and one invalid stat")
+// Hidden: same Null gap as the case above (StatsCommon.cpp:336-339): Ok with only the valid stat in the map.
+// Open contract question for the IStats owner; UE-421736.
+STATS_TEST_CASE("Verify QueryStats returns a fail message if given a StatNames array with one valid stat and one invalid stat", "[.][NullBug_StatsNoParamCheck]")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: Null stat config and error code"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)FMath::RandRange(1, 100)) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectError(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Set", "Stat_Not_Configured" }, { Errors::InvalidParams() });
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify QueryStats returns a map with the correct stat and value if given a StatNames array with one valid stat")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: Null stat config ids"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100); // never the config default (0)
+	TMap<FString, FStatValue> QueriedStats;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId, &ExpectedSet](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue(ExpectedSet) }, { "Stat_Type_Bool", FStatValue(false) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountId, &QueriedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectOk(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Set" }, QueriedStats);
+		})
+		.EmplaceLambda([&QueriedStats, &ExpectedSet](const IOnlineServicesPtr& Services)
+		{
+			// Only the requested stat, although the user has two.
+			CHECK(QueriedStats.Num() == 1);
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead.
+			REQUIRE(QueriedStats.Contains("Stat_Use_Set"));
+			CHECK_EQUAL(QueriedStats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify QueryStats returns a map with the correct stats and values if given a StatNames array with multiple valid stats")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: Null stat config ids"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100); // never the config default (0)
+	TMap<FString, FStatValue> QueriedStats;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId, &ExpectedSet](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Stat_Type_Bool config default is true: set false so a default can't pass as the updated value.
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue(ExpectedSet) }, { "Stat_Type_Bool", FStatValue(false) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountId, &QueriedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectOk(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Set", "Stat_Type_Bool" }, QueriedStats);
+		})
+		.EmplaceLambda([&QueriedStats, &ExpectedSet](const IOnlineServicesPtr& Services)
+		{
+			CHECK(QueriedStats.Num() == 2);
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead.
+			REQUIRE(QueriedStats.Contains("Stat_Use_Set"));
+			REQUIRE(QueriedStats.Contains("Stat_Type_Bool"));
+			CHECK_EQUAL(QueriedStats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+			// Whole-variant compare: GetBoolean() on a wrong-typed stat returns false and would pass.
+			CHECK(QueriedStats["Stat_Type_Bool"] == FStatValue(false));
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify QueryStats returns the correct stat values for the target user if there is another user with different values for the same stats")
+STATS_TEST_CASE("Verify QueryStats returns the correct stat values for the target user if there is another user with different values for the same stats", "[MultiAccount]")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: Null stat config ids"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountIdA, AccountIdB;
+	const int64 ExpectedSetA = (int64)FMath::RandRange(1, 100);
+	const int64 ExpectedSetB = ExpectedSetA + 1; // always differs from A
+	// Stat_Type_Double (ModifyMethod=Smallest) config default is 9999.999: B's value is below it, so a default can't pass.
+	const double ExpectedDoubleB = 100.0 + (double)FMath::RandRange(1, 100) + 0.25;
+	TMap<FString, FStatValue> QueriedStatsA;
+	TMap<FString, FStatValue> QueriedStatsB;
+
+	GetLoginPipeline({ AccountIdA, AccountIdB })
+		.EmplaceAsyncLambda([&AccountIdA, &ExpectedSetA](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdA, { { AccountIdA, { { "Stat_Use_Set", FStatValue(ExpectedSetA) }, { "Stat_Type_Bool", FStatValue(false) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountIdB, &ExpectedSetB, &ExpectedDoubleB](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdB, { { AccountIdB, { { "Stat_Use_Set", FStatValue(ExpectedSetB) }, { "Stat_Type_Bool", FStatValue(true) }, { "Stat_Type_Double", FStatValue(ExpectedDoubleB) } } } });
+		})
+		.EmplaceAsyncLambda([&AccountIdA, &AccountIdB, &QueriedStatsB](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// A queries B: the target's values, not the local user's.
+			QueryStatsExpectOk(MoveTemp(Promise), Services, AccountIdA, AccountIdB, { "Stat_Use_Set", "Stat_Type_Bool", "Stat_Type_Double" }, QueriedStatsB);
+		})
+		.EmplaceAsyncLambda([&AccountIdA, &QueriedStatsA](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectOk(MoveTemp(Promise), Services, AccountIdA, AccountIdA, { "Stat_Use_Set", "Stat_Type_Bool" }, QueriedStatsA);
+		})
+		.EmplaceLambda([&QueriedStatsA, &QueriedStatsB, &ExpectedSetA, &ExpectedSetB, &ExpectedDoubleB](const IOnlineServicesPtr& Services)
+		{
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead.
+			REQUIRE(QueriedStatsA.Contains("Stat_Use_Set"));
+			REQUIRE(QueriedStatsA.Contains("Stat_Type_Bool"));
+			REQUIRE(QueriedStatsB.Contains("Stat_Use_Set"));
+			REQUIRE(QueriedStatsB.Contains("Stat_Type_Bool"));
+			REQUIRE(QueriedStatsB.Contains("Stat_Type_Double"));
+			CHECK_EQUAL(QueriedStatsA["Stat_Use_Set"].GetInt64(), ExpectedSetA);
+			// Whole-variant compares: GetBoolean() on a wrong-typed stat returns false and would pass.
+			CHECK(QueriedStatsA["Stat_Type_Bool"] == FStatValue(false));
+			CHECK_EQUAL(QueriedStatsB["Stat_Use_Set"].GetInt64(), ExpectedSetB);
+			CHECK(FMath::IsNearlyEqual(QueriedStatsB["Stat_Type_Double"].GetDouble(), ExpectedDoubleB, UE_DOUBLE_SMALL_NUMBER));
+			// B's bool equals the config default (true): it only shows B's value differs from A's, not that B's update landed.
+			CHECK(QueriedStatsB["Stat_Type_Bool"] == FStatValue(true));
+		});
+
+	RunToCompletion();
 }
 
 // BatchQueryStats tests
@@ -421,14 +695,74 @@ STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the ta
 }
 
 // ResetStats tests
+// Null implements ResetStats (FStatsCommon::ResetStats, StatsCommon.cpp:166-192, non-shipping only): it rejects a local user
+// that is not logged in with InvalidUser before touching the cache.
 STATS_TEST_CASE("Verify ResetStats returns a fail message if the local user is not logged in")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: unissued Null account id and InvalidUser error code"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	const FAccountId NotLoggedInAccountId = NullStatsQueryStatsResetStatsTodoBodies::MakeUnknownNullAccountId(0x00FFFFF9);
+
+	// No login step: nobody is logged in.
+	GetPipeline()
+		.EmplaceLambda([&NotLoggedInAccountId](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE_FALSE(Services->GetAuthInterface()->IsLoggedIn(NotLoggedInAccountId));
+		})
+		.EmplaceAsyncLambda([&NotLoggedInAccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			Services->GetStatsInterface()->ResetStats({ NotLoggedInAccountId }).OnComplete([Promise = MoveTemp(Promise)](const TOnlineResult<FResetStats>& Result) mutable
+			{
+				CHECK_OP_ERROR(Result, Errors::InvalidUser());
+				Promise->SetValue(true);
+			});
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify ResetStats returns a fail message if the given local user ID does not match the actual local user ID")
 {
-	// TODO
+	// On Null a mismatched local user reduces to 'not logged in' (single IsLoggedIn check; Null has no Logout, UE-421291).
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: unissued Null account id, Null stat config and InvalidUser error code"); }
+	using namespace NullStatsQueryStatsResetStatsTodoBodies;
+
+	FAccountId AccountId;
+	const FAccountId OtherLocalAccountId = NullStatsQueryStatsResetStatsTodoBodies::MakeUnknownNullAccountId(0x00FFFFF8);
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100); // never the config default (0), so a reset would show
+	TMap<FString, FStatValue> QueriedStats;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&AccountId, &ExpectedSet](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue(ExpectedSet) } } } });
+		})
+		.EmplaceLambda([&OtherLocalAccountId](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE_FALSE(Services->GetAuthInterface()->IsLoggedIn(OtherLocalAccountId));
+		})
+		.EmplaceAsyncLambda([&OtherLocalAccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			Services->GetStatsInterface()->ResetStats({ OtherLocalAccountId }).OnComplete([Promise = MoveTemp(Promise)](const TOnlineResult<FResetStats>& Result) mutable
+			{
+				CHECK_OP_ERROR(Result, Errors::InvalidUser());
+				Promise->SetValue(true);
+			});
+		})
+		.EmplaceAsyncLambda([&AccountId, &QueriedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			QueryStatsExpectOk(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Set" }, QueriedStats);
+		})
+		.EmplaceLambda([&QueriedStats, &ExpectedSet](const IOnlineServicesPtr& Services)
+		{
+			// The logged-in user's stats are untouched by the rejected reset.
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead.
+			REQUIRE(QueriedStats.Contains("Stat_Use_Set"));
+			CHECK_EQUAL(QueriedStats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+		});
+
+	RunToCompletion();
 }
 
 // UpdateConfig tests
