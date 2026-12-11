@@ -230,9 +230,10 @@ namespace Chaos
 
 		const bool FPBDConstraintGroupSolver::SolveInParallel() const
 		{
-			// Solve in parallel if (a) explicitly requested by the user or (b) partitioning triggers it
+			// Solve in parallel if (a) explicitly requested by the user or (b) partitioning colored at least one container of this group.
+			// Without a colored container the task path only chains serial work and adds dispatch overhead.
 			const bool bUserTriggeredParallelSolve = CVars::Chaos_SolverPartitionManager_ParallelSolve == 1;
-			const bool bPartitioningTriggeredParallelSolve = CVars::Chaos_SolverPartitionManager_ParallelSolve == -1 && CVars::Chaos_SolverPartitionManager_Partitioning > 0;
+			const bool bPartitioningTriggeredParallelSolve = CVars::Chaos_SolverPartitionManager_ParallelSolve == -1 && CVars::Chaos_SolverPartitionManager_Partitioning > 0 && MaxSerialBatches > 0;
 			return bUserTriggeredParallelSolve || bPartitioningTriggeredParallelSolve;
 		}
 
