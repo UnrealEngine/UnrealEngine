@@ -662,6 +662,7 @@ struct FBindContext
 
 	FStructBinding								GetStruct(FBindId Id) const { return Bindings.GetStruct(Id); }
 	FStructBinding								GetStruct(FBindId Id, const FStructDeclaration*& OutDeclaration) const { return Bindings.GetStruct(Id, OutDeclaration); }
+	FStructBinding								FindStruct(FBindId Id, const FStructDeclaration*& OutDeclaration, TConstArrayView<FInnerStruct>& OutLoweredInners) const { return Bindings.FindStruct(Id, OutDeclaration, OutLoweredInners); }
 	const FStructDeclaration&					GetDeclaration(FBindId Id) const { return Bindings.GetDeclaration(Id); }
 	const FStructDeclaration*					FindDeclaration(FBindId Id) const { return Bindings.FindDeclaration(Id); }
 	FDebugIds									GetDebug() const { return Bindings.GetDebug(); }

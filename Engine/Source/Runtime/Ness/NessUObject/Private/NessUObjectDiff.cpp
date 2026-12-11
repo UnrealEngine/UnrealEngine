@@ -1000,38 +1000,150 @@ static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverridd
 
 struct FDiffNodeContext
 {
-	FDiffNodeContext(const UObject* A, const FDiffObjectContext& InObjCtx)
+	FDiffNodeContext(const UObject* A, const UObject* B, const FDiffObjectContext& InObjCtx)
 	: ObjectA(A)
+	, ObjectB(B)
 	, CurrentStruct(A->GetClass())
+	, CurrentStructB(B->GetClass())
 	, ObjCtx(InObjCtx)
 	{}
 
 	const UObject* ObjectA = nullptr;
+	const UObject* ObjectB = nullptr;
 	UStruct* CurrentStruct = nullptr;
+	UStruct* CurrentStructB = nullptr;
 	const FDiffObjectContext& ObjCtx;
 	FPropertyVisitorPath VisitorPath;
+	FPropertyVisitorPath VisitorPathB;
 };
 
-FDiffNodeContext MakeNewContext(const FOverriddenPropertyNode& SubNodeA, const FDiffNodeContext& Ctx)
+static void PushOverrideNodeProperty(const FOverriddenPropertyNode& SubNode, UStruct* Struct, FPropertyVisitorPath& OutVisitorPath, UStruct*& OutStruct)
 {
-	const UObject* SubA = Ctx.ObjectA;
-	{
-		SubA = GetOverrideIdObject(SubNodeA.GetNodeID());
-	}
-	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA, Ctx.ObjCtx);
-	NewCtx.VisitorPath = Ctx.VisitorPath;
-	FName PropertyName = GetOverrideIdPropertyName(SubNodeA.GetNodeID());
-	FProperty* Prop = Ctx.CurrentStruct->FindPropertyByName(PropertyName);
+	FName PropertyName = GetOverrideIdPropertyName(SubNode.GetNodeID());
+	FProperty* Prop = Struct->FindPropertyByName(PropertyName);
 	if (Prop)
 	{
-		FPropertyVisitorInfo PropInfo(Prop, Ctx.CurrentStruct);
-		NewCtx.VisitorPath.Push(PropInfo);
+		FPropertyVisitorInfo PropInfo(Prop, Struct);
+		OutVisitorPath.Push(PropInfo);
 		if (FStructProperty* StructProp = CastField<FStructProperty>(Prop))
 		{
-			NewCtx.CurrentStruct = StructProp->Struct;
+			OutStruct = StructProp->Struct;
 		}
 	}
+}
+
+FDiffNodeContext MakeNewContext(const FOverriddenPropertyNode& SubNodeA, const FOverriddenPropertyNode& SubNodeB, const FDiffNodeContext& Ctx)
+{
+	const UObject* SubA = GetOverrideIdObject(SubNodeA.GetNodeID());
+	const UObject* SubB = GetOverrideIdObject(SubNodeB.GetNodeID());
+	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA, SubB ? SubB : Ctx.ObjectB, Ctx.ObjCtx);
+	NewCtx.VisitorPath = Ctx.VisitorPath;
+	NewCtx.VisitorPathB = Ctx.VisitorPathB;
+	PushOverrideNodeProperty(SubNodeA, Ctx.CurrentStruct, NewCtx.VisitorPath, NewCtx.CurrentStruct);
+	PushOverrideNodeProperty(SubNodeB, Ctx.CurrentStructB, NewCtx.VisitorPathB, NewCtx.CurrentStructB);
 	return NewCtx;
+}
+
+static bool IsAllOverridden(const UObject* Object, const FPropertyVisitorPath& VisitorPath)
+{
+	EOverriddenState State = FOverridableManager::Get().GetOverriddenState(
+		const_cast<UObject*>(Object),
+		[](TNotNull<const FProperty*> Property) { return ShouldBind(Property); }, // ignore skipped properties (e.g., deprecated)
+		VisitorPath,
+		nullptr,
+		true, 											// ignore added
+		[](TNotNull<const UObject*>) { return false; }  // ignore subobjects
+	);
+	return State == EOverriddenState::AllOverridden;
+}
+
+// Whether the node is the root or a struct property, whose overrides Ness restores per member
+static bool IsRootOrStructNode(const FOverriddenPropertyNode& Node, const FPropertyVisitorPath& VisitorPath)
+{
+	if (Node.GetNodeID() == FOverriddenPropertyNodeID::RootNodeId())
+	{
+		return true;
+	}
+
+	const FProperty* Prop = VisitorPath.Num() > 0 ? VisitorPath.Top().Property : nullptr;
+	return Prop && Prop->IsA<FStructProperty>() && Prop->GetFName() == GetOverrideIdPropertyName(Node.GetNodeID());
+}
+
+// Ness saves no operation for a property it doesn't bind (e.g., deprecated), so the operation isn't restored
+static bool IsUnboundPropertyNode(const FOverriddenPropertyNode& SubNode, const UStruct* Struct)
+{
+	if (GetOverrideIdObject(SubNode.GetNodeID()))
+	{
+		return false;
+	}
+
+	const FProperty* Prop = Struct->FindPropertyByName(GetOverrideIdPropertyName(SubNode.GetNodeID()));
+	return Prop && !ShouldBind(Prop);
+}
+
+// Whether Ness saves an operation for the property. A never overridden property is skipped, and an always
+// overridden one is saved but records no operation when restored.
+static bool SavesOverrideOperation(const FProperty* Property)
+{
+	return ShouldBind(Property) && !Property->HasAnyPropertyFlags(CPF_ExperimentalNeverOverriden | CPF_ExperimentalAlwaysOverriden);
+}
+
+// Whether a replaced root or struct restores an operation on the property. A struct that serializes its
+// properties individually isn't saved when none of its members are.
+static bool RestoresOverrideOperation(const FProperty* Property)
+{
+	if (!SavesOverrideOperation(Property))
+	{
+		return false;
+	}
+
+	const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+	if (!StructProperty || Property->ArrayDim != 1 || StructProperty->Struct->UseNativeSerialization())
+	{
+		return true;
+	}
+
+	for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
+	{
+		if (ShouldBind(*It) && !It->HasAnyPropertyFlags(CPF_ExperimentalNeverOverriden))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Whether every member that Ness saves for a replaced root or struct was restored with an operation
+static bool HasAllMembersOverridden(const FOverriddenPropertyNode& Node, const UStruct* Struct)
+{
+	for (TFieldIterator<FProperty> It(Struct); It; ++It)
+	{
+		if (!RestoresOverrideOperation(*It))
+		{
+			continue;
+		}
+
+		const FOverriddenPropertyNode* SubNode = Node.GetSubPropertyNodes().FindByPredicate(
+			[Name = It->GetFName()](const FOverriddenPropertyNode& Test)
+			{
+				return !GetOverrideIdObject(Test.GetNodeID()) && GetOverrideIdPropertyName(Test.GetNodeID()) == Name;
+			});
+
+		if (!SubNode || SubNode->GetOperation() == EOverriddenPropertyOperation::None)
+		{
+			return false;
+		}
+
+		// A member struct that restores its overrides per member was replaced with its owner
+		const FStructProperty* StructProperty = CastField<FStructProperty>(*It);
+		if (StructProperty && SubNode->GetOperation() == EOverriddenPropertyOperation::Modified &&
+			It->ArrayDim == 1 && !StructProperty->Struct->UseNativeSerialization() &&
+			!HasAllMembersOverridden(*SubNode, StructProperty->Struct))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverriddenPropertyNode& B, FDiffNodeContext& Ctx)
@@ -1046,39 +1158,39 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 
 		if (OpA == OpB)
 		{
-			if (SubNodesA.Num() == SubNodesB.Num())
+			int32 NumMatched = 0;
+
+			for (const FOverriddenPropertyNode& SubNodeA : SubNodesA)
 			{
-				int Index = 0;
-
-				for (const FOverriddenPropertyNode& SubNodeA : SubNodesA)
+				// The sub-nodes might be in different order so find a match. This
+				// could be optimized, however, the sub-node count is generally low.
+				const FOverriddenPropertyNode* SubNodeB = nullptr;
+				for (const FOverriddenPropertyNode& Test : SubNodesB)
 				{
-					// The sub-nodes might be in different order so find a match. This
-					// could be optimized, however, the sub-node count is generally low.
-					const FOverriddenPropertyNode* SubNodeB = nullptr;
-					for (const FOverriddenPropertyNode& Test : SubNodesB)
+					if (EqualOverrideIds(SubNodeA.GetNodeID(), Test.GetNodeID(), Ctx.ObjCtx))
 					{
-						if (EqualOverrideIds(SubNodeA.GetNodeID(), Test.GetNodeID(), Ctx.ObjCtx))
-						{
-							SubNodeB = &Test;
-							break;
-						}
+						SubNodeB = &Test;
+						break;
 					}
+				}
 
-					if (SubNodeB)
-					{
-						FDiffNodeContext NewCtx = MakeNewContext(SubNodeA, Ctx);
-						if (DiffOverrideNodes(SubNodeA, *SubNodeB, NewCtx))
-						{
-							return true;
-						}
-					}
-					else
+				if (SubNodeB)
+				{
+					FDiffNodeContext NewCtx = MakeNewContext(SubNodeA, *SubNodeB, Ctx);
+					if (DiffOverrideNodes(SubNodeA, *SubNodeB, NewCtx))
 					{
 						return true;
 					}
+					++NumMatched;
+				}
+				// Only the members of the root or of a struct are properties: a map key can share a property's name
+				else if (!IsRootOrStructNode(A, Ctx.VisitorPath) || !IsUnboundPropertyNode(SubNodeA, Ctx.CurrentStruct))
+				{
+					return true;
 				}
 			}
-			else
+
+			if (NumMatched != SubNodesB.Num())
 			{
 				return true;
 			}
@@ -1086,18 +1198,20 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 		// Don't consider semantically identical overridden state between 'all overridden modified' and 'replaced'
 		// TPS doesn't reconstruct the state on load and hence needs to mark struct only modified in all overridden state
 		// to handle schema changes
-		else if (OpA == EOverriddenPropertyOperation::Modified && 
+		else if (OpA == EOverriddenPropertyOperation::Modified &&
 			OpB == EOverriddenPropertyOperation::Replace)
 		{
-			EOverriddenState State = FOverridableManager::Get().GetOverriddenState(
-				const_cast<UObject*>(Ctx.ObjectA),
-				[](TNotNull<const FProperty*> Property) { return ShouldBind(Property); }, // ignore skipped properties (e.g., deprecated)
-				Ctx.VisitorPath,
-				nullptr,
-				true, 											// ignore added
-				[](TNotNull<const UObject*>) { return false; }  // ignore subobjects
-			);
-			if (State != EOverriddenState::AllOverridden)
+			if (!IsAllOverridden(Ctx.ObjectA, Ctx.VisitorPath))
+			{
+				return true;
+			}
+		}
+		// Ness doesn't save whether a struct or an object was replaced as a whole and restores it
+		// as modified with every member replaced
+		else if (OpA == EOverriddenPropertyOperation::Replace &&
+			OpB == EOverriddenPropertyOperation::Modified)
+		{
+			if (!IsRootOrStructNode(B, Ctx.VisitorPathB) || !HasAllMembersOverridden(B, Ctx.CurrentStructB))
 			{
 				return true;
 			}
@@ -1227,7 +1341,7 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 
 		Ctx.Visited.Reset();
 
-		FDiffNodeContext NodeCtx(A, Ctx);
+		FDiffNodeContext NodeCtx(A, *B, Ctx);
 		if (DiffOverrides(OverrideManager.GetOverriddenProperties(A), OverrideManager.GetOverriddenProperties(*B), NodeCtx))
 		{
 			Ctx.OverrideDiffs.Emplace(A, *B);
