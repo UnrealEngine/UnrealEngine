@@ -255,6 +255,69 @@ than the hazard described above, and the sanitizer does not report it; use a rac
 that. `AutoRTFM::Sanitizer::AnyTransactionsInFlight()` remains process-wide: it is true while any
 thread has a transaction running.
 
+## Fixing Transactional Issues
+
+When code hits an AutoRTFM hazard or missing closed function, **prefer fixing the issue in closed
+code without adding `Open`, `OnCommit`, `OnAbort`, or other transaction callbacks.** Automatic
+heap rollback is far simpler to reason about and much less error-prone than manual compensation.
+
+### Preferred Order of Fixes
+
+Work down this list in order and stop at the first option that applies:
+
+1. **Keep the code closed and fix the underlying hazard directly.**
+   - Replace `FCriticalSection` / `FMutex` with `FTransactionallySafeCriticalSection` /
+     `FTransactionallySafeMutex`.
+   - Replace atomics with non-atomic state protected by `FTransactionallySafeMutex`.
+   - Make the callee available in closed code: enable instrumentation for the function or its
+     module, narrow an overly broad `AUTORTFM_DISABLE`, or use an
+     [external mapping file](ExternalMappings.md) (`.aem`) for eligible symbols.
+2. **Mark truly non-transactional paths as `AUTORTFM_DISABLE`.**
+   - If the failing code should never execute inside a transaction, annotate it (or its enclosing
+     class) with `AUTORTFM_DISABLE` (or use `AutoRTFM::UnreachableIfClosed()` as a short-term
+     step). See [ModesAndAttributes.md](ModesAndAttributes.md).
+3. **Use `Open` or explicit callbacks only as a last resort.**
+   - Reserve them for effects that cannot be rolled back automatically, such as I/O, networking,
+     OS calls, or handing work to another thread. Keep each operation small and self-contained,
+     and review the side effects of everything it calls.
+
+### Why to Avoid Explicit Transaction Callbacks
+
+Explicit callbacks break the normal top-to-bottom execution model of C++ and introduce subtle bugs
+that are difficult to spot in review:
+
+- **Capture lifetimes:** A deferred callback can outlive the scope that registers it—often until
+  the *outermost* transaction finishes. Capture data by value or via an owning handle rather than
+  capturing a pointer or reference to a local variable or short-lived object (see
+  [Stack Lifetime and Callbacks](#stack-lifetime-and-callbacks)).
+- **`OnCommit`** defers work until the *outermost* transaction commits (not at the call site, and
+  not when a nested transaction commits). Code later in the same transaction cannot see the
+  deferred update. Calling anything non-trivial (delegates, broadcasts, virtuals, `UObject`
+  methods, allocators, or locks) can trigger unexpected transitive side effects or re-enter other
+  systems. Once commit tasks run, the transaction cannot abort.
+- **`OnAbort`** runs after heap writes are rolled back. Manual undo is easy to get partially wrong,
+  missing secondary state such as caches, reference counts, or listeners. Mixing open mutations
+  with closed writes to the same memory also risks silent rollback corruption or double-frees (see
+  [Mixed Open and Closed Code](#mixed-open-and-closed-code)).
+- **Avoid `OnPreAbort`** for general fixes. It runs *before* heap rollback, immediately after
+  `longjmp`, when objects may be partially constructed or half-mutated—and the heap rollback that
+  follows can overwrite its writes.
+- **Avoid `OnComplete`** for general fixes. It carries the same lifetime and
+  transitive-side-effect risks as `OnCommit`, while also requiring the callback to remain valid
+  whether the transaction commits or aborts.
+- **Retries (and `OnRetry`):** Transactions can be aborted and retried (for example, by dSTM when
+  dereferencing a remote `TObjectPtr`). A retry can execute the same open operation again; if abort
+  cleanup misses a side effect, that effect can accumulate across attempts. Reserve `OnRetry` for
+  retry coordination, not working around hazards.
+
+### Why `PushOnAbortHandler` / `PopOnAbortHandler` Exist
+
+Because an abort uses `longjmp` and skips C++ destructors, `PushOnAbortHandler` and
+`PopOnAbortHandler` exist for RAII types whose cleanup must still run if the transaction aborts.
+Register a keyed handler in the constructor and remove it with `PopOnAbortHandler` in the
+destructor; if an abort skips the destructor, the handler runs in its place. See
+[Stack Lifetime and Callbacks](#stack-lifetime-and-callbacks).
+
 ## Command line flags
 
 AutoRTFM can be controlled with the following `dpcvars`, which can be combined with a 
