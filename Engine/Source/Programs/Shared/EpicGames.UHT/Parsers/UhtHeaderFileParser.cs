@@ -295,7 +295,7 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	public class UhtHeaderFileParser : IUhtTokenPreprocessor
 	{
-		private readonly record struct CompilerDirective(UhtCompilerDirective Element, UhtCompilerDirective Composite, bool IsElseBranch = false);
+		private readonly record struct CompilerDirective(UhtCompilerDirective Element, UhtCompilerDirective Composite, bool IsElseBranch = false, bool IsOrCondition = false);
 
 		/// <summary>
 		/// Header file being parsed
@@ -516,6 +516,29 @@ namespace EpicGames.UHT.Parsers
 				}
 			}
 			return false;
+		}
+
+		/// <summary>
+		/// Test if the current position is inside #if WITH_EDITOR and not in its #else or #elif branch. A class, struct or enum
+		/// declared there exists only in targets with the editor. A condition such as WITH_EDITOR || X doesn't count: it can
+		/// be true without the editor.
+		/// </summary>
+		/// <returns>True if inside such a block</returns>
+		public bool IsInEditorBranch()
+		{
+			bool inEditorBranch = false;
+			foreach (CompilerDirective compilerDirective in _compilerDirectives)
+			{
+				if (compilerDirective.Element.HasAnyFlags(UhtCompilerDirective.WithEditor))
+				{
+					if (compilerDirective.IsElseBranch)
+					{
+						return false;
+					}
+					inEditorBranch |= !compilerDirective.IsOrCondition;
+				}
+			}
+			return inEditorBranch;
 		}
 
 		#region ITokenPreprocessor implementation
@@ -918,7 +941,8 @@ namespace EpicGames.UHT.Parsers
 			else if (directive.IsValue("if"))
 			{
 				checkClearComments = true;
-				PushCompilerDirective(ParserConditional(lineTokenReader));
+				UhtCompilerDirective newCompilerDirective = ParserConditional(lineTokenReader);
+				PushCompilerDirective(newCompilerDirective, isOrCondition: HasOrOperator(lineTokenReader));
 				if (IsRestrictedDirective(GetCurrentNonCompositeCompilerDirective()))
 				{
 					CheckRestrictedMode();
@@ -1144,13 +1168,46 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <summary>
+		/// Read the rest of an #if line that started with a define and test if the condition can be true without it: an ||
+		/// outside parentheses, or a bitwise | outside parentheses and before any &amp;&amp;. WITH_EDITOR &amp;&amp; (A || B) and
+		/// WITH_EDITOR &amp;&amp; A | B still need WITH_EDITOR.
+		/// </summary>
+		private static bool HasOrOperator(UhtTokenBufferReader lineTokenReader)
+		{
+			bool hasOrOperator = false;
+			bool hasAndOperator = false;
+			int depth = 0;
+			for (UhtToken token = lineTokenReader.GetToken(); !token.TokenType.IsEndType(); token = lineTokenReader.GetToken())
+			{
+				if (token.IsSymbol('('))
+				{
+					++depth;
+				}
+				else if (token.IsSymbol(')'))
+				{
+					--depth;
+				}
+				else if (depth == 0 && token.IsSymbol("&&"))
+				{
+					hasAndOperator = true;
+				}
+				else if (depth == 0 && (token.IsSymbol("||") || (token.IsSymbol('|') && !hasAndOperator)))
+				{
+					hasOrOperator = true;
+				}
+			}
+			return hasOrOperator;
+		}
+
+		/// <summary>
 		/// Add a new compiler directive to the stack
 		/// </summary>
 		/// <param name="compilerDirective">Directive to be added</param>
 		/// <param name="isElseBranch">True for the #else and #elif branches</param>
-		private void PushCompilerDirective(UhtCompilerDirective compilerDirective, bool isElseBranch = false)
+		/// <param name="isOrCondition">True if the #if condition has an || operator, so it may be true without the directive</param>
+		private void PushCompilerDirective(UhtCompilerDirective compilerDirective, bool isElseBranch = false, bool isOrCondition = false)
 		{
-			CompilerDirective newCompileDirective = new(Element: compilerDirective, Composite: GetCurrentCompositeCompilerDirective() | compilerDirective, IsElseBranch: isElseBranch);
+			CompilerDirective newCompileDirective = new(Element: compilerDirective, Composite: GetCurrentCompositeCompilerDirective() | compilerDirective, IsElseBranch: isElseBranch, IsOrCondition: isOrCondition);
 			_compilerDirectives.Add(newCompileDirective);
 		}
 

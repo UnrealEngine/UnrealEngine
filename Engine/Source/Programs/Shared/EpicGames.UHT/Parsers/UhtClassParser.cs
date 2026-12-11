@@ -151,9 +151,9 @@ namespace EpicGames.UHT.Parsers
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
 					classObj.DefineScope |= compilerDirective.GetDefaultDefineScopes();
 
-					// A class inside #if WITH_EDITOR exists only in targets with the editor. The composite directive keeps the #if in
-					// an #else branch, where the class is the one without the editor, so it stays unscoped there.
-					bool inEditorBranch = compilerDirective.HasAnyFlags(UhtCompilerDirective.WithEditor) && !topScope.HeaderParser.IsInElseBranchOf(UhtCompilerDirective.WithEditor);
+					// A class inside #if WITH_EDITOR exists only in targets with the editor. A class in the #else branch is the one
+					// without the editor, so it stays unscoped there.
+					bool inEditorBranch = topScope.HeaderParser.IsInEditorBranch();
 					if (inEditorBranch)
 					{
 						classObj.DefineScope |= UhtDefineScope.Editor;

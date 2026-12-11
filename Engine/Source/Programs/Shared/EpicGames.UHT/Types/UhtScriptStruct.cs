@@ -1101,6 +1101,14 @@ namespace EpicGames.UHT.Types
 		{
 			options = base.Validate(options);
 
+			// A struct inside #if WITH_EDITOR is missing from targets without the editor, so outside editor and uncooked-only modules
+			// only a struct declared there too may derive from it
+			if (SuperScriptStruct != null && SuperScriptStruct.DefineScope.HasAnyFlags(UhtDefineScope.Editor) && !DefineScope.HasAnyFlags(UhtDefineScope.Editor)
+				&& !Module.ScriptPackage.PackageFlags.HasAnyFlags(EPackageFlags.EditorOnly | EPackageFlags.UncookedOnly))
+			{
+				this.LogError($"'{SourceName}' derives from '{SuperScriptStruct.SourceName}', which is declared inside #if WITH_EDITOR, so it must be inside #if WITH_EDITOR too");
+			}
+
 			// A NoExport struct is constructed by its package, and the package of another module constructs none of them
 			if (ScriptStructFlags.HasAnyFlags(EStructFlags.NoExport) && Package.IsSharedScriptPackage)
 			{

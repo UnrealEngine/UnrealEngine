@@ -465,15 +465,20 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 
 		List<UhtPartial> partials = [.. Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.EngineType != UhtEngineType.NativeInterface))];
 
-		// No need to generate output if we have no declarations, no partials and we don't have verse. A module whose only types are
-		// partials of classes in other modules still registers them here
+		// Nothing to register without declarations, partials or verse. A module whose only types are partials of classes in other
+		// modules still registers them here
 		bool hasContent = declarations.Length > 0 || partials.Count != 0;
 		if (!hasContent && !Module.Module.HasVerse)
 		{
 			if (SaveExportedHeaders)
 			{
-				// We need to create the directory, otherwise UBT will think that this module has not been properly updated and won't write a Timestamp file
+				// UBT compiles <Module>.init.gen.cpp for every module with reflected headers, so the file must exist even when it registers
+				// nothing. That happens when all of a module's classes are inside #if WITH_EDITOR and the target has no editor.
+				// CommitOutput doesn't create the output directory.
 				System.IO.Directory.CreateDirectory(Module.Module.OutputDirectory);
+				builder.Append(HeaderCopyright);
+				string cppFilePath = Factory.MakePath(Module, ".init.gen.cpp");
+				Factory.CommitOutput(cppFilePath, builder);
 			}
 			return this;
 		}

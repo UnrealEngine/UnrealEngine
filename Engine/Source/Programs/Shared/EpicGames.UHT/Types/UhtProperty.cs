@@ -2516,6 +2516,7 @@ namespace EpicGames.UHT.Types
 
 			Validate((UhtStruct)Outer, this, options);
 			ValidateDeveloperShareReferences();
+			ValidateEditorScopeReferences();
 			return options;
 		}
 
@@ -2550,28 +2551,69 @@ namespace EpicGames.UHT.Types
 				}
 			}
 
+			// Package, not Outer: a delegate signature's outer may be a class
+			UhtField? field = FindReference(static type => UhtModule.IsDeveloperShareOfRuntimePackage(type.Package));
+			if (field != null)
+			{
+				this.LogError($"'{SourceName}' uses '{field.SourceName}', which developer module {field.Module.ShortName} adds to the package of a runtime module, " +
+					"so it must be editor-only or in an Optional class");
+			}
+		}
+
+		/// <summary>
+		/// A struct or enum declared inside #if WITH_EDITOR is missing from targets without the editor, including those with editor-only
+		/// data. So outside editor and uncooked-only modules only what also exists only with the editor may use it: a class, partial
+		/// or struct inside #if WITH_EDITOR. A function inside #if WITH_EDITOR doesn't count, because UHT keeps it in every target,
+		/// so its parameters must still resolve there. Classes inside #if WITH_EDITOR aren't checked here.
+		/// </summary>
+		private void ValidateEditorScopeReferences()
+		{
+			if (Module.ScriptPackage.PackageFlags.HasAnyFlags(EPackageFlags.EditorOnly | EPackageFlags.UncookedOnly))
+			{
+				return;
+			}
+			for (UhtType? outer = Outer; outer != null; outer = outer.Outer)
+			{
+				if (outer is not UhtFunction && outer.DefineScope.HasAnyFlags(UhtDefineScope.Editor))
+				{
+					return;
+				}
+			}
+
+			UhtField? field = FindReference(static type => type is UhtScriptStruct or UhtEnum && type.DefineScope.HasAnyFlags(UhtDefineScope.Editor));
+			if (field != null)
+			{
+				this.LogError($"'{SourceName}' uses '{field.SourceName}', which is declared inside #if WITH_EDITOR, so it must be inside #if WITH_EDITOR too " +
+					"(in a class, struct or partial declared there)");
+			}
+		}
+
+		/// <summary>
+		/// Return the first type this property or its inner properties reference that matches the predicate
+		/// </summary>
+		private UhtField? FindReference(Func<UhtField, bool> predicate)
+		{
 			// One collector per thread, since validation runs for every property of every module
-			DeveloperShareReferenceCollector collector = s_developerShareReferenceCollector ??= new();
+			MatchingReferenceCollector collector = s_matchingReferenceCollector ??= new();
+			collector.Predicate = predicate;
 			collector.Field = null;
 			foreach (UhtProperty property in EnumerateChildProperties(UhtDepth.Deep))
 			{
 				property.CollectReferencesInternal(collector, true, false);
 			}
-			if (collector.Field != null)
-			{
-				this.LogError($"'{SourceName}' uses '{collector.Field.SourceName}', which developer module {collector.Field.Module.ShortName} adds to the package of a runtime module, " +
-					"so it must be editor-only or in an Optional class");
-			}
+			return collector.Field;
 		}
 
 		[ThreadStatic]
-		private static DeveloperShareReferenceCollector? s_developerShareReferenceCollector;
+		private static MatchingReferenceCollector? s_matchingReferenceCollector;
 
 		/// <summary>
-		/// Finds the first type a property references that a developer module adds to a runtime module's package
+		/// Finds the first type a property references that matches a predicate
 		/// </summary>
-		private sealed class DeveloperShareReferenceCollector : IUhtReferenceCollector
+		private sealed class MatchingReferenceCollector : IUhtReferenceCollector
 		{
+			public Func<UhtField, bool> Predicate { get; set; } = static _ => false;
+
 			public UhtField? Field { get; set; }
 
 			public void AddObjectReference(UhtObject? obj, UhtSingletonType type)
@@ -2581,8 +2623,7 @@ namespace EpicGames.UHT.Types
 
 			private void Check(UhtObject? obj)
 			{
-				// Package, not Outer: a delegate signature's outer may be a class
-				if (Field == null && obj is UhtField field && UhtModule.IsDeveloperShareOfRuntimePackage(field.Package))
+				if (Field == null && obj is UhtField field && Predicate(field))
 				{
 					Field = field;
 				}

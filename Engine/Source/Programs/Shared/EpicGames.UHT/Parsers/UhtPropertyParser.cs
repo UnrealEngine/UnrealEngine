@@ -432,10 +432,10 @@ namespace EpicGames.UHT.Parsers
 			{
 				UhtCompilerDirective compilerDirective = args.CurrentCompositeCompilerDirective;
 
-				// A class or partial declared inside #if WITH_EDITOR exists only in editor builds, so its properties exist wherever it
-				// does and aren't editor-only. This also keeps them in the cooked data of an optional class. A property inside its own
+				// A class, partial or struct declared inside #if WITH_EDITOR exists only in editor builds, so its properties exist wherever
+				// it does and aren't editor-only. This also keeps them in the cooked data of an optional class. A property inside its own
 				// #if WITH_EDITORONLY_DATA stays editor-only, as written.
-				if (args.Outer is (UhtClass or UhtPartial) && args.Outer.DefineScope.HasAnyFlags(UhtDefineScope.Editor))
+				if (args.Outer is (UhtClass or UhtPartial or UhtScriptStruct) && args.Outer.DefineScope.HasAnyFlags(UhtDefineScope.Editor))
 				{
 					compilerDirective &= ~UhtCompilerDirective.WithEditor;
 				}
