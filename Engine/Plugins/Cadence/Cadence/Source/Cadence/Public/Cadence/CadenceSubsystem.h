@@ -791,6 +791,10 @@ private:
 	bool bEngagementVetoed = false;
 	FString EngagementVetoReason;
 
+	/** Server, variable frame: warns once when this world's stamps have used most of the int32 range replication carries them in, and vetoes the world's Cadence before they leave it. */
+	void StopBeforeStampRangeEnds();
+	bool bWarnedOfStampRange = false;
+
 	FDelegateHandle BeginFrameHandle;
 
 	/** An announcement identifies a Cadence server even when the client cannot accept its frame model. */

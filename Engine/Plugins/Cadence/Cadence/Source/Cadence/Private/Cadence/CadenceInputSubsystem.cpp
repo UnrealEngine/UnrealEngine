@@ -271,8 +271,8 @@ namespace
 	FAutoConsoleVariableRef CVarCadenceInputMaxElapsedSeconds(
 		TEXT("cadence.Input.MaxElapsedSeconds"),
 		GCadenceInputMaxElapsedSeconds,
-		TEXT("SERVER: a received entry whose elapsed processed time exceeds this many seconds is dropped as implausible\n")
-		TEXT("(negative or non-finite elapsed times are always dropped). <= 0 disables the upper bound."),
+		TEXT("SERVER: a received entry's elapsed processed time is clamped to this many seconds, so a hold past it keeps\n")
+		TEXT("arriving, its release included (negative or non-finite elapsed times are always dropped). <= 0 disables the upper bound."),
 		ECVF_Default);
 
 	/** A cumulative action's step bound: its own from cadence.Input.ActionMaxMagnitude, else cadence.Input.MaxCumulativeAxisMagnitude; <= 0 is none. */
@@ -766,11 +766,16 @@ bool UCadenceInputSubsystem::SanitizeClientInput(const UInputAction& Action, FVe
 		return false;
 	}
 
-	const float MaxElapsedSeconds = GCadenceInputMaxElapsedSeconds;
-	if (InOutElapsedProcessedTime < 0.0f || InOutElapsedTriggeredTime < 0.0f
-		|| (MaxElapsedSeconds > 0.0f && InOutElapsedProcessedTime > MaxElapsedSeconds))
+	if (InOutElapsedProcessedTime < 0.0f || InOutElapsedTriggeredTime < 0.0f)
 	{
 		return false;
+	}
+
+	/** Clamped, not dropped: the release of a hold past the bound carries the same elapsed time, and dropping it leaves the level latched. */
+	const float MaxElapsedSeconds = GCadenceInputMaxElapsedSeconds;
+	if (MaxElapsedSeconds > 0.0f)
+	{
+		InOutElapsedProcessedTime = FMath::Min(InOutElapsedProcessedTime, MaxElapsedSeconds);
 	}
 
 	/** Triggered time only accrues while processed time does. */
@@ -2241,24 +2246,50 @@ void UCadenceInputSubsystem::QueueSubStepInput(const APlayerState& PS, int32 Sou
 		Part.Frame = Frame;
 		Part.Action = Action;
 
-		/** A cumulative step fires per part: held events on each, the start edge on the first, the end edge on the last. */
+		/** A step with parts fires per part: each with the events of the client frame that made it, and an edge no part carries by position, the start edge on the first and the end edge on the last. */
 		if (!Applied->SubStepParts.IsEmpty())
 		{
-			for (int32 Index = 0; Index < Applied->SubStepParts.Num(); ++Index)
+			ETriggerEvent CarriedEdges = ETriggerEvent::None;
+			for (const FCadenceInputEntry::FSubStepPart& StepPart : Applied->SubStepParts)
 			{
-				Part.Fraction = Applied->SubStepParts[Index].Fraction;
+				CarriedEdges |= StepPart.Events & EdgeEvents;
+			}
+			const ETriggerEvent PositionalEdges = Applied->TriggerEventMask & EdgeEvents & ~CarriedEdges;
+			/** A cumulative part is an amount of its own and fires Triggered even where the frame's mask had none. */
+			const ETriggerEvent PartAmountEvents = IsCumulativeAction(Action) ? ETriggerEvent::Triggered : ETriggerEvent::None;
+			/** A part with no events at the instant of one with events is the window's copy of the same client frame: the one with events stands for it. */
+			TArray<FCadenceInputEntry::FSubStepPart, TInlineAllocator<UE::Cadence::MaxSubStepPartsPerEntry>> FiredParts;
+			for (const FCadenceInputEntry::FSubStepPart& StepPart : Applied->SubStepParts)
+			{
+				const bool bCopyOfEventPart = StepPart.Events == ETriggerEvent::None
+					&& Applied->SubStepParts.ContainsByPredicate([&StepPart](const FCadenceInputEntry::FSubStepPart& Other) { return Other.Events != ETriggerEvent::None && Other.Fraction == StepPart.Fraction; });
+				if (!bCopyOfEventPart)
+				{
+					FiredParts.Add(StepPart);
+				}
+			}
+			for (int32 Index = 0; Index < FiredParts.Num(); ++Index)
+			{
+				const FCadenceInputEntry::FSubStepPart& StepPart = FiredParts[Index];
+				Part.Fraction = StepPart.Fraction;
 				Part.Entry = *Applied;
 				Part.Entry.SubStepParts.Reset();
-				Part.Entry.Value = FInputActionValue(Applied->Value.GetValueType(), Applied->SubStepParts[Index].Value);
-				/** A cumulative part is an amount of its own and fires Triggered even where the frame's mask had none; a level part keeps the frame's held events. */
-				ETriggerEvent Events = (Applied->TriggerEventMask & LevelEvents) | (IsCumulativeAction(Action) ? ETriggerEvent::Triggered : ETriggerEvent::None);
+				Part.Entry.Value = FInputActionValue(Applied->Value.GetValueType(), StepPart.Value);
+				/** A part that came over the wire has no events of its own and keeps the step's held events. */
+				const bool bOwnEvents = StepPart.Events != ETriggerEvent::None;
+				if (bOwnEvents)
+				{
+					Part.Entry.ElapsedProcessedTime = StepPart.ElapsedProcessedTime;
+					Part.Entry.ElapsedTriggeredTime = StepPart.ElapsedTriggeredTime;
+				}
+				ETriggerEvent Events = (bOwnEvents ? StepPart.Events : (Applied->TriggerEventMask & LevelEvents)) | PartAmountEvents;
 				if (Index == 0)
 				{
-					Events |= Applied->TriggerEventMask & ETriggerEvent::Started;
+					Events |= PositionalEdges & ETriggerEvent::Started;
 				}
-				if (Index == Applied->SubStepParts.Num() - 1)
+				if (Index == FiredParts.Num() - 1)
 				{
-					Events |= Applied->TriggerEventMask & (ETriggerEvent::Completed | ETriggerEvent::Canceled);
+					Events |= PositionalEdges & EndEvents;
 				}
 				Part.Entry.TriggerEventMask = Events;
 				PendingSubStepInput.Add(Part);
@@ -2775,12 +2806,24 @@ void UCadenceInputSubsystem::FanOutServerInput(uint64 ServerFrame)
 		Batch.Windows.Reset();
 		/** Forward on accept carried what the owner sent; what the server ran instead (a held level, an idle gap, a late edge carried forward) has to reach the proxies through this window. */
 		bool bAppliedDiffers = false;
+		/** Whether the heartbeat has news of the source a client reads under forwarded input: the server accepted a frame of its owner's for a step inside the window read below or ahead of it, or one of its actions held a level or raised an event in that window. */
+		const uint64 NewestAccepted = SourcePair.Value.NewestAcceptedOwnerFrame;
+		bool bSourceActive = NewestAccepted != TNumericLimits<uint64>::Max() && NewestAccepted >= Oldest;
 		for (const TPair<TObjectKey<const UInputAction>, FActionRing>& ActionPair : SourcePair.Value.Actions)
 		{
 			const UInputAction* Action = ActionPair.Key.ResolveObjectPtr();
 			/** The path that accepted an entry forwards it: the component for an action it raises, which the owner has no Cadence record of to echo against; this fan-out otherwise. */
-			if (Action == nullptr || (SchedulesForwardedInput() && OwnerRaisers.Contains(FSubStepLevelKey{ SourcePlayerId, Action })))
+			if (Action == nullptr)
 			{
+				continue;
+			}
+			if (SchedulesForwardedInput() && OwnerRaisers.Contains(FSubStepLevelKey{ SourcePlayerId, Action }))
+			{
+				for (uint64 Frame = Oldest; Frame <= ServerFrame && !bSourceActive; ++Frame)
+				{
+					const FCadenceInputEntry* Entry = bLocalSource ? ReadEntry(SourcePlayerId, Frame, Action) : FindAppliedEntry(SourcePlayerId, Frame, Action);
+					bSourceActive = Entry != nullptr && IsEntryActive(*Entry);
+				}
 				continue;
 			}
 
@@ -2802,6 +2845,7 @@ void UCadenceInputSubsystem::FanOutServerInput(uint64 ServerFrame)
 					}
 				}
 			}
+			bSourceActive |= bAnyActive;
 			if (Window.Entries.IsEmpty() || !bAnyActive)
 			{
 				Batch.Windows.Pop(EAllowShrinking::No);
@@ -2826,6 +2870,12 @@ void UCadenceInputSubsystem::FanOutServerInput(uint64 ServerFrame)
 			}
 		}
 
+		/** Forwarded input reads the heartbeat only to date a level a client holds for this player: one who held nothing in the window needs none. */
+		if (SchedulesForwardedInput() && !bSourceActive)
+		{
+			continue;
+		}
+		++NumHeartbeatEntriesSent;
 		FCadenceInputHeartbeat& Heartbeat = Heartbeats.AddDefaulted_GetRef();
 		Heartbeat.SourcePlayerId = SourcePlayerId;
 		Heartbeat.ServerFrame = static_cast<uint32>(NewestProcessed);
@@ -2889,6 +2939,35 @@ void UCadenceInputSubsystem::IngestServerEntry(int32 SourcePlayerId, uint64 Serv
 		if (!IsOwnerRaised(FSubStepLevelKey{ SourcePlayerId, Action }))
 		{
 			CarryLateEdges(SourcePlayerId, ServerFrame, LastServerAppliedFrame, Action, Entry);
+		}
+	}
+
+	/** The wire carries no part events: where the component already gave the step a client frame's part, with the value the bounds and the validation left it, that part stands for the one the wire brings, each stored part for one arrived part. */
+	if (const FCadenceInputEntry* Stored = ReadEntry(SourcePlayerId, ServerFrame, Action))
+	{
+		TBitArray<> GivenParts(false, Stored->SubStepParts.Num());
+		for (FCadenceInputEntry::FSubStepPart& ArrivedPart : Entry.SubStepParts)
+		{
+			for (int32 StoredIndex = 0; StoredIndex < Stored->SubStepParts.Num(); ++StoredIndex)
+			{
+				const FCadenceInputEntry::FSubStepPart& StoredPart = Stored->SubStepParts[StoredIndex];
+				if (!GivenParts[StoredIndex] && StoredPart.Events != ETriggerEvent::None && StoredPart.Fraction == ArrivedPart.Fraction)
+				{
+					GivenParts[StoredIndex] = true;
+					ArrivedPart = StoredPart;
+					break;
+				}
+			}
+		}
+		/** A cumulative action's parts are bounded as the step's sum, and a stored part was bounded against other parts than the ones arriving with it now. */
+		if (IsCumulativeAction(Action) && GivenParts.Contains(true))
+		{
+			const double CumulativeBound = CumulativeStepBound(Action);
+			FVector Used = FVector::ZeroVector;
+			for (FCadenceInputEntry::FSubStepPart& ArrivedPart : Entry.SubStepParts)
+			{
+				ArrivedPart.Value = TakeCumulativeBudget(Used, ArrivedPart.Value, CumulativeBound);
+			}
 		}
 	}
 
@@ -4071,9 +4150,13 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	{
 		const TConstArrayView<FCadenceInputEntry::FSubStepPart> Parts = bSameClientFrame ? TConstArrayView<FCadenceInputEntry::FSubStepPart>(Owner.PartsBeforeFrame) : TConstArrayView<FCadenceInputEntry::FSubStepPart>(Existing->SubStepParts);
 		FVector Used = FVector::ZeroVector;
+		bool bLeftWirePartOut = false;
 		for (const FCadenceInputEntry::FSubStepPart& Part : Parts)
 		{
-			Used += Part.Value.GetAbs();
+			/** The first part with no events at this frame's instant is the one the wire brought for this client frame, whose place the frame's own part takes (CadenceSubStepFindWirePart): not a second amount. */
+			const bool bWirePartOfThisFrame = !bLeftWirePartOut && Part.Events == ETriggerEvent::None && Part.Fraction == Fraction;
+			bLeftWirePartOut |= bWirePartOfThisFrame;
+			Used += bWirePartOfThisFrame ? FVector::ZeroVector : Part.Value.GetAbs();
 		}
 		Accepted.InputValue = TakeCumulativeBudget(Used, Accepted.InputValue, CumulativeBound);
 	}

@@ -352,8 +352,8 @@ public:
 		LoadOpaqueState_GameThread(Landed);
 	}
 
-	/** Whether the partial step's handler run integrates this source's state to the slot's instant; false for a source of flags and counts alone, which the step then leaves out, its handler running only through its entity's transform as before. */
-	virtual bool HasStateToAlign_GameThread() const
+	/** Whether the partial step's handler run integrates this source's state to the instant of a slot that received ReceivedOpaque; false for a source of flags and counts alone, which the step then leaves out, its handler running only through its entity's transform as before. */
+	virtual bool HasStateToAlign_GameThread(TConstArrayView<uint8> ReceivedOpaque) const
 	{
 		return true;
 	}
@@ -709,6 +709,11 @@ public:
 	/** Diff every provider's candidates against what they tracked before: register new ones, unregister vanished ones; explicit RegisterSource registrations are never diffed away; once per outer frame before the sub-ticks; GT. */
 	CADENCE_API void SyncTrackedObjects();
 
+	/** An object to track turned up since the last sync, one a provider's next gather will offer: the driver syncs again before the frame's capture, so a resim in that frame finds the object tracked. GT. */
+	CADENCE_API void RequestTrackingSync();
+	/** SyncTrackedObjects when RequestTrackingSync asked for it since the last sync. GT. */
+	CADENCE_API void SyncTrackedObjectsIfRequested();
+
 	/** Set by both resim drivers around a replay; registry changes made meanwhile are queued and applied when it clears, so no rewind loop holds a dangling source or slot. */
 	CADENCE_API void SetResimInProgress(bool bInProgress);
 	bool IsResimInProgress() const
@@ -895,9 +900,9 @@ public:
 
 	/** Puts back what SaveLiveStates read, through each source. GT. */
 	CADENCE_API void RestoreLiveStates(TConstArrayView<FCadenceLiveState> States);
-	/** RestoreLiveStates, each source told it was rewound, then one overlap refresh of those objects, as RestoreForwardStateAtFrame does for what it restores: for what a resim that reached the head puts back. GT. */
+	/** RestoreLiveStates for each source the resim did not attach meanwhile, each told it was rewound, then one overlap refresh of those objects: for what a resim puts back once it is done. GT. */
 	CADENCE_API void RestoreLiveStatesAtHead(TConstArrayView<FCadenceLiveState> States);
-	/** SaveLiveStates for every tracked, valid, unattached source whose object is not among Objects: what a slice of a ResimSpread did not rewind, which its resimulated frames' handlers move all the same, is put back afterwards; what another handler read of it meanwhile stands. GT. */
+	/** SaveLiveStates for every tracked, valid, unattached source whose object is not among Objects: what a resim's rewind left out, which the handlers and input it runs move all the same, is put back afterwards; what another handler read of it meanwhile stands. GT. */
 	CADENCE_API void SaveLiveStatesOfSourcesNotIn(const TSet<const UObject*>& Objects, TArray<FCadenceLiveState>& OutStates) const;
 
 	/** What Object's slot at Frame holds of server state and the prediction it replaced; false if untracked or not at Frame. GT. */
@@ -968,6 +973,8 @@ public:
 
 	/** Put drained targets back on queue, coalesce per object onto earliest frame; used when a drain cannot honour every target this frame. */
 	CADENCE_API void RequeuePendingGTResims(TConstArrayView<FCadenceGTResimTarget> Targets);
+	/** RequeuePendingGTResims for targets a resim left unserved at their own frames: one whose capture that resim stepped over rewinds from the recomputed capture before it, and is dropped when its source has no slot there. GT. */
+	CADENCE_API void RequeueGTResimsAtFreshCaptures(TConstArrayView<FCadenceGTResimTarget> Targets);
 
 	/** Every tracked object, for the FullResim body declaration (names the whole tracked set because a body is declared for what the driver WILL re-derive); not the replay set (that is RewindAllToFrame's OutRestored). */
 	CADENCE_API void GetTrackedObjects(TArray<UObject*>& OutObjects) const;
@@ -1149,6 +1156,8 @@ private:
 
 		/** Misprediction-timeout corrections since the last real arrival: a source that keeps needing them is written by code the server never runs. */
 		int32 TimeoutCorrections = 0;
+		/** The warning for a run of them (cadence.StateCache.MispredictTimeout.WarnAfterCorrections) was given for this source. */
+		bool bWarnedOfTimeoutCorrectionRun = false;
 
 		/** Per channel, the frame the server's state is taken as known through beyond the last real state: the history slot the last misprediction-timeout correction landed in, or the head a state the cache did not land arrived at. The next correction lands past it and is not due before the time limit has passed it. */
 		uint64 LastTimeoutCorrectionSummaryFrame = TNumericLimits<uint64>::Max();
@@ -1250,7 +1259,7 @@ private:
 	/** FromClientState alignment: whether the opaque state Slot received for Source takes its place at the server's instant; a source of flags and counts alone has nothing an instant places, and takes it at the capture, as the partial step leaves such a source out. */
 	static bool IsOpaquePlacedAtInstant(const ICadenceStateSource& Source, const FStateFrameEntry& Slot)
 	{
-		return IsLandedOpaque(Slot) && Source.HasStateToAlign_GameThread();
+		return IsLandedOpaque(Slot) && Source.HasStateToAlign_GameThread(Slot.State.Opaque);
 	}
 
 	/** FromClientState alignment: the instant, in steps, of the received state Slot holds in CaptureFrame's capture, from the slot's own stamp, else the frame's; false when neither is stamped. */
@@ -1556,6 +1565,8 @@ private:
 	double CachedCaptureSpacingSeconds = 0.0;
 	/** Whether this engagement already warned about corrections older than the history. */
 	bool bWarnedAgedOut = false;
+	/** Whether this engagement already warned about a state whose frame is negative. */
+	bool bWarnedOfNegativeStateFrame = false;
 	/** The arrivals older than the history since the last warning about them, the furthest past the oldest capture in frames and in server steps, and when that warning went out (world real time). */
 	int32 PastHistoryArrivalsSinceWarn = 0;
 	uint64 PastHistoryMaxAgeFrames = 0;
@@ -1565,8 +1576,10 @@ private:
 	void NotePastHistoryArrival(uint64 LocalFrame, int64 ServerStamp, bool bOpaque, bool bStomped);
 	void RefreshCapacities(const UCadenceSubsystem& Cadence);
 	void HandleHistoryBudgetChanged();
-	/** Empties the frame-keyed history (source slots, frame metas, capture points, queued resims): what it held was spaced and stamped for the budget that was latched. */
+	/** Empties the frame-keyed history (source slots, frame metas, capture points): what it held was spaced and stamped for the budget that was latched. Queued resims stay for the next age-out, which delivers them at the head. */
 	void ResetHistoryRings();
+	/** Disengage: every source with a correction still queued takes its last real state now, through the source, since no resim will serve it and the stock path applies only what the server sends next. */
+	void DeliverQueuedCorrectionsAtLiveState();
 
 	/** The client's part of a slot's state for one object, kept across an alignment step. */
 	struct FAlignedOpaque
@@ -1701,6 +1714,9 @@ private:
 	 * and marks the source then.
 	 */
 	TMap<TObjectKey<const UObject>, FPredictedWriteBeforeRegistration> PredictedWritesBeforeRegistration;
+
+	/** RequestTrackingSync was called since the last sync. */
+	bool bTrackingSyncRequested = false;
 
 	TWeakObjectPtr<UCadenceSubsystem> EngagementSource;
 	FDelegateHandle EngagementChangedHandle;

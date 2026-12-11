@@ -3,6 +3,7 @@
 
 #include "CadencePredictsVarStateSource.h"
 
+#include "Algo/BinarySearch.h"
 #include "CadenceEntityStateSource.h"
 #include "CadenceSceneGraphMemory.h"
 #include "Component.h"
@@ -21,6 +22,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseStruct.h"
 
+#include <initializer_list>
 #include <type_traits>
 
 DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsVarCache, Log, All);
@@ -303,7 +305,7 @@ namespace UE::CadenceSceneGraph::Private
 		return Value;
 	}
 
-	/** Where the floats of a value captured at CapturedOffset sit: the value itself when it is a float, and every float member of a struct, the structs inside it included; an option's value is none. */
+	/** Where the floats of a value captured at CapturedOffset sit: the value itself when it is a float, and every float member of a struct, the structs inside it included; an option's are listed by AppendCapturedOptionFloats. */
 	static void AppendCapturedFloatOffsets(const FProperty& Property, int32 CapturedOffset, TArray<int32>& OutOffsets)
 	{
 		if (Property.IsA<FDoubleProperty>())
@@ -315,6 +317,35 @@ namespace UE::CadenceSceneGraph::Private
 			for (const FCapturedStructMember& Member : GetCapturedStruct(*StructProperty).Members)
 			{
 				AppendCapturedFloatOffsets(*Member.Property, CapturedOffset + Member.CapturedOffset, OutOffsets);
+			}
+		}
+	}
+
+	/** A float inside an option: integrated like the others between captures that all hold the option set, compared as it is where one does not. */
+	struct FCapturedOptionFloat
+	{
+		/** Where the option's set flag sits in a capture. */
+		int32 FlagOffset = 0;
+		int32 FloatOffset = 0;
+	};
+
+	/** The floats of an option's value, where the value captured at CapturedOffset is an option or a struct holding one. An option inside an option is left out. */
+	static void AppendCapturedOptionFloats(const FProperty& Property, int32 CapturedOffset, TArray<FCapturedOptionFloat>& OutFloats)
+	{
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			TArray<int32> ValueFloats;
+			AppendCapturedFloatOffsets(*OptionalProperty->GetValueProperty(), CapturedOffset + 1, ValueFloats);
+			for (const int32 FloatOffset : ValueFloats)
+			{
+				OutFloats.Add({ CapturedOffset, FloatOffset });
+			}
+		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+		{
+			for (const FCapturedStructMember& Member : GetCapturedStruct(*StructProperty).Members)
+			{
+				AppendCapturedOptionFloats(*Member.Property, CapturedOffset + Member.CapturedOffset, OutFloats);
 			}
 		}
 	}
@@ -343,9 +374,38 @@ namespace UE::CadenceSceneGraph::Private
 		TArray<FProperty*> Vars;
 		TArray<int32> Offsets;
 		TArray<int32> FloatOffsets;
+		/** The floats inside options, in capture order: a source with none here or in FloatOffsets is not stepped. */
+		TArray<FCapturedOptionFloat> OptionFloats;
 		int32 StateSize = 0;
 		TArray<FCaptureOp> Ops;
 		TArray<TWeakObjectPtr<const UScriptStruct>> StructDependencies;
+
+		/** FloatOffsets and the OptionFloats whose option every one of Captures holds set, in capture order. Each capture is StateSize bytes. */
+		void GatherAlignedFloatOffsets(std::initializer_list<TConstArrayView<uint8>> Captures, TArray<int32, TInlineAllocator<16>>& OutOffsets) const
+		{
+			OutOffsets.Reset();
+			int32 PlainIndex = 0;
+			for (const FCapturedOptionFloat& OptionFloat : OptionFloats)
+			{
+				while (PlainIndex < FloatOffsets.Num() && FloatOffsets[PlainIndex] < OptionFloat.FloatOffset)
+				{
+					OutOffsets.Add(FloatOffsets[PlainIndex++]);
+				}
+				bool bSetInEvery = true;
+				for (const TConstArrayView<uint8> Capture : Captures)
+				{
+					bSetInEvery &= Capture.IsValidIndex(OptionFloat.FlagOffset) && Capture[OptionFloat.FlagOffset] != 0;
+				}
+				if (bSetInEvery)
+				{
+					OutOffsets.Add(OptionFloat.FloatOffset);
+				}
+			}
+			while (PlainIndex < FloatOffsets.Num())
+			{
+				OutOffsets.Add(FloatOffsets[PlainIndex++]);
+			}
+		}
 
 		bool AreDependenciesValid() const
 		{
@@ -422,6 +482,7 @@ namespace UE::CadenceSceneGraph::Private
 		{
 			Layout->Offsets.Add(Layout->StateSize);
 			AppendCapturedFloatOffsets(*Property, Layout->StateSize, Layout->FloatOffsets);
+			AppendCapturedOptionFloats(*Property, Layout->StateSize, Layout->OptionFloats);
 			AppendCaptureOps(*Property, 0, Layout->StateSize, *Layout);
 			Layout->StateSize += GetCapturedSize(*Property);
 		}
@@ -630,9 +691,28 @@ bool FCadencePredictsVarStateSource::CachesVars() const
 	return !CaptureLayout->Vars.IsEmpty();
 }
 
-bool FCadencePredictsVarStateSource::HasStateToAlign_GameThread() const
+bool FCadencePredictsVarStateSource::HasStateToAlign_GameThread(TConstArrayView<uint8> ReceivedOpaque) const
 {
-	return !CaptureLayout->FloatOffsets.IsEmpty();
+	if (!CaptureLayout->FloatOffsets.IsEmpty() || CaptureLayout->OptionFloats.IsEmpty())
+	{
+		return !CaptureLayout->FloatOffsets.IsEmpty();
+	}
+	/** Only floats inside options: stepped where the received state holds one of those options set in a var the server has sent, which no handler run changes, so a state whose options are all unset is taken as one without floats is. */
+	if (ReceivedOpaque.Num() != CaptureLayout->StateSize)
+	{
+		return false;
+	}
+	const TArray<int32>& Offsets = CaptureLayout->Offsets;
+	for (const UE::CadenceSceneGraph::Private::FCapturedOptionFloat& OptionFloat : CaptureLayout->OptionFloats)
+	{
+		/** The var a flag lies in is the last one whose capture starts at or before it. */
+		const int32 VarIndex = Algo::UpperBound(Offsets, OptionFloat.FlagOffset) - 1;
+		if (ServerKnown.IsValidIndex(VarIndex) && ServerKnown[VarIndex] && ReceivedOpaque.IsValidIndex(OptionFloat.FlagOffset) && ReceivedOpaque[OptionFloat.FlagOffset] != 0)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FCadencePredictsVarStateSource::HoldsEveryServerVar() const
@@ -1014,16 +1094,17 @@ bool FCadencePredictsVarStateSource::InterpolateOpaqueState_GameThread(TConstArr
 {
 	using namespace UE::CadenceSceneGraph::Private;
 
-	const TArray<int32>& FloatOffsets = CaptureLayout->FloatOffsets;
 	const int32 StateSize = CaptureLayout->StateSize;
-	if (FloatOffsets.IsEmpty() || Base.Num() != StateSize || Start.Num() != StateSize || End.Num() != StateSize)
+	if ((CaptureLayout->FloatOffsets.IsEmpty() && CaptureLayout->OptionFloats.IsEmpty()) || Base.Num() != StateSize || Start.Num() != StateSize || End.Num() != StateSize)
 	{
 		return false;
 	}
 	OutBytes.Reset(StateSize);
 	OutBytes.Append(Base.GetData(), Base.Num());
 	const double T = FMath::Clamp(Alpha, 0.0, 1.0);
-	for (const int32 FloatOffset : FloatOffsets)
+	TArray<int32, TInlineAllocator<16>> AlignedFloats;
+	CaptureLayout->GatherAlignedFloatOffsets({ Base, Start, End }, AlignedFloats);
+	for (const int32 FloatOffset : AlignedFloats)
 	{
 		const double StartValue = ReadCapturedFloat(Start.GetData() + FloatOffset);
 		const double EndValue = ReadCapturedFloat(End.GetData() + FloatOffset);
@@ -1042,7 +1123,6 @@ bool FCadencePredictsVarStateSource::JudgeAlignedOpaqueState_GameThread(TConstAr
 
 	const TArray<FProperty*>& Vars = CaptureLayout->Vars;
 	const TArray<int32>& Offsets = CaptureLayout->Offsets;
-	const TArray<int32>& FloatOffsets = CaptureLayout->FloatOffsets;
 	const int32 StateSize = CaptureLayout->StateSize;
 	if (Predicted.Num() != StateSize || Aligned.Num() != StateSize || Landed.Num() != StateSize)
 	{
@@ -1053,9 +1133,19 @@ bool FCadencePredictsVarStateSource::JudgeAlignedOpaqueState_GameThread(TConstAr
 
 	/** A flag, count or reference is not integrated by the step, whose extra handler run may flip it: it is judged as it landed, on a copy of the prediction whose floats hold the landed values, those being judged once aligned. */
 	TArray<uint8> PredictedAsLanded(Predicted.GetData(), Predicted.Num());
+	/** A float inside an option is judged aligned only where the option is set in every capture the judge reads: one unset or newly set is a flag change, judged as it landed. */
+	TArray<int32, TInlineAllocator<16>> AlignedFloats;
+	if (bHasPrevious)
+	{
+		CaptureLayout->GatherAlignedFloatOffsets({ Predicted, Aligned, Landed, PreviousLanded }, AlignedFloats);
+	}
+	else
+	{
+		CaptureLayout->GatherAlignedFloatOffsets({ Predicted, Aligned, Landed }, AlignedFloats);
+	}
 	if (bJudgeFloatsAligned)
 	{
-		for (const int32 FloatOffset : FloatOffsets)
+		for (const int32 FloatOffset : AlignedFloats)
 		{
 			FMemory::Memcpy(PredictedAsLanded.GetData() + FloatOffset, Landed.GetData() + FloatOffset, sizeof(double));
 		}
@@ -1068,7 +1158,7 @@ bool FCadencePredictsVarStateSource::JudgeAlignedOpaqueState_GameThread(TConstAr
 		/** The var's floats are the next ones listed, up to where its capture ends. */
 		const int32 FirstFloat = FloatIndex;
 		const int32 VarEnd = Offsets.IsValidIndex(VarIndex + 1) ? Offsets[VarIndex + 1] : StateSize;
-		while (FloatIndex < FloatOffsets.Num() && FloatOffsets[FloatIndex] < VarEnd)
+		while (FloatIndex < AlignedFloats.Num() && AlignedFloats[FloatIndex] < VarEnd)
 		{
 			++FloatIndex;
 		}
@@ -1083,12 +1173,15 @@ bool FCadencePredictsVarStateSource::JudgeAlignedOpaqueState_GameThread(TConstAr
 		bool bVarMatches = CapturedValuesMatch(Var, PredictedAsLanded.GetData() + Offsets[VarIndex], LandedValue);
 		for (int32 Index = FirstFloat; bVarMatches && bJudgeFloatsAligned && Index < FloatIndex; ++Index)
 		{
-			const int32 FloatOffset = FloatOffsets[Index];
+			const int32 FloatOffset = AlignedFloats[Index];
 			const double AlignedFloat = ReadCapturedFloat(Aligned.GetData() + FloatOffset);
 			const double LandedFloat = ReadCapturedFloat(Landed.GetData() + FloatOffset);
 			/** The scale is what the server moved the float by per step since its previous landing, two landings in one slot or a gap after a resim counting for their steps: one the server left alone is compared exactly; without a previous landing, what the alignment step moved it by. */
 			const double Moved = bHasPrevious ? FMath::Abs(LandedFloat - ReadCapturedFloat(PreviousLanded.GetData() + FloatOffset)) / StepsSincePreviousLanded : FMath::Abs(AlignedFloat - LandedFloat);
-			bVarMatches = FMath::Abs(ReadCapturedFloat(Predicted.GetData() + FloatOffset) - AlignedFloat) <= static_cast<double>(GPredictsVarFloatTolerance) + FractionTolerance * Moved;
+			const double PredictedFloat = ReadCapturedFloat(Predicted.GetData() + FloatOffset);
+			/** Equal values match before any subtraction: two infinities subtract to NaN, which no tolerance admits. A float the server moved to or from infinity gives no scale: it is compared exactly. */
+			bVarMatches = PredictedFloat == AlignedFloat || (FMath::IsNaN(PredictedFloat) && FMath::IsNaN(AlignedFloat))
+				|| FMath::Abs(PredictedFloat - AlignedFloat) <= static_cast<double>(GPredictsVarFloatTolerance) + FractionTolerance * (FMath::IsFinite(Moved) ? Moved : 0.0);
 		}
 		if (bVarMatches)
 		{
@@ -1117,7 +1210,9 @@ void FCadencePredictsVarStateSource::LoadOpaqueStateAfterSkip_GameThread(TConstA
 	}
 	/** The floats the step integrated keep the prediction the judge accepted, so their timeline stays whole; a flag, count or reference takes the server's value, as a skip always gave it. */
 	TArray<uint8> Merged(Landed.GetData(), Landed.Num());
-	for (const int32 FloatOffset : CaptureLayout->FloatOffsets)
+	TArray<int32, TInlineAllocator<16>> AlignedFloats;
+	CaptureLayout->GatherAlignedFloatOffsets({ Predicted, Landed }, AlignedFloats);
+	for (const int32 FloatOffset : AlignedFloats)
 	{
 		FMemory::Memcpy(Merged.GetData() + FloatOffset, Predicted.GetData() + FloatOffset, sizeof(double));
 	}

@@ -235,6 +235,11 @@ TSharedPtr<FCadencePredictsVarStateSource> UCadencePredictsVarsSubsystem::FindOr
 		}
 		NextPruneSize = FMath::Max(64, 2 * SourcesByObject.Num());
 	}
+	/** Tracked before this frame's capture, not from the next frame's gather on. */
+	if (UCadenceStateCacheSubsystem* StateCache = RegisteredWith.Get())
+	{
+		StateCache->RequestTrackingSync();
+	}
 	return SourcesByObject.Add(Key, MakeShared<FCadencePredictsVarStateSource>(Object, Vars));
 }
 

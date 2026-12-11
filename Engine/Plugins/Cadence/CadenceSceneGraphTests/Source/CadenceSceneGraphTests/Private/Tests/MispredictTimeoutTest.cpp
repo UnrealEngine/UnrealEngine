@@ -82,6 +82,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FMispredictTimeoutTest, UE::Cadence::Tests::FWorldsSpe
 
 	virtual bool SetUpWorlds() override
 	{
+		/** A source corrected by the time limit over and over is what these cases set up, and each such source warns of it once. */
+		AddExpectedMessagePlain(TEXT("times in a row with no state received in between"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		Fixture.LagFrames = LagFrames;
 		/** A spec that ran a fast client leaves its frame times on the fixture. */
 		Fixture.FrameTimes.Reset(UE::Cadence::Tests::FFrameTimes::EMode::Fixed);

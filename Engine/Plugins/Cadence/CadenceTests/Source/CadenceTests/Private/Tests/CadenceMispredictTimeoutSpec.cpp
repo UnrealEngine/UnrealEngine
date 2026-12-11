@@ -69,6 +69,8 @@ bool FCadenceMispredictTimeoutSpec::SetUpWorlds(UE::Cadence::Tests::FFrameTimes:
 
 	Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 1);
 	Fixture.CVars.SetInt(TEXT("cadence.StateCache.MispredictTimeout.Enable"), 1);
+	/** A source corrected by the time limit over and over is what these cases set up, and each such source warns of it once. */
+	AddExpectedMessagePlain(TEXT("times in a row with no state received in between"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 	Fixture.CVars.SetInt(TEXT("cadence.Input.ResimOnRemoteMispredict"), bResimOnRemoteMispredict ? 1 : 0);
 	/** CADENCE_TIMEOUT_DIAG in the environment: every arrival, misprediction-timeout correction and resim of every world in the log. */
 	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_TIMEOUT_DIAG")).IsEmpty())

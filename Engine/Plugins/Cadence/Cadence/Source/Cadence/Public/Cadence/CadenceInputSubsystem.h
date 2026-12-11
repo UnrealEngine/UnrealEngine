@@ -146,6 +146,11 @@ struct FCadenceInputEntry
 	{
 		float Fraction = 0.0f;
 		FVector Value = FVector::ZeroVector;
+		/** The trigger events of the client frame that made the part, None for a part that came over the wire: the wire carries the step's mask alone. */
+		ETriggerEvent Events = ETriggerEvent::None;
+		/** The elapsed times of that client frame, read only for a part with events: a later press in the step does not take a release's hold time. */
+		float ElapsedProcessedTime = 0.0f;
+		float ElapsedTriggeredTime = 0.0f;
 	};
 	TArray<FSubStepPart, TInlineAllocator<4>> SubStepParts;
 };
@@ -371,6 +376,12 @@ public:
 
 	/** For input consumers that bind no Enhanced Input component, such as Verse input on the server. */
 	FCadenceServerInputApplied OnServerInputApplied;
+
+	/** Server: how many per-player entries the input heartbeat has carried so far, each sent to every connection. */
+	uint64 GetNumHeartbeatEntriesSent() const
+	{
+		return NumHeartbeatEntriesSent;
+	}
 
 	/** SERVER: another system applied one trigger event of a remote player's input in the frame being simulated (Verse input raised through its own RPC); recorded as applied at the step the server last fired input for, so the fan-out and the owner echo carry it; GT only. */
 	CADENCE_API void ServerRecordExternallyAppliedInput(const APlayerController& SourcePC, const UInputAction* Action, ETriggerEvent TriggerEvent, const FVector& Value, float ElapsedTime);
@@ -937,6 +948,7 @@ private:
 	/** Events that are otherwise silent, counted per world since the last cadence.Input.DumpState; mutable because const input resolution counts too. */
 	mutable int32 DiagHeldForwardDropped = 0;
 	int32 DiagStarvedServerFrames = 0;
+	uint64 NumHeartbeatEntriesSent = 0;
 	int32 DiagReconcileOutOfWindow = 0;
 	int32 DiagPrunedSources = 0;
 };

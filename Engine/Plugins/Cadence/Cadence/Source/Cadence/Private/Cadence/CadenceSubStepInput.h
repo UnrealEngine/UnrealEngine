@@ -10,6 +10,12 @@
 /** cadence.VariableFrame.SubStepInput: whether sub-step input is on. */
 CADENCE_API bool CadenceIsSubStepInputEnabled();
 
+/** The part the wire brought for the client frame at Fraction, which has no events, or null: the frame's own part takes its place, so the step holds the frame once. */
+inline FCadenceInputEntry::FSubStepPart* CadenceSubStepFindWirePart(FCadenceInputEntry& Merged, float Fraction)
+{
+	return Merged.SubStepParts.FindByPredicate([Fraction](const FCadenceInputEntry::FSubStepPart& Part) { return Part.Events == ETriggerEvent::None && Part.Fraction == Fraction; });
+}
+
 /** Folds a frame at Fraction of its step into the merged entry: a level its last change, a cumulative action a part. */
 inline void CadenceSubStepAddFrame(FCadenceInputEntry& Merged, const FCadenceInputEntry* PreviousFrame, const FCadenceInputEntry& Frame, float Fraction, bool bCumulative)
 {
@@ -17,14 +23,21 @@ inline void CadenceSubStepAddFrame(FCadenceInputEntry& Merged, const FCadenceInp
 	{
 		if (Frame.Value.IsNonZero())
 		{
+			if (FCadenceInputEntry::FSubStepPart* WirePart = CadenceSubStepFindWirePart(Merged, Fraction))
+			{
+				*WirePart = { Fraction, Frame.Value.Get<FVector>(), Frame.TriggerEventMask, Frame.ElapsedProcessedTime, Frame.ElapsedTriggeredTime };
+			}
 			/** Past the wire's cap, a frame's amount joins the last part: still applied, only a little early. */
-			if (Merged.SubStepParts.Num() >= UE::Cadence::MaxSubStepPartsPerEntry)
+			else if (Merged.SubStepParts.Num() >= UE::Cadence::MaxSubStepPartsPerEntry)
 			{
 				Merged.SubStepParts.Last().Value += Frame.Value.Get<FVector>();
+				Merged.SubStepParts.Last().Events |= Frame.TriggerEventMask;
+				Merged.SubStepParts.Last().ElapsedProcessedTime = Frame.ElapsedProcessedTime;
+				Merged.SubStepParts.Last().ElapsedTriggeredTime = Frame.ElapsedTriggeredTime;
 			}
 			else
 			{
-				Merged.SubStepParts.Add({ Fraction, Frame.Value.Get<FVector>() });
+				Merged.SubStepParts.Add({ Fraction, Frame.Value.Get<FVector>(), Frame.TriggerEventMask, Frame.ElapsedProcessedTime, Frame.ElapsedTriggeredTime });
 			}
 		}
 		return;

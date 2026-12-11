@@ -352,7 +352,16 @@ namespace
 		GStampFractionBits,
 		TEXT("Variable frame: bits of a step's fraction in every stamp, 6 to 12, latched when a world engages (set it before play; server and\n")
 		TEXT("clients must agree). 8 (default) rounds an instant to 1/256 of a step, about 0.08 cm of a 600 cm/s move at 30 Hz physics;\n")
-		TEXT("6 to 1/64, 10 to 1/1024. Each bit halves how long a world's stamps fit in an int32: at 30 Hz about 13 days with 6, 3 days with 8, 20 hours with 10."),
+		TEXT("6 to 1/64, 10 to 1/1024. Each bit halves how long a world's stamps fit in an int32: at 30 Hz about 13 days with 6, 3 days with 8, 20 hours with 10,\n")
+		TEXT("5 hours with 12. A server world logs a warning at 90 percent of that and, at the end of it, an error and stops running Cadence, so its clients run the stock path."),
+		ECVF_Default);
+
+	int32 GDebugStampRangeBits = 31;
+	FAutoConsoleVariableRef CVarDebugStampRangeBits(
+		TEXT("cadence.Debug.StampRangeBits"),
+		GDebugStampRangeBits,
+		TEXT("Debug: the width in bits of the range a server world's stamps are measured against before it stops running Cadence, from cadence.VariableFrame.StampFractionBits plus 8 to 31.\n")
+		TEXT("31 (default) is what replication carries; lower only to test the stop."),
 		ECVF_Default);
 
 	/** cadence.VariableFrame.StampFractionBits as latched by the last engaging world. */
@@ -2196,6 +2205,14 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 			LastSimProxyInputStamp = CurrentFrameServerStamp;
 		}
 	}
+	else
+	{
+		/** Input that is off applies no step: the steps the clock passes meanwhile count as applied, so the frame it comes back on applies neither all of them nor one a second time. */
+		int64 PassedStep = 0;
+		double PassedFraction = 0.0;
+		DecodeStamp(static_cast<int64>(GetPhysicsStateFrame()), PassedStep, PassedFraction);
+		LastServerInputStep = (LastServerInputStep == INDEX_NONE || PassedStep <= 0) ? static_cast<int64>(INDEX_NONE) : FMath::Max(LastServerInputStep, PassedStep - 1);
+	}
 
 	DriverStats.SubTicks = 1;
 	DriverStats.DiscardedSeconds = 0.0;
@@ -2357,6 +2374,9 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	if (StateCache != nullptr)
 	{
 		const UE::Cadence::VD::FScopedGameThreadStage CaptureFrameStage(TEXT("CaptureFrame"));
+
+		/** An object this frame's predicted code first wrote, or first got vars for, is captured from this frame on: a resim later in the frame then leaves it out instead of running its handlers on it untracked. */
+		StateCache->SyncTrackedObjectsIfRequested();
 
 		/** The state leaving this frame is the next frame's slot, captured at the instant the clock reached; this frame's clock record is what maps a server frame onto it and replays it. */
 		double SlotInstantSeconds = World->TimeSeconds;
@@ -6551,12 +6571,28 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 
 	/** The same replay the physics driver interleaves with its steps, with no step bracket; no physics rewind, so only input driving the rewound objects re-fires. */
 	FCadenceGameThreadReplayContext ReplayContext;
+	/** After a rewind that restored nothing: a correction at a frame after the rewind slot whose object still holds a capture there is queued again, and the next drive rewinds to that. Returns how many were. */
+	auto RequeueTargetsStillServable = [StateCache, &Targets, RewindFrame]() -> int32
+	{
+		TArray<FCadenceGTResimTarget, TInlineAllocator<8>> StillServable;
+		FCadenceSourceState Captured;
+		for (const FCadenceGTResimTarget& Target : Targets)
+		{
+			if (Target.LocalFrame > RewindFrame && Target.Object.IsValid() && StateCache->ReadCapturedState(Target.Object.Get(), Target.LocalFrame, Captured))
+			{
+				StillServable.Add(Target);
+			}
+		}
+		StateCache->RequeuePendingGTResims(StillServable);
+		return StillServable.Num();
+	};
 	if (!BeginGameThreadReplay(World, FirstRewindFrame, /*bPhysicsRewound*/ false, Targets, ReplayContext, bToClientStateCompare ? ECadenceCaptureView::ServerWhereLanded : CaptureView))
 	{
-		/** Empty set dropped (not re-queued): no ring holds this frame, so retrying cannot succeed. */
+		/** No ring holds the rewind frame, so retrying from it cannot succeed: the corrections at the rewind slot are dropped. */
+		const int32 NumQueuedAgain = RequeueTargetsStillServable();
 		++DriverStats.TotalAbortedGameThreadResims;
-		UE_CADENCE_LOG(Warning, "CadenceFrame=%llu GT resim ABORTED at lf=%llu: the rewind restored 0 of %d tracked actor(s) (no cached state at that frame). %d correction(s) dropped.",
-			(unsigned long long)LiveHeadFrame, (unsigned long long)FirstRewindFrame, ReplayContext.NumSkipped, Targets.Num());
+		UE_CADENCE_LOG(Warning, "CadenceFrame=%llu GT resim ABORTED at lf=%llu: the rewind restored 0 of %d tracked actor(s) (no cached state at that frame). %d correction(s) dropped, %d of later frames queued again.",
+			(unsigned long long)LiveHeadFrame, (unsigned long long)FirstRewindFrame, ReplayContext.NumSkipped, Targets.Num() - NumQueuedAgain, NumQueuedAgain);
 		return;
 	}
 	/** A source that held a slot and refused the rewind's restore takes no restore just now: a slice that ended short of the head could not put it back once the resimulated frames' handlers had moved it, so the resim runs to the head, as with ResimSpread off. */
@@ -6565,14 +6601,21 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		Allowance.SlicesLeft = 1;
 		bMaySuspend = false;
 	}
-	/** Under ResimSpread what the rewind left out is moved by the resimulated frames' handlers all the same: read here and put back when the resim reaches the head, as every later slice puts it back. */
-	TArray<FCadenceLiveState> LeftOutLiveStates;
-	if (bResimSpread)
-	{
-		StateCache->SaveLiveStatesOfSourcesNotIn(ReplayContext.ResimObjectSet, LeftOutLiveStates);
-	}
 	ReplayContext.ResimSpreadSlice = bResimSpread ? 1 : 0;
 	ReplayContext.ResimSpreadSlicesAllowed = bResimSpread ? Allowance.SlicesLeft : 0;
+
+	/** What the rewind left out, a source tracked since the rewind frame was captured for instance, is moved all the same by every handler and input the resim runs: it is held on its live state, under ResimSpread across every slice until the resim reaches the head. */
+	TArray<FCadenceLiveState> LeftOutLiveStates;
+	StateCache->SaveLiveStatesOfSourcesNotIn(ReplayContext.ResimObjectSet, LeftOutLiveStates);
+	/** Their own corrections, served by a resim from their own frame; one left out at its own frame has no capture to be served from. */
+	TArray<FCadenceGTResimTarget, TInlineAllocator<8>> LeftOutTargets;
+	for (const FCadenceGTResimTarget& Target : Targets)
+	{
+		if (Target.LocalFrame > RewindFrame && Target.Object.IsValid() && !ReplayContext.ResimObjectSet.Contains(Target.Object.Get()))
+		{
+			LeftOutTargets.Add(Target);
+		}
+	}
 
 	/** Suppress local input recording (scoped scope-exit ensures release on all exit paths). */
 	SetInputRecordersResimulating(World, true);
@@ -6687,6 +6730,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			const bool bStartedOver = BeginGameThreadReplay(World, ResimStartFrame, /*bPhysicsRewound*/ false, Targets, ReplayContext, CaptureView);
 			/** A source this rewind took in is the resim's to bring to the head: its state from before is not put back over that. */
 			LeftOutLiveStates.RemoveAll([&ReplayContext](const FCadenceLiveState& State) { return ReplayContext.ResimObjectSet.Contains(State.Object.Get()); });
+			LeftOutTargets.RemoveAll([&ReplayContext](const FCadenceGTResimTarget& Target) { return ReplayContext.ResimObjectSet.Contains(Target.Object.Get()); });
 			/** This rewind is the one a slice short of the head would have to undo: a restore it refused, or an object the aligned rewind moved and this one left out, keeps the resim in one frame. */
 			if (bMaySuspend && (ReplayContext.NumRefusedRestores > 0 || AlignedObjects.ContainsByPredicate([&ReplayContext](UObject* Object) { return !ReplayContext.ResimObjectSet.Contains(Object); })))
 			{
@@ -6696,12 +6740,14 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			}
 			if (!bStartedOver)
 			{
-				/** No capture to start over from after all: what the aligned rewind moved goes back to the head, and the divergences are dropped as an aborted resim's are. */
+				/** No capture to start over from after all: what the aligned rewind moved goes back to the head, what it left out to where it stood before the partial step, and the divergences are dropped or queued again as an aborted resim's are. */
 				StateCache->RestorePredictedAtFrame(NextFrame, AlignedObjects);
 				StateCache->RefreshOverlaps(AlignedObjects);
+				StateCache->RestoreLiveStatesAtHead(LeftOutLiveStates);
+				const int32 NumQueuedAgain = RequeueTargetsStillServable();
 				++DriverStats.TotalAbortedGameThreadResims;
-				UE_CADENCE_LOG(Warning, "CadenceFrame=%llu GT resim ABORTED at lf=%llu: the rewind restored 0 of %d tracked actor(s) (no cached state at that frame). %d correction(s) dropped.",
-					(unsigned long long)LiveHeadFrame, (unsigned long long)ResimStartFrame, ReplayContext.NumSkipped, Targets.Num());
+				UE_CADENCE_LOG(Warning, "CadenceFrame=%llu GT resim ABORTED at lf=%llu: the rewind restored 0 of %d tracked actor(s) (no cached state at that frame). %d correction(s) dropped, %d of later frames queued again.",
+					(unsigned long long)LiveHeadFrame, (unsigned long long)ResimStartFrame, ReplayContext.NumSkipped, Targets.Num() - NumQueuedAgain, NumQueuedAgain);
 				return;
 			}
 		}
@@ -6734,11 +6780,14 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 
 	/** A resim a judge skipped: the head stands, and the judging's rewinds and steps count against the guard as a resim would. */
-	auto FinishSkippedResim = [this, World, StateCache, &ReplayContext, &ArmResimGuard, &RewindErrorCm, &Targets, RewindFrame, LiveHeadFrame, NumTargets, ResimStartCycles, bLog, bReport](const TCHAR* How, int32 NumLaterSlots)
+	auto FinishSkippedResim = [this, World, StateCache, &ReplayContext, &ArmResimGuard, &RewindErrorCm, &Targets, &LeftOutLiveStates, &LeftOutTargets, RewindFrame, LiveHeadFrame, NumTargets, ResimStartCycles, bLog, bReport](const TCHAR* How, int32 NumLaterSlots)
 	{
 		++DriverStats.TotalSkippedGameThreadResims;
 		++DriverStats.SkippedGameThreadResims;
 		CadenceFrameNumber = ReplayContext.LiveHeadFrame;
+		/** The judging's rewind and partial step moved the sources it left out as a resim would. */
+		StateCache->RestoreLiveStatesAtHead(LeftOutLiveStates);
+		StateCache->RequeueGTResimsAtFreshCaptures(LeftOutTargets);
 		EndGameThreadReplay(ReplayContext);
 		ArmResimGuard();
 		if (bReport)
@@ -6825,8 +6874,14 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		}
 		StateCache->RequeuePendingGTResims(Targets);
 	}
+	else
+	{
+		/** A stop requeued every target above, each at its object's newest server state. */
+		StateCache->RequeueGTResimsAtFreshCaptures(LeftOutTargets);
+	}
 	ConsecutiveResimStops = (Outcome != ECadenceResimOutcome::ReachedHead) ? ConsecutiveResimStops + 1 : 0;
-	if (Outcome == ECadenceResimOutcome::ReachedHead)
+	/** Under ResimSpread a resim stopped short of the head leaves them as before; with it off every resim that gets here is done. */
+	if (Outcome == ECadenceResimOutcome::ReachedHead || !bResimSpread)
 	{
 		StateCache->RestoreLiveStatesAtHead(LeftOutLiveStates);
 	}
@@ -8133,6 +8188,8 @@ void UCadenceSubsystem::ApplyPendingEngagementChanges()
 		return;
 	}
 
+	StopBeforeStampRangeEnds();
+
 	/** A world runs Cadence only at a ratio of 1, so a ratio change in either direction engages or disengages it again. */
 	const bool bNetworkPhysicsFrameRatioChanged = AppliedNetworkPhysicsFrameRatio != UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
 
@@ -8153,6 +8210,38 @@ void UCadenceSubsystem::ApplyPendingEngagementChanges()
 		bLoggedServerConfigTimeout = true;
 		UE_CADENCE_LOG(Log, "cadence.Enable=1 on this client, but no Cadence config arrived from the server within %.0f s: the server is not running Cadence (it vetoed it, or runs a build without it). This client stays on the stock tick.",
 			CadenceServerConfigTimeoutSeconds);
+	}
+}
+
+void UCadenceSubsystem::StopBeforeStampRangeEnds()
+{
+	const UWorld* World = GetWorld();
+	int32 DispatchedSteps = 0;
+	double CarrySeconds = 0.0;
+	double StepSeconds = 0.0;
+	if (!bRunning || bEngagementVetoed || EngagedFrameModel != ECadenceFrameModel::VariableFrame
+		|| World == nullptr || World->GetNetMode() == NM_Client || !ReadPhysicsClock(World, DispatchedSteps, CarrySeconds, StepSeconds))
+	{
+		return;
+	}
+
+	/** A state's stamp reaches replication as an int32 (GetReplicatedStateFrame), and a frame's end stamp runs ahead of the clock read here: the stop comes a thousandth of the range early, and never less than sixteen steps. */
+	const uint64 Range = uint64(1) << FMath::Clamp(GDebugStampRangeBits, GetStampFractionBits() + 8, 31);
+	const uint64 Margin = FMath::Max(Range / 1024, uint64(16) << GetStampFractionBits());
+	const uint64 Stamp = GetPhysicsStateFrame();
+	if (Stamp + Margin >= Range)
+	{
+		bEngagementVetoed = true;
+		bEngagementReevaluationPending = true;
+		EngagementVetoReason = FString::Printf(TEXT("its variable-frame stamps reached the end of their range (cadence.VariableFrame.StampFractionBits %d)"), GetStampFractionBits());
+		UE_CADENCE_LOG(Error, "Cadence stops in this world for the rest of its life: %ls. Its clients run the stock path from here. Restart the world to run Cadence again.", *EngagementVetoReason);
+	}
+	else if (!bWarnedOfStampRange && Stamp >= Range / 10 * 9)
+	{
+		bWarnedOfStampRange = true;
+		const double HoursLeft = static_cast<double>((Range - Stamp) >> GetStampFractionBits()) * StepSeconds / 3600.0;
+		UE_CADENCE_LOG(Warning, "This world's variable-frame stamps have used 90 percent of their range (cadence.VariableFrame.StampFractionBits %d): Cadence stops in this world in about %.1f hours. Restart the world before then.",
+			GetStampFractionBits(), HoursLeft);
 	}
 }
 

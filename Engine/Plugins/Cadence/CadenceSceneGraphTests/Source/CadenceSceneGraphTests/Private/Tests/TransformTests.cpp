@@ -5053,6 +5053,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.Sc
 	FDelegateHandle CorrectionHandle;
 	// The one-shot hook that signals the collect event from inside the server's next frame.
 	FDelegateHandle CollectSignalHandle;
+	/** The server frame the pickup's collect was written in, read inside the server's frame right after the run that collected; unset before it. */
+	TOptional<int32> ServerCollectStamp;
 	// Whether the pickup's transform was a native field root in the frame of the hide, read before that frame's pass.
 	TOptional<bool> RootInHideFrame;
 	// The rep index of transform_component's local transform, the property the tests hold back in Iris,
@@ -5351,7 +5353,17 @@ BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.Sc
 	// yet in the frame whose payload the pass at the frame's end sends, as every server write is.
 	void SignalCollect()
 	{
-		SignalCollectThen([]() {});
+		SignalCollectThen([this]() { NoteServerCollectStamp(); });
+	}
+
+	/** Reads ServerCollectStamp once the server's probe has collected: called at the end of each of its tick runs and right after the collect event's signal. */
+	void NoteServerCollectStamp()
+	{
+		const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+		if (!ServerCollectStamp.IsSet() && ServerHandler != nullptr && ServerProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ false) >= 1)
+		{
+			ServerCollectStamp = ServerHandler->GetCurrentReplicatedServerFrame();
+		}
 	}
 
 	// SignalCollect, with Then run in the same frame once the handler ran, before the pass at the frame's end.
@@ -5469,15 +5481,37 @@ BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.Sc
 		// while the component's own switch stays on and the <predicts> payload carries the hide.
 		UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(ServerPickupTransform, LocalTransformRepIndex, false);
 		const double StartSeconds = ServerSeconds();
+		ServerCollectStamp.Reset();
+		ServerProbe->OnRunEnd = [this](uint64, bool) { NoteServerCollectStamp(); };
 		Trigger();
 
 		const bool bServerCollected = ObserveUntilWithin([this]() { return ServerProbe->CountAccesses(EPredictedTransformTarget::Collect, /*bResimulating*/ false) >= 1; }, MaxCollectSeconds);
+		ServerProbe->OnRunEnd = nullptr;
 		if (!TestTrue(FString::Printf(TEXT("the server collected the pickup within %.0f s of the unit setting off\n%s"), MaxCollectSeconds, *ServerProbe->Dump()), bServerCollected))
 		{
 			return;
 		}
 		const double CollectSeconds = ServerSeconds();
 		const int32 VarReportsAtCollect = PickupVarCorrections.Num();
+		/** The server frame the collect was written in: a var state judged for an earlier slot, a Heartbeat one run off, is not the collect's. */
+		const int32 CollectStamp = ServerCollectStamp.Get(INDEX_NONE);
+		/** Mapped once, now if the client can and else with the first report judged: a report keeps the local frame it was made under. */
+		TOptional<uint64> CollectFrame;
+		const auto MapCollectFrame = [this, CollectStamp, &CollectFrame]()
+		{
+			const UCadenceStateCacheSubsystem* ClientCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			uint64 Mapped = 0;
+			if (!CollectFrame.IsSet() && ClientCache != nullptr && CollectStamp > 0 && ClientCache->MapServerFrameToLocal(CollectStamp, Mapped))
+			{
+				CollectFrame = Mapped;
+			}
+		};
+		MapCollectFrame();
+		const auto IsCollectLanding = [&MapCollectFrame, &CollectFrame](const FCadenceCorrectionReport& Report)
+		{
+			MapCollectFrame();
+			return !Report.bOpaqueMatched && Report.LocalFrame >= CollectFrame.Get(0);
+		};
 		const double ServerUp = ServerPickupTransform->GetGlobalFTransform().GetLocation().Z;
 		TestTrue(FString::Printf(TEXT("the server hid the pickup in the run that collected it: Up %.0f"), ServerUp), ServerUp <= VisibleAboveUp);
 
@@ -5491,7 +5525,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.Sc
 		// so the last of the tick's is not it either.
 		uint64 VarLandingFrame = 0;
 		int32 VarReportsSeen = PickupVarCorrections.Num();
-		const bool bClientCollected = ObserveUntilWithin([this, &VarLandingFrame, &VarReportsSeen]()
+		const bool bClientCollected = ObserveUntilWithin([this, &VarLandingFrame, &VarReportsSeen, &IsCollectLanding]()
 		{
 			const int32 FirstOfTick = VarReportsSeen;
 			VarReportsSeen = PickupVarCorrections.Num();
@@ -5501,7 +5535,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.Sc
 			}
 			for (int32 Index = FirstOfTick; Index < VarReportsSeen && VarLandingFrame == 0; ++Index)
 			{
-				if (!PickupVarCorrections[Index].bOpaqueMatched)
+				if (IsCollectLanding(PickupVarCorrections[Index]))
 				{
 					VarLandingFrame = PickupVarCorrections[Index].LocalFrame;
 				}
@@ -5544,7 +5578,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.Sc
 		// then the first var state judged a mispredict since the collect, Collected false here against true there.
 		for (int32 Index = VarReportsAtCollect; Index < PickupVarCorrections.Num() && VarLandingFrame == 0; ++Index)
 		{
-			if (!PickupVarCorrections[Index].bOpaqueMatched)
+			if (IsCollectLanding(PickupVarCorrections[Index]))
 			{
 				VarLandingFrame = PickupVarCorrections[Index].LocalFrame;
 			}
@@ -5587,7 +5621,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FCollectedPickupTests, FTransformSpecBase, "Cadence.Sc
 			DeliverySeconds - ResumeSeconds, bIrisDelivered ? TEXT("yes") : TEXT("no"), bHiddenAfterResume ? TEXT("yes") : TEXT("no"), PickupTransformCorrections.Num() - TransformCorrectionsAtResume, *Corrections, *TransformCorrections));
 		// The payload carries the hide with the var (SceneGraph.Predicts.ReplicateTransformAlongPayload),
 		// so the two land in one slot and the restore is the server's state.
-		TestTrue(FString::Printf(TEXT("the pickup's transform landed in the var's slot, local frame %llu%s:%s"), (unsigned long long)VarLandingFrame, VarLandingFrame == 0 ? TEXT(" (no var mispredict since the collect)") : TEXT(""), *TransformCorrections), bTransformLandedWithVar);
+		TestTrue(FString::Printf(TEXT("the pickup's transform landed in the var's slot, local frame %llu%s, the collect written in server frame %d:%s"), (unsigned long long)VarLandingFrame, VarLandingFrame == 0 ? TEXT(" (no var mispredict since the collect)") : TEXT(""), CollectStamp, *TransformCorrections), bTransformLandedWithVar);
 		// The rotation rode along whole: the payload carries it as the native struct it is.
 		TestTrue(FString::Printf(TEXT("the pickup's rotation landed with the var: client yaw %.1f, server yaw %.1f"), ClientYawAfterHold, ServerYaw), FMath::Abs(FMath::FindDeltaAngleDegrees(ClientYawAfterHold, ServerYaw)) < 0.5);
 		TestEqual(FString::Printf(TEXT("no client tick pairs Collected = true with the pickup above Up %.0f while its transform update is held back: %d of %d did%s\n%s"),

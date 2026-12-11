@@ -98,7 +98,7 @@ namespace UE::Cadence::Tests::Private::AlignmentFromClientStateMechanicsSpec
 				FMemory::Memcpy(&Count, Bytes.GetData(), sizeof(Count));
 			}
 		}
-		virtual bool HasStateToAlign_GameThread() const override
+		virtual bool HasStateToAlign_GameThread(TConstArrayView<uint8> ReceivedOpaque) const override
 		{
 			return false;
 		}

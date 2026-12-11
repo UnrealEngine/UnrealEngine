@@ -143,6 +143,32 @@ bool FCadenceInputMergeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("and its edge"), Step.TriggerEventMask, ETriggerEvent::Completed);
 	}
 
+	{
+		/** A level held forward into the step carries no times; the release that ends it there brings the hold's. */
+		FCadenceInputEntry Step = MakeEntry(EInputActionValueType::Axis2D, FVector(0.0, 1.0, 0.0), ETriggerEvent::Triggered);
+		FCadenceInputEntry Release = MakeEntry(EInputActionValueType::Axis2D, FVector::ZeroVector, ETriggerEvent::Completed);
+		Release.ElapsedProcessedTime = 1.25f;
+		Release.ElapsedTriggeredTime = 1.0f;
+		CadenceMergeInputEntry(Step, Release, /*bCumulative=*/false);
+		TestEqual(TEXT("a release that joins a held level keeps the level's value"), Step.Value.Get<FVector>(), FVector(0.0, 1.0, 0.0));
+		TestEqual(TEXT("and brings the time the activation lasted"), Step.ElapsedProcessedTime, 1.25f);
+		TestEqual(TEXT("and the time it was triggered for"), Step.ElapsedTriggeredTime, 1.0f);
+		CadenceMergeInputEntry(Step, MakeStillFrame(), /*bCumulative=*/false);
+		TestEqual(TEXT("a still frame after the release leaves that time in the step"), Step.ElapsedProcessedTime, 1.25f);
+	}
+
+	{
+		/** A step that begins with the release: the frames after it in the step have no times to bring. */
+		FCadenceInputEntry Step = MakeEntry(EInputActionValueType::Axis2D, FVector::ZeroVector, ETriggerEvent::Completed);
+		Step.ElapsedProcessedTime = 0.75f;
+		CadenceMergeInputEntry(Step, MakeStillFrame(), /*bCumulative=*/false);
+		TestEqual(TEXT("a still frame after a release that began the step keeps the release's time"), Step.ElapsedProcessedTime, 0.75f);
+		FCadenceInputEntry Press = MakeEntry(EInputActionValueType::Axis2D, FVector(1.0, 0.0, 0.0), ETriggerEvent::Started | ETriggerEvent::Triggered);
+		Press.ElapsedProcessedTime = 0.0f;
+		CadenceMergeInputEntry(Step, Press, /*bCumulative=*/false);
+		TestEqual(TEXT("a press after it begins a new activation, with its own time"), Step.ElapsedProcessedTime, 0.0f);
+	}
+
 	/** A cumulative action's amount happened once, on its frame. */
 	TestFalse(TEXT("a cumulative action never holds forward (Bounded)"), CadenceCanHoldInputForward(ECadenceInputExtrapolation::Bounded, /*bCumulative=*/true));
 	TestFalse(TEXT("a cumulative action never holds forward (Unbounded)"), CadenceCanHoldInputForward(ECadenceInputExtrapolation::Unbounded, /*bCumulative=*/true));

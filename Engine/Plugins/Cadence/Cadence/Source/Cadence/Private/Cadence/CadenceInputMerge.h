@@ -24,7 +24,7 @@ inline TSet<FName> CadenceParseActionNames(const FString& NameList)
 	return Parsed;
 }
 
-/** A later frame of the step folds in: edges summed, a press kept over a release (a same-tick tap); cumulative values add. */
+/** A later frame of the step folds in: edges summed, a press kept over a release (a same-tick tap) while the release still brings how long the activation lasted; cumulative values add. */
 inline void CadenceMergeInputEntry(FCadenceInputEntry& Into, const FCadenceInputEntry& Next, bool bCumulative)
 {
 	if (bCumulative)
@@ -39,14 +39,25 @@ inline void CadenceMergeInputEntry(FCadenceInputEntry& Into, const FCadenceInput
 	}
 	const bool bHasPressValue = EnumHasAnyFlags(Into.TriggerEventMask, ETriggerEvent::Started | ETriggerEvent::Triggered);
 	const bool bIsPress = EnumHasAnyFlags(Next.TriggerEventMask, ETriggerEvent::Started | ETriggerEvent::Triggered);
-	/** A frame without events after a release only records that the input stayed released: the release keeps its hold time. */
-	const bool bIdleAfterEnd = Next.TriggerEventMask == ETriggerEvent::None && EnumHasAnyFlags(Into.TriggerEventMask, ETriggerEvent::Completed | ETriggerEvent::Canceled);
+	const bool bHadEnd = EnumHasAnyFlags(Into.TriggerEventMask, ETriggerEvent::Completed | ETriggerEvent::Canceled);
+	const bool bIsEnd = EnumHasAnyFlags(Next.TriggerEventMask, ETriggerEvent::Completed | ETriggerEvent::Canceled);
+	/** A frame without events after a release only records that the input stayed released: the release keeps its value. */
+	const bool bIdleAfterEnd = Next.TriggerEventMask == ETriggerEvent::None && bHadEnd;
 	Into.TriggerEventMask |= Next.TriggerEventMask;
 	if (bIsPress || (!bHasPressValue && !bIdleAfterEnd))
 	{
 		Into.Value = Next.Value;
+	}
+	/** The times are the newest activation's. A press brings its own; an end brings how long its activation lasted, whichever value the step keeps, and the frames after it in the step bring none. */
+	if (bIsPress || (!bHasPressValue && !bHadEnd && !bIsEnd))
+	{
 		Into.ElapsedProcessedTime = Next.ElapsedProcessedTime;
 		Into.ElapsedTriggeredTime = Next.ElapsedTriggeredTime;
+	}
+	else if (bIsEnd)
+	{
+		Into.ElapsedProcessedTime = FMath::Max(Into.ElapsedProcessedTime, Next.ElapsedProcessedTime);
+		Into.ElapsedTriggeredTime = FMath::Max(Into.ElapsedTriggeredTime, Next.ElapsedTriggeredTime);
 	}
 }
 
