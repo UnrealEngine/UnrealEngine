@@ -1,0 +1,24 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "Editor Accessibility Guide",
+  "Description": "Shows a high-contrast outline around a live editor widget through the official AI tool registry.",
+  "Category": "Editor",
+  "IsBetaVersion": false,
+  "IsExperimentalVersion": true,
+  "EnabledByDefault": true,
+  "Modules": [
+    {
+      "Name": "EditorAccessibilityGuide",
+      "Type": "Editor",
+      "LoadingPhase": "PostEngineInit"
+    }
+  ],
+  "Plugins": [
+    {"Name": "ToolsetRegistry", "Enabled": true},
+    {"Name": "WidgetHelper", "Enabled": true, "TargetAllowList": ["Editor"]},
+    {"Name": "WidgetFinder", "Enabled": true, "TargetAllowList": ["Editor"]},
+    {"Name": "SlateInspectorToolset", "Enabled": true, "TargetAllowList": ["Editor"]}
+  ]
+}
