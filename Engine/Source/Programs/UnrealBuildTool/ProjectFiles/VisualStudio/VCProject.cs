@@ -2294,12 +2294,7 @@ namespace UnrealBuildTool
 				{
 					if (filterDirectories.Add(leadingDirectory))
 					{
-						// Generate a unique stable GUID for this folder by hashing the LeadingDirectory string
-						// NOTE: When saving generated project files, we ignore differences in GUIDs if every other part of the file
-						//       matches identically with the pre-existing file
-						string filterGUID = VCProjectFileGenerator.MakeSha256Guid(leadingDirectory).ToString("B").ToUpperInvariant();
-
-						MSBuildFile.AppendItem(filtersItemGroup, "Filter", MSBuildEscaping.EscapeLiteral(leadingDirectory)).AddMetadata("UniqueIdentifier", filterGUID, true);
+						MSBuildFile.AppendItem(filtersItemGroup, "Filter", MSBuildEscaping.EscapeLiteral(leadingDirectory));
 
 						filtersFileIsNeeded = true;
 					}
