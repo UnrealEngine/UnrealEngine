@@ -8,12 +8,17 @@
 #include "OnlineCatchHelper.h"
 
 #define ACHIEVEMENTS_TAG "[suite_achievements]"
-#define EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG ACHIEVEMENTS_TAG "[displayachievementui][.NULL]"
+#define EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG ACHIEVEMENTS_TAG "[displayachievementui]"
 
 #define ACHIEVEMENTS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, ACHIEVEMENTS_TAG __VA_ARGS__)
 
 ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid User)", EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null only: expects the Null DisplayAchievementUI error for a missing local user");
+	}
+
 	GetPipeline()
 		.EmplaceLambda([](const IOnlineServicesPtr& OnlineSubsystem) 
 			{
@@ -30,6 +35,11 @@ ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid User)", EG_ACHIEVEMENTS_
 
 ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid State)",  EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null only: expects the Null DisplayAchievementUI error before achievement states are queried");
+	}
+
 	FAccountId AccountId;
 	FQueryAchievementDefinitionsHelper::FHelperParams QueryDefinitionsHelperParams;
 
@@ -54,6 +64,11 @@ ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid State)",  EG_ACHIEVEMENT
 
 ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Not Found)", EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null only: expects the Null DisplayAchievementUI error for an unknown achievement id");
+	}
+
 	FAccountId AccountId;
 
 	FQueryAchievementDefinitionsHelper::FHelperParams QueryDefinitionsHelperParams;
@@ -83,6 +98,11 @@ ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Not Found)", EG_ACHIEVEMENTS_DIS
 
 ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Success)", EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG)
 {
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null only: relies on the Null test achievement definitions and a no-op UI");
+	}
+
 	FAccountId AccountId;
 
 	FQueryAchievementDefinitionsHelper::FHelperParams QueryDefinitionsHelperParams;
