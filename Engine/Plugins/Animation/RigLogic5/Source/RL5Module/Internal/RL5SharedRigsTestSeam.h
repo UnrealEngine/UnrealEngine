@@ -61,6 +61,7 @@ struct RL5MODULE_API FRL5SharedRigsTestSeam
 	// The last Advance's sample: the finest mesh LOD in use, INDEX_NONE where none is.
 	static int32 GetFinestLODAlive(const FRL5Residency& Residency);
 	static int32 GetNumComponents(const FRL5Residency& Residency);
+	static int32 GetNumClaimedMeshes(const FRL5Residency& Residency);
 	static bool IsRigTaken(const FRL5Residency& Residency);
 	static EDNA3ResidencyPolicy GetPolicy(const FRL5Residency& Residency);
 	static EDNA3EvictionPolicy GetEviction(const FRL5Residency& Residency);

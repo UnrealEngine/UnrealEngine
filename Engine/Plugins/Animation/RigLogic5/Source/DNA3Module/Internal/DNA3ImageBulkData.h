@@ -55,6 +55,14 @@ namespace UE::DNA3Module
 		const n2io::UnitTypeFilter RuntimeTypes;
 		const IDNA3ImageExtension* const Extension;
 	};
+
+	// Whether a cook for a target giving these ITargetPlatform answers reads what an editor reads, and so keeps everything
+	// whatever its CookedContent names: an editor platform's target requires no cooked data; a cooked editor's requires it
+	// and allows editor objects.
+	constexpr bool ReadsWhatAnEditorReads(bool bRequiresCookedData, bool bAllowsEditorObjects)
+	{
+		return !bRequiresCookedData || bAllowsEditorObjects;
+	}
 }
 
 // The range holding an image byte, and the bytes it holds from that byte on.
@@ -79,8 +87,10 @@ public:
 	// made. Every entry stays in the manifest. Game thread.
 	static DNA3MODULE_API TSharedPtr<FDNA3ImageBulkData> Create(const FDNA3Image& Image, EDNA3CookedContent Kept = EDNA3CookedContent::Everything, const n2io::ImageFilter* CompiledRigUnits = nullptr);
 
-	// A load validates here and nowhere else: every reader presumes the layout the class states. Each read is held to
-	// what the archive says it holds, ahead of any allocation; where it says nothing, buffers grow with what it gives.
+	// A load judges the layout's own bytes here; against the image's manifest, which only the gated first inline range
+	// gives, the layout is refused once, by GateUnitExtents at the streaming load that gates it, and nowhere else: every
+	// reader presumes the layout the class states. Each read is held to what the archive says it holds, ahead of any
+	// allocation; where it says nothing, buffers grow with what it gives.
 	// A refused load leaves no bytes and GetLoadError, the archive in error but for Owner's linker, left at the export's end.
 	// Layout is the asset's FDNA3AssetCustomVersion as its caller read it: a load of any but LatestVersion refuses ahead
 	// of every read. A save writes the latest and reads no Layout.
@@ -96,8 +106,14 @@ public:
 	// (a cooked game), ahead of its image's hand-out, and only behind a streaming load handed GetFirstInlineRange, whose
 	// gate the walk of the manifest's entries stands behind. Game thread.
 	DNA3MODULE_API void ReleaseInlineData();
+	// The refusal of a layout no Create writes: a listed unit of a Required type that does not lie whole in the first
+	// inline range, or else one that is not inline and does not lie whole in one range; empty where the layout stands.
+	// Asked behind the gate of the first inline range a streaming load was handed, ahead of ReleaseInlineData; empty
+	// behind it. Game thread.
+	FString GateUnitExtents() const;
 	// False where a listed unit of a rig unit type (FRigUnitTypes of Extension) that is not inline lies in a range with no
-	// bytes: a cook kept Compiled units only. Asked where ReleaseInlineData may be, ahead of it; true behind it. Game thread.
+	// bytes: a cook kept Compiled units only. Asked behind GateUnitExtents' pass, which makes the range of a unit's first
+	// byte the unit's, ahead of ReleaseInlineData; true behind it. Game thread.
 	DNA3MODULE_API bool HoldsEveryRigUnit(const IDNA3ImageExtension* Extension) const;
 
 	DNA3MODULE_API int64 GetImageSize() const;
@@ -130,10 +146,10 @@ private:
 
 	static FString LoadErrorOf(const TCHAR* Fault);
 
-	// Visit(Entry, Range) for each entry of the manifest in range 0 whose type is not inline, Range the stored range
-	// holding its first byte (null where none does). Over range 0 alone, which the streaming load was handed and gated.
+	// Visit(Entry, bInline, Found) for each entry of the manifest in range 0, bInline whether its type is inline, Found
+	// FindRange of its first byte. Over range 0 alone, which the streaming load was handed and gated.
 	template <typename FVisit>
-	void ForEachEntryOutOfLine(FVisit&& Visit) const;
+	void ForEachEntry(FVisit&& Visit) const;
 
 	// Validates the layout as an untrusted package holds it, ImageSize as it was read, and derives ImageSize and
 	// FirstInlineRangeSize: the first fault's sentence, empty where the layout stands. What the inline data's bytes say is

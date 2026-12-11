@@ -153,6 +153,11 @@ int32 FRL5SharedRigsTestSeam::GetNumComponents(const FRL5Residency& Residency)
 	return Residency.KeptAlive.Components.Num();
 }
 
+int32 FRL5SharedRigsTestSeam::GetNumClaimedMeshes(const FRL5Residency& Residency)
+{
+	return Residency.ClaimedMeshes.Num();
+}
+
 bool FRL5SharedRigsTestSeam::IsRigTaken(const FRL5Residency& Residency)
 {
 	return Residency.bRigTaken;

@@ -16,6 +16,7 @@
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 #if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
@@ -146,7 +147,7 @@ FRL5Configuration FRL5Configuration::OfSettings(n2io::PersistentId Composition)
 FRL5Configuration FRL5Configuration::OfPlatform(n2io::PersistentId Composition, const ITargetPlatform* Target)
 {
 	const URL5Settings& Settings = *GetDefault<URL5Settings>();
-	const ITargetPlatform& Platform = Target != nullptr ? *Target : *GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	const FName Platform(*(Target != nullptr ? Target : GetTargetPlatformManagerRef().GetRunningTargetPlatform())->IniPlatformName());
 	FRL5Configuration Result = OfSettings(Composition);
 	Result.FloatingPointType = Settings.GetFloatingPointType(Platform);
 	Result.FloatingPointModel = Settings.GetFloatingPointModel(Platform);

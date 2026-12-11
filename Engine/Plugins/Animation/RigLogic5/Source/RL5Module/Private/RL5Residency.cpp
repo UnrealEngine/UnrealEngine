@@ -237,6 +237,7 @@ void FRL5Residency::RefuseRig(const rl5::Result& Refused)
 	check(IsInGameThread());
 	RigResult = Refused;
 	Fetch.Status = ERL5ImageFetch::Resident;
+	ClaimedMeshes.Reset();
 	// A node bound while the first use was pending keeps its key until the generation moves.
 	++BindGeneration;
 	UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %ls", *Name, *UE::RL5Module::Private::DescribeCompiledOnlyRefusal(RigResult));

@@ -106,7 +106,8 @@ public:
 	RL5MODULE_API uint32 GetBindGeneration() const;
 	RL5MODULE_API void AdvanceBindGeneration();
 	// Refuses the rig of an image of compiled units only (FDNA3Image::HoldsEveryRigUnit false) as Refused, in one Error:
-	// no rig, Refused and Resident stand for the residency's life, nothing is fetched, the generation moves.
+	// no rig, Refused and Resident stand for the residency's life, nothing is fetched or claimed, the meshes claimed for the
+	// first use are released, the generation moves.
 	void RefuseRig(const rl5::Result& Refused);
 
 	// Ends Released on the release's worker: freeing a rig, a plan, a mapping or names is a hitch on the game thread and on

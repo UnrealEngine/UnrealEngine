@@ -32,12 +32,10 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 
-#include <dna3/Filters.h>
 #include <dna3/Fragment.h>
 #include <dna3/views/Descriptor.h>
 #include <n2io/Image.h>
 #include <n2io/Manifest.h>
-#include <n2io/Unit.h>
 
 #if WITH_EDITOR
 #include "DerivedDataCache.h"
@@ -105,36 +103,6 @@ namespace UE::DNA3Module::Private
 		default:
 			return FString::Printf(TEXT("the stored image does not load: %hs"), dna3::statusName(Result.status));
 		}
-	}
-
-	// Stops at the first unit that is not Ready.
-	class FEveryUnitReady final : public n2io::Enumerator
-	{
-	public:
-		virtual bool visit(n2io::Unit Unit) override
-		{
-			bReady = Unit.status() == n2io::UnitStatus::Ready;
-			return bReady;
-		}
-
-		bool bReady = true;
-	};
-
-	// Whether every Required unit of Locked's fragments is Ready behind a streaming load, which makes Ready those the bytes
-	// it was handed hold whole and leaves any other Unfetched with no refusal.
-	static bool HoldsRequiredUnits(const FDNA3LockedImage& Locked)
-	{
-		const n2io::UnitTypeFilter Required = dna3::filters::presets::required();
-		FEveryUnitReady Sink;
-		for (const dna3::Fragment* Fragment : Locked.GetDNA().fragments())
-		{
-			Fragment->enumerate(&Sink, &Required);
-			if (!Sink.bReady)
-			{
-				return false;
-			}
-		}
-		return true;
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -401,11 +369,14 @@ void UDNA3Asset::InitializeImage()
 			Loaded = Streamed.HasValue() ? TSharedPtr<FDNA3Image>(Streamed.StealValue()) : nullptr;
 			Result = Streamed.HasError() ? Streamed.GetError() : dna3::Result(dna3::Status::Ok, 0);
 			GateLoad();
-			if (LoadError.IsEmpty() && !HoldsRequiredUnits(Loaded->TryLock()))
+			if (LoadError.IsEmpty())
 			{
-				Loaded.Reset();
-				Result = dna3::Result(dna3::Status::LoadFailed, 0);
-				LoadError = TEXT("the stored image's first inline range does not hold its fragments' Required units whole");
+				LoadError = BulkData->GateUnitExtents();
+				if (!LoadError.IsEmpty())
+				{
+					Loaded.Reset();
+					Result = dna3::Result(dna3::Status::LoadFailed, 0);
+				}
 			}
 			if (LoadError.IsEmpty())
 			{
@@ -868,8 +839,7 @@ TArray<FString> UDNA3Asset::CookKeyInputs(const ITargetPlatform* Target) const
 
 EDNA3CookedContent UDNA3Asset::CookedContentOf(const ITargetPlatform* Target) const
 {
-	// A cooked editor reads what an editor reads.
-	if (Target == nullptr || !Target->RequiresCookedData())
+	if (Target == nullptr || UE::DNA3Module::ReadsWhatAnEditorReads(Target->RequiresCookedData(), Target->AllowsEditorObjects()))
 	{
 		return EDNA3CookedContent::Everything;
 	}

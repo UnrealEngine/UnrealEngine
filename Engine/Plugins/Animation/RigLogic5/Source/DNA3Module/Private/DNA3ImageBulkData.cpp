@@ -607,7 +607,7 @@ FString FDNA3ImageBulkData::Validate()
 }
 
 template <typename FVisit>
-void FDNA3ImageBulkData::ForEachEntryOutOfLine(FVisit&& Visit) const
+void FDNA3ImageBulkData::ForEachEntry(FVisit&& Visit) const
 {
 	// The entries read through the library's accessors over range 0, which the streaming load was handed and gated: the
 	// manifest whole in it, every unit inside the image, and FindRange answers any offset, none past the image. Range 0
@@ -616,12 +616,43 @@ void FDNA3ImageBulkData::ForEachEntryOutOfLine(FVisit&& Visit) const
 	const char* Base = reinterpret_cast<const char*>(InlineData.GetData());
 	for (const n2io::Index& Entry : *n2io::indexTableOf(Base))
 	{
-		if (!Inline.isUnitRangeNeeded(n2io::UnitRangeQuery(Entry.type, n2io::VersionType(), n2io::UnitId(), n2io::UnitId(), n2io::AssetId(), n2io::FragmentId()), nullptr))
-		{
-			const TOptional<FDNA3FoundRange> Found = FindRange(static_cast<uint64>(Entry.offset(Base)));
-			Visit(Entry, Found.IsSet() ? Found->Range : nullptr);
-		}
+		const bool bInline = Inline.isUnitRangeNeeded(n2io::UnitRangeQuery(Entry.type, n2io::VersionType(), n2io::UnitId(), n2io::UnitId(), n2io::AssetId(), n2io::FragmentId()), nullptr);
+		Visit(Entry, bInline, FindRange(static_cast<uint64>(Entry.offset(Base))));
 	}
+}
+
+FString FDNA3ImageBulkData::GateUnitExtents() const
+{
+	check(IsInGameThread());
+	if (FirstInlineRangeSize == 0)
+	{
+		return FString();
+	}
+	// Bounded in the write direction, no sum formed.
+	const n2io::UnitTypeFilter Required = dna3::filters::presets::required();
+	bool bRequiredHeld = true;
+	bool bEachHeld = true;
+	ForEachEntry([this, &Required, &bRequiredHeld, &bEachHeld](const n2io::Index& Entry, bool bInline, const TOptional<FDNA3FoundRange>& Found)
+	{
+		const bool bWhole = Found.IsSet() && static_cast<uint64>(Entry.size) <= Found->Size;
+		if (Required.holdsType(Entry.type))
+		{
+			bRequiredHeld = bRequiredHeld && bWhole && Found->Range == Ranges.GetData();
+		}
+		if (!bInline)
+		{
+			bEachHeld = bEachHeld && bWhole;
+		}
+	});
+	if (!bRequiredHeld)
+	{
+		return TEXT("the stored image's first inline range does not hold its fragments' Required units whole");
+	}
+	if (!bEachHeld)
+	{
+		return TEXT("the stored image's layout does not hold each unit that is not inline whole in one range");
+	}
+	return FString();
 }
 
 bool FDNA3ImageBulkData::HoldsEveryRigUnit(const IDNA3ImageExtension* Extension) const
@@ -633,9 +664,9 @@ bool FDNA3ImageBulkData::HoldsEveryRigUnit(const IDNA3ImageExtension* Extension)
 	}
 	bool bHoldsEvery = true;
 	const UE::DNA3Module::FRigUnitTypes RigTypes(Extension);
-	ForEachEntryOutOfLine([&RigTypes, &bHoldsEvery](const n2io::Index& Entry, const FDNA3StoredRange* Range)
+	ForEachEntry([&RigTypes, &bHoldsEvery](const n2io::Index& Entry, bool bInline, const TOptional<FDNA3FoundRange>& Found)
 	{
-		bHoldsEvery = bHoldsEvery && !(Range != nullptr && Range->Payload == FDNA3StoredRange::NoBytes && RigTypes.Holds(Entry.type));
+		bHoldsEvery = bHoldsEvery && !(!bInline && Found.IsSet() && Found->Range->Payload == FDNA3StoredRange::NoBytes && RigTypes.Holds(Entry.type));
 	});
 	return bHoldsEvery;
 }
@@ -653,11 +684,11 @@ void FDNA3ImageBulkData::ReleaseInlineData()
 	// The inline ranges holding a unit of a type that is not inline.
 	TArray<bool, TInlineAllocator<8>> Stands;
 	Stands.Init(false, Ranges.Num());
-	ForEachEntryOutOfLine([this, &Stands](const n2io::Index&, const FDNA3StoredRange* Range)
+	ForEachEntry([this, &Stands](const n2io::Index&, bool bInline, const TOptional<FDNA3FoundRange>& Found)
 	{
-		if (Range != nullptr && Range->Payload == INDEX_NONE)
+		if (!bInline && Found.IsSet() && Found->Range->Payload == INDEX_NONE)
 		{
-			Stands[static_cast<int32>(Range - Ranges.GetData())] = true;
+			Stands[static_cast<int32>(Found->Range - Ranges.GetData())] = true;
 		}
 	});
 	// The inline ranges take the inline data in their order, so the last that stands ends what is kept.

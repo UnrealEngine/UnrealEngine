@@ -33,8 +33,8 @@ struct DNA3MODULE_API FDNA3AssetTestSeam
 	// transient package, whatever a.RigLogic5.StreamInEditor says; none, with the initialization's error line, where it
 	// hands out no image.
 	static TOptional<TArray<uint8>> ReadWhole(const TSharedRef<const FDNA3ImageBulkData>& BulkData);
-	// The image a game's initialization hands out of BulkData, streamed, behind the load handed its first inline range, the
-	// Required check and the fetch of its inline units, on an asset of the transient package whatever
+	// The image a game's initialization hands out of BulkData, streamed, behind the load handed its first inline range,
+	// GateUnitExtents and the fetch of its inline units, on an asset of the transient package whatever
 	// a.RigLogic5.StreamInEditor says; none, with the initialization's error line, where it hands out none.
 	static TSharedPtr<const FDNA3Image> LoadStreamed(const TSharedRef<const FDNA3ImageBulkData>& BulkData);
 	// Asset's payload Payload held from here on to a file of Length bytes, as a load whose read handle gave that length;

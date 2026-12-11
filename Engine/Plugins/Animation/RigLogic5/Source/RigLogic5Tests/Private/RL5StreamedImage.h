@@ -271,13 +271,13 @@ namespace UE::RL5Module::Tests
 		return GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	}
 
-	// A target the editor knows that runs a game on the running platform: one requiring cooked data.
+	// A target the editor knows that runs a game on the running platform: one that does not read what an editor reads.
 	inline const ITargetPlatform* GameTarget()
 	{
 		const FString Running = FPlatformProperties::IniPlatformName();
 		for (const ITargetPlatform* Target : GetTargetPlatformManagerRef().GetTargetPlatforms())
 		{
-			if (Target->RequiresCookedData() && Target->IniPlatformName() == Running)
+			if (!UE::DNA3Module::ReadsWhatAnEditorReads(Target->RequiresCookedData(), Target->AllowsEditorObjects()) && Target->IniPlatformName() == Running)
 			{
 				return Target;
 			}

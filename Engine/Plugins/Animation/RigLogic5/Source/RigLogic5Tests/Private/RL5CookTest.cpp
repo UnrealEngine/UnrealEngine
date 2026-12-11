@@ -21,7 +21,6 @@
 #include "RL5StreamedImage.h"
 
 #include "CoreMinimal.h"
-#include "Algo/Find.h"
 #include "Async/Async.h"
 #include "Cooker/CookDependency.h"
 #include "Engine/Engine.h"
@@ -30,6 +29,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/DataValidation.h"
 #include "Modules/ModuleManager.h"
 #include "PlatformInfo.h"
@@ -406,7 +406,8 @@ bool FRL5CompiledUnitsARigInASequenceTheBuildDoesNotSupportIsRefusedNamingIt::Ru
 }
 
 // The floating point type of every target platform the editor knows is URL5Settings' for it: Auto resolved by the
-// platform group, Float on Desktop; a default and a value of the platform's own replace it, the platform's first.
+// platform group where its build holds half floats, Float on Desktop, Float on every platform whose build holds none; a
+// default and a value of the platform's own replace it, the platform's first.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookTheCookReadsTheFloatingPointTypeOfItsTargetFromTheSettings,
 	"RigLogic5.RL5.CompiledUnits.TheCookReadsTheFloatingPointTypeOfItsTargetFromTheSettings",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -419,8 +420,9 @@ bool FDNA3CookTheCookReadsTheFloatingPointTypeOfItsTargetFromTheSettings::RunTes
 	Settings->FloatingPointType = FPerPlatformRL5FloatingPointType();
 	for (const ITargetPlatform* Target : TargetPlatforms().GetTargetPlatforms())
 	{
-		const ERL5FloatingPointType ByGroup = Target->GetPlatformInfo().PlatformGroupName == FName(TEXT("Desktop")) ? ERL5FloatingPointType::Float : ERL5FloatingPointType::HalfFloat;
-		TestTrue(*FString::Printf(TEXT("%s: Auto is its platform group's type"), *Target->PlatformName()),
+		const bool bHalfFloats = URL5Settings::OfTargetBuild(FName(*Target->IniPlatformName())).bHalfFloats;
+		const ERL5FloatingPointType ByGroup = bHalfFloats && Target->GetPlatformInfo().PlatformGroupName != FName(TEXT("Desktop")) ? ERL5FloatingPointType::HalfFloat : ERL5FloatingPointType::Float;
+		TestTrue(*FString::Printf(TEXT("%s: Auto is its platform group's type, Float where its build holds no half floats"), *Target->PlatformName()),
 			FRL5Configuration::OfPlatform(n2io::PersistentId(), Target).FloatingPointType == ByGroup);
 	}
 	const ITargetPlatform* Running = TargetPlatforms().GetRunningTargetPlatform();
@@ -761,44 +763,96 @@ bool FRL5SettingsEachPerPlatformSettingResolvesForItsPlatform::RunTest(const FSt
 	return true;
 }
 
-// Every Arm platform the engine names, a console's included, states NEON with no value of its own: its game's set, and
-// the set a cook for it states under Automatic and 8 Rows. Judged for each such platform the editor knows a target of.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsEveryArmPlatformStatesNEON,
-	"RigLogic5.RL5.Settings.EveryArmPlatformStatesNEONForItsGameAndItsCookUnderAutomaticAndEightRows",
+// Every platform the engine names has an entry, and with no value of its own its settings state what its build restores:
+// Half Float only where its build holds half floats, Half Float named included; NEON for its game, under Automatic and
+// under 8 Rows where it runs Arm, so a platform that also runs x86 lays the 8 rows its x86 machines walk; an x86 set where
+// it runs x86 alone; Scalar where it runs neither.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsEveryPlatformStatesWhatItsBuildRestores,
+	"RigLogic5.RL5.Settings.EveryPlatformTheEngineNamesStatesWhatItsBuildRestores",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FRL5SettingsEveryArmPlatformStatesNEON::RunTest(const FString& Parameters)
+bool FRL5SettingsEveryPlatformStatesWhatItsBuildRestores::RunTest(const FString& Parameters)
 {
-	using namespace UE::RL5Module::CookTests;
-
-	const TCHAR* const ArmPlatforms[] = {TEXT("Android"), TEXT("IOS"), TEXT("TVOS"), TEXT("VisionOS"), TEXT("LinuxArm64"), TEXT("Mac"), TEXT("Switch"), TEXT("Switch2")};
 	URL5Settings* Settings = GetMutableDefault<URL5Settings>();
+	const FPerPlatformRL5FloatingPointType FloatingPointTypeWas = Settings->FloatingPointType;
 	const FPerPlatformRL5InstructionSet InstructionSetWas = Settings->InstructionSet;
 	const FPerPlatformRL5JointsLayout LayoutWas = Settings->JointsLayout;
+	Settings->FloatingPointType = FPerPlatformRL5FloatingPointType();
 	Settings->InstructionSet = FPerPlatformRL5InstructionSet();
-	const FRL5ImageExtension Extension;
+	Settings->JointsLayout = FPerPlatformRL5JointsLayout();
 	int32 NumJudged = 0;
-	for (const ITargetPlatform* Target : TargetPlatforms().GetTargetPlatforms())
+	for (const FDataDrivenPlatformInfo* Info : FDataDrivenPlatformInfoRegistry::GetSortedPlatformInfos(EPlatformInfoType::TruePlatformsOnly))
 	{
-		const FString Name = Target->IniPlatformName();
-		if (!Algo::FindByPredicate(ArmPlatforms, [&Name](const TCHAR* Arm) { return Name == Arm; }))
+		const FName Platform = Info->IniPlatformName;
+		const FString Name = Platform.ToString();
+		const TOptional<FRL5TargetBuild> Found = URL5Settings::FindTargetBuild(Platform);
+		if (!TestTrue(*FString::Printf(TEXT("%s has an entry"), *Name), Found.IsSet()))
 		{
 			continue;
 		}
 		++NumJudged;
+		const FRL5TargetBuild Build = Found.GetValue();
+		const ERL5FloatingPointType Auto = Settings->GetFloatingPointType(Platform);
+		Settings->FloatingPointType.PerPlatform.Add(Platform, static_cast<int32>(ERL5CookedFloatingPointType::HalfFloat));
+		const ERL5FloatingPointType Named = Settings->GetFloatingPointType(Platform);
+		Settings->FloatingPointType = FPerPlatformRL5FloatingPointType();
+		TestTrue(*FString::Printf(TEXT("%s: Half Float under Auto only where its build holds half floats"), *Name),
+			Auto == ERL5FloatingPointType::Float || Build.bHalfFloats);
+		TestTrue(*FString::Printf(TEXT("%s: Half Float named states half floats exactly where its build holds them"), *Name),
+			(Named == ERL5FloatingPointType::HalfFloat) == Build.bHalfFloats);
+		const ERL5InstructionSet Game = Settings->GetInstructionSet(Platform);
+		const ERL5InstructionSet Automatic = Settings->GetCookedInstructionSet(Platform);
+		Settings->JointsLayout.PerPlatform.Add(Platform, static_cast<int32>(ERL5CookedJointsLayout::EightRows));
+		const ERL5InstructionSet EightRows = Settings->GetCookedInstructionSet(Platform);
 		Settings->JointsLayout = FPerPlatformRL5JointsLayout();
-		const ERL5InstructionSet Game = FRL5Configuration::OfPlatform(n2io::PersistentId(), Target).InstructionSet;
-		const ERL5InstructionSet Automatic = Extension.GetDumpConfiguration(n2io::PersistentId(), Target).InstructionSet;
-		Settings->JointsLayout.PerPlatform.Add(FName(*Name), static_cast<int32>(ERL5CookedJointsLayout::EightRows));
-		const ERL5InstructionSet EightRows = Extension.GetDumpConfiguration(n2io::PersistentId(), Target).InstructionSet;
-		TestTrue(*FString::Printf(TEXT("%s: NEON for its game, under Automatic and under 8 Rows"), *Target->PlatformName()),
-			Game == ERL5InstructionSet::NEON && Automatic == ERL5InstructionSet::NEON && EightRows == ERL5InstructionSet::NEON);
+		if (Build.bArm)
+		{
+			TestTrue(*FString::Printf(TEXT("%s runs Arm: NEON for its game, under Automatic and under 8 Rows"), *Name),
+				Game == ERL5InstructionSet::NEON && Automatic == ERL5InstructionSet::NEON && EightRows == ERL5InstructionSet::NEON);
+		}
+		else if (Build.bX86)
+		{
+			TestTrue(*FString::Printf(TEXT("%s runs x86 alone: AVX for its game and under Automatic, SSE under 8 Rows"), *Name),
+				Game == ERL5InstructionSet::AVX && Automatic == ERL5InstructionSet::AVX && EightRows == ERL5InstructionSet::SSE);
+		}
+		else
+		{
+			TestTrue(*FString::Printf(TEXT("%s runs neither family: Scalar for its game and under Automatic"), *Name),
+				Game == ERL5InstructionSet::Scalar && Automatic == ERL5InstructionSet::Scalar);
+		}
 	}
+	Settings->FloatingPointType = FloatingPointTypeWas;
 	Settings->InstructionSet = InstructionSetWas;
 	Settings->JointsLayout = LayoutWas;
-	if (NumJudged == 0)
+	return TestTrue(TEXT("the engine names a platform"), NumJudged > 0);
+}
+
+// The running platform's entry states what this build compiled: a half-float request resolves to half floats exactly where
+// the entry holds them, and the resolved set is of a family the entry runs. A machine that resolves Scalar shows neither.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsTheRunningPlatformsBuildHoldsWhatItsEntryStates,
+	"RigLogic5.RL5.Settings.TheRunningPlatformsBuildHoldsWhatItsEntryStates",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsTheRunningPlatformsBuildHoldsWhatItsEntryStates::RunTest(const FString& Parameters)
+{
+	const FName Running(FPlatformProperties::IniPlatformName());
+	const TOptional<FRL5TargetBuild> Found = URL5Settings::FindTargetBuild(Running);
+	if (!TestTrue(*FString::Printf(TEXT("the running platform %s has an entry"), *Running.ToString()), Found.IsSet()))
 	{
-		AddWarning(TEXT("skipped: the editor knows no target of an Arm platform"));
+		return false;
 	}
+	FRL5Configuration Request;
+	Request.InstructionSet = ERL5InstructionSet::Any;
+	Request.FloatingPointType = ERL5FloatingPointType::HalfFloat;
+	const FRL5Configuration Resolved = Request.Resolved();
+	if (Resolved.InstructionSet == ERL5InstructionSet::Scalar)
+	{
+		AddWarning(TEXT("skipped: this machine resolves Scalar, which loads no half float and is of no family"));
+		return true;
+	}
+	const FRL5TargetBuild Build = Found.GetValue();
+	TestTrue(TEXT("a half-float request resolves to half floats exactly where the entry holds them"),
+		(Resolved.FloatingPointType == ERL5FloatingPointType::HalfFloat) == Build.bHalfFloats);
+	TestTrue(*FString::Printf(TEXT("the resolved set %s is of a family the entry runs"), *StaticEnum<ERL5InstructionSet>()->GetNameStringByValue(static_cast<int64>(Resolved.InstructionSet))),
+		Resolved.InstructionSet == ERL5InstructionSet::NEON ? Build.bArm : Build.bX86);
 	return true;
 }
 

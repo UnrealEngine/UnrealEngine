@@ -96,6 +96,12 @@ FDNA3CookedImage FRL5ImageExtension::CookImage(const FDNA3Image& SourceImage, n2
 	const FRL5Configuration Configuration = GetDumpConfiguration(Composition, Target);
 	if (Target != nullptr)
 	{
+		// Once an asset: no cook event comes once a cook and platform, and a record of the platforms told would be state.
+		if (!URL5Settings::FindTargetBuild(FName(*Target->IniPlatformName())).IsSet())
+		{
+			UE_LOGF(LogRL5, Warning, "%ls names no entry of what its RL5Lib build holds: its compiled units are cooked as for a build with no half floats that runs both families, in Float and NEON's 8 rows, and a build of it with no vector set compiles the Joints from source",
+				*Target->IniPlatformName());
+		}
 		UE_LOGF(LogRL5, Log, "compiled units are cooked for %ls in %ls, for the instruction set %ls", *Target->IniPlatformName(),
 			Configuration.FloatingPointType == ERL5FloatingPointType::Float ? TEXT("Float") : TEXT("HalfFloat"),
 			*StaticEnum<ERL5InstructionSet>()->GetNameStringByValue(static_cast<int64>(Configuration.InstructionSet)));
@@ -133,7 +139,7 @@ FString FRL5ImageExtension::GetCookedContentRefusal(EDNA3CookedContent Kept, con
 	{
 		return FString();
 	}
-	return GetDefault<URL5Settings>()->GetCompiledOnlyRefusal(Target != nullptr ? *Target : *GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+	return GetDefault<URL5Settings>()->GetCompiledOnlyRefusal(FName(*(Target != nullptr ? Target : GetTargetPlatformManagerRef().GetRunningTargetPlatform())->IniPlatformName()));
 }
 
 TUniquePtr<const n2io::ImageFilter> FRL5ImageExtension::MakeCompiledRigUnits(const FDNA3LockedImage& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const
@@ -146,7 +152,7 @@ TUniquePtr<const n2io::ImageFilter> FRL5ImageExtension::MakeCompiledRigUnits(con
 FRL5Configuration FRL5ImageExtension::GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target) const
 {
 	FRL5Configuration Result = FRL5Configuration::OfPlatform(Composition, Target);
-	Result.InstructionSet = GetDefault<URL5Settings>()->GetCookedInstructionSet(Target != nullptr ? *Target : *GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+	Result.InstructionSet = GetDefault<URL5Settings>()->GetCookedInstructionSet(FName(*(Target != nullptr ? Target : GetTargetPlatformManagerRef().GetRunningTargetPlatform())->IniPlatformName()));
 	Result.FloatingPointModel = FRL5Configuration().FloatingPointModel;
 	return Result;
 }

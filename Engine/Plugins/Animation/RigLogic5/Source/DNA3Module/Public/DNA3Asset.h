@@ -228,7 +228,8 @@ public:
 	// What a platform's cook for a game keeps, by platform: RigLogic only, the default; Everything (the geometry, names,
 	// symmetries, parts and shaders besides); Compiled units only (no source unit a compile reads). Every level keeps what
 	// the rig reads. Nothing of the plugin's reads more: a game's own code does, through GetImage's TryLockToFetch. A cook
-	// for an editor platform keeps everything; the image extension may refuse Compiled units only for a platform at cook.
+	// for an editor platform or a cooked editor keeps everything; the image extension may refuse Compiled units only for a
+	// platform at cook.
 	UPROPERTY(EditAnywhere, Category = "Cooked Content")
 	FPerPlatformDNA3CookedContent CookedContent;
 #endif
@@ -325,7 +326,8 @@ private:
 	TArray<FString> CookKeyInputs(const ITargetPlatform* Target) const;
 	static FString CookKeyOf(const TArray<FString>& Inputs);
 	// What Target's cooked layout keeps: for a cook for a game its platform's CookedContent, Runtime where the value names
-	// no level; Everything for an editor platform's cook, whatever its CookedContent names. The one place that asks.
+	// no level; Everything for no target and for one that requires no cooked data, or that requires it and allows editor
+	// objects, whatever its CookedContent names. The one place that asks.
 	EDNA3CookedContent CookedContentOf(const ITargetPlatform* Target) const;
 	// Null where none is made; the refusal Target's save fails with where the image extension refuses the image itself. A
 	// cached value under CacheKey is taken only where it passes the gates a built one passes.

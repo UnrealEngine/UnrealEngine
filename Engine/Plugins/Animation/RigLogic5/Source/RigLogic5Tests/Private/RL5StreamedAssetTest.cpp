@@ -274,6 +274,44 @@ namespace UE::RL5Module::StreamedAssetTests
 			&& BulkData.GetInlineData().GetData() == nullptr && BulkData.GetRanges().GetData() == nullptr;
 	}
 
+	static bool SameRanges(TConstArrayView<FDNA3StoredRange> A, TConstArrayView<FDNA3StoredRange> B)
+	{
+		bool bSame = A.Num() == B.Num();
+		for (int32 Index = 0; bSame && Index < A.Num(); ++Index)
+		{
+			bSame = A[Index].ImageOffset == B[Index].ImageOffset && A[Index].PayloadOffset == B[Index].PayloadOffset && A[Index].Payload == B[Index].Payload;
+		}
+		return bSame;
+	}
+
+	// From with range Boundary started at image byte At, which lies strictly between the starts of the ranges around it,
+	// and its inline data, payloads and payload offsets cut again from the image's Bytes as Create cuts them: each range's
+	// bytes behind those its payload's ranges ahead of it took.
+	static FLayout MoveBoundary(const FLayout& From, TConstArrayView<uint8> Bytes, int32 Boundary, uint64 At)
+	{
+		FLayout Layout = From;
+		Layout.Ranges[Boundary].ImageOffset = At;
+		Layout.InlineData.Reset();
+		for (TArray<uint8>& Payload : Layout.Payloads)
+		{
+			Payload.Reset();
+		}
+		for (int32 Index = 0; Index < Layout.Ranges.Num(); ++Index)
+		{
+			FDNA3StoredRange& Range = Layout.Ranges[Index];
+			if (Range.Payload == FDNA3StoredRange::NoBytes)
+			{
+				continue;
+			}
+			const uint64 End = Index + 1 < Layout.Ranges.Num() ? Layout.Ranges[Index + 1].ImageOffset : static_cast<uint64>(Layout.ImageSize);
+			TArray<uint8>& Held = Range.Payload == INDEX_NONE ? Layout.InlineData : Layout.Payloads[Range.Payload];
+			Range.PayloadOffset = static_cast<uint64>(Held.Num());
+			Held.Append(Bytes.GetData() + Range.ImageOffset, static_cast<int32>(End - Range.ImageOffset));
+		}
+		Layout.NumInlineData = Layout.InlineData.Num();
+		return Layout;
+	}
+
 	// The offset at which Holder holds Held where it holds it once; INDEX_NONE where it holds it never or
 	// more than once.
 	static int32 FindOnce(TConstArrayView<uint8> Holder, TConstArrayView<uint8> Held)
@@ -684,7 +722,7 @@ bool FRL5AnimNodeBindsBehindTheFetchOfItsPackagesImage::RunTest(const FString& P
 // image and says the same. What the manifest says is the streaming load's: inline data
 // shorter than the manifest, a Required unit the manifest places outside the inline data or ahead of the image, such
 // units that together name more bytes than the inline data holds, are refused by a game's load with CorruptManifest; a
-// Required unit a later inline range holds, by the Required check behind it; the stored layout, its last inline unit a
+// Required unit a later inline range holds, by GateUnitExtents behind it; the stored layout, its last inline unit a
 // Required one, loads.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetAStoredLayoutThatIsNotAsStatedIsRefused,
 	"RigLogic5.DNA3.Asset.AStoredLayoutThatIsNotAsStatedIsRefusedWithItsSentence",
@@ -886,7 +924,7 @@ bool FDNA3AssetAStoredLayoutThatIsNotAsStatedIsRefused::RunTest(const FString& P
 		TestRefused(TEXT("an image's length past its last range's bytes"), Layout, TEXT("a range runs past its payload's end"));
 	}
 	// What the manifest says the layout's load reads none of: it admits each layout below, and a game's load refuses it
-	// by the streaming load's own verdict over the first inline range it is handed, or by the Required check behind it.
+	// by the streaming load's own verdict over the first inline range it is handed, or by GateUnitExtents behind it.
 	const FString CorruptManifest = FString::Printf(TEXT("the stored image fails the load gates (Header, IndexTable): %hs; import or convert the asset again"),
 		dna3::statusName(dna3::Status::CorruptManifest));
 	const FString RequiredNotHeld = TEXT("the stored image's first inline range does not hold its fragments' Required units whole; import or convert the asset again");
@@ -945,7 +983,7 @@ bool FDNA3AssetAStoredLayoutThatIsNotAsStatedIsRefused::RunTest(const FString& P
 			FLayout Layout = AsStoredLayout;
 			Layout.Ranges.Insert(FDNA3StoredRange{Descriptor->Offset, Descriptor->Offset, INDEX_NONE}, 1);
 			Layout.NumRanges = Layout.Ranges.Num();
-			TestRefusedByTheLoad(TEXT("a descriptor unit in the second inline range, by the Required check"), Layout);
+			TestRefusedByTheLoad(TEXT("a descriptor unit in the second inline range, by GateUnitExtents"), Layout);
 		}
 		FLayout Layout = AsStoredLayout;
 		bool bNamed = Layout.Place(dna3::units::descriptor, InlineDataLength, 8);
@@ -994,6 +1032,135 @@ bool FDNA3AssetAStoredLayoutThatIsNotAsStatedIsRefused::RunTest(const FString& P
 		FDataValidationContext Context;
 		TestTrue(*FString::Printf(TEXT("layout %d: data validation fails on it"), Above), Newer->IsDataValid(Context) == EDataValidationResult::Invalid);
 		Newer->MarkAsGarbage();
+	}
+	Owner->MarkAsGarbage();
+	return true;
+}
+
+// A stored layout whose range boundary cuts a unit that is not inline, its bytes as stated otherwise: every boundary of
+// the stored layout of an image of three LODs and of the Runtime layout of a rig holding units no rig reads, moved by
+// one byte into the unit it borders on either side - a range ending inside a unit, a range starting inside one, between
+// the inline data and a payload, between two payloads that hold bytes, between a payload and a range with no bytes.
+// The layout's load admits each; a game's load refuses each with its one line, hands out no image and leaves the bulk
+// data as it was. Each layout cut again at its own boundaries is the one Create made, byte for byte, and a game's load
+// hands out its image.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetAStoredLayoutThatCutsAUnitIsRefused,
+	"RigLogic5.DNA3.Asset.AStoredLayoutWhoseRangeCutsAUnitIsRefusedByTheLoad",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetAStoredLayoutThatCutsAUnitIsRefused::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::StreamedAssetTests;
+
+	struct FStored
+	{
+		const TCHAR* Name;
+		TArray<uint8> Bytes;
+		TSharedPtr<FDNA3ImageBulkData> Layout;
+	};
+	TArray<FStored> Stored;
+	{
+		const TArray<uint8> Bytes = AuthorLODImageBytes(*this, 3u);
+		const TSharedPtr<FDNA3Image> Whole = Bytes.IsEmpty() ? nullptr : FDNA3ImageTestSeam::Load(TArray<uint8>(Bytes)).Image;
+		Stored.Add(FStored{TEXT("three LODs"), Bytes, Whole.IsValid() ? FDNA3ImageBulkData::Create(*Whole) : nullptr});
+	}
+	{
+		const FAuthoredRig Rig = AuthorRigBeyondWhatItReads(*this, 2u);
+		Stored.Add(FStored{TEXT("Runtime"), Rig.Image.IsValid() ? TArray<uint8>(Rig.Image->GetBytes()) : TArray<uint8>(),
+			Rig.Image.IsValid() ? FDNA3ImageBulkData::Create(*Rig.Image, EDNA3CookedContent::Runtime) : nullptr});
+	}
+	for (const FStored& Each : Stored)
+	{
+		if (!TestTrue(*FString::Printf(TEXT("%s: the stored layout is created, of more than one range"), Each.Name), Each.Layout.IsValid() && Each.Layout->GetRanges().Num() > 1))
+		{
+			return false;
+		}
+	}
+	UDNA3Asset* Owner = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	const int32 Latest = FDNA3AssetCustomVersion::LatestVersion;
+
+	struct FCut
+	{
+		FString What;
+		FLayout Layout;
+	};
+	TArray<FCut> Cuts;
+	bool bEnding = false;
+	bool bStarting = false;
+	bool bInlineAndHeld = false;
+	bool bTwoHeld = false;
+	bool bHeldAndNoBytes = false;
+	for (const FStored& Each : Stored)
+	{
+		const FLayout AsStored(*Each.Layout);
+		const TArray<FUnitExtent> Extents = ExtentsOf(Each.Bytes);
+		{
+			bool bError = true;
+			const TSharedRef<FDNA3ImageBulkData> BulkData = LoadLayout(MoveBoundary(AsStored, Each.Bytes, 1, AsStored.Ranges[1].ImageOffset), Owner, Latest, bError);
+			const FLayout Again(*BulkData);
+			bool bAsCreated = !bError && HoldSameBytes(Again.InlineData, AsStored.InlineData) && SameRanges(Again.Ranges, AsStored.Ranges) && Again.Payloads.Num() == AsStored.Payloads.Num();
+			for (int32 Payload = 0; bAsCreated && Payload < Again.Payloads.Num(); ++Payload)
+			{
+				bAsCreated = HoldSameBytes(Again.Payloads[Payload], AsStored.Payloads[Payload]);
+			}
+			TestTrue(*FString::Printf(TEXT("%s: the layout cut again at its own boundaries is the one Create made, byte for byte, and a game's load hands out its image"), Each.Name),
+				bAsCreated && FDNA3AssetTestSeam::LoadStreamed(BulkData).IsValid());
+		}
+		for (int32 Boundary = 1; Boundary < AsStored.Ranges.Num(); ++Boundary)
+		{
+			const uint64 Start = AsStored.Ranges[Boundary].ImageOffset;
+			const uint64 Ahead = AsStored.Ranges[Boundary - 1].ImageOffset;
+			const uint64 Behind = Boundary + 1 < AsStored.Ranges.Num() ? AsStored.Ranges[Boundary + 1].ImageOffset : static_cast<uint64>(AsStored.ImageSize);
+			const int32 Payloads[] = {AsStored.Ranges[Boundary - 1].Payload, AsStored.Ranges[Boundary].Payload};
+			const auto Holds = [](int32 Payload) { return Payload != FDNA3StoredRange::NoBytes; };
+			const FUnitExtent* Before = Extents.FindByPredicate([Start](const FUnitExtent& Extent) { return Extent.Offset + static_cast<uint64>(Extent.Entry.size) == Start; });
+			const FUnitExtent* After = Extents.FindByPredicate([Start](const FUnitExtent& Extent) { return Extent.Offset >= Start; });
+			const auto Cut = [&](const TCHAR* How, uint64 At, bool& bOutSeen)
+			{
+				if (!TestTrue(*FString::Printf(TEXT("%s: range %d moved to byte %llu stays between the ranges around it"), Each.Name, Boundary, static_cast<unsigned long long>(At)), Ahead < At && At < Behind))
+				{
+					return;
+				}
+				Cuts.Add(FCut{FString::Printf(TEXT("%s: range %d (payload %d behind payload %d) %s"), Each.Name, Boundary, Payloads[1], Payloads[0], How), MoveBoundary(AsStored, Each.Bytes, Boundary, At)});
+				bOutSeen = true;
+				bInlineAndHeld |= (Payloads[0] == INDEX_NONE && Payloads[1] >= 0) || (Payloads[1] == INDEX_NONE && Payloads[0] >= 0);
+				bTwoHeld |= Payloads[0] >= 0 && Payloads[1] >= 0;
+				bHeldAndNoBytes |= (Payloads[0] >= 0 && !Holds(Payloads[1])) || (Payloads[1] >= 0 && !Holds(Payloads[0]));
+			};
+			if (Before != nullptr && !FDNA3ImageTestSeam::IsInlineUnit(Before->Entry.type))
+			{
+				Cut(TEXT("starting one byte inside the unit ahead of it"), Start - 1, bStarting);
+			}
+			if (After != nullptr && !FDNA3ImageTestSeam::IsInlineUnit(After->Entry.type))
+			{
+				Cut(TEXT("starting one byte inside the unit it starts with: the range ahead ends inside it"), After->Offset + 1, bEnding);
+			}
+		}
+	}
+	if (!TestTrue(TEXT("the boundaries moved end a range inside a unit and start one inside a unit, between the inline data and a payload, two payloads that hold bytes, and a payload and a range with no bytes"),
+		bEnding && bStarting && bInlineAndHeld && bTwoHeld && bHeldAndNoBytes && Cuts.Num() > 0))
+	{
+		Owner->MarkAsGarbage();
+		return false;
+	}
+	// Each refusal's line names the transient asset the load ran on: counted, the asset's name unknown ahead.
+	AddExpectedErrorPlain(TEXT(": the stored image's layout does not hold each unit that is not inline whole in one range; import or convert the asset again"),
+		EAutomationExpectedErrorFlags::Contains, Cuts.Num());
+	for (const FCut& Each : Cuts)
+	{
+		bool bError = true;
+		const TSharedRef<FDNA3ImageBulkData> BulkData = LoadLayout(Each.Layout, Owner, Latest, bError);
+		TestTrue(*FString::Printf(TEXT("%s: the layout's load admits it"), *Each.What), !bError && BulkData->GetLoadError().IsEmpty());
+		const FLayout Was(*BulkData);
+		const int32 FirstInlineRangeWas = BulkData->GetFirstInlineRange().Num();
+		TestFalse(*FString::Printf(TEXT("%s: a game's load of it hands out no image"), *Each.What), FDNA3AssetTestSeam::LoadStreamed(BulkData).IsValid());
+		const FLayout After(*BulkData);
+		bool bAsItWas = HoldSameBytes(After.InlineData, Was.InlineData) && SameRanges(After.Ranges, Was.Ranges) && After.ImageSize == Was.ImageSize
+			&& After.Payloads.Num() == Was.Payloads.Num() && BulkData->GetFirstInlineRange().Num() == FirstInlineRangeWas && BulkData->GetLoadError().IsEmpty();
+		for (int32 Payload = 0; bAsItWas && Payload < After.Payloads.Num(); ++Payload)
+		{
+			bAsItWas = HoldSameBytes(After.Payloads[Payload], Was.Payloads[Payload]);
+		}
+		TestTrue(*FString::Printf(TEXT("%s: the refusal leaves the bulk data as it was, byte for byte"), *Each.What), bAsItWas);
 	}
 	Owner->MarkAsGarbage();
 	return true;

@@ -446,6 +446,25 @@ namespace UE::RL5Module::Tests
 		return Rig;
 	}
 
+	// A rig of NumLODs LODs holding units no rig reads, of DNA3's geometry preset and outside it: its first mesh holds a
+	// geometry, and its root joint a symmetry.
+	inline FAuthoredRig AuthorRigBeyondWhatItReads(FAutomationTestBase& Test, uint32 NumLODs)
+	{
+		return AuthorRig(Test, NumLODs, [](dna3::Fragment& Fragment)
+		{
+			const n2io::PersistentId Mesh = Fragment.meshes(0u).ids()[0];
+			auto Geometries = Fragment.meshGeometries(0u).geometries();
+			Geometries.resize(1u);
+			Geometries[0].meshId() = Mesh;
+			const n2io::PersistentId Root[] = {Fragment.joints(0u).ids()[0]};
+			const dna3::SymmetrySide Center[] = {dna3::SymmetrySide::Center};
+			auto Symmetries = Fragment.jointSymmetries(0u);
+			SetList(Symmetries.jointIds(), Root);
+			SetList(Symmetries.mirrorJointIds(), Root);
+			SetList(Symmetries.sides(), Center);
+		});
+	}
+
 	inline constexpr rl5::AddressSpace OutputSpaces[] = {rl5::AddressSpace::Transform, rl5::AddressSpace::BlendShapeWeight, rl5::AddressSpace::AnimatedMap};
 
 	// The values of the three output spaces, in OutputSpaces' order, of one lane of Rig at LOD with every

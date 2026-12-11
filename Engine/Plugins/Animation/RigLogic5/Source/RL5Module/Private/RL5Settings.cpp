@@ -8,8 +8,7 @@
 #include "UObject/Class.h"
 
 #if WITH_EDITOR
-#include "Interfaces/ITargetPlatform.h"
-#include "PlatformInfo.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RL5Settings)
@@ -67,66 +66,100 @@ void URL5Settings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChanged
 	SetConsoleVariableDefaults();
 }
 
-ERL5FloatingPointType URL5Settings::GetFloatingPointType(const ITargetPlatform& Target) const
+ERL5FloatingPointType URL5Settings::GetFloatingPointType(FName Platform) const
 {
-	switch (static_cast<ERL5CookedFloatingPointType>(FloatingPointType.GetValueForPlatform(*Target.IniPlatformName())))
+	switch (static_cast<ERL5CookedFloatingPointType>(FloatingPointType.GetValueForPlatform(Platform)))
 	{
 	case ERL5CookedFloatingPointType::Float:
 		return ERL5FloatingPointType::Float;
 	case ERL5CookedFloatingPointType::HalfFloat:
-		return ERL5FloatingPointType::HalfFloat;
+		return OfTargetBuild(Platform).bHalfFloats ? ERL5FloatingPointType::HalfFloat : ERL5FloatingPointType::Float;
 	default:
-		return Target.GetPlatformInfo().PlatformGroupName == FName(TEXT("Desktop")) ? ERL5FloatingPointType::Float : ERL5FloatingPointType::HalfFloat;
+		return OfTargetBuild(Platform).bHalfFloats && FDataDrivenPlatformInfoRegistry::GetPlatformInfo(Platform).PlatformGroupName != FName(TEXT("Desktop")) ? ERL5FloatingPointType::HalfFloat : ERL5FloatingPointType::Float;
 	}
 }
 
-ERL5FloatingPointModel URL5Settings::GetFloatingPointModel(const ITargetPlatform& Target) const
+ERL5FloatingPointModel URL5Settings::GetFloatingPointModel(FName Platform) const
 {
-	return FloatingPointModel.GetValueForPlatform(*Target.IniPlatformName()) == static_cast<int32>(ERL5FloatingPointModel::Fast) ? ERL5FloatingPointModel::Fast : ERL5FloatingPointModel::Precise;
+	return FloatingPointModel.GetValueForPlatform(Platform) == static_cast<int32>(ERL5FloatingPointModel::Fast) ? ERL5FloatingPointModel::Fast : ERL5FloatingPointModel::Precise;
 }
 
-ERL5InstructionSet URL5Settings::GetInstructionSet(const ITargetPlatform& Target) const
+ERL5InstructionSet URL5Settings::GetInstructionSet(FName Platform) const
 {
-	const int32 Value = InstructionSet.GetValueForPlatform(*Target.IniPlatformName());
-	return Value > static_cast<int32>(ERL5InstructionSet::Any) && Value <= static_cast<int32>(ERL5InstructionSet::NEON) ? static_cast<ERL5InstructionSet>(Value) : OfProcessorFamily(Target);
+	const int32 Value = InstructionSet.GetValueForPlatform(Platform);
+	return Value > static_cast<int32>(ERL5InstructionSet::Any) && Value <= static_cast<int32>(ERL5InstructionSet::NEON) ? static_cast<ERL5InstructionSet>(Value) : OfProcessorFamily(Platform);
 }
 
-ERL5InstructionSet URL5Settings::GetCookedInstructionSet(const ITargetPlatform& Target) const
+ERL5InstructionSet URL5Settings::GetCookedInstructionSet(FName Platform) const
 {
-	switch (static_cast<ERL5CookedJointsLayout>(JointsLayout.GetValueForPlatform(*Target.IniPlatformName())))
+	switch (static_cast<ERL5CookedJointsLayout>(JointsLayout.GetValueForPlatform(Platform)))
 	{
 	case ERL5CookedJointsLayout::SixteenRows:
 		return ERL5InstructionSet::AVX;
 	case ERL5CookedJointsLayout::EightRows:
-		return IsArm(Target) ? ERL5InstructionSet::NEON : ERL5InstructionSet::SSE;
+		return OfTargetBuild(Platform).bArm ? ERL5InstructionSet::NEON : ERL5InstructionSet::SSE;
 	case ERL5CookedJointsLayout::FollowTheCookingMachine:
 		return FRL5Configuration::OfPlatform(n2io::PersistentId(), nullptr).Resolved().InstructionSet;
 	default:
-		// An Arm platform IsArm does not name takes 8 Rows by its own value.
-		return OfProcessorFamily(Target);
+		return OfProcessorFamily(Platform);
 	}
 }
 
-FString URL5Settings::GetCompiledOnlyRefusal(const ITargetPlatform& Target) const
+FString URL5Settings::GetCompiledOnlyRefusal(FName Platform) const
 {
-	const FString Platform = Target.IniPlatformName();
-	if (static_cast<ERL5CookedJointsLayout>(JointsLayout.GetValueForPlatform(*Platform)) == ERL5CookedJointsLayout::FollowTheCookingMachine)
+	if (static_cast<ERL5CookedJointsLayout>(JointsLayout.GetValueForPlatform(Platform)) == ERL5CookedJointsLayout::FollowTheCookingMachine)
 	{
-		return FString::Printf(TEXT("its Cooked Content for %s is Compiled units only, and its Joints Layout follows the cooking machine, which need not be the target's: the compiled units would not all restore there"), *Platform);
+		return FString::Printf(TEXT("its Cooked Content for %s is Compiled units only, and its Joints Layout follows the cooking machine, which need not be the target's: the compiled units would not all restore there"), *Platform.ToString());
 	}
 	return FString();
 }
 
-bool URL5Settings::IsArm(const ITargetPlatform& Target)
+TOptional<FRL5TargetBuild> URL5Settings::FindTargetBuild(FName Platform)
 {
-	const FString Name = Target.IniPlatformName();
-	return Name == TEXT("Android") || Name == TEXT("IOS") || Name == TEXT("TVOS") || Name == TEXT("VisionOS") || Name == TEXT("LinuxArm64") || Name == TEXT("Mac")
-		|| Name == TEXT("Switch") || Name == TEXT("Switch2");
+	struct FEntry
+	{
+		const TCHAR* Name;
+		FRL5TargetBuild Build;
+	};
+	// Half floats: RL5Lib.Build.cs names Win64, Linux, LinuxArm64, Mac, Android and the IOS group; RL5Lib_Nintendo (Switch,
+	// Switch2), RL5Lib_PS4, RL5Lib_PS5, RL5Lib_XB1 and RL5Lib_XSX name them themselves; WinGDK and Wasm have none.
+	const FEntry Entries[] = {
+		{TEXT("Windows"), {true, true, false}},
+		{TEXT("WinGDK"), {false, true, false}},
+		{TEXT("Linux"), {true, true, false}},
+		{TEXT("LinuxArm64"), {true, false, true}},
+		{TEXT("Mac"), {true, true, true}},
+		{TEXT("IOS"), {true, false, true}},
+		{TEXT("TVOS"), {true, false, true}},
+		{TEXT("VisionOS"), {true, false, true}},
+		{TEXT("Android"), {true, true, true}},
+		{TEXT("Switch"), {true, false, true}},
+		{TEXT("Switch2"), {true, false, true}},
+		{TEXT("PS4"), {true, true, false}},
+		{TEXT("PS5"), {true, true, false}},
+		{TEXT("XB1"), {true, true, false}},
+		{TEXT("XSX"), {true, true, false}},
+		{TEXT("Wasm"), {false, false, false}},
+	};
+	for (const FEntry& Entry : Entries)
+	{
+		if (Platform == FName(Entry.Name))
+		{
+			return Entry.Build;
+		}
+	}
+	return TOptional<FRL5TargetBuild>();
 }
 
-ERL5InstructionSet URL5Settings::OfProcessorFamily(const ITargetPlatform& Target)
+FRL5TargetBuild URL5Settings::OfTargetBuild(FName Platform)
 {
-	return IsArm(Target) ? ERL5InstructionSet::NEON : ERL5InstructionSet::AVX;
+	return FindTargetBuild(Platform).Get(FRL5TargetBuild{false, true, true});
+}
+
+ERL5InstructionSet URL5Settings::OfProcessorFamily(FName Platform)
+{
+	const FRL5TargetBuild Build = OfTargetBuild(Platform);
+	return Build.bArm ? ERL5InstructionSet::NEON : Build.bX86 ? ERL5InstructionSet::AVX : ERL5InstructionSet::Scalar;
 }
 #endif
 
