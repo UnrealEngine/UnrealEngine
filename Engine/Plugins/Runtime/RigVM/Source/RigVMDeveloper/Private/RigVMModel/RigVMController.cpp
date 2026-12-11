@@ -6116,9 +6116,10 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 		return nullptr;
 	}
 
-	// In case the node selection set contains execute pins (and links between them), ensure the collapsed node itself has execute pins 
+	// In case the node selection set contains execute pins (and links between them), ensure the collapsed node itself has execute pins.
+	// Aggregate nodes are skipped: AddAggregatePin exposes the inner node's pins (execute pins included) with their own directions.
 	FName SelfContainedExecutePinName = NAME_None;
-	if (NumInputExecuteLinks == 0 && NumOutputExecuteLinks == 0)
+	if (!bIsAggregate && NumInputExecuteLinks == 0 && NumOutputExecuteLinks == 0)
 	{
 		const URigVMPin* ExecutePinForConfiguration = nullptr;
 		for (const URigVMNode* Node : Nodes)
@@ -27324,3 +27325,4 @@ URigVMControllerSettings::URigVMControllerSettings(const FObjectInitializer& Ini
 	bAutoResolveTemplateNodesWhenLinkingExecute = true;
 }
 
+
