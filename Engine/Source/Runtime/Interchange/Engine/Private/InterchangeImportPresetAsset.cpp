@@ -3,11 +3,13 @@
 
 #include "InterchangeImportPresetAsset.h"
 
+#include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeCustomVersion.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangePipelineUtilities.h"
 #include "InterchangeImportPresetUtilities.h"
 #include "InterchangePipelineBase.h"
+#include "InterchangePythonPipelineBase.h"
 #include "InterchangeTranslatorBase.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -38,6 +40,28 @@ namespace UE::Interchange::PresetAsset
 		}
 	}
 
+	void MakePipelinePropertiesStatesEditable(UObject* PipelineObject)
+	{
+		UInterchangePipelineBase* PipelineBase = nullptr;
+		if (UInterchangePythonPipelineAsset* PythonPipelineAsset = Cast<UInterchangePythonPipelineAsset>(PipelineObject))
+		{
+			PipelineBase = Cast<UInterchangePipelineBase>(PythonPipelineAsset->GeneratedPipeline.Get());
+		}
+		else
+		{
+			PipelineBase = Cast<UInterchangePipelineBase>(PipelineObject);
+		}
+
+		// Make sure property states of pipeline object stored in preset asset are editable
+		// and ReimportContext is set to false. If the preset asset is used in an import, its pipelines
+		// will be duplicated and the import context will only be applied to the duplicates
+		// Using base class method to avoid any logic added by the class' override.
+		if (PipelineBase)
+		{
+			PipelineBase->UInterchangePipelineBase::AdjustSettingsForContext(FInterchangePipelineContextParams());
+		}
+	}
+
 	UObject* DuplicatePipelineObject(UObject* Owner, const UObject* InPipelineObject, FSoftClassPath& PipelineClassPath, FString& CachedPipeline)
 	{
 		using namespace UE::Interchange;
@@ -53,6 +77,8 @@ namespace UE::Interchange::PresetAsset
 			}
 
 			PipelineClassPath = FSoftClassPath::GetOrCreateIDForClass(PipelineObject->GetClass());
+			
+			MakePipelinePropertiesStatesEditable(PipelineObject);
 
 			return PipelineObject;
 		}

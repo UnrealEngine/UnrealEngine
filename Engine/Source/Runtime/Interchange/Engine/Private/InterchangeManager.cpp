@@ -2425,11 +2425,27 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 				else
 #endif		
 				{
-					FName DefaultStackName = FInterchangeProjectSettingsUtils::GetDefaultPipelineStackName(bImportScene, *DuplicateSourceData);
+					using namespace UE::Interchange;
+
+					// Adhoc code which will be refactored when FInterchangeProjectSettings
+					// will be replaced by FInterchangePresetProjectSettings
+					FName DefaultStackName = NAME_None;
+					if (FPresetAssetUtilities::IsImportPresetEnable())
+					{
+						TArray<FAssetData> PresetsFromSettings;
+						TArray<FAssetData> PresetsNotFromSettings;
+						const FString DefaultStackNameStr = FPresetAssetUtilities::GetPresetAssetsForTranslator(*(AsyncHelper->Translators[OneSourceOnlyIndex]), bImportScene, PresetsFromSettings, PresetsNotFromSettings);
+						DefaultStackName = DefaultStackNameStr.IsEmpty() ? NAME_None : FName(*DefaultStackNameStr);
+					}
+					else
+					{
+						DefaultStackName = FInterchangeProjectSettingsUtils::GetDefaultPipelineStackName(bImportScene, *DuplicateSourceData);
+					}
+
 					FInterchangeStackInfo* StackInfoPtr = PipelineStacks.FindByPredicate([DefaultStackName](const FInterchangeStackInfo& StackInfo)
-						{
-							return StackInfo.StackName == DefaultStackName;
-						});
+					{
+						return StackInfo.StackName == DefaultStackName;
+					});
 					
 					if (StackInfoPtr)
 					{

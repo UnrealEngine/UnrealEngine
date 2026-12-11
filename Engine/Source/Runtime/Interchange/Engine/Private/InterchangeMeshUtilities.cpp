@@ -65,10 +65,11 @@ namespace UE::Interchange::Private
 	}
 
 	/**
-	 * The preset the import dialog handed over to the import task, if any.
-	 * On reimport, it only applies to the asset the dialog was opened for, since that is the asset its build settings were taken from.
+	 * Return the preset set on the AsyncHelper associated with the current import, if any.
+	 * On reimport, it only applies to the asset associated with the current import
+	 * which is the asset the build settings were taken from.
 	 */
-	const UInterchangeImportPresetAsset* GetImportDialogPreset(const UInterchangeFactoryBase::FImportAssetObjectParams& Params)
+	const UInterchangeImportPresetAsset* GetPresetFromImportParams(const UInterchangeFactoryBase::FImportAssetObjectParams& Params)
 	{
 		if (Params.AsyncHelperUid == INDEX_NONE)
 		{
@@ -90,34 +91,34 @@ namespace UE::Interchange::Private
 	}
 
 	/**
-	 * Retrieves the build settings of the given mesh class, either from the import dialog's preset otherwise or from the Used Group preset.
+	 * Retrieves the build settings of the given mesh class from the given FImportAssetObjectParams
 	 * @return false if no build settings was applied.
 	 */
 	template<typename BuildSettingsWrapperType, typename BuildSettingsType>
-	bool ResolveMeshBuildSettings(UClass* MeshClass, const UInterchangeFactoryBase::FImportAssetObjectParams& Params, TFunctionRef<bool(BuildSettingsType&, FMeshNaniteSettings&)> ResolveFromProjectSettings, BuildSettingsType& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings)
+	bool ResolveMeshBuildSettings(UClass* MeshClass, const UInterchangeFactoryBase::FImportAssetObjectParams& Params, BuildSettingsType& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings)
 	{
-		const UInterchangeImportPresetAsset* DialogPreset = GetImportDialogPreset(Params);
-		if (!DialogPreset)
+		// Check whether a preset was attached to the ASyncHelper in this import
+		if (const UInterchangeImportPresetAsset* ImportPreset = GetPresetFromImportParams(Params))
 		{
-			return !Params.ReimportObject && ResolveFromProjectSettings(OutBuildSettings, OutNaniteSettings);
+			FInstancedStruct Settings;
+			if (!ImportPreset->GetBuildSettings(MeshClass, Settings))
+			{
+				return false;
+			}
+
+			const BuildSettingsWrapperType* MeshSettings = Settings.GetPtr<BuildSettingsWrapperType>();
+			if (!MeshSettings)
+			{
+				return false;
+			}
+
+			OutBuildSettings = MeshSettings->BuildSettings;
+			OutNaniteSettings = MeshSettings->NaniteSettings;
+
+			return true;
 		}
 
-		// The dialog decided which preset this import uses, so a missing entry must not fall back on another preset of the Used Group
-		FInstancedStruct Settings;
-		if (!DialogPreset->GetBuildSettings(MeshClass, Settings))
-		{
-			return false;
-		}
-
-		const BuildSettingsWrapperType* MeshSettings = Settings.GetPtr<BuildSettingsWrapperType>();
-		if (!MeshSettings)
-		{
-			return false;
-		}
-
-		OutBuildSettings = MeshSettings->BuildSettings;
-		OutNaniteSettings = MeshSettings->NaniteSettings;
-		return true;
+		return false;
 	}
 }
 
@@ -253,13 +254,7 @@ void UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(UStaticMesh& Static
 
 	FMeshBuildSettings PresetBuildSettings;
 	FMeshNaniteSettings NaniteSettings;
-	const bool bResolvedSettings = UE::Interchange::Private::ResolveMeshBuildSettings<FInterchangeStaticMeshBuildSettings, FMeshBuildSettings>(UStaticMesh::StaticClass(), Params,
-		[&Params](FMeshBuildSettings& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings)
-		{
-			const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
-			return PresetProjectSettings->ResolveStaticMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, OutBuildSettings, OutNaniteSettings);
-		},
-		PresetBuildSettings, NaniteSettings);
+	const bool bResolvedSettings = UE::Interchange::Private::ResolveMeshBuildSettings<FInterchangeStaticMeshBuildSettings, FMeshBuildSettings>(UStaticMesh::StaticClass(), Params, PresetBuildSettings, NaniteSettings);
 
 	if (!bResolvedSettings)
 	{
@@ -290,13 +285,7 @@ void UInterchangeMeshUtilities::ApplySkeletalMeshBuildSettings(USkeletalMesh& Sk
 
 	FSkeletalMeshBuildSettings PresetBuildSettings;
 	FMeshNaniteSettings NaniteSettings;
-	const bool bResolvedSettings = UE::Interchange::Private::ResolveMeshBuildSettings<FInterchangeSkeletalMeshBuildSettings, FSkeletalMeshBuildSettings>(USkeletalMesh::StaticClass(), Params,
-		[&Params](FSkeletalMeshBuildSettings& OutBuildSettings, FMeshNaniteSettings& OutNaniteSettings)
-		{
-			const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
-			return PresetProjectSettings->ResolveSkeletalMeshBuildSettingsFromTranslator(Params.Translator, Params.bImportScene, OutBuildSettings, OutNaniteSettings);
-		},
-		PresetBuildSettings, NaniteSettings);
+	const bool bResolvedSettings = UE::Interchange::Private::ResolveMeshBuildSettings<FInterchangeSkeletalMeshBuildSettings, FSkeletalMeshBuildSettings>(USkeletalMesh::StaticClass(), Params, PresetBuildSettings, NaniteSettings);
 
 	if (!bResolvedSettings)
 	{
