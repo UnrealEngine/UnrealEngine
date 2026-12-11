@@ -53,6 +53,7 @@
 #include "UObject/UnrealType.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include "AIAssistantActorLink.h"
 #include "AIAssistantAgentUndoStagingBackend.h"
 #include "AIAssistantEditorHostAccessToken.h"
 #include "AIAssistantEditorHostSignIn.h"
@@ -389,7 +390,8 @@ namespace UE::AIAssistant
 
 		TOptional<FAssistantAssetInfo> GetAssetInfo(const FString& Link)
 		{
-			// Accepts the same links as RevealAsset. A subobject or property reports its asset's details.
+			// Accepts the same links as RevealAsset. A link to an actor, its component or its property reports the actor's type,
+			// or an empty type when the actor isn't loaded. Any other link reports its asset's details.
 			FString AssetPath;
 			SplitPropertyLink(Link, AssetPath);
 			FString FailureReason;
@@ -397,6 +399,24 @@ namespace UE::AIAssistant
 			if (ObjectPath.IsNull())
 			{
 				return {};
+			}
+			// Decoded as RevealAsset decodes it, so a percent-encoded name finds the same actor.
+			const FSoftObjectPath DecodedPath(ObjectPath.GetAssetPath(), FPlatformHttp::UrlDecode(ObjectPath.GetSubPathString()));
+			if (const AActor* Actor = FindLinkedActor(DecodedPath))
+			{
+				FAssistantAssetInfo Info;
+				Info.FullPath = Link;
+				Info.AssetType = GetActorTypeName(*Actor);
+				return Info;
+			}
+			// The type of an actor that isn't loaded is unknown, and its level's type would misdescribe it. An answer without a
+			// thumbnail, rather than none, lets the page ask again for the next chip that shows the path, by when the actor
+			// may have loaded.
+			if (NamesActorInLevel(DecodedPath))
+			{
+				FAssistantAssetInfo Info;
+				Info.FullPath = Link;
+				return Info;
 			}
 			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 			const FAssetData Data = AssetRegistry.GetAssetByObjectPath(
