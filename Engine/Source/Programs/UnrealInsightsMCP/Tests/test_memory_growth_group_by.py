@@ -2,13 +2,15 @@
 value of any of them, or a wait over 60000 ms, is a -32602 error, also with no trace loaded; the defaults keep the
 answer's key set and values; group_by root_heap and callstack add up to the same totals as the tags, sorted by bytes or
 count, with each callstack group's top tag (the tag that holds most of the group's bytes) and at most
-max_frames frames of module, function, file and line; include_lifetime's histograms add up to the freed allocations
-(all in the same frame for a trace with no game frames), with rule AafB every allocation is freed in the window, and
-windows just under and just over each time bucket's lower bound put every lifetime on the right side of it;
-symbols_pending is reported for callstack groups and when frames were waited for. Needs UIMCP_TEST_MEMORY_TRACE for
-every section but the first."""
+max_frames frames of module, function, file and line; the top allocations' callstacks give the same function or
+address for each frame as the callstack groups, never "Unknown", and the warnings count the frames left as addresses;
+include_lifetime's histograms add up to the freed allocations (all in the same frame for a trace with no game frames),
+with rule AafB every allocation is freed in the window, and windows just under and just over each time bucket's lower
+bound put every lifetime on the right side of it; symbols_pending is reported for callstack groups and when frames were
+waited for. Needs UIMCP_TEST_MEMORY_TRACE for every section but the first."""
 import copy
 import json
+import re
 
 from common import (MEMORY_TRACE, Proxy, check, env_for, fresh_state, has_failures, have_trace, info, need, report,
                     require_exe, section, skip)
@@ -23,8 +25,12 @@ WINDOW_MOVES = 32  # the most windows tried for each bound and rule
 ALL = 2**31 - 1  # top_groups_n or top_tags_n with no cap: the largest value they take
 # The windows of the bucket checks, as a share of each bound: just under it (rule AafB) and just over it (rule aABf).
 UNDER_BOUND, OVER_BOUND = 0.99, 1.01
-# The longest wait for the symbol resolver before the two answers that are compared with their callstacks.
+# The longest wait for the symbol resolver before the answers that are compared with their callstacks.
 SYMBOLS_WAIT_MS = 60000
+# The largest callstack groups whose frames (all of them: a callstack has at most 255) are compared with the callstacks
+# of the top allocations.
+COMPARED_GROUPS = 50
+ADDRESS = re.compile("0x[0-9a-f]{16}")  # a frame whose symbol is not resolved
 
 
 def growth(proxy, rid, args):
@@ -223,6 +229,55 @@ for g in groups:
             wrong.append((g["key"], path, share))
 check(not wrong, f"no tag holds more of a group's bytes than its top_tag ({len(groups)} groups, "
                  f"{len(group_bytes_by_filter)} queries; {wrong[:3]})")
+
+section("the top allocations' callstacks: each frame's function or address, as in the callstack groups")
+# A frame is named after its symbol only once the symbol is resolved: the symbol resolvers name a symbol they could not
+# resolve "Unknown" (debug info missing or not matching the binary, or no symbol found for the address), and such a
+# frame gives its address.
+if all(g.get("callstack_id") == 0 for g in every_group):
+    info("skipped: the trace has no callstacks")
+else:
+    deep = growth(p, 16, dict(window, group_by="callstack", top_groups_n=COMPARED_GROUPS, max_frames=255,
+                              wait_for_symbols_ms=SYMBOLS_WAIT_MS))
+    tagged = growth(p, 17, dict(window, top_tags_n=ALL, top_callstacks_per_tag_n=5,
+                                wait_for_symbols_ms=SYMBOLS_WAIT_MS))
+    need("error" not in deep and "error" not in tagged,
+         f"the callstack groups and the tags answered ({str(deep)[:120]}; {str(tagged)[:120]})")
+    allocs = [a for t in tagged.get("tags", []) for a in t.get("top_allocations", []) if a.get("callstack_id")]
+    stack_frames = [f for a in allocs for f in a.get("callstack", [])]
+    addresses = sum(bool(ADDRESS.fullmatch(f)) for f in stack_frames)
+    if not allocs:
+        info("skipped: none of the top allocations has a callstack")
+    else:
+        check("Unknown" not in stack_frames and all(stack_frames),
+              f"no frame of the top allocations' callstacks is named Unknown ({len(stack_frames)} frames of "
+              f"{len(allocs)} allocations, {addresses} of them addresses)")
+        functions = {g["callstack_id"]: [f["function"] for f in g.get("frames", [])] for g in deep.get("groups", [])}
+        compared = [a for a in allocs if a["callstack_id"] in functions]
+        if deep.get("symbols_pending") or tagged.get("symbols_pending"):
+            info(f"skipped: the callstacks are not compared with the groups' frames ({deep.get('symbols_pending')} "
+                 f"and {tagged.get('symbols_pending')} frames still pending symbol resolution)")
+        elif not compared:
+            info(f"skipped: none of the top allocations' callstacks is one of the {COMPARED_GROUPS} largest groups")
+        else:
+            differ = sorted({a["callstack_id"] for a in compared if a.get("callstack") != functions[a["callstack_id"]]})
+            check(not differ,
+                  f"each frame is the function of the same frame of its callstack group ({len(compared)} allocations "
+                  f"in the {COMPARED_GROUPS} largest groups; {len(differ)} callstacks differ: {differ[:3]})")
+        if tagged.get("symbols_pending"):
+            info(f"skipped: the warnings are not checked ({tagged.get('symbols_pending')} frames still pending "
+                 f"symbol resolution)")
+        else:
+            warnings = tagged.get("warnings", [])
+            named = len(stack_frames) - addresses
+            if addresses and named:
+                expected = f"{named} frames named, {addresses} frames remain as raw addresses"
+            elif addresses:
+                expected = "no callstack frames resolved to symbols"
+            else:
+                expected = None
+            check(any(expected in w for w in warnings) if expected else not any("symbol" in w for w in warnings),
+                  f"the warnings count the frames left as addresses ({addresses} of {len(stack_frames)}; {warnings})")
 
 section("include_lifetime with rule AafB: every allocation is freed in the window, and the buckets add up")
 short = growth(p, 14, dict(window, rule="AafB", include_lifetime=True))

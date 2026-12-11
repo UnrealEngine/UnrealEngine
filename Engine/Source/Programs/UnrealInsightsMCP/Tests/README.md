@@ -425,6 +425,9 @@ skipped if they end within 1.5 s.
   `count`, by allocation count (which orders the tags too), each with its `callstack_id`, its `top_tag` and at most
   `max_frames` frames of module, function, file and line; `tag_filter` applies as it does to the tags; no tag holds
   more of a group than its `top_tag`
+- The top allocations' callstacks (`group_by` `tag`): no frame is named `Unknown`, the symbol resolvers' name for a
+  failed lookup; each frame is the same function or `0x<address>` as in its callstack group (those of the 50 largest
+  groups, with all their frames), and the warnings count the frames left as addresses
 - `include_lifetime` with rule `AafB`: every allocation is freed, the game-frame and the time buckets each add up to
   the freed allocations, `window_frames` and `window_seconds` give the window's length, and each tag's buckets add up
   to its own freed allocations
@@ -434,16 +437,19 @@ skipped if they end within 1.5 s.
 - `include_lifetime` on growth by callstack: freed and never-freed allocations add up to the growth, and each group
   carries its lifetime summary
 
-The two default answers are compared with their callstacks only if no frame is still pending symbol resolution after
-a wait of up to a minute. With a trace that has no game frames (captured without the frame channel, as with
-`-trace=memory` alone), `window_frames` is checked to be 0 and every freed allocation to be in `same_frame`. With a
-trace that has no callstacks (captured without the callstack channel, as with `-trace=memory_light`), the callstack
-groups are checked to be one group, named `(no callstack)`, with no frames. `tag_filter` matches part of a tag path,
-so the `top_tag` check takes a tag's own bytes as its `tag_filter` answer less those of the longer tag paths that
-contain it. It queries the tags that could hold more of a group, largest first, until the bytes left are no more than
-the top tag's: at most one query per tag path. Allocations take the time of the trace's last memory marker (one per
-4096 memory events), so a window of the bucket checks that holds no freed allocation moves on by its own length, up to
-32 times and not past the trace's end.
+The two default answers are compared with their callstacks, and the top allocations' callstacks with the callstack
+groups' frames, only if no frame is still pending symbol resolution after a wait of up to a minute; the warnings are
+checked against the top allocations' frames only if none of those is pending. A top allocation whose callstack is not
+one of the 50 largest groups is not compared. With a trace that has no game frames (captured without the frame
+channel, as with `-trace=memory` alone), `window_frames` is checked to be 0 and every freed allocation to be in
+`same_frame`. With a trace that has no callstacks (captured without the callstack channel, as with
+`-trace=memory_light`), the callstack groups are checked to be one group, named `(no callstack)`, with no frames, and
+the top allocations' callstacks are not checked, nor are they when none of the top allocations has a callstack.
+`tag_filter` matches part of a tag path, so the `top_tag` check takes a tag's own bytes as its `tag_filter` answer less
+those of the longer tag paths that contain it. It queries the tags that could hold more of a group, largest first,
+until the bytes left are no more than the top tag's: at most one query per tag path. Allocations take the time of the
+trace's last memory marker (one per 4096 memory events), so a window of the bucket checks that holds no freed
+allocation moves on by its own length, up to 32 times and not past the trace's end.
 
 ### `test_memory_by_package.py`
 

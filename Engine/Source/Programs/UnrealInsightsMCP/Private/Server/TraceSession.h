@@ -1477,10 +1477,9 @@ public:
 
 	/**
 	 * Resolve a callstack id to per-frame strings.
-	 * - If a frame's symbol is resolved, the string is the symbol name from
-	 *   FCallstack::Name(depth) (resolved by FSymslibResolver/FDbgHelpResolver).
-	 * - If the symbol is still pending or its module's debug info was not found,
-	 *   the string is "0x<addr>".
+	 * - If a frame's symbol is resolved, the string is the symbol's name.
+	 * - If the symbol is still pending or its lookup failed (debug info missing or not
+	 *   matching the binary, or no symbol found for the address), the string is "0x<addr>".
 	 * - Returns an empty array when ICallstacksProvider is absent or the id is unknown.
 	 */
 	TArray<FString> ResolveCallstack(uint32 CallstackId) const;

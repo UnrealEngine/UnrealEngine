@@ -1571,20 +1571,26 @@ TArray<FString> FInsightsTraceSession::ResolveCallstack(uint32 CallstackId) cons
 	}
 
 	// FCallstack stores its frame count as a uint8 (see FCallstack::Init), so Num() is
-	// always <= 255 and depth fits in a uint8 -- which is exactly what Addr()/Name() take.
+	// always <= 255 and depth fits in a uint8 -- which is exactly what Frame() takes.
 	const uint8 N = static_cast<uint8>(Callstack->Num());
 	Out.Reserve(N);
 	for (uint8 FrameIndex = 0; FrameIndex < N; ++FrameIndex)
 	{
-		const uint64 Addr = Callstack->Addr(FrameIndex);
-		const TCHAR* Name = Callstack->Name(FrameIndex);
+		const TraceServices::FStackFrame* Frame = Callstack->Frame(FrameIndex);
+		if (!Frame)
+		{
+			continue;
+		}
+		// The symbol resolvers name a symbol they could not resolve "Unknown", and a pending symbol's name may still be
+		// being written: only a resolved symbol's name is used, as in MakeMemoryStackFrame.
+		const TCHAR* Name = IsSymbolResolved(*Frame) ? Frame->Symbol->Name : nullptr;
 		if (Name && *Name)
 		{
 			Out.Add(FString(Name));
 		}
 		else
 		{
-			Out.Add(FString::Printf(TEXT("0x%016llx"), static_cast<uint64>(Addr)));
+			Out.Add(FString::Printf(TEXT("0x%016llx"), static_cast<uint64>(Frame->Addr)));
 		}
 	}
 	return Out;
@@ -2175,10 +2181,11 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 		AddSymbolsPendingWarning(Out, EmittedFrames.Num(), Options.WaitForSymbolsMs);
 	}
 
-	// Resolve callstacks for surviving top allocations of surviving tags. Frames where the
-	// symbol resolver found the PDB come back as function names; frames it didn't are emitted
-	// as raw "0x..." addresses. Set UE_INSIGHTS_SYMBOL_PATH or _NT_SYMBOL_PATH to add PDB
-	// search paths for modules the symbol cache cannot find by default.
+	// Resolve callstacks for surviving top allocations of surviving tags. Frames whose symbol
+	// was resolved come back as function names; the others (still pending, PDB missing or not
+	// matching the binary, or no symbol found for the address) are emitted as raw "0x..."
+	// addresses. Set UE_INSIGHTS_SYMBOL_PATH or _NT_SYMBOL_PATH to add PDB search paths for
+	// modules the symbol cache cannot find by default.
 	int32 NameFrameCount = 0;
 	int32 AddrFrameCount = 0;
 	for (FTagGrowth& Tag : TagOut)
@@ -2215,9 +2222,9 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 	else if (AddrFrameCount > 0 && NameFrameCount > 0)
 	{
 		Out.Warnings.Add(bFramesPending
-			? FString::Printf(TEXT("partial symbol resolution: %d frames named, %d frames remain as raw addresses (pending symbol resolution or missing PDBs)"),
+			? FString::Printf(TEXT("partial symbol resolution: %d frames named, %d frames remain as raw addresses (pending symbol resolution, missing or mismatched PDBs, or no symbol found for the address)"),
 				NameFrameCount, AddrFrameCount)
-			: FString::Printf(TEXT("partial symbol resolution: %d frames named, %d frames remain as raw addresses (missing PDBs)"),
+			: FString::Printf(TEXT("partial symbol resolution: %d frames named, %d frames remain as raw addresses (missing or mismatched PDBs, or no symbol found for the address)"),
 				NameFrameCount, AddrFrameCount));
 	}
 
