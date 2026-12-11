@@ -1125,12 +1125,14 @@ namespace UE::StateStream::Private
 		}
 #endif
 
+		// A clock may go back (an editor tool rewinding its world's time, the Niagara baker): the tick keeps its time and marks the
+		// rewind, so a consumer never blends across it. Set on every close: the tick object may be reused.
 		CurrentTick->TickTime = AbsoluteTime;
+		CurrentTick->bRewindsClock = NewestTick && AbsoluteTime < NewestTick->TickTime;
 		CurrentTick->RetiredIndex = RetainedTicks.RetiredIndex;
 		CurrentTick->PreviousTick = NewestTick;
 		if (NewestTick)
 		{
-			check(NewestTick->TickTime <= AbsoluteTime);
 			NewestTick->NextTick = CurrentTick.GetReference();
 		}
 

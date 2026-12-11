@@ -104,7 +104,9 @@ namespace UE::StateStream
 		UE_API void BeginProducerTick();
 
 		/** Close this lane's tick at Time. Every lane must use the same clock (world time): a consumer
-		 *  interpolates all its lanes at a single position. CloseMode changes nothing (see ETickCloseMode). */
+		 *  interpolates all its lanes at a single position. A Time earlier than the last close's (an editor tool rewinding its world's
+		 *  time, the Niagara baker) closes a tick that rewinds the clock: a consumer never blends across it (see
+		 *  FStateStreamTick::bRewindsClock). CloseMode changes nothing (see ETickCloseMode). */
 		UE_API void EndProducerTick(StateStreamTime Time, ETickCloseMode CloseMode = ETickCloseMode::AllowFuse);
 
 		/** Close this lane's tick at Time and open the next at once: an FProducerWriteScope waiting meanwhile opens in the next

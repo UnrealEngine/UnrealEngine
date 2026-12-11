@@ -189,7 +189,7 @@ namespace UE::StateStream::Private
 
 	/** The tick a lerp toward Tick starts from: the newest one before Tick's time. Ticks closed by several seals in
 	 *  one frame share a time, so this is not Tick->PreviousTick then. Null when no older time is retained: the walk stops
-	 *  at OldestTick, whose PrevTick the producer may be unlinking. */
+	 *  at OldestTick, whose PrevTick the producer may be unlinking. Null too when the walk reaches a tick that rewinds the clock. */
 	template<typename TickType>
 	TickType* FindLerpStartTick(TickType* Tick, const TickType* OldestTick);
 
@@ -197,7 +197,7 @@ namespace UE::StateStream::Private
 	 *  when Time precedes it, and the newest of the ticks sharing its time (several seals in one frame close several ticks at its
 	 *  time). A frame on a tick's time lands on that tick, every value as written, not on the next one at factor 0, where the
 	 *  values that snap would already show the next tick's. Never past OldestTick, whose PrevTick the producer may be unlinking. NextTick is set before a tick is published,
-	 *  so it is read up to NewestTick only. */
+	 *  so it is read up to NewestTick only. Never past a tick that rewinds the clock either: a time before it lands on it. */
 	template<typename TickType>
 	TickType* FindKeyframeTick(TickType* NewestTick, const TickType* OldestTick, const StateStreamTime Time);
 
@@ -240,8 +240,9 @@ namespace UE::StateStream::Private
 	template<typename TickType>
 	TickType* FindKeyframeTick(TickType* NewestTick, const TickType* OldestTick, const StateStreamTime Time)
 	{
+		// Never back past a tick that rewinds the clock: the ticks before it are on the old timeline
 		TickType* Tick = NewestTick;
-		while (Tick != OldestTick && Tick->PreviousTick && Tick->PreviousTick->TickTime >= Time)
+		while (Tick != OldestTick && !Tick->bRewindsClock && Tick->PreviousTick && Tick->PreviousTick->TickTime >= Time)
 		{
 			Tick = Tick->PreviousTick.GetReference();
 		}
@@ -258,6 +259,11 @@ namespace UE::StateStream::Private
 		const StateStreamTime TickTime = Tick ? Tick->TickTime : 0;
 		while (Tick && Tick != OldestTick && Tick->PreviousTick)
 		{
+			// The tick before a rewind is on the old timeline: nothing to blend from
+			if (Tick->bRewindsClock)
+			{
+				return nullptr;
+			}
 			TickType* PrevTick = Tick->PreviousTick.GetReference();
 			if (PrevTick->TickTime != TickTime)
 			{

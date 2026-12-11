@@ -51,6 +51,7 @@
 #include "Engine/CoreSettings.h"
 #include "Engine/World.h"
 #include "RenderTimer.h"
+#include "SceneInterface.h"
 #include "StateStream/StateStreamSubsystem.h"
 #include "UserInterface/StatsHUDNumberFormat.h"
 #include "UserInterface/StatsHUDTextReserve.h"
@@ -1988,6 +1989,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bFetchHitProxyBytes = !bIsRenderingStereo && ( !bHitProxiesCached || (SizeY*SizeX) != CachedHitProxyData.Num() );
 	bool bRenderedHitProxies = false;
+#if DO_CHECK
+	// Set when the hit proxy draw rendered its world's scene: a viewport drawing only canvas items (the Niagara baker's) renders none
+	bool bRenderedHitProxyScene = false;
+#endif
 
 	if (bIsRenderingStereo)
 	{
@@ -2022,12 +2027,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UWorld* const HitProxyWorld = ViewportClientPtr->GetWorld();
 		FCanvas Canvas(&HitProxyMap, &HitProxyMap, HitProxyWorld, HitProxyWorld ? HitProxyWorld->GetShaderPlatform() : GMaxRHIShaderPlatform, FCanvas::CDM_DeferDrawing,
 			ViewportClientPtr->ShouldDPIScaleSceneCanvas() ? ViewportClientPtr->GetDPIScale() : 1.0f);
+#if DO_CHECK
+		// Rendering a view family of the scene moves its frame number (FRendererModule::BeginRenderingViewFamilies)
+		const FSceneInterface* HitProxyScene = HitProxyWorld ? HitProxyWorld->Scene : nullptr;
+		const uint32 SceneFrameBefore = HitProxyScene ? HitProxyScene->GetFrameNumber() : 0;
+#endif
 		{
 			UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
 			ViewportClientPtr->Draw(FViewportDrawContext{Frame, this, &Canvas});
 			UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 		}
 		Canvas.Flush_GameThread();
+#if DO_CHECK
+		bRenderedHitProxyScene = HitProxyScene && HitProxyScene->GetFrameNumber() != SceneFrameBefore;
+#endif
 
 		HitProxyMap.SetRenderSerial(GetHitProxyCreationSerial());
 
@@ -2078,8 +2091,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if DO_CHECK
 		// The pixels are resolved against the registry as it is now, so the render must have drawn the state stream tick sealed for
-		// it: that seal must have published (no fused lane) and the flush must have carried the consumer to it.
-		if (bRenderedHitProxies)
+		// it: that seal must have published (no fused lane) and the flush must have carried the consumer to it. A draw that rendered no
+		// scene (canvas items only) resolves nothing against the stream: the world's last seal may still wait for its next scene update.
+		if (bRenderedHitProxies && bRenderedHitProxyScene)
 		{
 			if (const UWorld* ReadbackWorld = ViewportClientPtr->GetWorld())
 			{

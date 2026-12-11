@@ -28,6 +28,10 @@ public:
 
 	/** Monotonic index of this tick within its stream */
 	uint32 TickIndex = 0;
+
+	/** Closed at a time earlier than the tick before it (the producer's clock went back): a consumer never blends across it, and
+	 *  a time before it lands on it */
+	bool bRewindsClock = false;
 };
 
 /** Producer side of one state stream: the tick boundaries its lane's producer drives. */
