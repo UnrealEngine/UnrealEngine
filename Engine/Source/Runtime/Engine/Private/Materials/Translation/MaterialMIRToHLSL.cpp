@@ -23,7 +23,7 @@
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRValueMap.h"
 #include "Materials/Translation/MaterialEmitter.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
+#include "Materials/Translation/TextureKindTranslation.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -3890,10 +3890,10 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
-	MaterialTranslation::GenerateVirtualTextureHLSL(Material, Module, OutShaderParameters);
+	MaterialTranslation::GTextureKindTranslator->GenerateHLSL(Material, Module, OutShaderParameters);
 	GenerateMaterialAggregatesDeclarations(OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GetShaderCompilerEnvironment(Material, Module, TargetPlatform, OutEnvironment);
-	MaterialTranslation::ModifyVirtualTextureCompilationEnvironment(Material, Module, OutEnvironment);
+	MaterialTranslation::GTextureKindTranslator->ModifyCompilationEnvironment(Material, Module, OutEnvironment);
 }
 
 #undef TAB

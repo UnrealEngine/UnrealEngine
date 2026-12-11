@@ -11,12 +11,16 @@
 
 #include "MaterialValueType.h"
 #include "MIR/MIREmitter.h"
+#include "VirtualTexturingFwd.h"
 
+class FMaterial;
 class FMaterialEmitter;
 class UObject;
 class UTexture;
 class UTextureCollection;
 enum EMaterialSamplerType : int;
+struct FMaterialParameterInfo;
+struct FShaderCompilerEnvironment;
 
 namespace MaterialTranslation
 {
@@ -74,11 +78,46 @@ public:
 	// The texture at Index of the virtual texture collection Collection, and the number of textures in it.
 	virtual MIR::FValueRef EmitTextureFromCollection(FMaterialEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType) const = 0;
 	virtual MIR::FValueRef EmitCollectionCount(FMaterialEmitter& Em, MIR::FValueRef Collection) const = 0;
+
+	// Whether Module samples or writes a material cache.
+	virtual bool UsesMaterialCache(const MIR::FModule& Module) const = 0;
+
+	// Emits the material cache outputs and errors the expressions of Module deferred. Called at root scope once the
+	// expression graph is built.
+	virtual void PostBuild(FMaterialEmitter& Em, MIR::FModule& Module) const = 0;
+
+	// Records the virtual texture feedback and lookup counts of Module once it is analyzed.
+	virtual void PostAnalyze(MIR::FModule& Module) const = 0;
+
+	// What the virtual texture stack StackIndex of the analyzed Module reads: the uniform value of the virtual texture of
+	// each layer, null for a layer no texture is set to, and the index of the referenced texture the stack is preallocated
+	// for, INDEX_NONE if none.
+	virtual void GetStackLayout(const MIR::FModule& Module, int32 StackIndex, TArray<const MIR::FValue*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>>& OutLayers, int32& OutPreallocatedStackTextureIndex) const = 0;
+
+	// The tag of each material cache tag stack of Module, and the parameter of each of its field stacks.
+	virtual void GetMaterialCacheStacks(const MIR::FModule& Module, TArray<FGuid>& OutTags, TArray<FMaterialParameterInfo>& OutFieldParameters) const = 0;
+
+	// Adds the material cache template parameters of Material's shader code, and the virtual texture and material cache
+	// shader defines.
+	virtual void GenerateHLSL(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters) const = 0;
+	virtual void ModifyCompilationEnvironment(const FMaterial* Material, const MIR::FModule* Module, FShaderCompilerEnvironment& OutEnvironment) const = 0;
 };
 
 // The texture kind translator of the process, Engine's. Change it during static initialization only, to one that
 // outlives every translation: translations on other threads read it without synchronization.
 extern const ITextureKindTranslator* GTextureKindTranslator;
+
+// Whether Type is a virtual texture, or a virtual texture collection. Those are user types, so other types don't call
+// the texture kind translator.
+inline bool IsTextureKindTexture(MIR::FType Type)
+{
+	return Type.IsUserType() && GTextureKindTranslator->IsTexture(Type);
+}
+
+inline bool IsTextureKindCollection(MIR::FType Type)
+{
+	return Type.IsUserType() && GTextureKindTranslator->IsCollection(Type);
+}
 
 } // namespace MaterialTranslation
 

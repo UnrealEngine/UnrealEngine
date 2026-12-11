@@ -14,7 +14,7 @@
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialUniformTableData.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
+#include "Materials/Translation/TextureKindTranslation.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRModuleAnalyzer.h"
@@ -306,7 +306,7 @@ struct FMaterialUniformTableBuilder
 
 		// A texture a value is read from is one of the textures of the material, also when nothing samples it. Among the
 		// textures of a user type, only the virtual ones have rows.
-		const bool bHasRows = !Texture->Type.IsUserType() || MaterialTranslation::IsVirtualTextureType(Texture->Type);
+		const bool bHasRows = !Texture->Type.IsUserType() || MaterialTranslation::IsTextureKindTexture(Texture->Type);
 		if (bHasRows && !Texture->Analysis_Uniform.IsValid() && !ValueTextures.Contains(Texture))
 		{
 			ValueTextures.Add(Texture);
@@ -440,7 +440,7 @@ struct FMaterialUniformTableBuilder
 		Texture.ShaderFrequencyMask = ShaderFrequencyMask;
 
 		// Streaming and runtime virtual textures are of different types and share their rows.
-		if (MaterialTranslation::IsVirtualTextureType(Ref->Type))
+		if (MaterialTranslation::IsTextureKindTexture(Ref->Type))
 		{
 			// Only a runtime virtual texture knows the layer of its stack a texture is.
 			const bool bPreallocatedLayer = Source.Element != INDEX_NONE && !Ref->Texture->IsA<UTexture>();
@@ -474,7 +474,7 @@ struct FMaterialUniformTableBuilder
 		FMaterialTextureCollectionParameterInfo TextureCollection;
 		TextureCollection.ParameterInfo = Source.ParameterInfo;
 		TextureCollection.TextureCollectionIndex = TextureCollectionIndex;
-		TextureCollection.bIsVirtualCollection = MaterialTranslation::IsVirtualTextureCollectionType(Uniform.Type);
+		TextureCollection.bIsVirtualCollection = MaterialTranslation::IsTextureKindCollection(Uniform.Type);
 		TextureCollection.ShaderFrequencyMask = GetShaderFrequencyMask(Uniform.Stages);
 
 		// Bindless and virtual collections are of different types and share their rows.
@@ -486,7 +486,7 @@ struct FMaterialUniformTableBuilder
 	{
 		TArray<const MIR::FValue*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>> Layers;
 		int32 PreallocatedStackTextureIndex = INDEX_NONE;
-		MaterialTranslation::GetVirtualTextureStackLayout(Module, Source.Id, Layers, PreallocatedStackTextureIndex);
+		MaterialTranslation::GTextureKindTranslator->GetStackLayout(Module, Source.Id, Layers, PreallocatedStackTextureIndex);
 
 		FMaterialVirtualTextureStack Stack(PreallocatedStackTextureIndex);
 		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
@@ -514,7 +514,7 @@ struct FMaterialUniformTableBuilder
 		TArray<FMaterialParameterInfo> MaterialCacheFieldParameters;
 		if (TableData.IsRoot())
 		{
-			MaterialTranslation::GetMaterialCacheStacks(Module, MaterialCacheTags, MaterialCacheFieldParameters);
+			MaterialTranslation::GTextureKindTranslator->GetMaterialCacheStacks(Module, MaterialCacheTags, MaterialCacheFieldParameters);
 		}
 		for (const FGuid& Tag : MaterialCacheTags)
 		{

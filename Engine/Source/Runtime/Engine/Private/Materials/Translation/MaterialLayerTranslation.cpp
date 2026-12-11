@@ -19,8 +19,8 @@
 #include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/SubstrateTranslation.h"
+#include "Materials/Translation/TextureKindTranslation.h"
 #include "Materials/Translation/Utility.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRValues.h"
@@ -307,7 +307,7 @@ static MIR::FValue* BuildLayerAttributes(FTranslation& InOutT, UMaterialFunction
 
 	// The Material Cache tag and field stacks, and the outputs its write nodes defer, belong to the material being
 	// rendered, a palette has no way to merge them across layers yet.
-	if (MaterialTranslation::UsesMaterialCache(*InOutT.Module))
+	if (MaterialTranslation::GTextureKindTranslator->UsesMaterialCache(*InOutT.Module))
 	{
 		InOutT.Frontend.AddError(nullptr, FString::Printf(TEXT("Layer root '%s' uses the Material Cache, which layers do not support."), *InLayerRoot.GetName()));
 		return nullptr;
@@ -546,7 +546,7 @@ static bool AnalyzeLayerModule(FTranslation& T, FMaterialUniformTableData& InOut
 	}
 
 	// Record virtual texture feedback counts from the analyzed graph, per table data.
-	MaterialTranslation::PostAnalyzeVirtualTextures(*T.Module);
+	MaterialTranslation::GTextureKindTranslator->PostAnalyze(*T.Module);
 
 	// The layer table data owns its uniform table and its texture index space, the textures of its uniforms were appended
 	// as they resolved.

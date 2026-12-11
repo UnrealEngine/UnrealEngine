@@ -34,7 +34,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialSourceTemplate.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialGraph.h"
@@ -44,6 +43,7 @@
 #include "Materials/Translation/MaterialTranslatorDDC.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/SubstrateTranslation.h"
+#include "Materials/Translation/TextureKindTranslation.h"
 #include "Materials/Translation/Utility.h"
 #include "MaterialShared.h"
 #include "Math/Color.h"
@@ -379,7 +379,7 @@ static bool EmitMaterialCacheOutputs(FTranslation& T)
 {
 	// Emissions in this step are synthesized by the translator; attribute them at root.
 	T.Graph->ResetToRootScope();
-	MaterialTranslation::PostBuildVirtualTextures(T.Emitter, *T.Module);
+	MaterialTranslation::GTextureKindTranslator->PostBuild(T.Emitter, *T.Module);
 	return !T.Frontend.HasErrors();
 }
 
@@ -1637,7 +1637,7 @@ bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams&
 	}
 
 	// Record virtual texture feedback and lookup counts from the analyzed graph.
-	MaterialTranslation::PostAnalyzeVirtualTextures(OutModule);
+	MaterialTranslation::GTextureKindTranslator->PostAnalyze(OutModule);
 
 	OutCompilationOutput = T.ModuleData.CompilationOutput;
 	return true;

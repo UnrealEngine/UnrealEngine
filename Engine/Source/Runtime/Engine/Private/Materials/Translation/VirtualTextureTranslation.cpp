@@ -2964,6 +2964,25 @@ public:
 		return EmitTextureFromVirtualCollection(Em, Collection, Index, MemberType);
 	}
 	virtual MIR::FValueRef EmitCollectionCount(FMaterialEmitter& Em, MIR::FValueRef Collection) const override { return EmitVirtualTextureCollectionCount(Em, Collection); }
+	virtual bool UsesMaterialCache(const MIR::FModule& Module) const override { return MaterialTranslation::UsesMaterialCache(Module); }
+	virtual void PostBuild(FMaterialEmitter& Em, MIR::FModule& Module) const override { PostBuildVirtualTextures(Em, Module); }
+	virtual void PostAnalyze(MIR::FModule& Module) const override { PostAnalyzeVirtualTextures(Module); }
+	virtual void GetStackLayout(const MIR::FModule& Module, int32 StackIndex, TArray<const MIR::FValue*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>>& OutLayers, int32& OutPreallocatedStackTextureIndex) const override
+	{
+		GetVirtualTextureStackLayout(Module, StackIndex, OutLayers, OutPreallocatedStackTextureIndex);
+	}
+	virtual void GetMaterialCacheStacks(const MIR::FModule& Module, TArray<FGuid>& OutTags, TArray<FMaterialParameterInfo>& OutFieldParameters) const override
+	{
+		MaterialTranslation::GetMaterialCacheStacks(Module, OutTags, OutFieldParameters);
+	}
+	virtual void GenerateHLSL(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters) const override
+	{
+		GenerateVirtualTextureHLSL(Material, Module, OutParameters);
+	}
+	virtual void ModifyCompilationEnvironment(const FMaterial* Material, const MIR::FModule* Module, FShaderCompilerEnvironment& OutEnvironment) const override
+	{
+		ModifyVirtualTextureCompilationEnvironment(Material, Module, OutEnvironment);
+	}
 };
 
 const FEngineTextureKindTranslator GEngineTextureKindTranslator;
