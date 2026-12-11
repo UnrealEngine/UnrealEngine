@@ -10,10 +10,16 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/Package.h"
 #include "VerseVM/VVMVerseClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadencePredictsVarsSubsystem)
+
+#if CSV_PROFILER_STATS
+/** Off by default: how many frames old the received <predicts> state is. */
+CSV_DEFINE_CATEGORY(CadencePredictsFields, false);
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsFields, Log, All);
 
@@ -262,6 +268,17 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 		"[%ls PIE%d] %ls: %d fields received, ServerFrame=%llu LocalFrame=%lld CurrentLocalFrame=%llu Tracked=%d",
 		*World->GetName(), World->GetOutermost()->GetPIEInstanceID(), *Object.GetName(), Fields.Num(), ServerFrame, bMapped ? static_cast<int64>(LocalFrame) : static_cast<int64>(INDEX_NONE),
 		UCadenceSubsystem::GetCadenceFrameNumber(World), bTracked ? 1 : 0);
+
+#if CSV_PROFILER_STATS
+	if (bMapped && FCsvProfiler::IsCapturing() && FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(CadencePredictsFields)))
+	{
+		/** State mapped to a frame this client has not simulated yet counts as on time, not as a negative age. */
+		const int32 AgeFrames = static_cast<int32>(FMath::Max<int64>(0, static_cast<int64>(UCadenceSubsystem::GetCadenceFrameNumber(World)) - static_cast<int64>(LocalFrame)));
+		CSV_CUSTOM_STAT(CadencePredictsFields, StateAgeFramesMax, AgeFrames, ECsvCustomStatOp::Max);
+		CSV_CUSTOM_STAT(CadencePredictsFields, StateAgeFramesSum, AgeFrames, ECsvCustomStatOp::Accumulate);
+		CSV_CUSTOM_STAT(CadencePredictsFields, StatesReceived, 1, ECsvCustomStatOp::Accumulate);
+	}
+#endif
 
 	if (bTracked && bMapped && Source->ConsumeReceivedFields(*StateCache, LocalFrame, Fields, static_cast<int64>(ServerFrame)))
 	{
