@@ -209,81 +209,6 @@ void ComputeCulledTilesStartOffsetCS(
 RWBuffer<uint> RWShadowTileNumCulledObjects;
 RWBuffer<uint> RWShadowTileArrayData;
 
-struct FShadowObjectCullVertexOutput
-{
-	nointerpolation uint ObjectIndex : TEXCOORD0;
-};
-
-float MinExpandRadius;
-
-/** Used when culling objects into screenspace tile lists */
-void ShadowObjectCullVS(
-	float4 InPosition : ATTRIBUTE0,
-	uint InstanceIndex : SV_InstanceID,
-	out FShadowObjectCullVertexOutput Output,
-	out float4 OutPosition : SV_POSITION
-)
-{
-	uint ObjectIndex = CulledObjectIndices[InstanceIndex];
-
-#if (DISTANCEFIELD_PRIMITIVE_TYPE == DFPT_SignedDistanceField)
-	FDFObjectData DFObjectData = LoadDFObjectData(ObjectIndex);
-	float4x4 ObjectOBBToTranslatedWorld = DFFastToTranslatedWorld(DFObjectData.VolumeToWorld, PrimaryView.PreViewTranslation);
-
-	float ObjectScaleX = (1.0f + MinExpandRadius / length(ObjectOBBToTranslatedWorld[0].xyz));
-	float ObjectScaleY = (1.0f + MinExpandRadius / length(ObjectOBBToTranslatedWorld[1].xyz));
-	float ObjectScaleZ = (1.0f + MinExpandRadius / length(ObjectOBBToTranslatedWorld[2].xyz));
-
-	// This is written without [].xyz *= Scale; to workaround a bad codegen on Switch
-	ObjectOBBToTranslatedWorld[0] = float4(ObjectOBBToTranslatedWorld[0].xyz * ObjectScaleX, ObjectOBBToTranslatedWorld[0].w);
-	ObjectOBBToTranslatedWorld[1] = float4(ObjectOBBToTranslatedWorld[1].xyz * ObjectScaleY, ObjectOBBToTranslatedWorld[1].w);
-	ObjectOBBToTranslatedWorld[2] = float4(ObjectOBBToTranslatedWorld[2].xyz * ObjectScaleZ, ObjectOBBToTranslatedWorld[2].w);
-
-	float3 TranslatedWorldPosition = mul(float4(InPosition.xyz, 1.0f), ObjectOBBToTranslatedWorld).xyz;
-#else
-
-	FHeightfieldObjectBounds Bounds = LoadHeightfieldObjectBounds(ObjectIndex);
-	float3 BoxTranslatedOrigin = DFFastToTranslatedWorld(Bounds.BoxOrigin, PrimaryView.PreViewTranslation);
-	float3 BoxExtent = Bounds.BoxExtent;
-
-	BoxExtent += MinExpandRadius;
-
-	float3 TranslatedWorldPosition = InPosition.xyz * BoxExtent + BoxTranslatedOrigin;
-#endif
-
-	OutPosition = mul(float4(TranslatedWorldPosition, 1.0), TranslatedWorldToShadow);
-
-	// Clamp the vertex to the near plane if it is in front of the near plane
-	if (OutPosition.z > 1)
-	{
-		OutPosition.z = 0.999999f;
-		OutPosition.w = 1.0f;
-	}
-
-	Output.ObjectIndex = ObjectIndex;
-} 
-
-void HandleShadowTileObjectIntersection(uint TileIndex, uint ObjectIndex)
-{
-#if SCATTER_CULLING_COUNT_PASS
-	InterlockedAdd(RWShadowTileNumCulledObjects[TileIndex], 1U);
-#else
-	uint ArrayIndex;
-	uint StartOffset;
-
-#if COMPACT_CULLED_SHADOW_OBJECTS
-	ArrayIndex = 0;
-	InterlockedAdd(RWShadowTileStartOffsets[TileIndex], 1U, StartOffset);
-#else
-	InterlockedAdd(RWShadowTileNumCulledObjects[TileIndex], 1U, ArrayIndex);
-	StartOffset = TileIndex * ShadowMaxObjectsPerTile;
-#endif
-
-	uint DataIndex = ArrayIndex + StartOffset;
-	RWShadowTileArrayData[DataIndex] = ObjectIndex;
-#endif
-}
-
 struct FObjectViewSpaceBox
 {
 	float3 Min;
@@ -339,6 +264,98 @@ FObjectViewSpaceBox GetObjectViewSpaceBox(uint ObjectIndex)
 	return ViewBox;
 }
 
+struct FShadowObjectCullVertexOutput
+{
+	nointerpolation uint ObjectIndex : TEXCOORD0;
+#if DF_SHADOW_BOX_IN_VS
+	// The object box is the same for all the tiles the object covers: computed per vertex instead of per tile
+	nointerpolation float3 ObjectBoxMin : TEXCOORD1;
+	nointerpolation float3 ObjectBoxMax : TEXCOORD2;
+	nointerpolation float3 ObjectBoxXAxis : TEXCOORD3;
+	nointerpolation float3 ObjectBoxYAxis : TEXCOORD4;
+	nointerpolation float3 ObjectBoxZAxis : TEXCOORD5;
+#endif
+};
+
+float MinExpandRadius;
+
+/** Used when culling objects into screenspace tile lists */
+void ShadowObjectCullVS(
+	float4 InPosition : ATTRIBUTE0,
+	uint InstanceIndex : SV_InstanceID,
+	out FShadowObjectCullVertexOutput Output,
+	out float4 OutPosition : SV_POSITION
+)
+{
+	uint ObjectIndex = CulledObjectIndices[InstanceIndex];
+
+#if (DISTANCEFIELD_PRIMITIVE_TYPE == DFPT_SignedDistanceField)
+	FDFObjectData DFObjectData = LoadDFObjectData(ObjectIndex);
+	float4x4 ObjectOBBToTranslatedWorld = DFFastToTranslatedWorld(DFObjectData.VolumeToWorld, PrimaryView.PreViewTranslation);
+
+	float ObjectScaleX = (1.0f + MinExpandRadius / length(ObjectOBBToTranslatedWorld[0].xyz));
+	float ObjectScaleY = (1.0f + MinExpandRadius / length(ObjectOBBToTranslatedWorld[1].xyz));
+	float ObjectScaleZ = (1.0f + MinExpandRadius / length(ObjectOBBToTranslatedWorld[2].xyz));
+
+	// This is written without [].xyz *= Scale; to workaround a bad codegen on Switch
+	ObjectOBBToTranslatedWorld[0] = float4(ObjectOBBToTranslatedWorld[0].xyz * ObjectScaleX, ObjectOBBToTranslatedWorld[0].w);
+	ObjectOBBToTranslatedWorld[1] = float4(ObjectOBBToTranslatedWorld[1].xyz * ObjectScaleY, ObjectOBBToTranslatedWorld[1].w);
+	ObjectOBBToTranslatedWorld[2] = float4(ObjectOBBToTranslatedWorld[2].xyz * ObjectScaleZ, ObjectOBBToTranslatedWorld[2].w);
+
+	float3 TranslatedWorldPosition = mul(float4(InPosition.xyz, 1.0f), ObjectOBBToTranslatedWorld).xyz;
+#else
+
+	FHeightfieldObjectBounds Bounds = LoadHeightfieldObjectBounds(ObjectIndex);
+	float3 BoxTranslatedOrigin = DFFastToTranslatedWorld(Bounds.BoxOrigin, PrimaryView.PreViewTranslation);
+	float3 BoxExtent = Bounds.BoxExtent;
+
+	BoxExtent += MinExpandRadius;
+
+	float3 TranslatedWorldPosition = InPosition.xyz * BoxExtent + BoxTranslatedOrigin;
+#endif
+
+	OutPosition = mul(float4(TranslatedWorldPosition, 1.0), TranslatedWorldToShadow);
+
+	// Clamp the vertex to the near plane if it is in front of the near plane
+	if (OutPosition.z > 1)
+	{
+		OutPosition.z = 0.999999f;
+		OutPosition.w = 1.0f;
+	}
+
+	Output.ObjectIndex = ObjectIndex;
+
+#if DF_SHADOW_BOX_IN_VS
+	FObjectViewSpaceBox ObjectViewSpaceBox = GetObjectViewSpaceBox(ObjectIndex);
+	Output.ObjectBoxMin = ObjectViewSpaceBox.Min;
+	Output.ObjectBoxMax = ObjectViewSpaceBox.Max;
+	Output.ObjectBoxXAxis = ObjectViewSpaceBox.XAxis;
+	Output.ObjectBoxYAxis = ObjectViewSpaceBox.YAxis;
+	Output.ObjectBoxZAxis = ObjectViewSpaceBox.ZAxis;
+#endif
+} 
+
+void HandleShadowTileObjectIntersection(uint TileIndex, uint ObjectIndex)
+{
+#if SCATTER_CULLING_COUNT_PASS
+	InterlockedAdd(RWShadowTileNumCulledObjects[TileIndex], 1U);
+#else
+	uint ArrayIndex;
+	uint StartOffset;
+
+#if COMPACT_CULLED_SHADOW_OBJECTS
+	ArrayIndex = 0;
+	InterlockedAdd(RWShadowTileStartOffsets[TileIndex], 1U, StartOffset);
+#else
+	InterlockedAdd(RWShadowTileNumCulledObjects[TileIndex], 1U, ArrayIndex);
+	StartOffset = TileIndex * ShadowMaxObjectsPerTile;
+#endif
+
+	uint DataIndex = ArrayIndex + StartOffset;
+	RWShadowTileArrayData[DataIndex] = ObjectIndex;
+#endif
+}
+
 /** Intersects a single object with the tile and adds to the intersection list if needed. */
 void ShadowObjectCullPS(
 	FShadowObjectCullVertexOutput Input, 
@@ -363,7 +380,16 @@ void ShadowObjectCullPS(
 	ShadowTileMin.z = 0;
 	ShadowTileMax.z = 1000;
 
+#if DF_SHADOW_BOX_IN_VS
+	FObjectViewSpaceBox ObjectViewSpaceBox;
+	ObjectViewSpaceBox.Min = Input.ObjectBoxMin;
+	ObjectViewSpaceBox.Max = Input.ObjectBoxMax;
+	ObjectViewSpaceBox.XAxis = Input.ObjectBoxXAxis;
+	ObjectViewSpaceBox.YAxis = Input.ObjectBoxYAxis;
+	ObjectViewSpaceBox.ZAxis = Input.ObjectBoxZAxis;
+#else
 	FObjectViewSpaceBox ObjectViewSpaceBox = GetObjectViewSpaceBox(Input.ObjectIndex);
+#endif
 
 	BRANCH
 	// Separating axis test on the AABB

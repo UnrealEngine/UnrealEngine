@@ -155,6 +155,13 @@ FAutoConsoleVariableRef CVarDFShadowTemporalCheckerboard(
 	TEXT("and reconstruct the other half from last frame's result (reprojected with the depth) or from the texels traced around them."),
 	ECVF_RenderThreadSafe);
 
+int32 GDFShadowObjectBoxInVS = 0;
+static FAutoConsoleVariableRef CVarDFShadowObjectBoxInVS(
+	TEXT("r.DFShadowObjectBoxInVS"),
+	GDFShadowObjectBoxInVS,
+	TEXT("Distance field shadow light tile culling: compute each object's light space box in the vertex shader (1) or once per covered tile in the pixel shader (0)."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 int32 GetDFShadowDownsampleFactor()
 {
 	return GFullResolutionDFShadowing ? 1 : GAODownsampleFactor;
@@ -226,10 +233,12 @@ class FShadowObjectCullVS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDistanceFieldCulledObjectBufferParameters, CulledObjectBufferParameters)
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToShadow)
 		SHADER_PARAMETER(float, MinExpandRadius)
+		SHADER_PARAMETER(float, ObjectExpandScale)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FPrimitiveType : SHADER_PERMUTATION_INT("DISTANCEFIELD_PRIMITIVE_TYPE", 2);
-	using FPermutationDomain = TShaderPermutationDomain<FPrimitiveType>;
+	class FBoxInVS : SHADER_PERMUTATION_BOOL("DF_SHADOW_BOX_IN_VS");
+	using FPermutationDomain = TShaderPermutationDomain<FPrimitiveType, FBoxInVS>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
@@ -256,7 +265,8 @@ class FShadowObjectCullPS : public FGlobalShader
 	class FPrimitiveType : SHADER_PERMUTATION_INT("DISTANCEFIELD_PRIMITIVE_TYPE", 2);
 	class FCountingPass : SHADER_PERMUTATION_BOOL("SCATTER_CULLING_COUNT_PASS");
 	class FCompactCulledObjects : SHADER_PERMUTATION_BOOL("COMPACT_CULLED_SHADOW_OBJECTS");
-	using FPermutationDomain = TShaderPermutationDomain<FPrimitiveType, FCountingPass, FCompactCulledObjects>;
+	class FBoxInVS : SHADER_PERMUTATION_BOOL("DF_SHADOW_BOX_IN_VS");
+	using FPermutationDomain = TShaderPermutationDomain<FPrimitiveType, FCountingPass, FCompactCulledObjects, FBoxInVS>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -570,6 +580,7 @@ void ScatterObjectsToShadowTiles(
 		PassParameters->VS.CulledObjectBufferParameters = CulledObjectBufferParameters;
 		PassParameters->VS.TranslatedWorldToShadow = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * WorldToShadowValue);
 		PassParameters->VS.MinExpandRadius = MinExpandRadiusValue;
+		PassParameters->VS.ObjectExpandScale = PrimitiveType == DFPT_HeightField ? 0.f : WorldToShadowValue.GetMaximumAxisScale();
 		PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
 		PassParameters->PS.ObjectBufferParameters = ObjectBufferParameters;
 		PassParameters->PS.CulledObjectBufferParameters = CulledObjectBufferParameters;
@@ -581,12 +592,14 @@ void ScatterObjectsToShadowTiles(
 
 		FShadowObjectCullVS::FPermutationDomain VSPermutationVector;
 		VSPermutationVector.Set< FShadowObjectCullVS::FPrimitiveType >(PrimitiveType);
+		VSPermutationVector.Set< FShadowObjectCullVS::FBoxInVS >(GDFShadowObjectBoxInVS != 0);
 		auto VertexShader = View.ShaderMap->GetShader< FShadowObjectCullVS >(VSPermutationVector);
 
 		FShadowObjectCullPS::FPermutationDomain PermutationVector;
 		PermutationVector.Set< FShadowObjectCullPS::FPrimitiveType >(PrimitiveType);
 		PermutationVector.Set< FShadowObjectCullPS::FCountingPass >(bCountingPass);
 		PermutationVector.Set<FShadowObjectCullPS::FCompactCulledObjects>(GDFShadowCompactCulledObjects != 0);
+		PermutationVector.Set<FShadowObjectCullPS::FBoxInVS>(GDFShadowObjectBoxInVS != 0);
 		auto PixelShader = View.ShaderMap->GetShader< FShadowObjectCullPS >(PermutationVector);
 
 		const bool bReverseCulling = View.bReverseCulling;
