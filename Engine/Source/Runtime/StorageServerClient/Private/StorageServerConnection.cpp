@@ -22,9 +22,7 @@
 #include "BuiltInHttpClient/BuiltInHttpClient.h"
 #include "BuiltInHttpClient/BuiltInHttpClientFSocket.h"
 #include "BuiltInHttpClient/BuiltInHttpClientPlatformSocket.h"
-#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
 #include "BuiltInHttpClient/BuiltInHttpClientUDSSocket.h"
-#endif
 #include "HAL/PlatformMath.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
@@ -878,7 +876,7 @@ TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(
 	{
 		SocketPool = MakeUnique<FBuiltInHttpClientPlatformSocketPool>(Address); 
 	}
-#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+#if UE_STORAGE_SERVER_HAS_UDS
 	else if (IsUDSSocketAddress(Address))
 	{
 		SocketPool = MakeUnique<FBuiltInHttpClientUDSSocketPool>(Address);

@@ -2,8 +2,10 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuiltInHttpClientUDSSocket.h"
-#if !UE_BUILD_SHIPPING && PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+#if !UE_BUILD_SHIPPING && UE_STORAGE_SERVER_HAS_UDS
 #include "StorageServerConnection.h"
+
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
 #include "Windows/AllowWindowsPlatformTypes.h"
 
 #include <winsock2.h>
@@ -32,18 +34,6 @@ inline int TranslateFlags(ESocketReceiveFlags::Type Flags)
 	return TranslatedFlags;
 }
 
-FBuiltInHttpClientUDSSocket::FBuiltInHttpClientUDSSocket(uint64 InSocket)
-	: Socket(InSocket)
-{
-}
-
-FBuiltInHttpClientUDSSocket::~FBuiltInHttpClientUDSSocket()
-{
-	if (Socket != INVALID_SOCKET)
-	{
-		closesocket(Socket);
-	}
-}
 bool FBuiltInHttpClientUDSSocket::Send(
 	const uint8* Data,
 	const uint64 DataSize)
@@ -177,6 +167,18 @@ bool FBuiltInHttpClientUDSSocket::IsAlive() const
 	return false;
 }
 
+#endif // PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+
+FBuiltInHttpClientUDSSocket::FBuiltInHttpClientUDSSocket(FSocketHandle InSocket)
+	: Socket(InSocket)
+{
+}
+
+FBuiltInHttpClientUDSSocket::~FBuiltInHttpClientUDSSocket()
+{
+	Close();
+}
+
 FBuiltInHttpClientUDSSocketPool::FBuiltInHttpClientUDSSocketPool(
 	FString InServerAddr)
 	: Address(InServerAddr)
@@ -208,6 +210,12 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::AcquireSocket(
 		delete Pooled;
 	}
 
+	return Connect(TimeoutSeconds);
+}
+
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::Connect(float TimeoutSeconds) const
+{
 	SOCKET ListenSocket = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (ListenSocket == INVALID_SOCKET)
 	{
@@ -277,11 +285,7 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::AcquireSocket(
 				}
 			}
 
-			// Restore blocking mode for the request/response phase. If this fails the
-			// socket would be left non-blocking, and our Send()/Recv() expect blocking
-			// semantics (with SO_SNDTIMEO/SO_RCVTIMEO providing the deadline). A stray
-			// WSAEWOULDBLOCK from send() would be misread as a fatal error, so treat a
-			// failed restore the same as a failed connect.
+			// The timeout applies to connect only. Send and Recv use a blocking socket.
 			uint32 Blocking = 0;
 			if (ioctlsocket(ListenSocket, FIONBIO, (u_long*)(&Blocking)) != 0)
 			{
@@ -319,6 +323,9 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::AcquireSocket(
 	return new FBuiltInHttpClientUDSSocket(ListenSocket);
 }
 
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif // PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+
 void FBuiltInHttpClientUDSSocketPool::ReleaseSocket(
 	IBuiltInHttpClientSocket* Socket,
 	bool bKeepAlive)
@@ -339,5 +346,4 @@ void FBuiltInHttpClientUDSSocketPool::ReleaseSocket(
 	}
 }
 
-#include "Windows/HideWindowsPlatformTypes.h"
-#endif // !UE_BUILD_SHIPPING && PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+#endif // !UE_BUILD_SHIPPING && UE_STORAGE_SERVER_HAS_UDS

@@ -6,12 +6,20 @@
 #include "BuiltInHttpClient.h"
 #include "Containers/LockFreeList.h"
 
-#if !UE_BUILD_SHIPPING && PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+#define UE_STORAGE_SERVER_HAS_UDS (PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS || PLATFORM_LINUX)
+
+#if !UE_BUILD_SHIPPING && UE_STORAGE_SERVER_HAS_UDS
 
 class FBuiltInHttpClientUDSSocket : public IBuiltInHttpClientSocket
 {
 public:
-	FBuiltInHttpClientUDSSocket(uint64 InSocket);
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+	using FSocketHandle = uint64;
+#else
+	using FSocketHandle = int;
+#endif
+
+	explicit FBuiltInHttpClientUDSSocket(FSocketHandle InSocket);
 	virtual ~FBuiltInHttpClientUDSSocket() override;
 
 	virtual bool Send(
@@ -32,7 +40,7 @@ public:
 	virtual bool IsAlive() const override;
 
 private:
-	uint64 Socket;
+	FSocketHandle Socket;
 };
 
 class FBuiltInHttpClientUDSSocketPool : public IBuiltInHttpClientSocketPool
@@ -49,6 +57,8 @@ public:
 		bool bKeepAlive) override;
 
 private:
+	IBuiltInHttpClientSocket* Connect(float TimeoutSeconds) const;
+
 	const FString Address;
 	TLockFreePointerListUnordered<IBuiltInHttpClientSocket, PLATFORM_CACHE_LINE_SIZE> SocketPool;
 };
