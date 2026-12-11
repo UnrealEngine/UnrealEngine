@@ -187,6 +187,12 @@ public:
 	virtual void FlushLoading(TConstArrayView<int32> RequestIds) = 0;
 
 	/**
+	 * Returns whether any of the specified request IDs are currently pending in the loader,
+	 * or whether any request is pending if RequestIds is empty.
+	 */
+	virtual bool HasPendingRequests(TConstArrayView<int32> RequestIds) = 0;
+
+	/**
 	 *	Returns the number of queued packages.
 	 */
 	virtual int32 GetNumQueuedPackages() = 0;
@@ -260,6 +266,9 @@ extern UE_API uint32 GFlushAsyncLoadingCount;
 extern UE_API uint32 GSyncLoadCount;
 
 extern UE_API void ResetAsyncLoadingStats();
+
+/** Returns the active async package loader. */
+extern UE_API IAsyncPackageLoader& GetAsyncPackageLoader();
 
 // Time limit
 /** Maximum amount of time to spend doing asynchronous loading (ms per frame). Console variable s.AsyncLoadingTimeLimit. */

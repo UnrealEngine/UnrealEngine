@@ -25,6 +25,12 @@ static FAutoConsoleVariableRef CVarAutoRTFMUseNewAbort(
 	TEXT("AutoRTFM.UseNewAbort"),
 	bAutoRTFMUseNewAbort,
 	TEXT("If true, use new aborting approach for completion delegate."));
+
+static bool bAutoRTFMUsePendingRequestsForFlush = true;
+static FAutoConsoleVariableRef CVarAutoRTFMUsePendingRequestsForFlush(
+	TEXT("AutoRTFM.UsePendingRequestsForFlush"),
+	bAutoRTFMUsePendingRequestsForFlush,
+	TEXT("If true, check HasPendingRequests instead of MaxFlushedRequestId when flushing async loading inside a transaction."));
 }
 
 // A transactionally safe async package loader that wraps an underlying actual
@@ -56,9 +62,10 @@ static FAutoConsoleVariableRef CVarAutoRTFMUseNewAbort(
 //   the package is not in the cache we instead just remember to load the
 //   package when the transaction commits. Loading a package is an async action
 //   so it is fine for us to just defer the async nature of it.
-// - When flushing a previous request-id, we check if the request-id was one
-//   that we know has already been flushed. If not, we need to abort and retry
-//   the transaction with the flush happening in between the abort and the retry.
+// - With AutoRTFM.UsePendingRequestsForFlush enabled, a targeted flush forces a
+//   retry if it includes a pending request or a cache miss. A full flush forces
+//   a retry if any load is pending or deferred. The loader flushes after the
+//   transaction aborts and before it retries.
 //
 // There is an additional issue we've had to address, dealing with trashing packages and
 // then issuing sync-loads for them in the same transaction. The problem is:
@@ -461,71 +468,114 @@ public:
 		{
 			AutoRTFM::Open([&]
 			{
-				if (RequestIds.IsEmpty() && TransactionallyDeferredLoadPackages.IsEmpty())
+				if (LIKELY(bAutoRTFMUsePendingRequestsForFlush))
 				{
-					AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
-					{
-						WrappedPackageLoader->FlushLoading({});
-					});
-					return;
-				}
+					bool bIsFullFlush = RequestIds.IsEmpty();
 
-				const int32 LastMaxFlushedRequestId = GetLastMaxFlushedRequestId();
-
-				bool bSkipRetry = true;
-				for (const int32 RequestId : RequestIds)
-				{
-					if (PackageCacheHit == RequestId)
-					{
-						continue;
-					}
-
-					if ((RequestId <= LastMaxFlushedRequestId) && (PackageCacheMiss != RequestId))
-					{
-						continue;
-					}
-
-					bSkipRetry = false;
-					break;
-				}
-
-				if (!bSkipRetry)
-				{
+					bool bNeedsRetry = false;
 					TArray<int32> RequestIdsClone;
 
+					if (bIsFullFlush)
+					{
+						bNeedsRetry = !TransactionallyDeferredLoadPackages.IsEmpty() || WrappedPackageLoader->HasPendingRequests({});
+					}
+					else
+					{
+						bool bHasCacheMiss = false;
+						for (const int32 RequestId : RequestIds)
+						{
+							// Filter out our special return status' for package cache hit and miss.
+							// The wrapped underlying async package loader does not understand them.
+							if (PackageCacheHit == RequestId)
+							{
+								continue;
+							}
+
+							if (PackageCacheMiss == RequestId)
+							{
+								bHasCacheMiss = true;
+								continue;
+							}
+
+							RequestIdsClone.Add(RequestId);
+						}
+
+						if (bHasCacheMiss && TransactionallyDeferredLoadPackages.IsEmpty())
+						{
+							// Without a deferred load to supply a request ID, a cache miss must fall back to a full flush.
+							bIsFullFlush = true;
+							bNeedsRetry = WrappedPackageLoader->HasPendingRequests({});
+						}
+						else
+						{
+							// Guard the targeted query because an empty list queries all pending requests.
+							bNeedsRetry = bHasCacheMiss || (!RequestIdsClone.IsEmpty() && WrappedPackageLoader->HasPendingRequests(RequestIdsClone));
+						}
+					}
+
+					if (bNeedsRetry)
+					{
+						RetryAfterFlushing(::MoveTemp(RequestIdsClone), bIsFullFlush, /*bTrackMaxFlushedRequestId=*/false);
+					}
+				}
+				else
+				{
+					if (RequestIds.IsEmpty() && TransactionallyDeferredLoadPackages.IsEmpty())
+					{
+						AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
+						{
+							WrappedPackageLoader->FlushLoading({});
+						});
+						return;
+					}
+
+					const int32 LastMaxFlushedRequestId = GetLastMaxFlushedRequestId();
+
+					bool bSkipRetry = true;
 					for (const int32 RequestId : RequestIds)
 					{
-						// Filter out our special return status' for package cache hit and miss.
-						// The wrapped underlying async package loader does not understand them.
-						if ((PackageCacheHit == RequestId) || (PackageCacheMiss == RequestId))
+						if (PackageCacheHit == RequestId)
 						{
 							continue;
 						}
 
-						RequestIdsClone.Add(RequestId);
+						if ((RequestId <= LastMaxFlushedRequestId) && (PackageCacheMiss != RequestId))
+						{
+							continue;
+						}
+
+						bSkipRetry = false;
+						break;
 					}
 
-					bRetryingForSyncLoad = true;
-
-					AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
+					if (!bSkipRetry)
 					{
-						bRetryingForSyncLoad = false;
-						UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
-						TArray<FName> PackageNamesToHide;
-						DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true, &PackageNamesToHide);
-						UpdateMaxFlushedRequestId(RequestIdsClone);
-						WrappedPackageLoader->FlushLoading(RequestIdsClone);
-						HidePackagesLoadedDuringRetry(PackageNamesToHide);
-						UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
-					});
-					AutoRTFM::CascadingRetryTransaction();
+						TArray<int32> RequestIdsClone;
+
+						for (const int32 RequestId : RequestIds)
+						{
+							// Filter out our special return status' for package cache hit and miss.
+							// The wrapped underlying async package loader does not understand them.
+							if ((PackageCacheHit == RequestId) || (PackageCacheMiss == RequestId))
+							{
+								continue;
+							}
+
+							RequestIdsClone.Add(RequestId);
+						}
+
+						RetryAfterFlushing(::MoveTemp(RequestIdsClone), /*bIsFullFlush=*/false, /*bTrackMaxFlushedRequestId=*/true);
+					}
 				}
 			});
 		}
 		else
 		{
 			AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
-			UpdateMaxFlushedRequestId(RequestIds);
+			if (UNLIKELY(!bAutoRTFMUsePendingRequestsForFlush))
+			{
+				UpdateMaxFlushedRequestId(RequestIds);
+			}
 
 			if (INDEX_NONE != RequestIds.Find(PackageCacheMiss))
 			{
@@ -553,13 +603,34 @@ public:
 					SubsetOfRequestIds.Add(RequestId);
 				}
 
-				WrappedPackageLoader->FlushLoading(SubsetOfRequestIds);
+				if (!bAutoRTFMUsePendingRequestsForFlush || !SubsetOfRequestIds.IsEmpty())
+				{
+					WrappedPackageLoader->FlushLoading(SubsetOfRequestIds);
+				}
 			}
 			else
 			{
 				WrappedPackageLoader->FlushLoading(RequestIds);
 			}
 		}
+	}
+
+	AUTORTFM_OPEN bool HasPendingRequests(TConstArrayView<int32> RequestIds) override
+	{
+		const bool bHasCacheMiss = RequestIds.Contains(PackageCacheMiss);
+		if (bHasTransactionallyDeferredLoadPackages.load(std::memory_order_relaxed)
+			&& (RequestIds.IsEmpty() || bHasCacheMiss))
+		{
+			return true;
+		}
+
+		if (bHasCacheMiss)
+		{
+			// PackageCacheMiss does not identify a request in the wrapped loader, so check all pending requests.
+			return WrappedPackageLoader->HasPendingRequests({});
+		}
+
+		return WrappedPackageLoader->HasPendingRequests(RequestIds);
 	}
 
 	int32 GetNumQueuedPackages() override
@@ -735,6 +806,28 @@ private:
 	UE::FMutex Mutex;
 	bool bRetryingForSyncLoad = false;
 
+	void RetryAfterFlushing(TArray<int32>&& RequestIds, bool bIsFullFlush, bool bTrackMaxFlushedRequestId)
+	{
+		bRetryingForSyncLoad = true;
+
+		AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>(
+			[this, bIsFullFlush, bTrackMaxFlushedRequestId, RequestIds = ::MoveTemp(RequestIds)]() mutable
+			{
+				bRetryingForSyncLoad = false;
+				UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
+				TArray<FName> PackageNamesToHide;
+				DrainTransactionallyDeferredLoadPackages(bIsFullFlush ? nullptr : &RequestIds, true, &PackageNamesToHide);
+				if (bTrackMaxFlushedRequestId)
+				{
+					UpdateMaxFlushedRequestId(RequestIds);
+				}
+				WrappedPackageLoader->FlushLoading(bIsFullFlush ? TConstArrayView<int32>{} : TConstArrayView<int32>{ RequestIds });
+				HidePackagesLoadedDuringRetry(PackageNamesToHide);
+				UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
+			});
+		AutoRTFM::CascadingRetryTransaction();
+	}
+
 	void UpdateMaxFlushedRequestId(const TConstArrayView<int32> RequestIds)
 	{
 		UE::TScopeLock _(Mutex);
@@ -769,14 +862,15 @@ private:
 			int32 InPIEInstanceID,
 			int32 InPackagePriority,
 			const FLinkerInstancingContext* InInstancingContext,
-			uint32 InLoadFlags)
+			uint32 InLoadFlags,
+			const bool bForTransactionalRetry = false)
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 
 		FString PackagePathStr = PackagePath.GetDebugNameWithExtension();
 
 		FLoadPackageAsyncDelegate WrapperDelegate;
-		WrapperDelegate.BindLambda([this, PackagePathStr, CustomPackageName, CompletionDelegate = ::MoveTemp(InCompletionDelegate)](
+		WrapperDelegate.BindLambda([this, PackagePathStr, CustomPackageName, bForTransactionalRetry, CompletionDelegate = ::MoveTemp(InCompletionDelegate)](
 			const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Type)
 		{
 			// A package loaded under a synthetic unused-package name (the trashed-and-reloaded case
@@ -789,22 +883,17 @@ private:
 			{
 				Package->SetFlags(RF_Transient);
 			}
-			const bool bRetrying = AutoRTFM::IsRetrying();
+			// With pending-request flushing enabled, use the request's origin because unrelated loads can also complete during the retry flush.
+			const bool bRetrying = bAutoRTFMUsePendingRequestsForFlush ? bForTransactionalRetry : AutoRTFM::IsRetrying();
+			const bool bShouldCache = bRetrying ? (EAsyncLoadingResult::Canceled != Type) : (EAsyncLoadingResult::Succeeded == Type);
 
-			// If we are retrying the transaction we will cache everything but cancelled loads.
-			const bool bShouldCacheIfRetrying = bRetrying && (EAsyncLoadingResult::Canceled != Type);
-
-			// But if we are not (EG. we are outside a transaction nest), we only cache succeeded loads.
-			const bool bShouldCacheIfNotRetrying = !bRetrying && (EAsyncLoadingResult::Succeeded == Type);
-
-			if (bShouldCacheIfRetrying || bShouldCacheIfNotRetrying)
+			if (bShouldCache)
 			{
 				UE::TScopeLock _(Mutex);
 
 				if (FMapPayload* const Payload = PackageCache.Find(PackagePathStr))
 				{
-					// If we are not retrying it means we've done a package load outside of a transaction,
-					// so we want to just forget all previous loaded packages, and start from a blank array.
+					// A non-retry load replaces the cached packages for this path.
 					if (!bRetrying)
 					{
 						Payload->LoadedPackages.Empty();
@@ -889,7 +978,8 @@ private:
 				Payload.PIEInstanceID,
 				Payload.PackagePriority,
 				Payload.InstancingContext.GetPtrOrNull(),
-				Payload.LoadFlags);
+				Payload.LoadFlags,
+				bIsRetrying);
 
 			if (RequestIds)
 			{
