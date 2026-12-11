@@ -8,12 +8,6 @@
 
 #include <cstddef>
 
-// Enabled by UnrealBuildTool for targets built with bAutoRTFMCoverage.
-// See Documentation/Coverage.md.
-#ifndef AUTORTFM_COVERAGE
-#define AUTORTFM_COVERAGE 0
-#endif
-
 #if AUTORTFM_COVERAGE
 
 namespace AutoRTFM::Coverage

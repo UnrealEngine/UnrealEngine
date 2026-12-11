@@ -20,6 +20,12 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 #define AUTORTFM_NOTIFY_ON_THROW 0
 #endif
 
+// Enabled by UnrealBuildTool for targets built with bAutoRTFMCoverage.
+// See Documentation/Coverage.md.
+#if !defined(AUTORTFM_COVERAGE)
+#define AUTORTFM_COVERAGE 0
+#endif
+
 #if UE_AUTORTFM
 // Annotation that can be applied to classes, methods or functions to prevent
 // AutoRTFM closed function(s) from being generated.

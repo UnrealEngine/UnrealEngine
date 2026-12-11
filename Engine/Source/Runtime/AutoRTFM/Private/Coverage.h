@@ -72,7 +72,7 @@ struct FFileHeader final
 	uint8_t LinkerBuildId[32];
 
 	// The build identity. The changelist, build version and build URL come from
-	// the autortfm_build_info given to autortfm_initialize, and the target
+	// the coverage options given to autortfm_initialize, and the target
 	// identity from a preprocessor definition that AutoRTFM.Build.cs injects.
 	// None of them identifies a coverage file,
 	// which LinkerBuildId does. They are labels, so that a coverage file can be
@@ -148,15 +148,20 @@ constexpr uint32_t ImageVersion = 2;
 // AUTORTFM_COVERAGE_RUN_KIND, which are all read once, here. See ResolvePath in
 // Coverage.cpp.
 //
-// Called from autortfm_initialize, with the BuildInfo it was given. Initialize
-// copies the build labels, which every coverage file of the process records. Anything an instrumented function marked before an image was
+// Called from autortfm_initialize, with the coverage options it was given.
+// Initialize copies the build labels, which every coverage file of the process
+// records. Anything an instrumented function marked before an image was
 // exported landed on that image's flag array itself, and is folded in when it
 // is. Repeat calls do nothing.
 //
 // Initialize also arranges for every child that the process forks to export
 // its images again, into coverage files of the child's own, on the way into
 // the child's first transaction, as autortfm_coverage_reexport_images does.
-AUTORTFM_DISABLE void Initialize(const autortfm_build_info& BuildInfo);
+//
+// With bDeferExportUntilFork set, Initialize reads the configuration but
+// exports nothing, and neither does anything after it until the process forks
+// or calls autortfm_coverage_reexport_images.
+AUTORTFM_DISABLE void Initialize(const autortfm_coverage_options& Options);
 
 // Set when an image registers after Initialize, which is how a module loaded
 // later in the life of the process gets exported.

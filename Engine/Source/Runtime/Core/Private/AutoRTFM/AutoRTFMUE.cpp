@@ -19,6 +19,8 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Templates/Function.h"
 
 #if USING_INSTRUMENTATION
@@ -468,17 +470,31 @@ CORE_API void InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
 		GInterceptExternAPIsForTesting(ExternAPI);
 	}
 	
+	AutoRTFM::FInitializeOptions Options
+	{
+		.ExternAPI = ExternAPI,
+	};
+
+#if AUTORTFM_COVERAGE
 	// AutoRTFM copies these, so the conversions need only last for the call.
 	const auto BuildVersion = StringCast<UTF8CHAR>(BuildSettings::GetBuildVersion());
 	const auto BuildURL = StringCast<UTF8CHAR>(BuildSettings::GetBuildURL());
-	const AutoRTFM::FBuildInfo BuildInfo
+	Options.Coverage.BuildInfo =
 	{
 		.Changelist = BuildSettings::GetCurrentChangelist(),
 		.BuildVersion = reinterpret_cast<const char*>(BuildVersion.Get()),
 		.BuildURL = reinterpret_cast<const char*>(BuildURL.Get()),
 	};
 
-	AutoRTFM::Initialize(ExternAPI, BuildInfo);
+#if PLATFORM_UNIX
+	// A -WaitAndFork parent only forks the servers that do the work, and the coverage files it would write would outlive it on the
+	// host. Its children write its coverage into their own files instead. This tests for -WaitAndFork itself, because
+	// FForkProcessHelper::IsForkRequested is also true for a fake-forking process, which never forks.
+	Options.Coverage.bDeferExportUntilFork = FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("WaitAndFork"));
+#endif
+#endif
+
+	AutoRTFM::Initialize(Options);
 
 	// Call the OnAutoRTFMXXXChanged() handlers now so that values are logged
 	// and crash context data is set.

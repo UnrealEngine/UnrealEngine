@@ -99,13 +99,20 @@ uint32_t GReportedRejectedImages = 0;
 // next ProcessPendingImages rather than waiting for Initialize.
 bool GInitialized = false;
 
+// Set by Initialize from autortfm_coverage_options::bDeferExportUntilFork, and
+// cleared in a forked child and by autortfm_coverage_reexport_images. While it
+// is set nothing is exported or written, and marks land on the images' own flag
+// arrays, which a forked child inherits. Guarded by GMutex.
+bool GExportDeferred = false;
+
 // The configuration, read from the environment once by Initialize.
 bool GDisabled = false;
 char GDirectory[DirectoryCapacity] = {};
 char GFileTemplate[PathCapacity] = {};
 char GRunKind[sizeof(FFileHeader::RunKind)] = {};
 
-// The build labels, copied from the autortfm_build_info by Initialize.
+// The build labels, copied from autortfm_coverage_options::BuildInfo by
+// Initialize.
 int32_t GChangelist = 0;
 char GBuildVersion[sizeof(FFileHeader::BuildVersion)] = {};
 char GBuildURL[sizeof(FFileHeader::BuildURL)] = {};
@@ -703,29 +710,32 @@ AUTORTFM_DISABLE size_t ExportAllPendingLocked(char* FirstPath, size_t FirstPath
 }
 
 // Makes every exported image pending again, so that the next export gives this
-// process coverage files of its own, starting from the marks its mappings hold.
-// Must be called with GMutex held. It creates no file and reports nothing, so
-// that it is safe in a child between fork and exec, and the files are made on
-// the way into the next transaction. Nothing is lost by waiting, because only
-// closed code marks, and closed code only runs inside a transaction.
+// process coverage files of its own, starting from the marks its mappings hold,
+// or from the marks on its flag arrays when its exports were deferred. Must be
+// called with GMutex held. It creates no file and reports nothing, so that it
+// is safe in a child between fork and exec, and the files are made on the way
+// into the next transaction. Nothing is lost by waiting, because only closed
+// code marks, and closed code only runs inside a transaction.
 AUTORTFM_DISABLE void ReexportLocked()
 {
+	GExportDeferred = false;
+
 	if (!GInitialized || GDisabled)
 	{
 		return;
 	}
 
-	bool bAny = false;
+	bool bAnyPending = false;
 	for (autortfm_coverage_image* Image = GImages; Image; Image = Image->Next)
 	{
 		if (Image->State == Exported)
 		{
 			Image->State = Pending;
-			bAny = true;
 		}
+		bAnyPending |= Image->State == Pending;
 	}
 
-	if (bAny)
+	if (bAnyPending)
 	{
 		GHasPendingImages.store(true, std::memory_order_release);
 	}
@@ -753,7 +763,7 @@ AUTORTFM_DISABLE void AfterForkInChild()
 
 }  // anonymous namespace
 
-void Initialize(const autortfm_build_info& BuildInfo)
+void Initialize(const autortfm_coverage_options& Options)
 {
 	std::lock_guard Lock(GMutex);
 	if (GInitialized)
@@ -761,13 +771,21 @@ void Initialize(const autortfm_build_info& BuildInfo)
 		return;
 	}
 
-	GChangelist = BuildInfo.Changelist;
-	CopyLabel(GBuildVersion, sizeof(GBuildVersion), BuildInfo.BuildVersion);
-	CopyLabel(GBuildURL, sizeof(GBuildURL), BuildInfo.BuildURL);
+	GChangelist = Options.BuildInfo.Changelist;
+	CopyLabel(GBuildVersion, sizeof(GBuildVersion), Options.BuildInfo.BuildVersion);
+	CopyLabel(GBuildURL, sizeof(GBuildURL), Options.BuildInfo.BuildURL);
+	GExportDeferred = Options.bDeferExportUntilFork;
 
 	ReadConfiguration();
 	GInitialized = true;
 	InstallForkHandlers(BeforeFork, AfterForkInParent, AfterForkInChild);
+
+	if (GExportDeferred)
+	{
+		AUTORTFM_LOG("Coverage data is held back until this process forks, and each child writes it");
+		return;
+	}
+
 	ReportRejectedImagesLocked();
 
 	char FirstPath[PathCapacity] = {};
@@ -895,7 +913,7 @@ extern "C" void autortfm_coverage_register_image(autortfm_coverage_image* Image)
 	if (Image->Version != ImageVersion || !Image->Sentinel || Image->Sentinel < Image->Start || Image->Sentinel >= Image->Stop)
 	{
 		++GRejectedImages;
-		if (GInitialized)
+		if (GInitialized && !GExportDeferred)
 		{
 			GHasPendingImages.store(true, std::memory_order_release);
 		}
@@ -914,7 +932,7 @@ extern "C" void autortfm_coverage_register_image(autortfm_coverage_image* Image)
 	Image->Next = GImages;
 	GImages = Image;
 
-	if (GInitialized)
+	if (GInitialized && !GExportDeferred)
 	{
 		GHasPendingImages.store(true, std::memory_order_release);
 	}
@@ -962,7 +980,10 @@ extern "C" void autortfm_coverage_unregister_image(autortfm_coverage_image* Imag
 	//
 	// Loading the image again later carries on from these marks, because its
 	// export finds the file this load wrote and folds its marks in.
-	const bool bNeedsWrite = Image->State == Pending && GInitialized && !GDisabled && Size(*Image) > 0;
+	//
+	// A process whose exports are deferred writes nothing, because its coverage
+	// files are written by the children it forks.
+	const bool bNeedsWrite = Image->State == Pending && GInitialized && !GDisabled && !GExportDeferred && Size(*Image) > 0;
 
 	if (bNeedsWrite)
 	{

@@ -186,10 +186,10 @@ extern "C"
 		void (*RollbackWrite)(void* Address, const void* Value, size_t Size, autortfm_write_flags Flags);
 	} autortfm_extern_api;
 
-	// A description of the build that AutoRTFM is part of. A coverage build
-	// records it in every coverage file it writes, so that a coverage file can
-	// be described to a person without anything else being consulted. Other
-	// builds ignore it.
+#if AUTORTFM_COVERAGE
+	// A description of the build that AutoRTFM is part of, which is recorded in
+	// every coverage file, so that a coverage file can be described to a person
+	// without anything else being consulted.
 	typedef struct
 	{
 		// The changelist the build was made from, or 0 if it is not known.
@@ -203,20 +203,46 @@ extern "C"
 		const char* BuildURL;
 	} autortfm_build_info;
 
+	// How a coverage build records coverage. See Documentation/Coverage.md.
+	typedef struct
+	{
+		// A description of the build. AutoRTFM copies its strings, so they need
+		// not outlive autortfm_initialize.
+		autortfm_build_info BuildInfo;
+
+		// Makes this process write no coverage files of its own, for a process
+		// that only forks the processes that do the work. Its marks are kept in
+		// memory, and every child it forks writes them into its own files, along
+		// with its own marks. Marks the process makes after its last fork are
+		// lost. A call to autortfm_coverage_reexport_images ends this, for a
+		// process that becomes the worker without forking.
+		bool bDeferExportUntilFork;
+	} autortfm_coverage_options;
+#endif
+
+	// What autortfm_initialize sets the library up with.
+	typedef struct
+	{
+		// Function pointers used by AutoRTFM for heap allocations, logging and
+		// so on. Every one must be set, except where autortfm_extern_api says
+		// otherwise.
+		autortfm_extern_api ExternAPI;
+
+#if AUTORTFM_COVERAGE
+		autortfm_coverage_options Coverage;
+#endif
+	} autortfm_initialize_options;
+
 #if UE_AUTORTFM_ENABLED
 	// Initialize the AutoRTFM library.
 	// Must only be called once for the lifetime of the application.
-	// Parameters:
-	//   ExternAPI - Function pointers used by AutoRTFM for heap allocations, etc.
-	//               Must be non-null.
-	//   BuildInfo - A description of the build, which AutoRTFM copies, so it
-	//               need not outlive the call. Must be non-null.
-	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_initialize(const autortfm_extern_api* ExternAPI, const autortfm_build_info* BuildInfo) AUTORTFM_NOEXCEPT;
+	// AutoRTFM copies what it needs from Options, which must be non-null, so
+	// Options need not outlive the call.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_initialize(const autortfm_initialize_options* Options) AUTORTFM_NOEXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE void autortfm_initialize(const autortfm_extern_api* ExternAPI, const autortfm_build_info* BuildInfo) AUTORTFM_NOEXCEPT
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_initialize(const autortfm_initialize_options* Options) AUTORTFM_NOEXCEPT
 {
-	UE_AUTORTFM_UNUSED(ExternAPI);
-	UE_AUTORTFM_UNUSED(BuildInfo);
+	UE_AUTORTFM_UNUSED(Options);
 }
 #endif
 

@@ -51,8 +51,8 @@ The runtime keeps the list of registered images, writes each one's coverage file
 and nothing else.
 
 It has no dependency on Core. A coverage file takes its build version,
-changelist and build URL from the `autortfm_build_info` that Core fills from
-`BuildSettings` and passes to `autortfm_initialize`, so it names its build the
+changelist and build URL from the `autortfm_coverage_options` that Core fills
+from `BuildSettings` and passes to `autortfm_initialize`, so it names its build the
 way the rest of the engine does. `BuildSettings` has no target identity, so
 `AutoRTFM.Build.cs` passes that in a preprocessor definition.
 
@@ -77,7 +77,9 @@ brackets a MachO section, so a Mac runtime would only need the file.
 
 `Coverage::Initialize`, which `autortfm_initialize` calls, exports every image
 that has registered so far. That is every image in a monolithic build, and every
-module loaded at start-up in a modular one.
+module loaded at start-up in a modular one. A process that defers its exports
+until it forks exports nothing, as [A parent that only forks](#a-parent-that-only-forks)
+describes.
 
 A module loaded later registers from its constructor and is exported on the way
 into the next transaction, where `autortfm_transact` checks a flag the
@@ -315,6 +317,26 @@ transaction. A dedicated server restored from a snapshot of its parent process r
 the engine's ordinary child code without forking, through
 `FUnixPlatformProcess::WaitAndFork` with `-WaitAndForkSkipFork`, and that path
 makes the call.
+
+### A parent that only forks
+
+A process that only forks the processes that do the work can write no coverage
+files of its own, by setting `bDeferExportUntilFork` in the
+`autortfm_coverage_options` it passes to `autortfm_initialize`, from
+`Public/AutoRTFM/CAPI.h`. Such a process exports
+nothing and writes nothing, even as an image unregisters, so every one of its
+marks lands on the image's own flags, as a mark made before an export does.
+Each child inherits those flags, and its first transaction exports every image
+into files of its own that start from them. The parent's marks therefore reach
+every child it forks later, and only the marks it makes after its last fork are
+lost. A call to `autortfm_coverage_reexport_images` ends the deferral, which is
+how a process restored from a snapshot of such a parent, or one that becomes
+the worker without forking, writes its coverage.
+
+The engine makes the call in a dedicated server started with `-WaitAndFork`, on
+Linux, whose children are the game servers. Without it, the parent's files would
+stay in its coverage directory, where nothing collects them, until the host
+deletes them. A process that fakes forking never forks, so it exports as usual.
 
 ### Collecting a process's coverage files
 
