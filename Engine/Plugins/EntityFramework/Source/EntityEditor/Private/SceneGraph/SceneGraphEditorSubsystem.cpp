@@ -1016,6 +1016,75 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Enti
 	return MakeEntityInfo(VerseEntity);
 }
 
+FSceneGraphEntityInfo USceneGraphEditorSubsystem::DuplicateEntity(UBaseEntity* Entity)
+{
+	using namespace UE::SceneGraphScripting;
+
+	FSceneGraphEntityInfo Out;
+
+	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
+	if (!VerseEntity)
+	{
+		return Out;
+	}
+
+	FText Error;
+	if (!UE::SceneGraphEditorUtil::CanDuplicateEntity(TNotNull<const verse::entity*>(VerseEntity), &Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot duplicate '%s': %s"), *VerseEntity->GetPathName(), *Error.ToString()));
+		return Out;
+	}
+
+	verse::entity* Parent = VerseEntity->GetParentNative();
+	if (!Parent)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Entity '%s' has no parent entity to be duplicated under."), *VerseEntity->GetPathName()));
+		return Out;
+	}
+	// The engine duplicate places a root's child at the level root, so a simulation entity's child would land there.
+	if (Parent->IsRootEntity() && !IsEngineOwnedRoot(Parent))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot duplicate '%s': duplicating a direct child of the simulation entity '%s' is not supported yet."),
+			*VerseEntity->GetPathName(), *Parent->GetPathName()));
+		return Out;
+	}
+
+	// Both editor Duplicates apply it; past the checks above, only its console variables can refuse.
+	if (!UE::SceneGraphUtil::CanExportEntity(TNotNull<const verse::entity*>(VerseEntity)))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Entity '%s' cannot be duplicated: SceneGraph.EntityExport does not allow copying it."),
+			*VerseEntity->GetPathName()));
+		return Out;
+	}
+
+	// Outside a prefab, the engine duplicate asserts on a level without a LevelEntity actor.
+	if (!IsVersePrefabTemplate(VerseEntity) && !ALevelEntity::GetLevelEntityActor(VerseEntity))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Entity '%s' is not in a level with a LevelEntity actor."), *VerseEntity->GetPathName()));
+		return Out;
+	}
+
+	const FName BaseName = UE::EntityNameHelpers::GetEntityNameWithoutGuid(VerseEntity->GetFName());
+	const FName DuplicateName = UE::EntityNameHelpers::MakeIncrementedEntityName(Parent, BaseName.ToString());
+
+	// DuplicateEntity does not transact; the prefab editor's Duplicate wraps it the same way.
+	FScopedTransaction Transaction(LOCTEXT("DuplicateEntity", "Duplicate Entity"));
+	verse::entity* Copy = UE::SceneGraphUtil::DuplicateEntity(TNotNull<const verse::entity*>(VerseEntity), DuplicateName);
+	if (!Copy)
+	{
+		Transaction.Cancel();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to duplicate entity '%s'."), *VerseEntity->GetPathName()));
+		return Out;
+	}
+	return MakeEntityInfo(Copy);
+}
+
 void USceneGraphEditorSubsystem::SaveEntities(const TArray<UBaseEntity*>& Entities)
 {
 	using namespace UE::SceneGraphScripting;

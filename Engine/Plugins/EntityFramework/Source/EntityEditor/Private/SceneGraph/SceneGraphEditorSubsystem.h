@@ -290,6 +290,18 @@ public:
 	FSceneGraphEntityInfo RenameEntity(UBaseEntity* Entity, const FString& NewName);
 
 	/**
+	 * Duplicate a Verse entity with its children and components, under the same parent at the same relative transform.
+	 * Inside a prefab, placed instances get the copy once ApplyPrefabEdits recompiles the prefab.
+	 *
+	 * @param Entity The entity to copy. Engine-owned roots, a prefab's own root, entities inherited from a prefab instance,
+	 *        simulation entities and their direct children, and read-only content are refused. An instance's copy keeps its
+	 *        prefab and overrides.
+	 * @return The copy, named as the editor names copies (Door, then Door2).
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FSceneGraphEntityInfo DuplicateEntity(UBaseEntity* Entity);
+
+	/**
 	 * Save the files of entities that each have a file of their own, whether or not they have unsaved changes.
 	 * DescribeWorld and DescribePrefab report such an entity with bIsTopEntityOfExternalPackage
 	 *
