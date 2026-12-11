@@ -141,7 +141,13 @@ public:
 	 * Material shader maps are then cooked empty and not fetched from the DDC, apart from the default materials.
 	 */
 	UE_API bool IsMaterialShaderCompilationDisabled() const;
+	/** Does any target of this cook publish its shader libraries to the Zen cook store? */
 	bool IsUsingZenShaderOutput() const { return bZenChunksShaderOutput; }
+	/**
+	 * Does this target publish its shader libraries to the Zen cook store? Never true for a target without shader
+	 * formats: it is cooked as it is without Zen shader output.
+	 */
+	UE_API bool IsZenShaderTarget(const ITargetPlatform* TargetPlatform) const;
 
 	/** The name of the project's global shader library. */
 	UE_API FString GetProjectShaderLibraryName() const;

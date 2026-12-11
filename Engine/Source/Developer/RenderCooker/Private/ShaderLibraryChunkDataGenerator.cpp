@@ -64,7 +64,7 @@ void FShaderLibraryChunkDataGenerator::BeginGenerateChunkDataFiles(FBeginGenerat
 int64 FShaderLibraryChunkDataGenerator::GetAdditionalGeneratedBytes(int32 ChunkId,
 	const ITargetPlatform* TargetPlatform) const
 {
-	return UE::Cook::FShaderCooker::Get(Cooker).IsUsingZenShaderOutput() && PlatformNameUsedForIni == TargetPlatform->IniPlatformName()
+	return UE::Cook::FShaderCooker::Get(Cooker).IsZenShaderTarget(TargetPlatform) && PlatformNameUsedForIni == TargetPlatform->IniPlatformName()
 		? AdditionalGeneratedBytes.FindRef(ChunkId) : 0;
 }
 
@@ -92,7 +92,7 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 				InChunkId, *TargetPlatform->PlatformName());
 			return;
 		}
-		if (UE::Cook::FShaderCooker::Get(Cooker).IsUsingZenShaderOutput())
+		if (UE::Cook::FShaderCooker::Get(Cooker).IsZenShaderTarget(TargetPlatform))
 		{
 			FString LibraryName = UE::Cook::FShaderCooker::Get(Cooker).GetProjectShaderLibraryName();
 			TArray<FName> ShaderFormats;

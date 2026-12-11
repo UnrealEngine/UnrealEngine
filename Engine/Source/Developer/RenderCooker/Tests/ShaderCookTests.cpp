@@ -10,11 +10,13 @@
 #include "Cooker/IShaderRecompileRequest.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RenderCooker/IShaderCookHost.h"
 #include "RenderCooker/ShaderLibraryCooking.h"
 #include "RenderCookerTestShaders.h"
+#include "Templates/UnrealTemplate.h"
 #include "TestHarness.h"
 
 namespace UE::Cook::Tests
@@ -114,6 +116,23 @@ TEST_CASE("RenderCooker::ShaderCook::ShaderCookerOfTheServer", "[RenderCooker]")
 	TArray<FString> Libraries;
 	IFileManager::Get().FindFiles(Libraries, *(ShaderCodeDir / "ShaderArchive-Global-*.ushaderbytecode"), true, false);
 	CHECK(Libraries.Num() == GetTestShaderFormats().Num());
+}
+
+TEST_CASE("RenderCooker::ShaderCook::ZenShaderTargetsHaveShaderFormats", "[RenderCooker]")
+{
+	FTestCook Cook;
+	FShaderCooker& ShaderCooker = FShaderCooker::Get(Cook.Cooker);
+	const ITargetPlatform* Server = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("WindowsServer"));
+	REQUIRE(Server);
+	REQUIRE(!GetTestShaderFormats().IsEmpty());
+
+	CHECK(!ShaderCooker.IsZenShaderTarget(GetTestTargetPlatform()));
+	{
+		TGuardValue<bool> ZenShaderOutput(ShaderCooker.bZenChunksShaderOutput, true);
+		CHECK(ShaderCooker.IsZenShaderTarget(GetTestTargetPlatform()));
+		CHECK(!ShaderCooker.IsZenShaderTarget(Server));
+	}
+	Cook.Finish();
 }
 
 TEST_CASE("RenderCooker::ShaderCook::NoMaterialShaderCompile", "[RenderCooker]")
