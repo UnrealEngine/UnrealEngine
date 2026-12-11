@@ -67,7 +67,11 @@ namespace UE::Mass
 		/** Returns true if RoleEntity has at least one valid participant in the queried role. No allocation. */
 		bool HasParticipants(const FMassEntityManager& EntityManager, FMassEntityHandle RoleEntity, ERelationRole QueriedRole) const;
 
-		/** Callback-based enumeration of participants. Same iteration as GetParticipants but invokes a callback per valid entity instead of building a TArray. */
+		/**
+		 * Callback-based enumeration of participants. Same iteration as GetParticipants but invokes a callback per valid entity instead of building a TArray.
+		 * Iterates RoleEntity's RoleMap array in place, so Callback must not create or destroy relation instances of this type,
+		 * or destroy their participants: either can reallocate the array or remove RoleEntity's entry and free it.
+		 */
 		void ForEachParticipant(const FMassEntityManager& EntityManager, FMassEntityHandle RoleEntity,
 			ERelationRole QueriedRole, TFunctionRef<void(FMassEntityHandle)> Callback) const;
 	};
@@ -123,11 +127,17 @@ namespace UE::Mass
 
 		FTypeHandle GetRelationTypeHandle(TNotNull<const UScriptStruct*> RelationType) const;
 
-		/** Callback-based enumeration of subjects for a given object in a relation. Zero allocation. */
+		/**
+		 * Callback-based enumeration of subjects for a given object in a relation. Zero allocation.
+		 * Callback is bound by FRelationData::ForEachParticipant's reentrancy contract.
+		 */
 		UE_API void ForEachRelationSubject(const FTypeHandle RelationTypeHandle, FMassEntityHandle ObjectEntity,
 			TFunctionRef<void(FMassEntityHandle)> Callback) const;
 
-		/** Callback-based enumeration of objects for a given subject in a relation. Zero allocation. */
+		/**
+		 * Callback-based enumeration of objects for a given subject in a relation. Zero allocation.
+		 * Callback is bound by FRelationData::ForEachParticipant's reentrancy contract.
+		 */
 		UE_API void ForEachRelationObject(const FTypeHandle RelationTypeHandle, FMassEntityHandle SubjectEntity,
 			TFunctionRef<void(FMassEntityHandle)> Callback) const;
 

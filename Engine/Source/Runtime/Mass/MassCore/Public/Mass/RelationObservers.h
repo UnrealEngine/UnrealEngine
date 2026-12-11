@@ -68,7 +68,12 @@ protected:
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
-/** cleans up data, removes enties in RoleMap if Entry.IsEmpty */
+/**
+ * Removes a destroyed relation instance from its participants' RoleMap entries, dropping a participant's entry
+ * once both its role containers are empty.
+ * Handles are matched on the partner's entity index alone, so every instance a participant holds with that partner
+ * index is removed along with the destroyed one.
+ */
 UCLASS(MinimalAPI)
 class UMassRelationEntityDestruction : public UMassRelationObserver
 {

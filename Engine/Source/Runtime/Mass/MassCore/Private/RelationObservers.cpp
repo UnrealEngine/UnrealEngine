@@ -5,6 +5,57 @@
 #include "Mass/TypeManager.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverManager.h"
+#include "Mass/TestableEnsures.h"
+
+namespace UE::Mass::Relations::Private
+{
+	/**
+	 * Gathers what a Destroy policy tears down for RoleEntity: the relation entities referenced by Container, and the partners those
+	 * relation entities name in PartnerRole.
+	 * Container's handles store entity indices only, so both are validated through the relation entity's fragment, whose handles
+	 * carry serial numbers: a relation entity whose fragment does not name RoleEntity is skipped, and so is a partner that is no
+	 * longer valid, since its index may already belong to an unrelated entity.
+	 * A handle whose relation entity is not active yields no fragment and is skipped whole. That includes a relation entity still
+	 * reserved because its creation is deferred: destroying RoleEntity in that window does not cascade to the partner, and the
+	 * relation entity, once created, outlives RoleEntity.
+	 * @param EntityManager owner of the entities referenced by Container
+	 * @param RoleEntity the participant being destroyed
+	 * @param PartnerRole the role the partners play, i.e. the role whose handles Container holds
+	 * @param Container RoleEntity's RoleMap container for PartnerRole
+	 * @param InOutEntitiesToDestroy receives the relation entities and live partners
+	 */
+	void GatherDestroyPolicyTargets(const FMassEntityManager& EntityManager, const FMassEntityHandle RoleEntity, const ERelationRole PartnerRole
+		, TConstArrayView<FMassRelationRoleInstanceHandle> Container
+		, TArray<FMassEntityHandle>& InOutEntitiesToDestroy)
+	{
+		// upper bound: a relation entity and its partner per handle
+		// with slack, since callers accumulate into one array across a chunk's entities
+		InOutEntitiesToDestroy.ReserveWithSlack(InOutEntitiesToDestroy.Num() + 2 * Container.Num());
+		for (const FMassRelationRoleInstanceHandle& InstanceHandle : Container)
+		{
+			const FMassEntityHandle RelationEntity = InstanceHandle.GetRelationEntityHandle(EntityManager);
+			// FRelationManager::CreateRelationInstances builds every relation entity with FMassRelationFragment itself
+			const FMassRelationFragment* RelationFragment = EntityManager.GetFragmentDataPtr<FMassRelationFragment>(RelationEntity);
+			if (RelationFragment == nullptr)
+			{
+				continue;
+			}
+
+			const bool bPartnerIsObject = (PartnerRole == ERelationRole::Object);
+			if ((bPartnerIsObject ? RelationFragment->Subject : RelationFragment->Object) != RoleEntity)
+			{
+				continue;
+			}
+
+			InOutEntitiesToDestroy.Add(RelationEntity);
+			const FMassEntityHandle Partner = bPartnerIsObject ? RelationFragment->Object : RelationFragment->Subject;
+			if (EntityManager.IsEntityValid(Partner))
+			{
+				InOutEntitiesToDestroy.Add(Partner);
+			}
+		}
+	}
+}
 
 //-----------------------------------------------------------------------------
 // UMassRelationObserver
@@ -144,38 +195,42 @@ UMassRelationEntityDestruction::UMassRelationEntityDestruction()
 
 void UMassRelationEntityDestruction::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	TArray<TPair<FMassEntityHandle, FMassEntityHandle>> EntitiesToClearOut;
-
-	EntityQuery.ForEachEntityChunk(Context, [&EntitiesToClearOut, ObservedType = GetSingleObservedTypeChecked()](FMassExecutionContext& ExecutionContext)
+	// RoleMap is edited in place, so this walk must stay a serial ForEachEntityChunk
+	EntityQuery.ForEachEntityChunk(Context
+		, [RelationTypeHandle = RelationTypeHandle, ObservedType = GetSingleObservedTypeChecked()](FMassExecutionContext& ExecutionContext)
 	{
+		UE::Mass::FRelationManager& RelationManager = ExecutionContext.GetEntityManagerChecked().GetRelationManager();
+		UE::Mass::FRelationData& RelationData = RelationManager.GetRelationDataChecked(RelationTypeHandle);
 		TConstArrayView<FMassRelationFragment> RelationFragments = ExecutionContext.GetFragmentView<FMassRelationFragment>(ObservedType);
+
+		// Removing the entry frees the participant's role arrays, which FRelationData::ForEachParticipant's reentrancy contract
+		// accounts for: FMassEntityManager::DestroyEntity dispatches this observer inline while observers are unlocked.
 		for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			EntitiesToClearOut.Add({RelationFragments[EntityIt].Subject, RelationFragments[EntityIt].Object});
-		}
-	});
-
-	if (EntitiesToClearOut.Num())
-	{
-		UE::Mass::FRelationManager& RelationManager = Context.GetEntityManagerChecked().GetRelationManager();
-		UE::Mass::FRelationData& RelationData = RelationManager.GetRelationDataChecked(RelationTypeHandle);
-
-		for (const TPair<FMassEntityHandle, FMassEntityHandle>& Pair : EntitiesToClearOut)
-		{
-			if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(Pair.Get<0>()))
+			const FMassEntityHandle Subject = RelationFragments[EntityIt].Subject;
+			const FMassEntityHandle Object = RelationFragments[EntityIt].Object;
+			if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(Subject))
 			{
 				(*InstanceData)[static_cast<int32>(UE::Mass::ERelationRole::Object)].RemoveAllSwap(
-					FMassRelationRoleInstanceHandle::FMassRelationRoleInstanceHandleFinder(Pair.Get<1>())
+					FMassRelationRoleInstanceHandle::FMassRelationRoleInstanceHandleFinder(Object)
 					, EAllowShrinking::No);
+				if (InstanceData->IsEmpty())
+				{
+					RelationData.RoleMap.Remove(Subject);
+				}
 			}
-			if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(Pair.Get<1>()))
+			if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(Object))
 			{
 				(*InstanceData)[static_cast<int32>(UE::Mass::ERelationRole::Subject)].RemoveAllSwap(
-					FMassRelationRoleInstanceHandle::FMassRelationRoleInstanceHandleFinder(Pair.Get<0>())
+					FMassRelationRoleInstanceHandle::FMassRelationRoleInstanceHandleFinder(Subject)
 					, EAllowShrinking::No);
+				if (InstanceData->IsEmpty())
+				{
+					RelationData.RoleMap.Remove(Object);
+				}
 			}
 		}
-	}
+	});
 }
 
 //-----------------------------------------------------------------------------
@@ -233,7 +288,35 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 		ObservedTypes.Add(RelationTypeTag);
 	}
 
-	switch (Traits.RoleTraits[RoleAsIndex].DestructionPolicy)
+	const UE::Mass::ERemovalPolicy DestructionPolicy = Traits.RoleTraits[RoleAsIndex].DestructionPolicy;
+	if (DestructionPolicy != UE::Mass::ERemovalPolicy::Custom)
+	{
+		// Every lambda installed below drives destruction off RoleMap, and Relations::Private::HandleRole populates a
+		// role's container only while that role declares RequiresExternalMapping == Yes. The single-role CleanUp and
+		// Destroy lambdas read the opposite role's container alone; the both-role variants and Splice read both.
+		const bool bReadsBothRoleContainers = (RelationRole == UE::Mass::Relations::ERelationRole::MAX)
+			|| (DestructionPolicy == UE::Mass::ERemovalPolicy::Splice);
+		const bool bOppositeRoleUnmapped = Traits.RoleTraits[OppositeRoleIndex].RequiresExternalMapping != UE::Mass::EExternalMappingRequired::Yes;
+		const bool bOwnRoleUnmapped = bReadsBothRoleContainers
+			&& Traits.RoleTraits[RoleAsIndex].RequiresExternalMapping != UE::Mass::EExternalMappingRequired::Yes;
+
+		// a refusal changes the type's destruction behavior, so every refused observer is reported, not only the first
+		if (!testableEnsureAlwaysMsgf(!bOppositeRoleUnmapped && !bOwnRoleUnmapped
+			, "Relation type %ls: the destruction observer for %ls relies on RoleMap containers that %ls RequiresExternalMapping == No never fills."
+			  " Declining the observer - destroying a participant will not apply the destruction policy to its relation instances."
+			, *Traits.GetFName().ToString()
+			, RelationRole == UE::Mass::Relations::ERelationRole::MAX
+				? TEXT("both roles") : *UE::Mass::Relations::LexToString(RelationRole)
+			, (bOppositeRoleUnmapped && bOwnRoleUnmapped)
+				? TEXT("both roles'")
+				: *FString::Printf(TEXT("the %s role's"), *UE::Mass::Relations::LexToString(static_cast<UE::Mass::ERelationRole>(
+					bOppositeRoleUnmapped ? OppositeRoleIndex : RoleAsIndex)))))
+		{
+			return false;
+		}
+	}
+
+	switch (DestructionPolicy)
 	{
 		case UE::Mass::ERemovalPolicy::CleanUp:
 			RelationFragmentAccessType = EMassFragmentAccess::None;
@@ -243,15 +326,27 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 					{
 						UE::Mass::FRelationManager& RelationManager = ExecutionContext.GetEntityManagerChecked().GetRelationManager();
 						UE::Mass::FRelationData& RelationData = RelationManager.GetRelationDataChecked(InRegisteredTypeHandle);
+						TArray<FMassEntityHandle> RelationEntitiesToDestroy;
 						for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 						{
-							// An archetype can contain the relation tag up front, so an entity may have it without ever having had a role.
-							if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(ExecutionContext.GetEntity(EntityIt)))
+							const FMassEntityHandle RoleEntity = ExecutionContext.GetEntity(EntityIt);
+							// No RoleMap entry when the entity carries the observed element without ever having had a role,
+							// when a peer observer drained it, or when the relation-entity destructor dropped it as the entity's last relation ended.
+							if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(RoleEntity))
 							{
 								TArray<FMassRelationRoleInstanceHandle>& Container = (*InstanceData)[OppositeRoleIndex];
-								ExecutionContext.Defer().DestroyEntities(RelationManager.GetRelationEntities(Container));
+								RelationManager.GetRelationEntities(Container, RelationEntitiesToDestroy);
 								Container.Empty();
+								if (InstanceData->IsEmpty())
+								{
+									RelationData.RoleMap.Remove(RoleEntity);
+								}
 							}
+						}
+
+						if (RelationEntitiesToDestroy.Num())
+						{
+							ExecutionContext.Defer().DestroyEntities(RelationEntitiesToDestroy);
 						}
 					};
 			}
@@ -262,20 +357,31 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 					{
 						UE::Mass::FRelationManager& RelationManager = ExecutionContext.GetEntityManagerChecked().GetRelationManager();
 						UE::Mass::FRelationData& RelationData = RelationManager.GetRelationDataChecked(InRegisteredTypeHandle);
+						TArray<FMassEntityHandle> RelationEntitiesToDestroy;
 						for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 						{
-							if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(ExecutionContext.GetEntity(EntityIt)))
+							const FMassEntityHandle RoleEntity = ExecutionContext.GetEntity(EntityIt);
+							// No RoleMap entry when the entity carries the observed element without ever having had a role,
+							// or when the relation-entity destructor dropped it as the entity's last relation ended.
+							if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(RoleEntity))
 							{
-								TArray<FMassRelationRoleInstanceHandle>& SubjectsContainer = (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Subject)];
+								TConstArrayView<FMassRelationRoleInstanceHandle> SubjectsContainer
+									= (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Subject)];
 								// this will instigate destruction of relations where Entity is the object
-								ExecutionContext.Defer().DestroyEntities(RelationManager.GetRelationEntities(SubjectsContainer));
-								SubjectsContainer.Empty();
+								RelationManager.GetRelationEntities(SubjectsContainer, RelationEntitiesToDestroy);
 
-								TArray<FMassRelationRoleInstanceHandle>& ObjectsContainer = (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Object)];
+								TConstArrayView<FMassRelationRoleInstanceHandle> ObjectsContainer
+									= (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Object)];
 								// this will instigate destruction of relations where Entity is the subject
-								ExecutionContext.Defer().DestroyEntities(RelationManager.GetRelationEntities(ObjectsContainer));
-								ObjectsContainer.Empty();
+								RelationManager.GetRelationEntities(ObjectsContainer, RelationEntitiesToDestroy);
+
+								RelationData.RoleMap.Remove(RoleEntity);
 							}
+						}
+
+						if (RelationEntitiesToDestroy.Num())
+						{
+							ExecutionContext.Defer().DestroyEntities(RelationEntitiesToDestroy);
 						}
 					};
 			}
@@ -288,6 +394,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 			{
 				ExecuteFunction = [InRegisteredTypeHandle, OppositeRoleIndex](FMassExecutionContext& ExecutionContext)
 				{
+					const FMassEntityManager& EntityManager = ExecutionContext.GetEntityManagerChecked();
 					UE::Mass::FRelationManager& RelationManager = ExecutionContext.GetEntityManagerChecked().GetRelationManager();
 					UE::Mass::FRelationData& RelationData = RelationManager.GetRelationDataChecked(InRegisteredTypeHandle);
 
@@ -295,16 +402,27 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 
 					for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 					{
-						if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(ExecutionContext.GetEntity(EntityIt)))
+						const FMassEntityHandle RoleEntity = ExecutionContext.GetEntity(EntityIt);
+						// No RoleMap entry when the entity carries the observed element without ever having had a role,
+						// when a peer observer drained it, or when the relation-entity destructor dropped it as the entity's last relation ended.
+						// Cascades destroy opposite-role participants in one unspecified-order batch.
+						if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(RoleEntity))
 						{
 							TArray<FMassRelationRoleInstanceHandle>& Container = (*InstanceData)[OppositeRoleIndex];
-							RelationManager.GetRelationEntities(Container, EntitiesToDestroy);
-							RelationManager.GetRoleEntities(Container, EntitiesToDestroy);
+							UE::Mass::Relations::Private::GatherDestroyPolicyTargets(EntityManager, RoleEntity
+								, static_cast<UE::Mass::ERelationRole>(OppositeRoleIndex), Container, EntitiesToDestroy);
 							Container.Empty();
+							if (InstanceData->IsEmpty())
+							{
+								RelationData.RoleMap.Remove(RoleEntity);
+							}
 						}
 					}
 
-					ExecutionContext.Defer().DestroyEntities(EntitiesToDestroy);
+					if (EntitiesToDestroy.Num())
+					{
+						ExecutionContext.Defer().DestroyEntities(EntitiesToDestroy);
+					}
 				};
 			}
 			else
@@ -312,6 +430,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 				// this implementation handles both sides of relations
 				ExecuteFunction = [InRegisteredTypeHandle](FMassExecutionContext& ExecutionContext)
 				{
+					const FMassEntityManager& EntityManager = ExecutionContext.GetEntityManagerChecked();
 					UE::Mass::FRelationManager& RelationManager = ExecutionContext.GetEntityManagerChecked().GetRelationManager();
 					UE::Mass::FRelationData& RelationData = RelationManager.GetRelationDataChecked(InRegisteredTypeHandle);
 
@@ -319,23 +438,32 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 
 					for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 					{
-						if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(ExecutionContext.GetEntity(EntityIt)))
+						const FMassEntityHandle RoleEntity = ExecutionContext.GetEntity(EntityIt);
+						// No RoleMap entry when the entity carries the observed element without ever having had a role,
+						// or when the relation-entity destructor dropped it as the entity's last relation ended.
+						// Cascades destroy the opposite-role participants in one unspecified-order batch.
+						if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(RoleEntity))
 						{
-							TArray<FMassRelationRoleInstanceHandle>& SubjectsContainer = (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Subject)];
+							TConstArrayView<FMassRelationRoleInstanceHandle> SubjectsContainer
+								= (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Subject)];
 							// this will instigate destruction of both the relation entities and the relation subjects
-							RelationManager.GetRelationEntities(SubjectsContainer, EntitiesToDestroy);
-							RelationManager.GetRoleEntities(SubjectsContainer, EntitiesToDestroy);
-							SubjectsContainer.Empty();
+							UE::Mass::Relations::Private::GatherDestroyPolicyTargets(EntityManager, RoleEntity
+								, UE::Mass::ERelationRole::Subject, SubjectsContainer, EntitiesToDestroy);
 
-							TArray<FMassRelationRoleInstanceHandle>& ObjectsContainer = (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Object)];
+							TConstArrayView<FMassRelationRoleInstanceHandle> ObjectsContainer
+								= (*InstanceData)[static_cast<uint8>(UE::Mass::ERelationRole::Object)];
 							// this will instigate destruction of both the relation entities and the relation objects
-							RelationManager.GetRelationEntities(ObjectsContainer, EntitiesToDestroy);
-							RelationManager.GetRoleEntities(ObjectsContainer, EntitiesToDestroy);
-							ObjectsContainer.Empty();
+							UE::Mass::Relations::Private::GatherDestroyPolicyTargets(EntityManager, RoleEntity
+								, UE::Mass::ERelationRole::Object, ObjectsContainer, EntitiesToDestroy);
+
+							RelationData.RoleMap.Remove(RoleEntity);
 						}
 					}
 
-					ExecutionContext.Defer().DestroyEntities(EntitiesToDestroy);
+					if (EntitiesToDestroy.Num())
+					{
+						ExecutionContext.Defer().DestroyEntities(EntitiesToDestroy);
+					}
 				};
 			}
 			bExecutionFunctionAssigned = true;
@@ -344,31 +472,34 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 			// use my Object as my Subject's Object, and vice versa
 			ExecuteFunction = [InRegisteredTypeHandle](FMassExecutionContext& ExecutionContext)
 			{
-				static auto DestroyRelationEntitiesAndGetRoleEntities = [](
-					const FMassExecutionContext& LocalExecutionContext
-					, const UE::Mass::FRelationManager& RelationManager
-					, const UE::Mass::FRelationData::FRelationInstanceData& InstanceData
-					, const UE::Mass::ERelationRole Role) -> TArray<FMassEntityHandle>
-				{
-					const TArray<FMassRelationRoleInstanceHandle>& RoleRelationInstanceHandles = InstanceData[Role];
-
-					TArray<FMassEntityHandle> RoleRelationEntityHandles = RelationManager.GetRelationEntities(RoleRelationInstanceHandles);
-					LocalExecutionContext.Defer().DestroyEntities(MoveTemp(RoleRelationEntityHandles));
-
-					return RelationManager.GetRoleEntities(RoleRelationInstanceHandles);
-				};
-
 				UE::Mass::FRelationManager& RelationManager = ExecutionContext.GetEntityManagerChecked().GetRelationManager();
 				UE::Mass::FRelationData& RelationData = RelationManager.GetRelationDataChecked(InRegisteredTypeHandle);
+
+				TArray<FMassEntityHandle> RelationEntitiesToDestroy;
+				TArray<FMassEntityHandle> SubjectEntities;
+				TArray<FMassEntityHandle> ObjectEntities;
 
 				for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
 					const FMassEntityHandle RoleEntity = ExecutionContext.GetEntity(EntityIt);
 					if (UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData.RoleMap.Find(RoleEntity))
 					{
-						// @todo optimize array allocations here - we could create the arrays outside and re-use
-						TArray<FMassEntityHandle> SubjectEntities = DestroyRelationEntitiesAndGetRoleEntities(ExecutionContext, RelationManager, *InstanceData, UE::Mass::ERelationRole::Subject);
-						TArray<FMassEntityHandle> ObjectEntities = DestroyRelationEntitiesAndGetRoleEntities(ExecutionContext, RelationManager, *InstanceData, UE::Mass::ERelationRole::Object);
+						// CreateRelationInstances below can add RoleMap entries and invalidate InstanceData, so both containers are read first
+						const TArray<FMassRelationRoleInstanceHandle>& SubjectHandles = (*InstanceData)[UE::Mass::ERelationRole::Subject];
+						const TArray<FMassRelationRoleInstanceHandle>& ObjectHandles = (*InstanceData)[UE::Mass::ERelationRole::Object];
+
+						RelationEntitiesToDestroy.Reset();
+						RelationManager.GetRelationEntities(SubjectHandles, RelationEntitiesToDestroy);
+						RelationManager.GetRelationEntities(ObjectHandles, RelationEntitiesToDestroy);
+						if (RelationEntitiesToDestroy.Num())
+						{
+							ExecutionContext.Defer().DestroyEntities(RelationEntitiesToDestroy);
+						}
+
+						SubjectEntities.Reset();
+						RelationManager.GetRoleEntities(SubjectHandles, SubjectEntities);
+						ObjectEntities.Reset();
+						RelationManager.GetRoleEntities(ObjectHandles, ObjectEntities);
 
 						RelationManager.CreateRelationInstances(InRegisteredTypeHandle, MakeArrayView(SubjectEntities), MakeArrayView(ObjectEntities));
 					}
@@ -388,8 +519,13 @@ void UMassRelationRoleDestruction::AddObserverInstances(FMassObserverManager& Ob
 	static_assert(static_cast<int32>(UE::Mass::ERelationRole::MAX) == 2, "This implementation is tailored to there being only two roles to any relation");
 
 	// if both roles have the same policy and the same element, we can get away with creating only one observer
-	// as long as we configure it appropriately
-	if (Traits.RoleTraits[1].Element == Traits.RoleTraits[0].Element && Traits.RoleTraits[1].DestructionPolicy == Traits.RoleTraits[0].DestructionPolicy)
+	// as long as we configure it appropriately.
+	// Matching mapping is required too: the combined observer reads both roles' containers and is declined when either is
+	// unmapped, while per-role CleanUp and Destroy observers keep the destruction handling of the side whose opposite role
+	// is mapped. Per-role Splice reads both containers too, so it is declined on either side either way.
+	if (Traits.RoleTraits[1].Element == Traits.RoleTraits[0].Element
+		&& Traits.RoleTraits[1].DestructionPolicy == Traits.RoleTraits[0].DestructionPolicy
+		&& Traits.RoleTraits[1].RequiresExternalMapping == Traits.RoleTraits[0].RequiresExternalMapping)
 	{
 		if (Traits.RoleTraits[0].DestructionPolicy != UE::Mass::ERemovalPolicy::Custom)
 		{
