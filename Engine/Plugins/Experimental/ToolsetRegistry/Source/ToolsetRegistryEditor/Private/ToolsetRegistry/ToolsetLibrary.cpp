@@ -174,13 +174,20 @@ namespace UE::ToolsetRegistry::Internal
 		return CheckPropertyNotBlocked(Object, LeadingProperty, PropertyBlockPatterns);
 	}
 
-	// False, with the error raised under ToolName, for an object no property of which may be written: destroyed, part of
-	// a child actor while per-instance editing is off, or of a class on SetObjectPropertiesBlockedClasses.
+	// False, with the error raised under ToolName, for an object no property of which may be written: destroyed, owned by
+	// a read-only asset, part of a child actor while per-instance editing is off, or of a class on
+	// SetObjectPropertiesBlockedClasses.
 	bool CheckCanEditObject(const TCHAR* ToolName, const UObject* Object)
 	{
 		if (!IsValid(Object))
 		{
 			RaiseDestroyedError(ToolName, Object);
+			return false;
+		}
+		FString WritableError;
+		if (!UToolsetLibrary::TryValidateObjectWritable(Object, WritableError))
+		{
+			UKismetSystemLibrary::RaiseScriptError(MakeToolNamePrefix(ToolName, TEXT(": ")) + WritableError);
 			return false;
 		}
 		if (IsPerInstanceChildActorEditingBlocked(Object))

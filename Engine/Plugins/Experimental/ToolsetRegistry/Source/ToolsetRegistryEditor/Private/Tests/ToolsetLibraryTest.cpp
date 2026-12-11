@@ -7685,6 +7685,48 @@ void FToolsetLibrarySpec::Define()
 			}
 			TestTrue(TEXT("exempt"), UToolsetLibrary::IsObjectWritable(Asset));
 		});
+
+		It(TEXT("SetObjectProperties, ResetObjectProperties and the element functions refuse an object in a read-only asset."), [this]()
+		{
+			const FString Folder = FString::Printf(TEXT("/%s/ObjectWritableEditTest_%s"),
+				*UEditorAssetLibrary::GetProjectRootAssetDirectory(), *FGuid::NewGuid().ToString());
+			UPackage* Package = CreatePackage(*(Folder / TEXT("ReadOnlyContainer")));
+			UToolsetContainerTestObject* Asset = NewObject<UToolsetContainerTestObject>(
+				Package, TEXT("ReadOnlyContainer"), RF_Public | RF_Standalone);
+			Asset->IntArray = {1};
+			ON_SCOPE_EXIT
+			{
+				Asset->ClearFlags(RF_Public | RF_Standalone);
+				Asset->MarkAsGarbage();
+				Package->MarkAsGarbage();
+			};
+			if (!TestTrue(TEXT("writable before the deny-list entry exists"), UToolsetLibrary::IsObjectWritable(Asset)))
+			{
+				return;
+			}
+
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryReadOnlyEditTest");
+			WritableFolders->AddDenyListItem(TestOwner, Folder);
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(TestOwner);
+			};
+
+			auto ExpectRefused = [this, Asset](const TCHAR* What, TFunction<void()> Edit)
+			{
+				FToolCallExceptionHandler ExceptionHandler;
+				ExceptionHandler.CaptureErrorsIn(MoveTemp(Edit));
+				TestTrue(FString::Printf(TEXT("%s says read-only"), What), ExceptionHandler.GetException().Contains(TEXT("read-only")));
+				TestTrue(FString::Printf(TEXT("%s names the asset"), What), ExceptionHandler.GetException().Contains(Asset->GetPathName()));
+			};
+			ExpectRefused(TEXT("SetObjectProperties"), [Asset]() { UToolsetLibrary::SetObjectProperties(Asset, TEXT(R"json({"IntArray": [5]})json")); });
+			ExpectRefused(TEXT("ResetObjectProperties"), [Asset]() { UToolsetLibrary::ResetObjectProperties(Asset, {FName(TEXT("IntArray"))}); });
+			ExpectRefused(TEXT("SetObjectPropertyElements"), [Asset]() { UToolsetLibrary::SetObjectPropertyElements(Asset, TEXT("IntArray"), TEXT(R"json({"0": 7})json")); });
+			ExpectRefused(TEXT("AddObjectPropertyElements"), [Asset]() { UToolsetLibrary::AddObjectPropertyElements(Asset, TEXT("IntArray"), TEXT("[2]")); });
+			ExpectRefused(TEXT("RemoveObjectPropertyElements"), [Asset]() { UToolsetLibrary::RemoveObjectPropertyElements(Asset, TEXT("IntArray"), TEXT("[0]")); });
+			TestEqual(TEXT("unchanged"), Asset->IntArray, TArray<int32>{1});
+		});
 	});
 
 	Describe(TEXT("Virtual path resolution"), [this]()
