@@ -4,11 +4,13 @@
 #pragma once
 
 #include "Misc/EnumRange.h"
-#include "RenderSceneDefines.h"
 #include "RuntimeVirtualTextureEnum.generated.h"
 
 /** Maximum number of texture layers we will have in a runtime virtual texture. Increase if we add a ERuntimeVirtualTextureMaterialType with more layers. */
 namespace RuntimeVirtualTexture { enum { MaxTextureLayers = 3 }; }
+
+/** Bits needed to store an ERuntimeVirtualTextureMaterialType value. */
+namespace RuntimeVirtualTexture { enum { MaterialType_NumBits = 3 }; }
 
 /** 
  * Enumeration of all runtime virtual texture material attributes.
@@ -35,7 +37,7 @@ static_assert((uint32)ERuntimeVirtualTextureAttributeType::Count <= 8u, "ERuntim
  * Extend this enumeration with other layouts as required. For example we will probably want to add a displacement texture option.
  * This "fixed function" approach will probably break down if we end up needing to support some complex set of attribute combinations but it is OK to begin with.
  */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum class ERuntimeVirtualTextureMaterialType : uint8
 {
 	BaseColor UMETA(DisplayName = "Base Color"),
@@ -54,7 +56,7 @@ static_assert((uint32)ERuntimeVirtualTextureMaterialType::Count <= (1 << (uint32
 ENUM_RANGE_BY_COUNT(ERuntimeVirtualTextureMaterialType, ERuntimeVirtualTextureMaterialType::Count);
 
 /** Enumeration of main pass behaviors when rendering to a runtime virtual texture. */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum class ERuntimeVirtualTextureMainPassType : uint8
 {
 	/** 

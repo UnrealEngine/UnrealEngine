@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "MeshBatch.h"
 #include "MeshPassProcessor.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 
 class FPrimitiveSceneInfo;
 

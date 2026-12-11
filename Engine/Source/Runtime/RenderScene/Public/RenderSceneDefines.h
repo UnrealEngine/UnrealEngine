@@ -12,6 +12,3 @@
 
 /** bits needed to store DPG value */
 #define SDPG_NumBits 3
-
-/** Bits needed to store an ERuntimeVirtualTextureMaterialType value. */
-namespace RuntimeVirtualTexture { enum { MaterialType_NumBits = 3 }; }

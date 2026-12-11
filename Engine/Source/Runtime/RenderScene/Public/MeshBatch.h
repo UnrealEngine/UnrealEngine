@@ -11,6 +11,7 @@
 #include "RHIDefinitions.h"
 #include "RHIResources.h"
 #include "SceneDefinitions.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 
 #define UE_API RENDERSCENE_API
 
