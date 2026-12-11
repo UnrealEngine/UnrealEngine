@@ -18218,13 +18218,14 @@ private:
                 // filter.
                 const CUnionVariant* PatternVariant = nullptr;
                 bool bVariantArmMismatch = false;
-                if (!bIsVariantConstructionPattern && CaseDomain->GetNodeType() != Cases<
+                const bool bIsInvalidPattern = !bIsVariantConstructionPattern && CaseDomain->GetNodeType() != Cases<
                     EAstNodeType::Literal_Logic,
                     EAstNodeType::Literal_Number,
                     EAstNodeType::Literal_Char,
                     EAstNodeType::Literal_String,
                     EAstNodeType::Literal_Enum
-                    >)
+                    >;
+                if (bIsInvalidPattern)
                 {
                     AppendGlitch(*Callback, EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("The case pattern type: %s was not valid. Currently, only logic/number/char/string/enum literals and union variant constructions are supported.", CaseType->AsCode().AsCString()));
                 }
@@ -18299,15 +18300,18 @@ private:
                 CFunction* NeqOp = _Program->_ComparableNotEqualOp;
                 const CFunctionType* FunctionType = nullptr;
                 const CNormalType& CaseNormalType = CaseType->GetNormalType();
-                if (CaseNormalType.IsA<CLogicType>() ||
+                // An invalid pattern, e.g. `(E.A = E.B)` or `"a" + "b"`, has already been reported, and its type may be
+                // a flow type that can't be constrained or used as a parameter type here. It uses the generic comparison.
+                if (!bIsInvalidPattern && (
+                    CaseNormalType.IsA<CLogicType>() ||
                     CaseNormalType.IsA<CIntType>() ||
                     CaseNormalType.IsA<CChar8Type>() ||
                     CaseNormalType.IsA<CChar32Type>() ||
-                    SemanticTypeUtils::IsStringType(CaseNormalType))
+                    SemanticTypeUtils::IsStringType(CaseNormalType)))
                 {
                     AssertConstrain(CaseType, &CaseNormalType);
                 }
-                else if (CaseNormalType.IsA<CEnumeration>())
+                else if (!bIsInvalidPattern && CaseNormalType.IsA<CEnumeration>())
                 {
                     AssertConstrain(CaseType, &CaseNormalType);
                     CTupleType& ArgumentType = _Program->GetOrCreateTupleType({CaseType, CaseType});
