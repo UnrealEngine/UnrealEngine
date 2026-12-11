@@ -15,6 +15,9 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "SEnumCombo.h"
+#include "PaintedValueDisplay.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "SkeletalMeshModelingToolsStyle.h"
 
@@ -120,13 +123,12 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 			SNew(SSegmentedControl<EWeightColorMode>)
 			.ToolTipText(LOCTEXT("WeightColorTooltip",
 					"Adjust the weight display in the viewport.\n\n"
-					"Greyscale: Displays weights on the current bone by blending from black (0) to white (1).\n"
 					"Ramp: Displays weights on the current bone. Weights at 0 and 1 use the min and max colors. Weights inbetween 0 and 1 use the ramp colors.\n"
 					"Multi Color: Displays weights on ALL bones using the color of the bones.\n"
 					"Full Material: Displays normal mesh materials with textures.\n"))
 			.Value_Lambda([this]()
 			{
-				return ToolSettings.IsValid() ? ToolSettings->ColorMode : EWeightColorMode::Greyscale;
+				return ToolSettings.IsValid() ? ToolSettings->ColorMode : EWeightColorMode::Ramp;
 			})
 			.OnValueChanged_Lambda([this](EWeightColorMode Mode)
 			{
@@ -135,8 +137,6 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 					ToolSettings->SetColorMode(Mode);
 				}
 			})
-			+ SSegmentedControl<EWeightColorMode>::Slot(EWeightColorMode::Greyscale)
-			.Text(LOCTEXT("GreyscaleMode", "Greyscale"))
 			+SSegmentedControl<EWeightColorMode>::Slot(EWeightColorMode::Ramp)
 			.Text(LOCTEXT("RampMode", "Ramp"))
 			+SSegmentedControl<EWeightColorMode>::Slot(EWeightColorMode::BoneColors)
@@ -145,6 +145,9 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 			.Text(LOCTEXT("MaterialMode", "Full Material"))
 		]
 	];
+
+	MeshDisplayCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, LinearColorRamp)));
+	AddValuesDisplayRows(MeshDisplayCategory);
 
 	// Mesh Element Display category
 	IDetailCategoryBuilder& MeshElementDisplayCategory =
@@ -240,6 +243,237 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		TSharedRef<IPropertyHandle> Property = DetailBuilder.GetProperty(PropertyToHide, UBrushBaseProperties::StaticClass());
 		DetailBuilder.HideProperty(Property);
 	}
+}
+
+void FSkinWeightDetailCustomization::AddValueAtBrushRows(IDetailCategoryBuilder& BrushCategory) const
+{
+	BrushCategory.AddCustomRow(LOCTEXT("ValueAtBrushRow", "Value At Brush"), false)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("ValueAtBrushLabel", "Value At Brush"))
+		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		.ToolTipText(LOCTEXT("ValueAtBrushTooltip", "The selected bone's weight where the brush is. How it's found can be changed with Value Query below."))
+	]
+	.ValueContent()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(0.0f, 0.0f, 6.0f, 0.0f))
+		[
+			SNew(SCheckBox)
+			.ToolTipText(LOCTEXT("ShowValueAtBrushInViewportTooltip", "Show the value at the brush in the viewport too"))
+			.IsChecked_Lambda([this]()
+			{
+				return (ToolSettings.IsValid() && ToolSettings->bShowValueAtBrushInViewport) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings->bShowValueAtBrushInViewport = (NewState == ECheckBoxState::Checked);
+					ToolSettings->SaveConfig();
+				}
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.IsEnabled(false)
+			.Text_Lambda([this]()
+			{
+				const TOptional<float> Weight = Tool.IsValid() ? Tool->GetCurrentBoneWeightUnderBrush() : TOptional<float>();
+				return Weight.IsSet() ? UE::MeshModelingToolsEditorOnly::FormatPaintedValueAtFullPrecision(*Weight) : LOCTEXT("ValueAtBrushNone", "-");
+			})
+		]
+	];
+
+	BrushCategory.AddCustomRow(LOCTEXT("ValueQueryRow", "Value Query"), false)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("ValueQueryLabel", "Value Query"))
+		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		.ToolTipText(LOCTEXT("ValueQueryTooltip", "How the value at the brush is found"))
+	]
+	.ValueContent()
+	[
+		SNew(SEnumComboBox, StaticEnum<EWeightValueQueryType>())
+		.CurrentValue_Lambda([this]()
+		{
+			return (int32)(ToolSettings.IsValid() ? ToolSettings->ValueQueryType : EWeightValueQueryType::NearestVertexFast);
+		})
+		.OnEnumSelectionChanged_Lambda([this](int32 NewValue, ESelectInfo::Type)
+		{
+			if (ToolSettings.IsValid())
+			{
+				ToolSettings->ValueQueryType = (EWeightValueQueryType)NewValue;
+				ToolSettings->SaveConfig();
+			}
+		})
+	];
+}
+
+void FSkinWeightDetailCustomization::AddValuesDisplayRows(IDetailCategoryBuilder& MeshDisplayCategory) const
+{
+	const bool bIsMeshMode = ToolSettings.IsValid() && ToolSettings->EditingMode == EWeightEditMode::Mesh;
+	auto ShowingValues = [this]() { return ToolSettings.IsValid() && ToolSettings->bShowValues; };
+
+	auto AddCheckBoxRow = [this, &MeshDisplayCategory](const FText& Label, const FText& ToolTip, bool USkinWeightsPaintToolProperties::* Setting, TFunction<bool()> IsEnabled)
+	{
+		MeshDisplayCategory.AddCustomRow(Label, false)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(Label)
+			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			.ToolTipText(ToolTip)
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+			.ToolTipText(ToolTip)
+			.IsEnabled_Lambda([IsEnabled]() { return !IsEnabled || IsEnabled(); })
+			.IsChecked_Lambda([this, Setting]()
+			{
+				return (ToolSettings.IsValid() && ToolSettings.Get()->*Setting) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this, Setting](ECheckBoxState NewState)
+			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings.Get()->*Setting = (NewState == ECheckBoxState::Checked);
+					ToolSettings->SaveConfig();
+				}
+			})
+		];
+	};
+
+	auto AddNumberRow = [this, &MeshDisplayCategory](const FText& Label, const FText& ToolTip, int32 USkinWeightsPaintToolProperties::* Setting, int32 MinValue, int32 MaxValue, TFunction<bool()> IsEnabled)
+	{
+		MeshDisplayCategory.AddCustomRow(Label, false)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(Label)
+			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			.ToolTipText(ToolTip)
+		]
+		.ValueContent()
+		[
+			SNew(SNumericEntryBox<int32>)
+			.MinValue(MinValue)
+			.MaxValue(MaxValue)
+			.IsEnabled_Lambda([IsEnabled]() { return !IsEnabled || IsEnabled(); })
+			.Value_Lambda([this, Setting]()
+			{
+				return ToolSettings.IsValid() ? ToolSettings.Get()->*Setting : 0;
+			})
+			.OnValueCommitted_Lambda([this, Setting, MinValue, MaxValue](int32 NewValue, ETextCommit::Type)
+			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings.Get()->*Setting = FMath::Clamp(NewValue, MinValue, MaxValue);
+					ToolSettings->SaveConfig();
+				}
+			})
+		];
+	};
+
+	AddCheckBoxRow(LOCTEXT("ShowValuesLabel", "Show Values"),
+		LOCTEXT("ShowValuesTooltip", "Write the selected bone's weight on each vertex in the viewport"),
+		&USkinWeightsPaintToolProperties::bShowValues, nullptr);
+
+	AddCheckBoxRow(LOCTEXT("HideZeroValuesLabel", "Hide Zero Values"),
+		LOCTEXT("HideZeroValuesTooltip", "Leave out vertices the selected bone doesn't influence"),
+		&USkinWeightsPaintToolProperties::bHideZeroValues, ShowingValues);
+
+	if (bIsMeshMode)
+	{
+		AddCheckBoxRow(LOCTEXT("ShowValuesOnlySelectedLabel", "Only Selected"),
+			LOCTEXT("ShowValuesOnlySelectedTooltip", "Only show values on the selected vertices"),
+			&USkinWeightsPaintToolProperties::bShowValuesOnlySelected, ShowingValues);
+
+		AddCheckBoxRow(LOCTEXT("ShowAllInfluencesLabel", "Show All Influences"),
+			LOCTEXT("ShowAllInfluencesTooltip", "List every bone influencing each selected vertex, highest weight first. The selected bone is highlighted."),
+			&USkinWeightsPaintToolProperties::bShowAllInfluences, ShowingValues);
+
+		AddNumberRow(LOCTEXT("MaxAllInfluencesVerticesLabel", "Max Vertices Listed"),
+			LOCTEXT("MaxAllInfluencesVerticesTooltip", "The most selected vertices that list all their influences at once, closest to the camera first. Keeps the viewport readable."),
+			&USkinWeightsPaintToolProperties::MaxAllInfluencesVertices, 1, 1000,
+			[this]() { return ToolSettings.IsValid() && ToolSettings->bShowValues && ToolSettings->bShowAllInfluences; });
+	}
+
+	AddNumberRow(LOCTEXT("ValueFontSizeLabel", "Font Size"),
+		LOCTEXT("ValueFontSizeTooltip", "Font size to use when displaying values"),
+		&USkinWeightsPaintToolProperties::ValueFontSize, 2, 20, ShowingValues);
+
+	MeshDisplayCategory.AddCustomRow(LOCTEXT("ValueDecimalsRow", "Decimals"), false)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("ValueDecimalsLabel", "Decimals"))
+		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		.ToolTipText(LOCTEXT("ValueDecimalsTooltip", "How many decimals to show for each value. Check All to show every value with as many decimals as it needs, which can crowd the viewport."))
+	]
+	.ValueContent()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(0.0f, 0.0f, 6.0f, 0.0f))
+		[
+			SNew(SNumericEntryBox<int32>)
+			.MinValue(0)
+			.MaxValue(9)
+			.IsEnabled_Lambda([this]()
+			{
+				return ToolSettings.IsValid() && ToolSettings->bShowValues && !ToolSettings->bShowValuesAtFullPrecision;
+			})
+			.Value_Lambda([this]()
+			{
+				return ToolSettings.IsValid() ? ToolSettings->ValueDecimals : 2;
+			})
+			.OnValueCommitted_Lambda([this](int32 NewValue, ETextCommit::Type)
+			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings->ValueDecimals = FMath::Clamp(NewValue, 0, 9);
+					ToolSettings->SaveConfig();
+				}
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SCheckBox)
+			.IsEnabled_Lambda(ShowingValues)
+			.ToolTipText(LOCTEXT("ValueAllDecimalsTooltip", "Show every value with as many decimals as it needs"))
+			.IsChecked_Lambda([this]()
+			{
+				return (ToolSettings.IsValid() && ToolSettings->bShowValuesAtFullPrecision) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings->bShowValuesAtFullPrecision = (NewState == ECheckBoxState::Checked);
+					ToolSettings->SaveConfig();
+				}
+			})
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ValueAllDecimalsLabel", "All"))
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			]
+		]
+	];
 }
 
 void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuilder) const
@@ -518,6 +752,8 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 			}
 		})
 	];
+
+	AddValueAtBrushRows(BrushCategory);
 }
 
 void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const

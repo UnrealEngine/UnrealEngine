@@ -81,6 +81,13 @@
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "SkeletalMesh/SkinWeightsPaintToolPropertiesCustomVersion.h"
 #include "SkinWeightProfileDetailsEditLock.h"
+#include "Curves/ColorRampPresets.h"
+#include "PaintedValueDisplay.h"
+#include "Async/ParallelFor.h"
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "Engine/Engine.h"
+#include "SceneView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightsPaintTool)
 
@@ -516,28 +523,15 @@ USkinWeightsPaintToolProperties::USkinWeightsPaintToolProperties()
 
 	LoadConfig();
 
+	if (ColorMode == EWeightColorMode::Greyscale)
+	{
+		ColorMode = EWeightColorMode::Ramp;
+	}
+
 	if (LinearColorRamp.IsEmpty())
 	{
-		const TArray<FLinearColor> DefaultColorRamp
-		{
-			FLinearColor(0.8f, 0.4f, 0.8f),	// Purple
-			FLinearColor(0.f, 0.f, 0.5f),	// Dark Blue
-			FLinearColor(0.2f, 0.2f, 1.0f),	// Light Blue
-			FLinearColor(0.f, 1.f, 0.f),	// Green
-			FLinearColor(1.f, 1.f, 0.f), 	// Yellow
-			FLinearColor(1.f, 0.65f, 0.f),	// Orange
-			FLinearColor(1.f, 0.f, 0.f)		// Red
-		};
-
-		float Time = 0.f;
-		const float Delta = 1.f / (DefaultColorRamp.Num() - 1);
-		for (const FLinearColor& LinearColor : DefaultColorRamp)
-		{
-			constexpr bool bOnlyRGB = true;
-			LinearColorRamp.SetColorAtTime(Time, LinearColor, bOnlyRGB);
-			
-			Time += Delta;
-		}
+		// must match LinearColorRamp's ColorRampDefaultPreset
+		UE::ColorRampPresets::ApplyBuiltInPreset(UE::ColorRampPresets::Names::WeightMap, LinearColorRamp);
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -2471,6 +2465,9 @@ void USkinWeightsPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Ren
 	}
 			
 	GetWeightTransferManager()->DrawHUD(Canvas, RenderAPI);
+
+	DrawValueAtBrushHUD(Canvas, RenderAPI);
+	DrawVertexWeightsHUD(Canvas, RenderAPI);
 }
 
 void USkinWeightsPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
@@ -2900,7 +2897,7 @@ void USkinWeightsPaintToolProperties::SetSharedFalloffMode(const EWeightBrushFal
 
 void USkinWeightsPaintToolProperties::SetColorMode(EWeightColorMode InColorMode)
 {
-	ColorMode = InColorMode;
+	ColorMode = InColorMode == EWeightColorMode::Greyscale ? EWeightColorMode::Ramp : InColorMode;
 	WeightTool->SetDisplayVertexColors(ColorMode!=EWeightColorMode::FullMaterial);
 }
 
@@ -3032,6 +3029,8 @@ bool USkinWeightsPaintTool::HitTest(const FRay& Ray, FHitResult& OutHit)
 
 		StampLocalPos = LocalRay.PointAt(Query.RayParameter);
 		TriangleUnderStamp = TriID;
+		StampBaryCoords = Query.TriangleBaryCoords;
+		bBrushOverMesh = true;
 
 		OutHit.FaceIndex = TriID;
 		OutHit.Distance = Query.RayParameter;
@@ -3040,6 +3039,7 @@ bool USkinWeightsPaintTool::HitTest(const FRay& Ray, FHitResult& OutHit)
 		return true;
 	}
 	
+	bBrushOverMesh = false;
 	return false;
 }
 
@@ -3107,6 +3107,291 @@ bool USkinWeightsPaintTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
 	UDynamicMeshBrushTool::OnUpdateHover(DevicePos);
 	return true;
+}
+
+void USkinWeightsPaintTool::OnEndHover()
+{
+	UDynamicMeshBrushTool::OnEndHover();
+	bBrushOverMesh = false;
+}
+
+float USkinWeightsPaintTool::GetBoneWeightOnVertex(BoneIndex Bone, int32 VertexID) const
+{
+	if (Bone == INDEX_NONE || !Weights.CurrentWeights.IsValidIndex(VertexID))
+	{
+		return 0.0f;
+	}
+	return SkinPaintTool::FSkinToolWeights::GetWeightOfBoneOnVertex(Bone, VertexID, Weights.CurrentWeights);
+}
+
+TOptional<float> USkinWeightsPaintTool::GetCurrentBoneWeightUnderBrush() const
+{
+	using namespace UE::Geometry;
+
+	if (!bBrushOverMesh || !WeightToolProperties || WeightToolProperties->EditingMode != EWeightEditMode::Brush || !PreviewMesh)
+	{
+		return {};
+	}
+
+	const BoneIndex CurrentBoneIndex = GetCurrentBoneIndex();
+	const FDynamicMesh3* Mesh = PreviewMesh->GetMesh();
+	if (CurrentBoneIndex == INDEX_NONE || !Mesh || !Mesh->IsTriangle(TriangleUnderStamp))
+	{
+		return {};
+	}
+
+	const FIndex3i Triangle = Mesh->GetTriangle(TriangleUnderStamp);
+	switch (WeightToolProperties->ValueQueryType)
+	{
+	case EWeightValueQueryType::Interpolated:
+	{
+		double Value = 0.0;
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			Value += StampBaryCoords[Corner] * GetBoneWeightOnVertex(CurrentBoneIndex, Triangle[Corner]);
+		}
+		return (float)Value;
+	}
+
+	case EWeightValueQueryType::NearestVertexFast:
+	{
+		int32 Corner = 0;
+		if (StampBaryCoords.Y >= StampBaryCoords.X && StampBaryCoords.Y >= StampBaryCoords.Z)
+		{
+			Corner = 1;
+		}
+		else if (StampBaryCoords.Z > StampBaryCoords.X && StampBaryCoords.Z > StampBaryCoords.Y)
+		{
+			Corner = 2;
+		}
+		return GetBoneWeightOnVertex(CurrentBoneIndex, Triangle[Corner]);
+	}
+
+	case EWeightValueQueryType::NearestVertexAccurate:
+	{
+		FVector3d PointOnSurface = FVector3d::ZeroVector;
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			PointOnSurface += StampBaryCoords[Corner] * Mesh->GetVertex(Triangle[Corner]);
+		}
+
+		int32 NearestVertexID = Triangle[0];
+		double NearestDistance = UE_BIG_NUMBER;
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const double Distance = FVector3d::Distance(Mesh->GetVertex(Triangle[Corner]), PointOnSurface);
+			if (Distance < NearestDistance)
+			{
+				NearestDistance = Distance;
+				NearestVertexID = Triangle[Corner];
+			}
+		}
+		return GetBoneWeightOnVertex(CurrentBoneIndex, NearestVertexID);
+	}
+	}
+
+	return {};
+}
+
+void USkinWeightsPaintTool::DrawValueAtBrushHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) const
+{
+	if (!Canvas || !RenderAPI || !RenderAPI->GetSceneView() || !WeightToolProperties)
+	{
+		return;
+	}
+
+	if (WeightToolProperties->EditingMode != EWeightEditMode::Brush || !WeightToolProperties->bShowValueAtBrushInViewport)
+	{
+		return;
+	}
+
+	const TOptional<float> WeightUnderBrush = GetCurrentBoneWeightUnderBrush();
+	if (!WeightUnderBrush.IsSet())
+	{
+		return;
+	}
+
+	FVector2D ScreenPosition;
+	if (!RenderAPI->GetSceneView()->WorldToPixel(LastBrushStamp.WorldPosition, ScreenPosition))
+	{
+		return;
+	}
+	ScreenPosition = (ScreenPosition + FVector2D(0.0, 75.0)) / Canvas->GetDPIScale();
+
+	const FText Text = FText::Format(LOCTEXT("ValueAtBrushHUD", "Value at brush: {0}"), UE::MeshModelingToolsEditorOnly::FormatPaintedValueAtFullPrecision(*WeightUnderBrush));
+	FCanvasTextItem TextItem(ScreenPosition, Text, GEngine->GetLargeFont(), FLinearColor::White);
+	TextItem.EnableShadow(FLinearColor::Black);
+	TextItem.bCentreX = true;
+	Canvas->DrawItem(TextItem);
+}
+
+void USkinWeightsPaintTool::DrawVertexWeightsHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
+{
+	using namespace UE::Geometry;
+
+	if (!Canvas || !RenderAPI || !RenderAPI->GetSceneView() || !WeightToolProperties || !PreviewMesh)
+	{
+		return;
+	}
+
+	const USkinWeightsPaintToolProperties& Settings = *WeightToolProperties;
+	const bool bIsBrushMode = Settings.EditingMode == EWeightEditMode::Brush;
+	const bool bIsMeshMode = Settings.EditingMode == EWeightEditMode::Mesh;
+	if (!Settings.bShowValues || (!bIsBrushMode && !bIsMeshMode))
+	{
+		return;
+	}
+
+	const FDynamicMesh3* Mesh = PreviewMesh->GetMesh();
+	if (!Mesh)
+	{
+		return;
+	}
+
+	// the octree may still be rebuilding after an edit
+	TriangleOctreeFuture.Wait();
+	if (!TrianglesOctree)
+	{
+		return;
+	}
+
+	const IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target);
+	if (!TargetComponent)
+	{
+		return;
+	}
+	const FTransform3d LocalToWorld(TargetComponent->GetWorldTransform());
+
+	FViewCameraState CameraState;
+	GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(CameraState);
+	const FVector3d LocalEyePosition = LocalToWorld.InverseTransformPosition((FVector3d)CameraState.Position);
+	const DynamicTrianglesOctree& Octree = *TrianglesOctree;
+
+	const FSceneView* View = RenderAPI->GetSceneView();
+	const float DPIScale = Canvas->GetDPIScale();
+	auto ToScreen = [View, &LocalToWorld, DPIScale](const FVector3d& LocalPosition, FVector2D& OutScreenPosition) -> bool
+	{
+		if (!View->WorldToPixel(LocalToWorld.TransformPosition(LocalPosition), OutScreenPosition))
+		{
+			return false;
+		}
+		OutScreenPosition /= DPIScale;
+		return true;
+	};
+
+	FNumberFormattingOptions NumberFormattingOptions;
+	NumberFormattingOptions.SetUseGrouping(false)
+		.SetRoundingMode(ERoundingMode::HalfFromZero)
+		.SetMinimumFractionalDigits(0)
+		.SetMaximumFractionalDigits(FMath::Clamp(Settings.ValueDecimals, 0, 9));
+	const bool bFullPrecision = Settings.bShowValuesAtFullPrecision;
+
+	const FSlateFontInfo FontInfo(GEngine->GetLargeFont(), (float)FMath::Clamp(Settings.ValueFontSize, 2, 20), TEXT("Regular"));
+	const BoneIndex CurrentBoneIndex = GetCurrentBoneIndex();
+
+	TArray<int32> SelectedVertices;
+	if (bIsMeshMode && SelectionMechanic)
+	{
+		SelectedVertices = SelectionMechanic->GetSelectedVertices();
+	}
+	const bool bShowAllInfluences = bIsMeshMode && Settings.bShowAllInfluences && !SelectedVertices.IsEmpty();
+
+	TSet<int32> VerticesListingInfluences;
+	if (bShowAllInfluences)
+	{
+		TArray<TPair<double, int32>> VisibleSelected;
+		for (const int32 VertexID : SelectedVertices)
+		{
+			if (Mesh->IsVertex(VertexID) && Weights.CurrentWeights.IsValidIndex(VertexID) && UE::MeshModelingToolsEditorOnly::IsVertexVisibleFromEye(*Mesh, Octree, LocalEyePosition, VertexID))
+			{
+				VisibleSelected.Emplace(FVector3d::DistSquared(Mesh->GetVertex(VertexID), LocalEyePosition), VertexID);
+			}
+		}
+		VisibleSelected.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+		VisibleSelected.SetNum(FMath::Min(VisibleSelected.Num(), FMath::Clamp(Settings.MaxAllInfluencesVertices, 1, 1000)));
+
+		const float LineHeight = FontInfo.Size * 1.6f;
+		const FLinearColor CurrentBoneColor(1.0f, 0.8f, 0.2f);
+		for (const TPair<double, int32>& Entry : VisibleSelected)
+		{
+			const int32 VertexID = Entry.Value;
+			FVector2D ScreenPosition;
+			if (!ToScreen(Mesh->GetVertex(VertexID), ScreenPosition))
+			{
+				continue;
+			}
+			VerticesListingInfluences.Add(VertexID);
+
+			TArray<SkinPaintTool::FVertexBoneWeight> Influences;
+			for (const SkinPaintTool::FVertexBoneWeight& BoneWeight : Weights.CurrentWeights[VertexID])
+			{
+				if (BoneWeight.Weight > 0.0f)
+				{
+					Influences.Add(BoneWeight);
+				}
+			}
+			Influences.Sort([](const SkinPaintTool::FVertexBoneWeight& A, const SkinPaintTool::FVertexBoneWeight& B) { return A.Weight > B.Weight; });
+
+			for (const SkinPaintTool::FVertexBoneWeight& BoneWeight : Influences)
+			{
+				const FName BoneName = GetBoneNameFromIndex(BoneWeight.BoneID);
+				const FText LineText = FText::Format(LOCTEXT("InfluenceHUDLine", "{0}  {1}"), FText::FromName(BoneName), UE::MeshModelingToolsEditorOnly::FormatPaintedValue(BoneWeight.Weight, bFullPrecision, NumberFormattingOptions));
+				FCanvasTextItem TextItem(ScreenPosition, LineText, FontInfo, BoneWeight.BoneID == CurrentBoneIndex ? CurrentBoneColor : FLinearColor::White);
+				TextItem.EnableShadow(FLinearColor::Black);
+				TextItem.bCentreX = true;
+				Canvas->DrawItem(TextItem);
+				ScreenPosition.Y += LineHeight;
+			}
+		}
+	}
+
+	const bool bOnlySelected = bIsMeshMode && Settings.bShowValuesOnlySelected;
+	TArray<int32> Candidates;
+	auto AddCandidate = [&](const int32 VertexID)
+	{
+		if (Mesh->IsVertex(VertexID) && !VerticesListingInfluences.Contains(VertexID))
+		{
+			const float Weight = GetBoneWeightOnVertex(CurrentBoneIndex, VertexID);
+			if (!(Settings.bHideZeroValues && Weight == 0.0f))
+			{
+				Candidates.Add(VertexID);
+			}
+		}
+	};
+	if (bOnlySelected)
+	{
+		for (const int32 VertexID : SelectedVertices)
+		{
+			AddCandidate(VertexID);
+		}
+	}
+	else
+	{
+		for (const int32 VertexID : Mesh->VertexIndicesItr())
+		{
+			AddCandidate(VertexID);
+		}
+	}
+
+	TArray<bool> CandidateVisible;
+	CandidateVisible.SetNumZeroed(Candidates.Num());
+	ParallelFor(Candidates.Num(), [&Candidates, &CandidateVisible, Mesh, &Octree, &LocalEyePosition](const int32 Index)
+	{
+		CandidateVisible[Index] = UE::MeshModelingToolsEditorOnly::IsVertexVisibleFromEye(*Mesh, Octree, LocalEyePosition, Candidates[Index]);
+	});
+
+	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+	{
+		FVector2D ScreenPosition;
+		if (CandidateVisible[Index] && ToScreen(Mesh->GetVertex(Candidates[Index]), ScreenPosition))
+		{
+			const FText ValueText = UE::MeshModelingToolsEditorOnly::FormatPaintedValue(GetBoneWeightOnVertex(CurrentBoneIndex, Candidates[Index]), bFullPrecision, NumberFormattingOptions);
+			FCanvasTextItem TextItem(ScreenPosition, ValueText, FontInfo, FLinearColor::White);
+			TextItem.EnableShadow(FLinearColor::Black);
+			TextItem.bCentreX = true;
+			Canvas->DrawItem(TextItem);
+		}
+	}
 }
 
 double USkinWeightsPaintTool::EstimateMaximumTargetDimension()

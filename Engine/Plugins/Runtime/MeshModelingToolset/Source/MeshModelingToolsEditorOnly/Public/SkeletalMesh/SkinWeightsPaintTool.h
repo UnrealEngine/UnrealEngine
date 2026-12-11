@@ -57,6 +57,20 @@ namespace UE::Geometry
 
 using BoneIndex = int32;
 
+// value at brush query method
+UENUM()
+enum class EWeightValueQueryType : uint8
+{
+	/** Value is interpolated from triangle vertices */
+	Interpolated UMETA(DisplayName = "Interpolated"),
+
+	/** Return the value at the closest vertex of the triangle under the mouse cursor */
+	NearestVertexFast UMETA(DisplayName = "Nearest Vertex (Fast)"),
+
+	/** Return the value at the vertex of the triangle under the mouse cursor that is nearest in distance to the cursor */
+	NearestVertexAccurate UMETA(DisplayName = "Nearest Vertex (Accurate)")
+};
+
 // weight edit mode
 UENUM()
 enum class EWeightEditMode : uint8
@@ -78,7 +92,8 @@ enum class EMeshTransferOption : uint8
 UENUM()
 enum class EWeightColorMode : uint8
 {
-	Greyscale,
+	// no longer offered, loads as Ramp
+	Greyscale UMETA(Hidden),
 	Ramp,
 	BoneColors,
 	FullMaterial,
@@ -486,13 +501,13 @@ public:
 
 	// weight color properties
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
-	EWeightColorMode ColorMode;
+	EWeightColorMode ColorMode = EWeightColorMode::Ramp;
 
 	UE_DEPRECATED(5.8, "Use LinearColorRamp instead")
 	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Use LinearColorRamp instead."))
 	TArray<FLinearColor> ColorRamp;
 	
-	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay, Meta = (EditCondition="ColorMode==EWeightColorMode::Ramp", EditConditionHides))
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay, Meta = (EditCondition="ColorMode==EWeightColorMode::Ramp", EditConditionHides, HideAlphaChannel, ColorRampDefaultPreset = "WeightMap"))
 	FLinearColorRamp LinearColorRamp;
 
 	/** Show polygroup boundary edges in the viewport. */
@@ -518,6 +533,37 @@ public:
 	/** Thickness, in world units, of each drawn selection-axis line. */
 	UPROPERTY(Config)
 	float SelectionAxisThickness = .2f;
+
+	// weight value display, shown by the details customization
+	UPROPERTY(Config)
+	EWeightValueQueryType ValueQueryType = EWeightValueQueryType::NearestVertexFast;
+
+	UPROPERTY(Config)
+	bool bShowValueAtBrushInViewport = true;
+
+	UPROPERTY(Config)
+	bool bShowValues = false;
+
+	UPROPERTY(Config)
+	bool bHideZeroValues = true;
+
+	UPROPERTY(Config)
+	bool bShowValuesOnlySelected = false;
+
+	UPROPERTY(Config)
+	bool bShowAllInfluences = false;
+
+	UPROPERTY(Config)
+	int32 MaxAllInfluencesVertices = 50;
+
+	UPROPERTY(Config)
+	int32 ValueFontSize = 10;
+
+	UPROPERTY(Config)
+	int32 ValueDecimals = 2;
+
+	UPROPERTY(Config)
+	bool bShowValuesAtFullPrecision = false;
 
 	// weight editing arguments
 	UPROPERTY(Config)
@@ -833,6 +879,7 @@ public:
 	UE_API virtual void OnEndDrag(const FRay& Ray) override;
 	UE_API virtual void OnCancelDrag() override;
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 	UE_API virtual double EstimateMaximumTargetDimension() override;
 	UE_API virtual void SetupBrushStampIndicator() override;
 	UE_API virtual void UpdateBrushStampIndicator() override;
@@ -846,6 +893,9 @@ public:
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	UE_API FName GetActiveSkinWeightProfileName() const;
+
+	/** The selected bone's weight under the brush, unset when the brush is off the mesh or no bone is selected */
+	UE_API TOptional<float> GetCurrentBoneWeightUnderBrush() const;
 	
 	// IInteractiveToolCameraFocusAPI
 	virtual bool SupportsWorldSpaceFocusBox() override { return true; }
@@ -1037,6 +1087,11 @@ protected:
 	/** Called when linear color ramp curves changed */
 	void OnLinearColorRampChanged(TArray<FRichCurve*> ChangedCurves);
 
+	// weight value display
+	float GetBoneWeightOnVertex(BoneIndex Bone, int32 VertexID) const;
+	void DrawValueAtBrushHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) const;
+	void DrawVertexWeightsHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+
 	// stamp
 	UE_API float CalculateBrushFalloff(float Distance) const;
 	UE_API void CalculateVertexROI(
@@ -1050,6 +1105,8 @@ protected:
 	bool bStampPending;
 	int32 TriangleUnderStamp;
 	FVector StampLocalPos;
+	FVector3d StampBaryCoords = FVector3d::ZeroVector;
+	bool bBrushOverMesh = false;
 
 	// Last accepted stamp's world-space position/radius; consulted by the Relax-accumulate
 	// dwell throttle in ApplyStamp.

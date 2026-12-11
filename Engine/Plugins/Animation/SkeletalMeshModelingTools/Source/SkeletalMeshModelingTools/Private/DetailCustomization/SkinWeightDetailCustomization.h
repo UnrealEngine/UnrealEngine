@@ -10,6 +10,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 
+class IDetailCategoryBuilder;
+
 class USkinWeightsPaintTool;
 class USkinWeightsPaintToolProperties;
 
@@ -35,6 +37,8 @@ public:
 private:
 
 	void AddBrushUI(IDetailLayoutBuilder& DetailBuilder) const;
+	void AddValueAtBrushRows(IDetailCategoryBuilder& BrushCategory) const;
+	void AddValuesDisplayRows(IDetailCategoryBuilder& MeshDisplayCategory) const;
 	void AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const;
 	void AddTransferUI(IDetailLayoutBuilder& DetailBuilder) const;
 
