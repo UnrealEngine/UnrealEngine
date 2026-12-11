@@ -6,6 +6,9 @@
 #include "Engine/Engine.h"
 #include "ICharacterEditToolsEditorModule.h"
 #include "MaterialEdit/CharacterMaterialEditPropertyBagSchema.h"
+#include "TattooBuilder/CharacterTattooBuilderCommands.h"
+#include "TattooBuilder/CharacterTattooBuilderEditorServices.h"
+#include "TattooBuilder/Customization/CharacterTattooBuilderSurfaceConfigCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditConfigCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditDirectMappingCustomization.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditMeshSlotCustomization.h"
@@ -26,6 +29,7 @@
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditDirectMappings.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditUVMappings.h"
+#include "Tools/TattooBuilder/CharacterTattooBuilderConfig.h"
 #include "Tools/Viewport/CharacterViewportProfileConfig.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectBase.h"
@@ -40,13 +44,25 @@ public:
 	{
 		GetDefault<UCharacterMaterialEditPropertyBagSchema>()->InitializeHierarchy(Config);
 	}
+
+	virtual const ICharacterTattooBuilderEditorServices* GetTattooBuilderServices() const override
+	{
+		return &TattooBuilderServices;
+	}
 	//~End ICharacterEditToolsEditorModule interface
+
+	virtual bool SupportsDynamicReloading() override
+	{
+		return false;
+	}
 
 	virtual void StartupModule() override
 	{
 		SetEditorModule(this);
 		FCharacterEditToolsEditorStyle::Register();
 		RegisterMessageLog();
+		// Tattoo Builder commands: listed (and remappable) in Editor Preferences > Keyboard Shortcuts > Tattoo Builder.
+		FCharacterTattooBuilderCommands::Register();
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(
@@ -81,6 +97,10 @@ public:
 			FCharacterEditViewportProfile::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterEditViewportProfileCustomization::MakeInstance));
 
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+			FCharacterTattooBuilderSurfaceConfig::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterTattooBuilderSurfaceConfigCustomization::MakeInstance));
+
 		// The stylized model's inputs: one material edit value of the texture synthesis mapping, drawn with its pickers.
 		FCharacterTextureSynthesisInputsRowRegistry::Get().Register(FStylizedTextureSynthesisInputs::StaticStruct(), &SCharacterTextureSynthesisInputs::AddRows);
 
@@ -100,6 +120,7 @@ public:
 	virtual void ShutdownModule() override
 	{
 		SetEditorModule(nullptr);
+		FCharacterTattooBuilderCommands::Unregister();
 		FCharacterEditToolsEditorStyle::Unregister();
 		UnregisterMessageLog();
 
@@ -125,11 +146,15 @@ public:
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialCustomTextureBinding::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialTextureSelection::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterEditViewportProfile::StaticStruct()->GetFName());
+				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterTattooBuilderSurfaceConfig::StaticStruct()->GetFName());
 			}
 		}
 	}
 
 private:
+	/** The Tattoo Builder editor services (artwork library, Assembly outputs, surface data). */
+	FCharacterTattooBuilderEditorServices TattooBuilderServices;
+
 	/**
 	 * Registers the default rows of the inputs struct of every model kind that the class pickers offer (a non-abstract
 	 * UTextureSynthesisConfig class without HideDropdown) and has no rows registered yet.

@@ -79,7 +79,7 @@ void UCharacterWardrobeInteractiveTool::Setup()
 	}
 
 	// No property set needed: the toolkit detects this tool by type and builds the wardrobe widget directly,
-	// bypassing the details view entirely. See FMetaHumanFortCharacterEditorModeToolkit::OnToolStarted.
+	// bypassing the details view entirely. See the host's mode toolkit OnToolStarted.
 }
 
 void UCharacterWardrobeInteractiveTool::Shutdown(EToolShutdownType ShutdownType)

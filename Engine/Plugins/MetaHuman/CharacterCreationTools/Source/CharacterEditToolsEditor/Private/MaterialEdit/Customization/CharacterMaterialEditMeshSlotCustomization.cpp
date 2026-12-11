@@ -99,35 +99,23 @@ namespace
 	}
 
 	/**
-	 * Resolves the material slot names of the mesh named by the element's MeshName. The mesh is looked up in
-	 * the owning config set's ReferenceMeshes (reached from the element's owning object via the outer chain,
+	 * Resolves the material slot names of the mesh named by the element's MeshName (GetReferenceMeshSlotNames)
+	 * of the owning config set (reached from the element's owning object via the outer chain,
 	 * which works whether MaterialSlots sits on the config or on an instanced mapping). Empty when unresolved.
 	 */
 	static TArray<FName> ResolveMaterialSlotNames(const TSharedRef<IPropertyHandle>& InStructHandle)
 	{
-		TArray<FName> SlotNames;
-
 		const FName MeshName = GetMeshName(InStructHandle);
 		if (MeshName.IsNone())
 		{
-			return SlotNames;
+			return TArray<FName>();
 		}
 
 		TArray<UObject*> OuterObjects;
 		InStructHandle->GetOuterObjects(OuterObjects);
-		const UCharacterMaterialEditConfigSet* ConfigSet =
-			(OuterObjects.Num() > 0 && OuterObjects[0]) ? OuterObjects[0]->GetTypedOuter<UCharacterMaterialEditConfigSet>() : nullptr;
-		if (!ConfigSet)
-		{
-			return SlotNames;
-		}
-
-		if (const FCharacterMaterialReferenceMesh* ReferenceMesh = ConfigSet->ReferenceMeshes.Find(MeshName))
-		{
-			ReferenceMesh->SlotMaterials.GenerateKeyArray(SlotNames);
-		}
-
-		return SlotNames;
+		const UObject* Owner = OuterObjects.Num() > 0 ? OuterObjects[0] : nullptr;
+		const UCharacterMaterialEditConfigSet* ConfigSet = Owner ? Owner->GetTypedOuter<UCharacterMaterialEditConfigSet>() : nullptr;
+		return ConfigSet ? ConfigSet->GetReferenceMeshSlotNames(MeshName) : TArray<FName>();
 	}
 }
 

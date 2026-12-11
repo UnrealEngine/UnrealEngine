@@ -40,6 +40,7 @@
 #include "MaterialBakeAsset.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
@@ -783,11 +784,11 @@ namespace UE::CharacterEditToolsEditor::TextureSynthesisToolTests
 		return Material;
 	}
 
-	/** The scalar that makes the gated skin material read the albedo parameter, as "Use Base Color Texture" does on Fort skin. */
+	/** The scalar that makes the gated skin material read the albedo parameter, as "Use Base Color Texture" does on a character skin. */
 	const FName UseAlbedoParameterName(TEXT("UseSynthesizedAlbedo"));
 
 	/**
-	 * A skin material like the Fort skin: its base color is InOwnColor unless the UseAlbedoParameterName scalar (0 by
+	 * A skin material like a character skin: its base color is InOwnColor unless the UseAlbedoParameterName scalar (0 by
 	 * default) is 1, which makes it read the synthesized albedo parameter (InDefaultAlbedo until it is set).
 	 */
 	UMaterial* NewGatedSkinMaterial(UTexture* InDefaultAlbedo, const FLinearColor& InOwnColor)

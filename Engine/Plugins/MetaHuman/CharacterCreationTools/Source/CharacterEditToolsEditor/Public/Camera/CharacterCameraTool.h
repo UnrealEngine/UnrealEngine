@@ -53,8 +53,8 @@ public:
 		/**
 		 * Opts this host into Auto Frame: the framing menu offers a "Follow Tool Focus" toggle, ticked at session
 		 * start, and RequestAutoFrame reframes while it is ticked. Off: no toggle and RequestAutoFrame does nothing.
-		 * This is a host setting rather than a camera config setting because hosts can share one config (the Fort
-		 * Character Creator and MHC both use DA_DefaultCameraConfig) while only some hosts drive RequestAutoFrame.
+		 * This is a host setting rather than a camera config setting because hosts can share one config (e.g. two
+		 * hosts that both use DA_DefaultCameraConfig) while only some hosts drive RequestAutoFrame.
 		 */
 		bool bStartInAutoFrame = false;
 	};

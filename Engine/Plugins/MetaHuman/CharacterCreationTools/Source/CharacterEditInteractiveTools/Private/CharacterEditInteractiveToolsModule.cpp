@@ -7,6 +7,8 @@
 #include "Tools/CharacterMaterialEditInteractiveTool.h"
 #include "Tools/CharacterMaterialOverridesInteractiveTool.h"
 #include "Tools/CharacterMaterialOverridesToolCustomization.h"
+#include "Tools/TattooBuilder/CharacterTattooBuilderInteractiveTool.h"
+#include "Tools/TattooBuilder/CharacterTattooBuilderLayerPropertiesCustomization.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectBase.h"
 
@@ -29,6 +31,9 @@ public:
 		PropertyModule.RegisterCustomClassLayout(
 			UCharacterMaterialOverridesInteractiveToolProperties::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FCharacterMaterialOverridesToolCustomization::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(
+			UCharacterTattooBuilderLayerProperties::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FCharacterTattooBuilderLayerPropertiesCustomization::MakeInstance));
 	}
 
 	virtual void ShutdownModule() override
@@ -41,6 +46,7 @@ public:
 			{
 				PropertyModule->UnregisterCustomClassLayout(UCharacterMaterialEditInteractiveToolProperties::StaticClass()->GetFName());
 				PropertyModule->UnregisterCustomClassLayout(UCharacterMaterialOverridesInteractiveToolProperties::StaticClass()->GetFName());
+				PropertyModule->UnregisterCustomClassLayout(UCharacterTattooBuilderLayerProperties::StaticClass()->GetFName());
 			}
 		}
 	}

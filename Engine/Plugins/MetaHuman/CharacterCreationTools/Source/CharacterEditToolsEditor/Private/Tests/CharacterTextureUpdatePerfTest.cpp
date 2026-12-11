@@ -49,7 +49,7 @@
 /**
  * Benchmark of the ways the texture synthesis tool can show a result: a new transient UTexture2D per result (today), one
  * reused UTexture2D updated in place, a render target, a GPU-resident copy, and a UTexture2DDynamic. Each option runs N
- * updates of a BGRA8 sRGB image at the stylized output sizes on a material instance of the Fort face skin material and
+ * updates of a BGRA8 sRGB image at the stylized output sizes on a material instance of the face skin material and
  * reports the game-thread, render-thread and GPU-completion times, memory and GC behaviour. Raw numbers go to
  * Saved/Automation/TextureUpdatePerf.
  */

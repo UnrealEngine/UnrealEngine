@@ -46,6 +46,7 @@ public class CharacterEditToolsEditor : ModuleRules
 			"AssetTools",
 			"ContentBrowser",
 			"ContentBrowserData",
+			"CharacterEditToolsShaders",
 			"StructUtilsEditor",
 			"BlueprintGraph",
 			"KismetWidgets",
@@ -55,6 +56,10 @@ public class CharacterEditToolsEditor : ModuleRules
 			"MaterialBakeTool",
 			"TextureSynthesis",
 			"TextureSynthesisCore",
+			"MeshDescription",
+			"SkeletalMeshDescription",
+			"StaticMeshDescription",
+			"GeometryCore",
 		});
 	}
 }

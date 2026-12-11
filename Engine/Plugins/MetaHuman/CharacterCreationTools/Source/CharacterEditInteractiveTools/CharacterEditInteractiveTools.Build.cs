@@ -28,6 +28,7 @@ public class CharacterEditInteractiveTools : ModuleRules
 			"EditorInteractiveToolsFramework",
 			"InputCore",
 			"PropertyEditor",
+			"RenderCore",
 			"CharacterEditToolsEditor",
 			"Slate",
 			"SlateCore",
