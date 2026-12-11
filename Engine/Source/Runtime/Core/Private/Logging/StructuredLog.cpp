@@ -48,9 +48,9 @@
 #include "Templates/UniqueObj.h"
 #include <cstdarg>
 
-#if WITH_TESTS
+#if WITH_EDITORONLY_DATA || WITH_TESTS
 #include "HAL/PlatformTLS.h"
-#include "Tests/LogFilterScope.h"
+#include "Logging/LogFilterScope.h"
 #endif
 
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
@@ -1442,29 +1442,27 @@ FORCENOINLINE static void DispatchDynamicLogToTrace(const FLogRecord& Record)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#if WITH_TESTS
+#if WITH_EDITORONLY_DATA || WITH_TESTS
 
-/** Active log filters of the test-only scopes declared in Tests/LogFilterScope.h. */
+/** Active log filters of the scopes declared in Logging/LogFilterScope.h. */
 struct FLogFilters
 {
-	using FScope = Testing::FLogFilterScope;
-
 	/** Most recent scope of the calling thread. */
-	static inline thread_local FScope* ThreadHead = nullptr;
+	static inline thread_local FLogFilterScope* ThreadHead = nullptr;
 	/** Set while the calling thread asks the filters. Avoids filtering what a filter logs. */
 	static inline thread_local bool bInFilter = false;
 
 	/** Guards GlobalHead and the links of its scopes. Held shared while the filters for every thread are asked. */
 	static inline constinit FSharedMutex GlobalMutex;
 	/** Most recent scope for every thread. */
-	static inline FScope* GlobalHead = nullptr;
+	static inline FLogFilterScope* GlobalHead = nullptr;
 	/** Number of scopes for every thread, to avoid the lock when there are none. */
 	static inline constinit std::atomic<int32> GlobalCount = 0;
 
-	static void Add(FScope& Scope)
+	static void Add(FLogFilterScope& Scope)
 	{
 		checkf(!bInFilter, TEXT("A log filter must not construct a log filter scope."));
-		if (Scope.Threads == Testing::ELogFilterThreads::All)
+		if (Scope.Threads == ELogFilterThreads::All)
 		{
 			TUniqueLock Lock(GlobalMutex);
 			Link(GlobalHead, Scope);
@@ -1476,10 +1474,10 @@ struct FLogFilters
 		}
 	}
 
-	static void Remove(FScope& Scope)
+	static void Remove(FLogFilterScope& Scope)
 	{
 		checkf(!bInFilter, TEXT("A log filter must not destroy a log filter scope."));
-		if (Scope.Threads == Testing::ELogFilterThreads::All)
+		if (Scope.Threads == ELogFilterThreads::All)
 		{
 			// Waits for the threads which are asking the filter.
 			TUniqueLock Lock(GlobalMutex);
@@ -1501,7 +1499,7 @@ struct FLogFilters
 	}
 
 private:
-	static void Link(FScope*& Head, FScope& Scope)
+	static void Link(FLogFilterScope*& Head, FLogFilterScope& Scope)
 	{
 		Scope.Next = Head;
 		if (Head)
@@ -1511,7 +1509,7 @@ private:
 		Head = &Scope;
 	}
 
-	static void Unlink(FScope*& Head, FScope& Scope)
+	static void Unlink(FLogFilterScope*& Head, FLogFilterScope& Scope)
 	{
 		(Scope.Prev ? Scope.Prev->Next : Head) = Scope.Next;
 		if (Scope.Next)
@@ -1520,11 +1518,11 @@ private:
 		}
 	}
 
-	static bool AnySkips(const FScope* Head, const FLogRecord& Record)
+	static bool AnySkips(const FLogFilterScope* Head, const FLogRecord& Record)
 	{
-		for (const FScope* Scope = Head; Scope; Scope = Scope->Next)
+		for (const FLogFilterScope* Scope = Head; Scope; Scope = Scope->Next)
 		{
-			if (Scope->Filter(Record) == Testing::ELogFilterResult::Skip)
+			if (Scope->Filter(Record) == ELogFilterResult::Skip)
 			{
 				return true;
 			}
@@ -1548,7 +1546,7 @@ private:
 	}
 };
 
-#endif // WITH_TESTS
+#endif // WITH_EDITORONLY_DATA || WITH_TESTS
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1714,7 +1712,7 @@ AUTORTFM_DISABLE [[noreturn]] static void DispatchFatalLogRecord(const FLogRecor
 template <typename StaticLogRecordType>
 inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const FLogCategoryBase& Category, const FLogRecord& Record)
 {
-#if WITH_TESTS
+#if WITH_EDITORONLY_DATA || WITH_TESTS
 	if (FLogFilters::ShouldSkip(Record))
 	{
 		return;
@@ -1986,7 +1984,7 @@ FORCENOINLINE void DispatchDynamicLogRecord(const FLogRecord& Record)
 		Logging::Private::DispatchFatalLogRecord(RecordToDispatch, PLATFORM_RETURN_ADDRESS());
 	}
 
-#if WITH_TESTS
+#if WITH_EDITORONLY_DATA || WITH_TESTS
 	if (Logging::Private::FLogFilters::ShouldSkip(RecordToDispatch))
 	{
 		return;
@@ -2021,9 +2019,9 @@ void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#if WITH_TESTS
+#if WITH_EDITORONLY_DATA || WITH_TESTS
 
-namespace UE::Testing
+namespace UE
 {
 
 FLogFilterScope::FLogFilterScope(ELogFilterThreads InThreads, TNotNull<TUniqueFunction<ELogFilterResult (const FLogRecord& Record)>> InFilter)
@@ -2039,6 +2037,6 @@ FLogFilterScope::~FLogFilterScope()
 	Logging::Private::FLogFilters::Remove(*this);
 }
 
-} // UE::Testing
+} // UE
 
-#endif // WITH_TESTS
+#endif // WITH_EDITORONLY_DATA || WITH_TESTS

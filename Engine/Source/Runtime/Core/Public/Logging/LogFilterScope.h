@@ -7,12 +7,12 @@
 #include "Misc/NotNull.h"
 #include "Templates/Function.h"
 
-#if WITH_TESTS
+#if WITH_EDITORONLY_DATA || WITH_TESTS
 
 namespace UE { class FLogRecord; }
 namespace UE::Logging::Private { struct FLogFilters; }
 
-namespace UE::Testing
+namespace UE
 {
 
 /** What a log filter decides for a log record. */
@@ -67,6 +67,6 @@ private:
 	uint32 ThreadId;
 };
 
-} // UE::Testing
+} // UE
 
-#endif // WITH_TESTS
+#endif // WITH_EDITORONLY_DATA || WITH_TESTS
