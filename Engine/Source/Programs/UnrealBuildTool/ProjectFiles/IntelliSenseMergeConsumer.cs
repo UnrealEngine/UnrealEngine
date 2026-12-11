@@ -83,6 +83,29 @@ internal static class IntelliSenseMergeConsumer
 	}
 
 	/// <summary>
+	/// Restricts the module filter of a request to the modules of a set of rules files
+	/// </summary>
+	/// <param name="request">The request</param>
+	/// <param name="rulesFiles">The rules files of the modules that the filter may accept. The set must not change while a pipeline runs the request</param>
+	/// <returns>The request itself when it has no module filter, otherwise a copy whose filter accepts a module when its rules file is in the set and the filter of the request accepts it</returns>
+	public static ProjectTargetRequest<IntelliSenseTargetModules> WithModuleClosure(ProjectTargetRequest<IntelliSenseTargetModules> request, IReadOnlySet<FileReference> rulesFiles)
+	{
+		if (request.ModuleFilter == null)
+		{
+			return request;
+		}
+		Func<TargetModel, Func<UEBuildBinary, UEBuildModuleCPP, bool>> createFilter = request.ModuleFilter;
+		return request with
+		{
+			ModuleFilter = model =>
+			{
+				Func<UEBuildBinary, UEBuildModuleCPP, bool> filter = createFilter(model);
+				return (binary, module) => rulesFiles.Contains(module.RulesFile) && filter(binary, module);
+			}
+		};
+	}
+
+	/// <summary>
 	/// Creates the module filter of the requests of a project file
 	/// </summary>
 	/// <param name="projectFile">The project file</param>

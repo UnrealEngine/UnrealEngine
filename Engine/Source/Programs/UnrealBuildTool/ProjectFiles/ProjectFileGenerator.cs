@@ -2992,19 +2992,90 @@ namespace UnrealBuildTool
 						}
 					}
 
+					int baseRequestCount = requests.Count;
 					foreach (IntelliSenseCombinationRequest combination in GetIntelliSenseCombinationRequests(supportedTargets, arguments, generationContext, logger))
 					{
 						requests.Add(IntelliSenseMergeConsumer.CreateCombinationRequest(combination, moduleToProjectFile, () => progress.Write(Interlocked.Increment(ref requestsFinished), requests.Count)));
 					}
 
 					ProjectTargetPipeline pipeline = new(new CommandLineArguments(arguments), Environment.ProcessorCount);
-					IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = pipeline.Run(requests, new NullActionGraphBuilder(logger, _fileHashCache), null, logger);
+					IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = RunIntelliSenseRequests(pipeline, requests, baseRequestCount, GeneratingGameProjectFiles && moduleToProjectFile != null ? OnlyGameProject : null, new NullActionGraphBuilder(logger, _fileHashCache), logger);
 					progress.Write(requests.Count, requests.Count);
 
 					using TelemetrySpan _ = UbtTracer.StartActiveSpan("AddModules");
 					IntelliSenseMergeConsumer.Merge(results, logger);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Runs IntelliSense requests. When base requests of a game project are present, runs the requests of the game project first, then the other requests with module filters restricted to the C++ modules of the targets of the game base requests. When a game base request fails or its targets have no C++ modules, runs the other requests without the restriction
+		/// </summary>
+		/// <param name="pipeline">The pipeline that runs the requests</param>
+		/// <param name="requests">The requests, base requests first</param>
+		/// <param name="baseRequestCount">The number of base requests at the start of the list</param>
+		/// <param name="gameProjectFile">The game project whose base requests give the module closure, or null to run all requests at once</param>
+		/// <param name="builder">The builder of every run</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>One result per request, in request order, each holding the request of the list</returns>
+		internal static IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> RunIntelliSenseRequests(ProjectTargetPipeline pipeline, IReadOnlyList<ProjectTargetRequest<IntelliSenseTargetModules>> requests, int baseRequestCount, FileReference? gameProjectFile, NullActionGraphBuilder builder, ILogger logger)
+		{
+			if (gameProjectFile == null || !requests.Take(baseRequestCount).Any(x => x.Key.ProjectFile == gameProjectFile))
+			{
+				return pipeline.Run(requests, builder, null, logger);
+			}
+
+			List<int> gameIndices = [];
+			List<int> otherIndices = [];
+			for (int index = 0; index < requests.Count; index++)
+			{
+				(requests[index].Key.ProjectFile == gameProjectFile ? gameIndices : otherIndices).Add(index);
+			}
+
+			HashSet<FileReference> closure = [];
+			List<ProjectTargetRequest<IntelliSenseTargetModules>> gameRequests = [.. gameIndices.Select(index => index < baseRequestCount ? WithModuleClosureCollection(requests[index], closure) : requests[index])];
+			IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> gameResults = pipeline.Run(gameRequests, builder, null, logger);
+
+			bool applyClosure = closure.Count > 0 && Enumerable.Range(0, gameIndices.Count).All(index => gameIndices[index] >= baseRequestCount || gameResults[index].Succeeded);
+			List<ProjectTargetRequest<IntelliSenseTargetModules>> otherRequests = [.. otherIndices.Select(index => applyClosure ? IntelliSenseMergeConsumer.WithModuleClosure(requests[index], closure) : requests[index])];
+			IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> otherResults = pipeline.Run(otherRequests, builder, null, logger);
+
+			ProjectTargetResult<IntelliSenseTargetModules>[] results = new ProjectTargetResult<IntelliSenseTargetModules>[requests.Count];
+			for (int index = 0; index < gameIndices.Count; index++)
+			{
+				results[gameIndices[index]] = gameResults[index] with { Request = requests[gameIndices[index]] };
+			}
+			for (int index = 0; index < otherIndices.Count; index++)
+			{
+				results[otherIndices[index]] = otherResults[index] with { Request = requests[otherIndices[index]] };
+			}
+			return results;
+		}
+
+		/// <summary>
+		/// Wraps the module filter factory of a request so that it first adds the rules file of every C++ module of every binary of the created target to a set
+		/// </summary>
+		/// <param name="request">The request</param>
+		/// <param name="rulesFiles">Receives the rules files, under a lock on the set</param>
+		/// <returns>The request itself when it has no module filter, otherwise a copy with the wrapped factory</returns>
+		private static ProjectTargetRequest<IntelliSenseTargetModules> WithModuleClosureCollection(ProjectTargetRequest<IntelliSenseTargetModules> request, HashSet<FileReference> rulesFiles)
+		{
+			if (request.ModuleFilter == null)
+			{
+				return request;
+			}
+			Func<TargetModel, Func<UEBuildBinary, UEBuildModuleCPP, bool>> createFilter = request.ModuleFilter;
+			return request with
+			{
+				ModuleFilter = model =>
+				{
+					lock (rulesFiles)
+					{
+						rulesFiles.UnionWith(model.Binaries.SelectMany(binary => binary.Modules.OfType<UEBuildModuleCPP>()).Select(module => module.RulesFile));
+					}
+					return createFilter(model);
+				}
+			};
 		}
 
 		[Obsolete("Deprecated in UE5.8. Replace with 3 paramater version of AddTargetForIntellisense")]

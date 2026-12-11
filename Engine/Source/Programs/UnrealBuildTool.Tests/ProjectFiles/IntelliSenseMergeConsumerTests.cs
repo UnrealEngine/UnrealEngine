@@ -377,6 +377,178 @@ public class IntelliSenseMergeConsumerTests
 	}
 
 	/// <summary>
+	/// Checks that a request whose filter accepts Alpha and Beta gives project file A only Alpha after the closure restricts it to the rules file of Alpha
+	/// </summary>
+	[TestMethod]
+	public void WithModuleClosureDropsModulesOutsideTheSet()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha", "Beta"])], out _);
+		UEBuildModuleCPP alpha = GetModule(target, "Alpha");
+		TestProjectFile projectA = CreateProjectFile(testRootDirectory, "A");
+		Dictionary<FileReference, ProjectFile> moduleToProjectFile = new()
+		{
+			[alpha.RulesFile] = projectA,
+			[GetModule(target, "Beta").RulesFile] = projectA,
+		};
+		HashSet<FileReference> closure = [alpha.RulesFile];
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests = [IntelliSenseMergeConsumer.WithModuleClosure(IntelliSenseMergeConsumer.CreateRequest(projectA, TestStubTargets.CreateKey("Target", [], []), moduleToProjectFile, (_, _) => { }), closure)];
+
+		IntelliSenseMergeConsumer.Merge(Run(CreatePipeline(key => target), requests), new CapturingLogger());
+
+		List<string> expected = [alpha.Name];
+		CollectionAssert.AreEqual(expected, projectA.ModuleNames);
+	}
+
+	/// <summary>
+	/// Checks that the closure returns a request without a module filter unchanged
+	/// </summary>
+	[TestMethod]
+	public void WithModuleClosureKeepsRequestWithoutFilter()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		ProjectTargetRequest<IntelliSenseTargetModules> request = IntelliSenseMergeConsumer.CreateRequest(CreateProjectFile(testRootDirectory, "A"), TestStubTargets.CreateKey("Target", [], []), null, (_, _) => { });
+		HashSet<FileReference> closure = [];
+
+		ProjectTargetRequest<IntelliSenseTargetModules> result = IntelliSenseMergeConsumer.WithModuleClosure(request, closure);
+
+		Assert.AreSame(request, result);
+	}
+
+	/// <summary>
+	/// Checks that the requests of an engine and a game target give the engine project only Alpha, which the game target holds, and the game project only Game, and that each result holds the request of the caller
+	/// </summary>
+	[TestMethod]
+	public void RunRestrictsEngineModulesToGameTargetModules()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		GameStubTargets stubs = new(testRootDirectory);
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests = [stubs.CreateEngineRequest(), stubs.CreateGameRequest()];
+
+		IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = RunIntelliSenseRequests(CreatePipeline(stubs.Create), requests, requests.Length, stubs.GameProjectFile);
+		IntelliSenseMergeConsumer.Merge(results, new CapturingLogger());
+
+		List<string> expectedEngine = [stubs.Alpha.Name];
+		CollectionAssert.AreEqual(expectedEngine, stubs.EngineProject.ModuleNames);
+		List<string> expectedGame = [stubs.GameModule.Name];
+		CollectionAssert.AreEqual(expectedGame, stubs.GameProject.ModuleNames);
+		Assert.AreEqual(requests.Length, results.Count);
+		Assert.AreSame(requests[0], results[0].Request);
+		Assert.AreSame(requests[1], results[1].Request);
+	}
+
+	/// <summary>
+	/// Checks that the requests of an engine and a game target give the engine project Alpha and Beta without a game project file
+	/// </summary>
+	[TestMethod]
+	public void RunKeepsAllEngineModulesWithoutGameProject()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		GameStubTargets stubs = new(testRootDirectory);
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests = [stubs.CreateEngineRequest(), stubs.CreateGameRequest()];
+
+		IntelliSenseMergeConsumer.Merge(RunIntelliSenseRequests(CreatePipeline(stubs.Create), requests, requests.Length, null), new CapturingLogger());
+
+		List<string> expected = [stubs.Alpha.Name, stubs.Beta.Name];
+		CollectionAssert.AreEqual(expected, stubs.EngineProject.ModuleNames);
+	}
+
+	/// <summary>
+	/// Checks that the request of an engine target gives the engine project Alpha and Beta when no request has the game project file
+	/// </summary>
+	[TestMethod]
+	public void RunKeepsAllEngineModulesWithoutGameRequest()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		GameStubTargets stubs = new(testRootDirectory);
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests = [stubs.CreateEngineRequest()];
+
+		IntelliSenseMergeConsumer.Merge(RunIntelliSenseRequests(CreatePipeline(stubs.Create), requests, requests.Length, stubs.GameProjectFile), new CapturingLogger());
+
+		List<string> expected = [stubs.Alpha.Name, stubs.Beta.Name];
+		CollectionAssert.AreEqual(expected, stubs.EngineProject.ModuleNames);
+	}
+
+	/// <summary>
+	/// Checks that the engine project gets Alpha and Beta when the Create of the game target throws
+	/// </summary>
+	[TestMethod]
+	public void RunKeepsAllEngineModulesWhenGameCreateFails()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		GameStubTargets stubs = new(testRootDirectory);
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests = [stubs.CreateEngineRequest(), stubs.CreateGameRequest()];
+		IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = RunIntelliSenseRequests(CreatePipeline(key => key.TargetName == stubs.GameKey.TargetName ? throw new InvalidOperationException("Create failed") : stubs.Create(key)), requests, requests.Length, stubs.GameProjectFile);
+
+		IntelliSenseMergeConsumer.Merge(results, new CapturingLogger());
+
+		List<string> expected = [stubs.Alpha.Name, stubs.Beta.Name];
+		CollectionAssert.AreEqual(expected, stubs.EngineProject.ModuleNames);
+	}
+
+	/// <summary>
+	/// Checks that the engine project gets Alpha and Beta when the Create of the GameClient target throws and the Game target, which holds Alpha, succeeds
+	/// </summary>
+	[TestMethod]
+	public void RunKeepsAllEngineModulesWhenOneGameTargetFails()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		GameStubTargets stubs = new(testRootDirectory);
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests = [stubs.CreateEngineRequest(), stubs.CreateGameRequest(), stubs.CreateGameClientRequest()];
+		IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = RunIntelliSenseRequests(CreatePipeline(key => key.TargetName == stubs.GameClientKey.TargetName ? throw new InvalidOperationException("Create failed") : stubs.Create(key)), requests, requests.Length, stubs.GameProjectFile);
+
+		IntelliSenseMergeConsumer.Merge(results, new CapturingLogger());
+
+		List<string> expected = [stubs.Alpha.Name, stubs.Beta.Name];
+		CollectionAssert.AreEqual(expected, stubs.EngineProject.ModuleNames);
+	}
+
+	/// <summary>
+	/// Checks that the result of the engine request holds Alpha and Beta when the hook of the game request, whose target holds Alpha, throws
+	/// </summary>
+	[TestMethod]
+	public void RunKeepsAllEngineModulesWhenGameHookThrows()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		GameStubTargets stubs = new(testRootDirectory);
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests =
+		[
+			stubs.CreateEngineRequest(),
+			IntelliSenseMergeConsumer.CreateRequest(stubs.GameProject, stubs.GameKey, stubs.ModuleToProjectFile, (_, _) => throw new InvalidOperationException("Hook failed")),
+		];
+
+		IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = RunIntelliSenseRequests(CreatePipeline(stubs.Create), requests, requests.Length, stubs.GameProjectFile);
+
+		Assert.IsFalse(results[1].Succeeded);
+		List<string> expected = [stubs.Alpha.Name, stubs.Beta.Name];
+		CollectionAssert.AreEqual(expected, results[0].Value?.Modules.Select(x => x.Module.Name).ToList());
+	}
+
+	/// <summary>
+	/// Checks that the combination request of the engine key reads only Alpha and that the engine project gets only Alpha when only the GameClient target of a game combination request holds Beta
+	/// </summary>
+	[TestMethod]
+	public void RunIgnoresGameCombinationTargetsForClosure()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		GameStubTargets stubs = new(testRootDirectory);
+		List<string> engineReadModuleNames = [];
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests =
+		[
+			stubs.CreateEngineRequest(),
+			stubs.CreateGameRequest(),
+			IntelliSenseMergeConsumer.CreateCombinationRequest(new IntelliSenseCombinationRequest(stubs.GameProject, stubs.GameClientKey, (_, _) => { }), stubs.ModuleToProjectFile, () => { }),
+			IntelliSenseMergeConsumer.CreateCombinationRequest(new IntelliSenseCombinationRequest(stubs.EngineProject, stubs.EngineKey, (model, modules) => engineReadModuleNames.AddRange(modules.Select(x => x.Module.Name))), stubs.ModuleToProjectFile, () => { }),
+		];
+
+		IntelliSenseMergeConsumer.Merge(RunIntelliSenseRequests(CreatePipeline(stubs.Create), requests, 2, stubs.GameProjectFile), new CapturingLogger());
+
+		List<string> expected = [stubs.Alpha.Name];
+		CollectionAssert.AreEqual(expected, engineReadModuleNames);
+		CollectionAssert.AreEqual(expected, stubs.EngineProject.ModuleNames);
+	}
+
+	/// <summary>
 	/// Checks the arguments of the key of a Win64 project target of a target type, with the argument -Game
 	/// </summary>
 	/// <param name="targetType">The type of the target rules</param>
@@ -476,6 +648,19 @@ public class IntelliSenseMergeConsumerTests
 	}
 
 	/// <summary>
+	/// Runs IntelliSense requests through the generator with a new builder
+	/// </summary>
+	/// <param name="pipeline">The pipeline</param>
+	/// <param name="requests">The requests, base requests first</param>
+	/// <param name="baseRequestCount">The number of base requests</param>
+	/// <param name="gameProjectFile">The game project file, or null</param>
+	/// <returns>The results</returns>
+	private static IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> RunIntelliSenseRequests(ProjectTargetPipeline pipeline, IReadOnlyList<ProjectTargetRequest<IntelliSenseTargetModules>> requests, int baseRequestCount, FileReference? gameProjectFile)
+	{
+		return ProjectFileGenerator.RunIntelliSenseRequests(pipeline, requests, baseRequestCount, gameProjectFile, new NullActionGraphBuilder(new TestLogger()), new TestLogger());
+	}
+
+	/// <summary>
 	/// Creates a test project file in a test directory
 	/// </summary>
 	/// <param name="testRootDirectory">The test directory</param>
@@ -498,14 +683,14 @@ public class IntelliSenseMergeConsumerTests
 	}
 
 	/// <summary>
-	/// Gets a module of the first binary of a target by name
+	/// Gets a module of any binary of a target by name
 	/// </summary>
 	/// <param name="target">The target</param>
 	/// <param name="moduleName">The name of the module</param>
 	/// <returns>The module</returns>
 	private static UEBuildModuleCPP GetModule(UEBuildTarget target, string moduleName)
 	{
-		return target.Binaries[0].Modules.OfType<UEBuildModuleCPP>().Single(x => x.Name == moduleName);
+		return target.Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>().Single(x => x.Name == moduleName);
 	}
 
 	/// <summary>
@@ -618,5 +803,138 @@ public class IntelliSenseMergeConsumerTests
 		/// <inheritdoc/>
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 			=> Entries.Add((logLevel, formatter(state, exception)));
+	}
+
+	/// <summary>
+	/// Stub targets of an engine project and a game project. The Engine target has the binaries [Alpha] and [Beta], the Game target has [Game] and the Alpha binary, and the GameClient target has [GameClient] and the Beta binary
+	/// </summary>
+	private sealed class GameStubTargets
+	{
+		/// <summary>
+		/// The engine target, whose key has no project file
+		/// </summary>
+		private readonly UEBuildTarget _engine;
+
+		/// <summary>
+		/// The Game target of the game project
+		/// </summary>
+		private readonly UEBuildTarget _game;
+
+		/// <summary>
+		/// The GameClient target of the game project
+		/// </summary>
+		private readonly UEBuildTarget _gameClient;
+
+		/// <summary>
+		/// The Alpha module of the engine target
+		/// </summary>
+		public UEBuildModuleCPP Alpha { get; }
+
+		/// <summary>
+		/// The Beta module of the engine target
+		/// </summary>
+		public UEBuildModuleCPP Beta { get; }
+
+		/// <summary>
+		/// The Game module of the Game target
+		/// </summary>
+		public UEBuildModuleCPP GameModule { get; }
+
+		/// <summary>
+		/// The project file of the game targets
+		/// </summary>
+		public FileReference? GameProjectFile { get; }
+
+		/// <summary>
+		/// The project file that owns Alpha and Beta
+		/// </summary>
+		public TestProjectFile EngineProject { get; }
+
+		/// <summary>
+		/// The project file that owns Game and GameClient
+		/// </summary>
+		public TestProjectFile GameProject { get; }
+
+		/// <summary>
+		/// Maps the rules file of each module to the project file that owns it
+		/// </summary>
+		public Dictionary<FileReference, ProjectFile> ModuleToProjectFile { get; }
+
+		/// <summary>
+		/// The key of the engine target
+		/// </summary>
+		public TargetKey EngineKey { get; } = TestStubTargets.CreateKey("Engine", [], []);
+
+		/// <summary>
+		/// The key of the Game target
+		/// </summary>
+		public TargetKey GameKey { get; }
+
+		/// <summary>
+		/// The key of the GameClient target
+		/// </summary>
+		public TargetKey GameClientKey { get; }
+
+		/// <summary>
+		/// Creates the targets in a test directory: the engine target in its root, and each game target in its own subfolder
+		/// </summary>
+		/// <param name="testRootDirectory">The test directory</param>
+		public GameStubTargets(SafeTestDirectory testRootDirectory)
+		{
+			DirectoryReference rootDirectory = new(testRootDirectory.TemporaryDirectory);
+			_engine = TestStubTargets.CreateStubTarget(rootDirectory, [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"]), (UEBuildBinaryType.DynamicLinkLibrary, ["Beta"])], out _);
+			_game = TestStubTargets.CreateStubTarget(DirectoryReference.Combine(rootDirectory, "Game"), [(UEBuildBinaryType.DynamicLinkLibrary, ["Game"])], out TargetRules gameRules);
+			_game.Binaries.Add(_engine.Binaries[0]);
+			_gameClient = TestStubTargets.CreateStubTarget(DirectoryReference.Combine(rootDirectory, "GameClient"), [(UEBuildBinaryType.DynamicLinkLibrary, ["GameClient"])], out _);
+			_gameClient.Binaries.Add(_engine.Binaries[1]);
+
+			Alpha = GetModule(_engine, "Alpha");
+			Beta = GetModule(_engine, "Beta");
+			GameModule = GetModule(_game, "Game");
+			GameProjectFile = gameRules.ProjectFile;
+			EngineProject = CreateProjectFile(testRootDirectory, "Engine");
+			GameProject = CreateProjectFile(testRootDirectory, "Game");
+			ModuleToProjectFile = new()
+			{
+				[Alpha.RulesFile] = EngineProject,
+				[Beta.RulesFile] = EngineProject,
+				[GameModule.RulesFile] = GameProject,
+				[GetModule(_gameClient, "GameClient").RulesFile] = GameProject,
+			};
+			GameKey = TestStubTargets.CreateKey("Game", [], []) with { ProjectFile = GameProjectFile };
+			GameClientKey = TestStubTargets.CreateKey("GameClient", [], []) with { ProjectFile = GameProjectFile };
+		}
+
+		/// <summary>
+		/// Returns the stub target of a key
+		/// </summary>
+		/// <param name="key">The key</param>
+		/// <returns>The stub target of the target name of the key</returns>
+		public UEBuildTarget Create(TargetKey key)
+		{
+			if (key.TargetName == GameKey.TargetName)
+			{
+				return _game;
+			}
+			return key.TargetName == GameClientKey.TargetName ? _gameClient : _engine;
+		}
+
+		/// <summary>
+		/// Creates the request of the engine project for the engine key
+		/// </summary>
+		/// <returns>The request</returns>
+		public ProjectTargetRequest<IntelliSenseTargetModules> CreateEngineRequest() => IntelliSenseMergeConsumer.CreateRequest(EngineProject, EngineKey, ModuleToProjectFile, (_, _) => { });
+
+		/// <summary>
+		/// Creates the request of the game project for the Game key
+		/// </summary>
+		/// <returns>The request</returns>
+		public ProjectTargetRequest<IntelliSenseTargetModules> CreateGameRequest() => IntelliSenseMergeConsumer.CreateRequest(GameProject, GameKey, ModuleToProjectFile, (_, _) => { });
+
+		/// <summary>
+		/// Creates the request of the game project for the GameClient key
+		/// </summary>
+		/// <returns>The request</returns>
+		public ProjectTargetRequest<IntelliSenseTargetModules> CreateGameClientRequest() => IntelliSenseMergeConsumer.CreateRequest(GameProject, GameClientKey, ModuleToProjectFile, (_, _) => { });
 	}
 }
