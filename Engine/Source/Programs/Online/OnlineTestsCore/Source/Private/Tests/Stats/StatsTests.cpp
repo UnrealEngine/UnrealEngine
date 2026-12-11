@@ -1171,59 +1171,497 @@ STATS_TEST_CASE("Verify QueryStats returns the correct stat values for the targe
 }
 
 // BatchQueryStats tests
+// Every case below asserts Null (FStatsCommon) semantics: config stat ids, InvalidUser for a local user that is not logged in,
+// and an in-memory stats cache that starts empty per case. They SKIP on any other service.
+// IStats documents no error for an invalid target id or an unknown stat name, and FStatsCommon::BatchQueryStats
+// (StatsCommon.cpp:136-163) validates neither. Those cases are hidden Null bug pins tagged NULLBUG_STATS_NO_PARAM_CHECK_TAG
+// that expect InvalidParams (open contract question for the IStats owner; UE-421736).
+// Known Null bug shared by all Stats ops in this file: run the hidden pins with '[Null][NullBug_StatsNoParamCheck]'.
+#ifndef NULLBUG_STATS_NO_PARAM_CHECK_TAG
+#define NULLBUG_STATS_NO_PARAM_CHECK_TAG "[NullBug_StatsNoParamCheck]"
+#endif
+namespace NullStatsBatchQueryStatsTodoBodies
+{
+	using FBatchQueryOutcome = TOptional<TOnlineResult<FBatchQueryStats>>;
+
+	// True if the result failed with one of the given errors.
+	bool FailedWithOneOf(const TOnlineResult<FBatchQueryStats>& Result, std::initializer_list<UE::Online::FOnlineError> Errors)
+	{
+		if (Result.IsError())
+		{
+			for (const UE::Online::FOnlineError& Error : Errors)
+			{
+				if (Result.GetErrorValue() == Error)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// A valid Null account id (non-zero handle) that the Null id registry never issued. Null only (callers SKIP elsewhere).
+	FAccountId MakeNeverIssuedNullAccountId(uint32 Handle)
+	{
+		return FAccountId(UE::Online::EOnlineServices::Null, Handle);
+	}
+
+	// Runs BatchQueryStats and stores the result; assertions go in a later step, not in the completion callback.
+	void RunBatchQuery(FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services, const FAccountId& LocalAccountId, const TArray<FAccountId>& TargetAccountIds, const TArray<FString>& StatNames, FBatchQueryOutcome& OutOutcome)
+	{
+		Services->GetStatsInterface()->BatchQueryStats({ LocalAccountId, TargetAccountIds, StatNames }).OnComplete([Promise = MoveTemp(Promise), &OutOutcome](const TOnlineResult<FBatchQueryStats>& Result) mutable
+		{
+			OutOutcome.Emplace(Result);
+			Promise->SetValue(true);
+		});
+	}
+
+	int32 NumEntriesFor(const TArray<FUserStats>& UsersStats, const FAccountId& AccountId)
+	{
+		return UsersStats.FilterByPredicate([&AccountId](const FUserStats& Entry) { return Entry.AccountId == AccountId; }).Num();
+	}
+
+	const FUserStats* FindEntryFor(const TArray<FUserStats>& UsersStats, const FAccountId& AccountId)
+	{
+		return UsersStats.FindByPredicate([&AccountId](const FUserStats& Entry) { return Entry.AccountId == AccountId; });
+	}
+}
+
 STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if the local user is not logged in")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: never-issued Null account id and InvalidUser from FStatsCommon"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	const FAccountId NotLoggedInAccountId = MakeNeverIssuedNullAccountId(0x00FFFFF0);
+	FBatchQueryOutcome Outcome;
+
+	GetPipeline()
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, NotLoggedInAccountId, { NotLoggedInAccountId }, { "Stat_Use_Set" }, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			CHECK_OP_ERROR(Result, Errors::InvalidUser());
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if the given local user ID does not match the actual local user ID")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: never-issued Null account id and InvalidUser from FStatsCommon"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	// On Null a mismatched local user reduces to 'not logged in': BatchQueryStats has a single IsLoggedIn check
+	// (StatsCommon.cpp:140) and Null has no Logout (UE-421291), so an issued-but-logged-out id can't be built. This case
+	// additionally proves the same query succeeds with the real local user (second query).
+	FAccountId AccountId;
+	const FAccountId MismatchedAccountId = MakeNeverIssuedNullAccountId(0x00FFFFF1);
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100);
+	FBatchQueryOutcome MismatchedOutcome, ValidOutcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue(ExpectedSet) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, MismatchedAccountId, { AccountId }, { "Stat_Use_Set" }, MismatchedOutcome);
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Same query with the real local user: shows the failure above is down to the local user id alone.
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId }, { "Stat_Use_Set" }, ValidOutcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(MismatchedOutcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Mismatched = MismatchedOutcome.GetValue();
+			CHECK_OP_ERROR(Mismatched, Errors::InvalidUser());
+
+			REQUIRE(ValidOutcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Valid = ValidOutcome.GetValue();
+			REQUIRE_OP(Valid);
+			const TArray<FUserStats>& UsersStats = Valid.GetOkValue().UsersStats;
+			CHECK(UsersStats.Num() == 1);
+			CHECK(NumEntriesFor(UsersStats, AccountId) == 1);
+			const FUserStats* Entry = FindEntryFor(UsersStats, AccountId);
+			REQUIRE(Entry != nullptr);
+			REQUIRE(Entry->Stats.Contains("Stat_Use_Set"));
+			CHECK_EQUAL(Entry->Stats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a TargetUserIds array with one invalid target user ID")
+// Hidden: Null gap, FStatsCommon::BatchQueryStats validates only the local user (StatsCommon.cpp:140) and returns Ok with
+// config defaults for an invalid target (StatsCommon.cpp:150-156). Open contract question for the IStats owner; UE-421736.
+STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a TargetUserIds array with one invalid target user ID", "[.]" NULLBUG_STATS_NO_PARAM_CHECK_TAG)
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids; no documented error for an invalid target id"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountId;
+	const FAccountId InvalidAccountId; // default-constructed: handle 0, IsValid() is false
+	FBatchQueryOutcome Outcome, ValidOnlyOutcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Local user has cached stats, so a failure can only come from the invalid target id.
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)7) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Control: InvalidUser is also the local-user error, so the logged-in local user must still be accepted.
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId }, { "Stat_Use_Set" }, ValidOnlyOutcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(ValidOnlyOutcome.IsSet());
+			REQUIRE_OP(ValidOnlyOutcome.GetValue());
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { InvalidAccountId }, { "Stat_Use_Set" }, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			CAPTURE(Result);
+			// A fixed Null may reject the invalid handle as InvalidUser or InvalidParams (as the Presence invalid-id cases accept).
+			CHECK(FailedWithOneOf(Result, { Errors::InvalidUser(), Errors::InvalidParams() }));
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a TargetUserIds array with one valid target user ID and one invalid target user ID")
+// Hidden: Null gap, FStatsCommon::BatchQueryStats validates only the local user (StatsCommon.cpp:140) and returns Ok with
+// config defaults for an invalid target (StatsCommon.cpp:150-156). Open contract question for the IStats owner; UE-421736.
+STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a TargetUserIds array with one valid target user ID and one invalid target user ID", "[.]" NULLBUG_STATS_NO_PARAM_CHECK_TAG)
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids; no documented error for an invalid target id"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountId;
+	const FAccountId InvalidAccountId; // default-constructed: handle 0, IsValid() is false
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100);
+	FBatchQueryOutcome Outcome, ValidOnlyOutcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue(ExpectedSet) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId, InvalidAccountId }, { "Stat_Use_Set" }, Outcome);
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// The failed query returns no entries, so check the valid user's value with the valid target alone.
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId }, { "Stat_Use_Set" }, ValidOnlyOutcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			CAPTURE(Result);
+			// A fixed Null may reject the invalid handle as InvalidUser or InvalidParams (as the Presence invalid-id cases accept).
+			CHECK(FailedWithOneOf(Result, { Errors::InvalidUser(), Errors::InvalidParams() }));
+
+			REQUIRE(ValidOnlyOutcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& ValidOnly = ValidOnlyOutcome.GetValue();
+			REQUIRE_OP(ValidOnly);
+			const TArray<FUserStats>& UsersStats = ValidOnly.GetOkValue().UsersStats;
+			CHECK(UsersStats.Num() == 1);
+			const FUserStats* ValidEntry = FindEntryFor(UsersStats, AccountId);
+			REQUIRE(ValidEntry != nullptr);
+			CHECK(ValidEntry->Stats.Num() == 1);
+			REQUIRE(ValidEntry->Stats.Contains("Stat_Use_Set"));
+			CHECK_EQUAL(ValidEntry->Stats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify BatchQueryStats returns an empty array if given an empty TargetUserIds array and an empty StatNames array")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: FStatsCommon returns one entry per target id"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountId;
+	FBatchQueryOutcome Outcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)7) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, {}, {}, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			REQUIRE_OP(Result);
+			CHECK(Result.GetOkValue().UsersStats.IsEmpty());
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify BatchQueryStats returns an empty array if given an empty TargetUserIds array and a populated StatNames array")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids; FStatsCommon returns one entry per target id"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountId;
+	FBatchQueryOutcome Outcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// The local user has stats, but is not a target: it must not appear in the result.
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)7) }, { "Stat_Use_Sum", FStatValue((int64)3) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, {}, { "Stat_Use_Set", "Stat_Use_Sum" }, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			REQUIRE_OP(Result);
+			CHECK(Result.GetOkValue().UsersStats.IsEmpty());
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats (with empty Stats arrays) if given a populated TargetUserIds array and an empty StatNames array")
+STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats (with empty Stats arrays) if given a populated TargetUserIds array and an empty StatNames array", "[MultiAccount]")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids; FStatsCommon returns one entry per target id"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountIdA, AccountIdB;
+	FBatchQueryOutcome Outcome;
+
+	GetLoginPipeline({ AccountIdA, AccountIdB })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdA, { { AccountIdA, { { "Stat_Use_Set", FStatValue((int64)7) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdB, { { AccountIdB, { { "Stat_Use_Set", FStatValue((int64)8) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountIdA, { AccountIdA, AccountIdB }, {}, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			REQUIRE_OP(Result);
+			const TArray<FUserStats>& UsersStats = Result.GetOkValue().UsersStats;
+			CHECK(UsersStats.Num() == 2);
+			for (const FAccountId* TargetAccountId : { &AccountIdA, &AccountIdB })
+			{
+				CHECK(NumEntriesFor(UsersStats, *TargetAccountId) == 1);
+				const FUserStats* Entry = FindEntryFor(UsersStats, *TargetAccountId);
+				REQUIRE(Entry != nullptr);
+				CHECK(Entry->Stats.IsEmpty());
+			}
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a StatNames array with an invalid stat")
+// Hidden: Null gap, FStatsCommon::BatchQueryStats validates only the local user (StatsCommon.cpp:140) and
+// ReadStatsFromCache skips unknown stat names (StatsCommon.cpp:336-339), so it returns Ok. Open contract question for the
+// IStats owner; UE-421736.
+STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a StatNames array with an invalid stat", "[.]" NULLBUG_STATS_NO_PARAM_CHECK_TAG)
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids; no documented error for an unknown stat"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountId;
+	FBatchQueryOutcome Outcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Cached value for the queried user, so a failure can only come from the unknown stat name.
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue((int64)7) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId }, { "Stat_Not_Configured" }, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			CHECK_OP_ERROR(Result, Errors::InvalidParams());
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a StatNames array with one valid stat and one invalid stat")
+// Hidden: Null gap, FStatsCommon::BatchQueryStats validates only the local user (StatsCommon.cpp:140) and
+// ReadStatsFromCache skips unknown stat names (StatsCommon.cpp:336-339), so it returns Ok. Open contract question for the
+// IStats owner; UE-421736.
+STATS_TEST_CASE("Verify BatchQueryStats returns a fail message if given a StatNames array with one valid stat and one invalid stat", "[.]" NULLBUG_STATS_NO_PARAM_CHECK_TAG)
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids; no documented error for an unknown stat"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountId;
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100);
+	FBatchQueryOutcome Outcome, ValidOnlyOutcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Use_Set", FStatValue(ExpectedSet) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId }, { "Stat_Use_Set", "Stat_Not_Configured" }, Outcome);
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// The failed query returns no entries, so check the valid stat's value with the valid stat alone.
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId }, { "Stat_Use_Set" }, ValidOnlyOutcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			CHECK_OP_ERROR(Result, Errors::InvalidParams());
+
+			REQUIRE(ValidOnlyOutcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& ValidOnly = ValidOnlyOutcome.GetValue();
+			REQUIRE_OP(ValidOnly);
+			const TArray<FUserStats>& UsersStats = ValidOnly.GetOkValue().UsersStats;
+			CHECK(UsersStats.Num() == 1);
+			const FUserStats* Entry = FindEntryFor(UsersStats, AccountId);
+			REQUIRE(Entry != nullptr);
+			CHECK(Entry->Stats.Num() == 1);
+			REQUIRE(Entry->Stats.Contains("Stat_Use_Set"));
+			CHECK_EQUAL(Entry->Stats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+		});
+
+	RunToCompletion();
 }
 
 STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the target user when given one valid target user ID")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids and an empty in-memory cache per case"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountId;
+	const int64 ExpectedSet = (int64)FMath::RandRange(1, 100);
+	const int64 ExpectedSum = ExpectedSet + 1;
+	const int64 ExpectedLargest = ExpectedSet + 2;
+	const int64 ExpectedSmallest = ExpectedSet + 3;
+	FBatchQueryOutcome Outcome;
+
+	GetLoginPipeline({ AccountId })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// First write of each stat on an empty cache stores the value as given, whatever the modify method.
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, {
+				{ "Stat_Use_Set", FStatValue(ExpectedSet) },
+				{ "Stat_Use_Sum", FStatValue(ExpectedSum) },
+				{ "Stat_Use_Largest", FStatValue(ExpectedLargest) },
+				{ "Stat_Use_Smallest", FStatValue(ExpectedSmallest) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountId, { AccountId }, { "Stat_Use_Set", "Stat_Use_Sum", "Stat_Use_Largest", "Stat_Use_Smallest" }, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			REQUIRE_OP(Result);
+			const TArray<FUserStats>& UsersStats = Result.GetOkValue().UsersStats;
+			CHECK(UsersStats.Num() == 1);
+			CHECK(NumEntriesFor(UsersStats, AccountId) == 1);
+			const FUserStats* Entry = FindEntryFor(UsersStats, AccountId);
+			REQUIRE(Entry != nullptr);
+			const TMap<FString, FStatValue>& Stats = Entry->Stats;
+			CHECK(Stats.Num() == 4);
+			REQUIRE(Stats.Contains("Stat_Use_Set"));
+			REQUIRE(Stats.Contains("Stat_Use_Sum"));
+			REQUIRE(Stats.Contains("Stat_Use_Largest"));
+			REQUIRE(Stats.Contains("Stat_Use_Smallest"));
+			CHECK_EQUAL(Stats["Stat_Use_Set"].GetInt64(), ExpectedSet);
+			CHECK_EQUAL(Stats["Stat_Use_Sum"].GetInt64(), ExpectedSum);
+			CHECK_EQUAL(Stats["Stat_Use_Largest"].GetInt64(), ExpectedLargest);
+			CHECK_EQUAL(Stats["Stat_Use_Smallest"].GetInt64(), ExpectedSmallest);
+		});
+
+	RunToCompletion();
 }
 
-STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the target users when given one valid stat")
+STATS_TEST_CASE("Verify BatchQueryStats returns the correct UserStats for the target users when given one valid stat", "[MultiAccount]")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null) { SKIP("Null semantics: config stat ids and an empty in-memory cache per case"); }
+	using namespace NullStatsBatchQueryStatsTodoBodies;
+
+	FAccountId AccountIdA, AccountIdB;
+	const int64 ExpectedSetA = (int64)FMath::RandRange(1, 100);
+	const int64 ExpectedSetB = ExpectedSetA + 100; // distinct from A, so a swapped or shared entry shows
+	FBatchQueryOutcome Outcome;
+
+	GetLoginPipeline({ AccountIdA, AccountIdB })
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Each user also has a second stat that is not queried and must not come back.
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdA, { { AccountIdA, { { "Stat_Use_Set", FStatValue(ExpectedSetA) }, { "Stat_Use_Sum", FStatValue((int64)3) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdB, { { AccountIdB, { { "Stat_Use_Set", FStatValue(ExpectedSetB) }, { "Stat_Use_Sum", FStatValue((int64)4) } } } });
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			RunBatchQuery(MoveTemp(Promise), Services, AccountIdA, { AccountIdA, AccountIdB }, { "Stat_Use_Set" }, Outcome);
+		})
+		.EmplaceLambda([&](const IOnlineServicesPtr& Services)
+		{
+			REQUIRE(Outcome.IsSet());
+			const TOnlineResult<FBatchQueryStats>& Result = Outcome.GetValue();
+			REQUIRE_OP(Result);
+			const TArray<FUserStats>& UsersStats = Result.GetOkValue().UsersStats;
+			CHECK(UsersStats.Num() == 2);
+			CHECK(NumEntriesFor(UsersStats, AccountIdA) == 1);
+			CHECK(NumEntriesFor(UsersStats, AccountIdB) == 1);
+			const FUserStats* EntryA = FindEntryFor(UsersStats, AccountIdA);
+			const FUserStats* EntryB = FindEntryFor(UsersStats, AccountIdB);
+			REQUIRE(EntryA != nullptr);
+			REQUIRE(EntryB != nullptr);
+			CHECK(EntryA->Stats.Num() == 1);
+			CHECK(EntryB->Stats.Num() == 1);
+			REQUIRE(EntryA->Stats.Contains("Stat_Use_Set"));
+			REQUIRE(EntryB->Stats.Contains("Stat_Use_Set"));
+			CHECK_EQUAL(EntryA->Stats["Stat_Use_Set"].GetInt64(), ExpectedSetA);
+			CHECK_EQUAL(EntryB->Stats["Stat_Use_Set"].GetInt64(), ExpectedSetB);
+		});
+
+	RunToCompletion();
 }
 
 // ResetStats tests
