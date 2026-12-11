@@ -16,6 +16,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/SlowTask.h"
+#include "Misc/SlowTaskStack.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/NameTypes.h"
@@ -396,6 +398,24 @@ namespace
 	class FReentrantAddFeedbackContext final : public FFeedbackContextEditor
 	{
 	public:
+		// A slow task can hold its dialog back until it has run for a while (the wait for skinned asset compilation
+		// holds it for a second), and only the dialog ticks Slate. A fast machine may finish the rigged add before then
+		// and never tick Slate. Open the dialog at the first progress report of a task the test started, so the
+		// nested Slate tick does not depend on machine speed.
+		virtual void ProgressReported(const float InTotalProgressInterp, FText InDisplayMessage) override
+		{
+			const FSlowTaskStack& Tasks = GetScopeStack();
+			for (int32 TaskIndex = NumOuterTasks; !GIsSlowTask && TaskIndex < Tasks.Num(); ++TaskIndex)
+			{
+				if (Tasks[TaskIndex]->Visibility != ESlowTaskVisibility::Invisible)
+				{
+					Tasks[TaskIndex]->MakeDialog();
+				}
+			}
+
+			FFeedbackContextEditor::ProgressReported(InTotalProgressInterp, MoveTemp(InDisplayMessage));
+		}
+
 		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
 		{
 			Beneath.Serialize(InMessage, InVerbosity, InCategory);
@@ -418,6 +438,9 @@ namespace
 
 	private:
 		UE::FOutputDeviceBeneathFeedbackContext Beneath{*this};
+
+		// Tasks already running when the test put this context in use. Their dialogs would outlive it.
+		const int32 NumOuterTasks = GWarn->GetScopeStack().Num();
 	};
 
 	class FReentrantAddAutomationTestBase : public FAutomationTestBase

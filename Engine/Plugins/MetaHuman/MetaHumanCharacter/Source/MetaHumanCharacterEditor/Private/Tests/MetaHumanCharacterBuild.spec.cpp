@@ -188,11 +188,12 @@ void FMetaHumanCharacterBuildSpec::Define()
 					//    to a unique-name package.
 					AddExpectedError(TEXT("Cannot copy Common asset"), EAutomationExpectedErrorFlags::Contains, 1);
 
-					// Saving and re-scanning under a path that was previously cleaned up by an
-					// earlier test run produces a benign asset-registry log line. Mark it as
-					// expected so it doesn't pollute the test output.
+					// The asset registry can log a benign warning that the package was marked as
+					// deleted in editor, depending on when the platform's directory watcher reports
+					// the save and the cleanup below. Ignore it however often it occurs (-1), so it
+					// neither pollutes the test output nor fails the test when it is absent.
 					AddExpectedMessage(TEXT("package was marked as deleted in editor"),
-						ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+						ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 
 					TSet<UObject*> Dependencies;
 					Dependencies.Add(SourceAsset);

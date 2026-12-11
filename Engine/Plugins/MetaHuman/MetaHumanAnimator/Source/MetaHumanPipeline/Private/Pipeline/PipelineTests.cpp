@@ -22,6 +22,7 @@
 #include "Nodes/AsyncNode.h"
 #include "Nodes/AnimationUtilNodes.h"
 #include "Nodes/ControlUtilNodes.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "Interfaces/IPluginManager.h"
@@ -64,6 +65,23 @@ public:
 		Pipeline.Run(PipelineRunParameters);
 	}
 
+	// A per-node mode runs every node on a background thread of its own and FPipeline::Run needs one thread more
+	// than there are nodes. Run turns the pipeline's thread limit check off, so on a machine with fewer threads the
+	// pipeline would end at once with no frame processed. Returns false, with the reason, when that is the case.
+	bool HasThreadsForPerNodeRun(FString& OutReason) const
+	{
+		const int32 RequiredThreads = Pipeline.GetNodeCount() + 1;
+		const int32 AvailableThreads = FTaskGraphInterface::Get().GetNumBackgroundThreads();
+		if (AvailableThreads >= RequiredThreads)
+		{
+			return true;
+		}
+
+		OutReason = FString::Printf(TEXT("Skipped: a per-node run of %d nodes needs %d background threads, this machine has %d."),
+			Pipeline.GetNodeCount(), RequiredThreads, AvailableThreads);
+		return false;
+	}
+
 	FPipeline Pipeline;
 	int32 FrameCompleteCount = 0;
 	int32 ProcessCompleteCount = 0;
@@ -78,6 +96,7 @@ public:
 	double EndTime = 0;
 	TSharedPtr<FFaceTrackerIPhoneManagedNode> NLS;
 	int32 CancelOnFrame = -1;
+	FString SkipReason; // Set when the pipeline was not run on this machine. The later stages then check nothing.
 
 	TArray<TSharedPtr<const FPipelineData>> PipelineData;
 
@@ -192,6 +211,11 @@ static TArray<FFrameAnimationData> FrameData;
 static bool UEImagesAreEqual(const FUEImageDataType& InImage1, const FUEImageDataType& InImage2)
 {
 	return InImage1.Width == InImage2.Width && InImage1.Height == InImage2.Height && InImage1.Data == InImage2.Data;
+}
+
+static bool IsPerNodeMethod(const FString& InMethod)
+{
+	return InMethod == "PushSyncNodes" || InMethod == "PushAsyncNodes";
 }
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FPipelineTestNodesComplete, FString, Name);
@@ -901,7 +925,11 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 		{
 			bIsOK &= TestValid(TEXT("Test helper set"), TestHelper);
 
-			if (bIsOK)
+			if (bIsOK && IsPerNodeMethod(Method) && !TestHelper->HasThreadsForPerNodeRun(TestHelper->SkipReason))
+			{
+				AddInfo(TestHelper->SkipReason);
+			}
+			else if (bIsOK)
 			{
 				if (Test == "NodeError")
 				{
@@ -960,7 +988,11 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 		{
 			bIsOK &= TestValid(TEXT("Test helper set"), TestHelper);
 
-			if (bIsOK)
+			if (bIsOK && !TestHelper->SkipReason.IsEmpty())
+			{
+				AddInfo(TestHelper->SkipReason);
+			}
+			else if (bIsOK)
 			{
 				bIsOK &= TestEqual(TEXT("Process complete count"), TestHelper->ProcessCompleteCount, 1);
 
@@ -1987,7 +2019,11 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					bIsOK &= TestTrue(TEXT("Known test"), false);
 				}
 
-				if (bIsOK)
+				if (bIsOK && IsPerNodeMethod(Method) && !TestHelper->HasThreadsForPerNodeRun(TestHelper->SkipReason))
+				{
+					AddInfo(TestHelper->SkipReason);
+				}
+				else if (bIsOK)
 				{
 					if (Method == "PushSync")
 					{
@@ -2014,13 +2050,24 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 		}
 		else if (Stage == "Stage2")
 		{
-			ADD_LATENT_AUTOMATION_COMMAND(FPipelineTestNodesComplete(Test));
+			if (TestHelper.IsValid() && !TestHelper->SkipReason.IsEmpty())
+			{
+				AddInfo(TestHelper->SkipReason);
+			}
+			else
+			{
+				ADD_LATENT_AUTOMATION_COMMAND(FPipelineTestNodesComplete(Test));
+			}
 		}
 		else if (Stage == "Stage3")
 		{
 			bIsOK &= TestValid(TEXT("Test helper set"), TestHelper);
 
-			if (bIsOK)
+			if (bIsOK && !TestHelper->SkipReason.IsEmpty())
+			{
+				AddInfo(TestHelper->SkipReason);
+			}
+			else if (bIsOK)
 			{
 				bIsOK &= TestEqual(TEXT("Process complete count"), TestHelper->ProcessCompleteCount, 1);
 				bIsOK &= TestEqual(TEXT("Exit status"), TestHelper->ExitStatus, EPipelineExitStatus::Ok);
