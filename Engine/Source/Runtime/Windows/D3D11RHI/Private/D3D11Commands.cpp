@@ -1658,7 +1658,7 @@ void FD3D11Sync::EnqueueSync(FGraphEventRef Event)
 	Desc.Query = D3D11_QUERY_EVENT;
 
 	TRefCountPtr<ID3D11Query> Query;
-	VERIFYD3D11RESULT(RHI.GetDevice()->CreateQuery(&Desc, Query.GetInitReference()));
+	VERIFYD3D11RESULT_EX(RHI.GetDevice()->CreateQuery(&Desc, Query.GetInitReference()), RHI.GetDevice());
 	RHI.GetDeviceContext()->End(Query);
 
 	// Store the query in the list of queries to poll
@@ -1693,7 +1693,7 @@ void FD3D11Sync::PollSyncsUntil(FGraphEvent* Target)
 			}
 		}
 
-		VERIFYD3D11RESULT(Result);
+		VERIFYD3D11RESULT_EX(Result, RHI.GetDevice());
 
 		bool bFoundTarget = Sync->Event == Target;
 
