@@ -4,6 +4,7 @@
 #include "TSRKernels.ush"
 #include "TSRSpatialAntiAliasing.ush"
 #include "TSRColorSpace.ush"
+#include "TSRHistoryBlend.ush"
 #include "TSRReprojectionField.ush"
 
 
@@ -1287,9 +1288,10 @@ void UpdateHistoryCS(
 		tsr_half2 PrevHistoryToneWeight = HdrWeightY(Luma4(BlendedPrevHighFrequencyColor));
 		tsr_half2 FilteredInputToneWeight = HdrWeight4(FilteredInputColor);
 
-		// Widen before multiplying. In FP16 both products can underflow before assignment to float2.
-		float2 BlendPrevHistory = float2(PrevWeight) * float2(PrevHistoryToneWeight);
-		float2 BlendFilteredInput = float2(CurrentWeight) * float2(FilteredInputToneWeight);
+		float2 BlendPrevHistory;
+		float2 BlendFilteredInput;
+		ComputeHistoryBlendWeights(PrevWeight, PrevHistoryToneWeight, CurrentWeight, FilteredInputToneWeight,
+			BlendPrevHistory, BlendFilteredInput);
 
 		float2 CommonWeight = SafeRcp(BlendPrevHistory + BlendFilteredInput);
 
