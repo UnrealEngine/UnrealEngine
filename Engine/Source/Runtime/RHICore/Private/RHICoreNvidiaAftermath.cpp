@@ -25,7 +25,7 @@ THIRD_PARTY_INCLUDES_START
 		#include "d3d12.h"
 	#endif // PLATFORM_WINDOWS
 	#include "GFSDK_Aftermath.h"
-	#include "GFSDK_Aftermath_GpuCrashdump.h"
+	#include "GFSDK_Aftermath_GpuCrashDump.h"
 	#include "GFSDK_Aftermath_GpuCrashDumpDecoding.h"
 	#include "GFSDK_Aftermath_GpuCrashDumpEditing.h"
 THIRD_PARTY_INCLUDES_END
