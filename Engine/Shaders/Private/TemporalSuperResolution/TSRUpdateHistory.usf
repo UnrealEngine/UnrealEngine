@@ -1287,11 +1287,9 @@ void UpdateHistoryCS(
 		tsr_half2 PrevHistoryToneWeight = HdrWeightY(Luma4(BlendedPrevHighFrequencyColor));
 		tsr_half2 FilteredInputToneWeight = HdrWeight4(FilteredInputColor);
 
-		// NOTE: weight calculation is intentionally done at full float precision to 
-		// avoid quantization errors in cases of extreme difference.
-			
-		float2 BlendPrevHistory = PrevWeight * PrevHistoryToneWeight;
-		float2 BlendFilteredInput = CurrentWeight * FilteredInputToneWeight;
+		// Widen before multiplying. In FP16 both products can underflow before assignment to float2.
+		float2 BlendPrevHistory = float2(PrevWeight) * float2(PrevHistoryToneWeight);
+		float2 BlendFilteredInput = float2(CurrentWeight) * float2(FilteredInputToneWeight);
 
 		float2 CommonWeight = SafeRcp(BlendPrevHistory + BlendFilteredInput);
 
