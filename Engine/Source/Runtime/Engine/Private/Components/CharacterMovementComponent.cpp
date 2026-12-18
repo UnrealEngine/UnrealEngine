@@ -13219,6 +13219,11 @@ bool FSavedMove_Character::CanCombineWith(const FSavedMovePtr& NewMovePtr, AChar
 		return false;
 	}
 
+	if (NewMove->DeltaTime + DeltaTime >= MaxDelta)
+	{
+		return false;
+	}
+
 	if (NewMove->Acceleration.IsZero())
 	{
 		if (!Acceleration.IsZero())
@@ -13228,11 +13233,6 @@ bool FSavedMove_Character::CanCombineWith(const FSavedMovePtr& NewMovePtr, AChar
 	}
 	else
 	{
-		if (NewMove->DeltaTime + DeltaTime >= MaxDelta)
-		{
-			return false;
-		}
-
 		if (!FVector::Coincident(AccelNormal, NewMove->AccelNormal, AccelDotThresholdCombine))
 		{
 			return false;
