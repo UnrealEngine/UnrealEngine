@@ -13,7 +13,7 @@ public class DirectShow : ModuleRules
 		{
 
             string DirectShowLibPath = Target.UEThirdPartySourceDirectory
-                + "DirectShow/DirectShow-1.0.0/Lib/Win64/vs" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
+                + "DirectShow/DirectShow-1.0.0/Lib/Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
 
 			if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
 			{
