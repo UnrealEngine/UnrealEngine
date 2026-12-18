@@ -6,10 +6,32 @@
 #include "Aggregation.h"
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
+#include "String/Find.h"
 
 #include "TraceServices/Utils.h"
 
 #include <stdio.h>
+
+// Empty names need quotes too: the column writer uses a nonempty row to decide when to add a comma.
+static void AppendCsvName(FString& Row, const TCHAR* Name)
+{
+	if (*Name && UE::String::FindFirstOfAnyChar(FStringView(Name), { TEXT(','), TEXT('"'), TEXT('\r'), TEXT('\n') }) == INDEX_NONE)
+	{
+		Row += Name;
+		return;
+	}
+
+	Row.AppendChar(TEXT('"'));
+	for (; *Name; ++Name)
+	{
+		if (*Name == TEXT('"'))
+		{
+			Row.AppendChar(TEXT('"'));
+		}
+		Row.AppendChar(*Name);
+	}
+	Row.AppendChar(TEXT('"'));
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FCsvTraceAnalyzer
@@ -155,9 +177,11 @@ void FCsvTraceAnalyzer::OnAnalysisEnd()
 				static_cast<int32>(NumFrames), TraceAnalysisCore::EMinSeedPolicy::FirstPositive);
 
 			const FString* StatNamePtr = CpuProfilerProvider->LookupTimerName(SpecId);
+			FString StatName;
+			AppendCsvName(StatName, StatNamePtr ? **StatNamePtr : TEXT("NULL"));
 
 			FString Str = FString::Printf(TEXT("%s,%i,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f"),
-				StatNamePtr ? **StatNamePtr : TEXT("NULL"), StatCounter.StatCountTotal, CountAvg, Incl.Total, Incl.Min, Incl.Max, Incl.Avg, Incl.Median, Excl.Total, Excl.Min, Excl.Max, Excl.Avg, Excl.Median);
+				*StatName, StatCounter.StatCountTotal, CountAvg, Incl.Total, Incl.Min, Incl.Max, Incl.Avg, Incl.Median, Excl.Total, Excl.Min, Excl.Max, Excl.Avg, Excl.Median);
 
 			// Opt-in "SelfPct" column (see OnAnalysisBegin). Derived from the inclusive/exclusive TOTALS, so
 			// it is unit- and averaging-basis-independent and matches the server's per-timer self_time_pct.
@@ -289,18 +313,15 @@ void FCsvTraceAnalyzer::OnScopeDataPointCallback(const FScopeDataPoint& Point)
 {
 	if (ProcessingMode == ECsvTraceProcessingMode::TimingEvents)
 	{
-		//TEMP - tidy up later
 		const FString* TimerNamePtr = CpuProfilerProvider->LookupTimerName(Point.ResolvedTimerId);
 		const FString* ThreadNamePtr = CpuProfilerProvider->LookupThreadName(Point.ThreadId);
 
-		FString TimerName = TimerNamePtr ? *TimerNamePtr : TEXT("Unknown Name");
-		FString ThreadName = ThreadNamePtr ? *ThreadNamePtr : TEXT("Unknown Thread");
 		FString CsvLine;
 
 		if (IsColumnIncluded(ECsvTraceColumnNames::TimerName))
 		{
 			CsvLine += CsvLine.Len() > 0 ? "," : "";
-			CsvLine += *TimerName;
+			AppendCsvName(CsvLine, TimerNamePtr ? **TimerNamePtr : TEXT("Unknown Name"));
 		}
 		if (IsColumnIncluded(ECsvTraceColumnNames::TimerId))
 		{
@@ -310,7 +331,7 @@ void FCsvTraceAnalyzer::OnScopeDataPointCallback(const FScopeDataPoint& Point)
 		if (IsColumnIncluded(ECsvTraceColumnNames::ThreadName))
 		{
 			CsvLine += CsvLine.Len() > 0 ? "," : "";
-			CsvLine += *ThreadName;
+			AppendCsvName(CsvLine, ThreadNamePtr ? **ThreadNamePtr : TEXT("Unknown Thread"));
 		}
 		if (IsColumnIncluded(ECsvTraceColumnNames::ThreadId))
 		{
