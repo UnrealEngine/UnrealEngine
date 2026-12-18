@@ -5,7 +5,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "HAL/PlatformString.h"
+#include "Misc/Char.h"
 #include "Misc/CString.h"
 #include "Serialization/Archive.h"
 #include "Templates/TypeHash.h"
@@ -25,19 +25,21 @@ bool FTimespan::ExportTextItem(FString& ValueStr, FTimespan const& DefaultValue,
 
 bool FTimespan::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
-	const int32 ExportTimespanLen = 27;
-
-	if (FPlatformString::Strlen(Buffer) < ExportTimespanLen)
+	constexpr int32 MinImportLen = 27;
+	if (FCString::Strnlen(Buffer, MinImportLen) < MinImportLen)
 	{
 		return false;
 	}
 
-	if (!Parse(FString(Buffer).Left(ExportTimespanLen), *this))
+	// ExportTextItem writes a sign and nine fractional digits. Keep accepting shorter inputs without consuming their delimiter.
+	const bool bHasSign = Buffer[0] == TCHAR('+') || Buffer[0] == TCHAR('-');
+	const int32 ImportLen = bHasSign && FChar::IsDigit(Buffer[MinImportLen]) ? MinImportLen + 1 : MinImportLen;
+	if (!Parse(FString::ConstructFromPtrSize(Buffer, ImportLen), *this))
 	{
 		return false;
 	}
 
-	Buffer += ExportTimespanLen;
+	Buffer += ImportLen;
 
 	return true;
 }
