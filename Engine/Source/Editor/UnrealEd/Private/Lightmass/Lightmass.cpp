@@ -3405,10 +3405,9 @@ bool FLightmassProcessor::Update()
 		bool bAllTaskAreComplete = (FPlatformAtomics::AtomicRead(&NumCompletedTasks) == NumTotalSwarmTasks ? true : false);
 
 #if USE_LOCAL_SWARM_INTERFACE
-		if (IsRunningCommandlet())
-		{
-			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-		}
+		// The local Swarm interface receives Lightmass's messages as game thread tasks. Process them here, because a
+		// commandlet or a blocking caller such as ULevelEditorSubsystem::BuildLightMaps does not tick the engine.
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 #endif
 
 		GLog->Flush();
