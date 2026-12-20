@@ -300,7 +300,11 @@ float3 ComputeDirectLighting(
 			// RayTracing + Lighting + Substrate is too expensive (as in uses too many registers) to be supported on some platforms
 			FSubstrateDeferredLighting Lighting = SubstrateDeferredLighting(
 				LightData,
+#if defined(USE_RAY_TRACED_REFRACTION)
+				-ViewDirection,
+#else
 				ViewDirection,
+#endif
 				ShadowRayDirection,
 				ToLight,
 				LightMask,
