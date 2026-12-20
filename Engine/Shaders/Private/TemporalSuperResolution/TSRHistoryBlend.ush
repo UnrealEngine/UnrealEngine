@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+#pragma once
+
+#include "TSRCommon.ush"
+
+void ComputeHistoryBlendWeights(
+	tsr_half2 PrevWeight, tsr_half2 PrevHistoryToneWeight,
+	tsr_half2 CurrentWeight, tsr_half2 FilteredInputToneWeight,
+	out float2 BlendPrevHistory, out float2 BlendFilteredInput)
+{
+	// Widen before multiplying. In FP16 both products can underflow before assignment to float2.
+	BlendPrevHistory = float2(PrevWeight) * float2(PrevHistoryToneWeight);
+	BlendFilteredInput = float2(CurrentWeight) * float2(FilteredInputToneWeight);
+}
