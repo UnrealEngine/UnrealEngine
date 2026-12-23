@@ -10,25 +10,13 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "UObject/EditorObjectVersion.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshSourceData)
-
 #if WITH_EDITOR
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
 #include "RawMesh.h"
 #endif
 
-#if WITH_EDITORONLY_DATA
-#include "DerivedDataCache.h"
-#include "DerivedDataRequestOwner.h"
-#endif
-
-
-UStaticMeshDescriptionBulkData::UStaticMeshDescriptionBulkData()
-{
-#if WITH_EDITORONLY_DATA
-	const bool bTransient = true;
-	PreallocatedMeshDescription = CreateDefaultSubobject<UStaticMeshDescription>(TEXT("MeshDescription"), bTransient);
-#endif
-}
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshSourceData)
 
 
 FStaticMeshSourceModel::FStaticMeshSourceModel()

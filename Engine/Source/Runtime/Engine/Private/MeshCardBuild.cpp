@@ -7,7 +7,6 @@
 
 #include "MeshCardBuild.h"
 #include "MeshCardRepresentation.h"
-#include "Engine/StaticMeshSourceData.h"
 #include "StaticMeshResources.h"
 #include "EngineLogs.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -35,6 +34,7 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif

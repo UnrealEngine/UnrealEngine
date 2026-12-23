@@ -29,12 +29,12 @@ public class RenderAssets : ModuleRules
 			"RenderCore",
 			"ImageCore",
 			"MaterialShaderQualitySettings",
+			"MeshDescription", // UMeshDescriptionBaseBulkData (Engine/StaticMeshDescriptionBulkData.h)
 		]);
 
 		PrivateDependencyModuleNames.AddRange([
 			"Json",
 			"MainLoop",
-			"MeshDescription",
 			"ShaderCompiling",
 			"StaticMeshDescription",
 			"TraceLog",

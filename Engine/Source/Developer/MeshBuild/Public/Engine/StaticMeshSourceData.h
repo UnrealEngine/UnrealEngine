@@ -4,8 +4,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MeshDescriptionBaseBulkData.h"
-#include "Engine/EngineTypes.h"
+#include "Engine/MeshBuildSettings.h"
+#include "Engine/StaticMeshDescriptionBulkData.h"
 #include "MeshReductionSettings.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectMacros.h"
@@ -13,29 +13,19 @@
 
 #include "StaticMeshSourceData.generated.h"
 
+#define UE_API MESHBUILD_API
 
 struct FMeshDescription;
+class UStaticMesh;
 class UStaticMeshDescription;
 enum class EMeshDescriptionLoadResult : uint8;
 
 
 /**
- * UObject wrapper for FMeshDescriptionBulkData
+ * Source model from which a renderable static mesh is built. It is editor-only data of the static mesh (FStaticMeshEditorData
+ * holds the source models), so it lives with the mesh build. ScriptPackage=Engine keeps the script path that saved meshes name.
  */
-UCLASS(MinimalAPI)
-class UStaticMeshDescriptionBulkData : public UMeshDescriptionBaseBulkData
-{
-	GENERATED_BODY()
-
-public:
-	ENGINE_API UStaticMeshDescriptionBulkData();
-};
-
-
-/**
- * Source model from which a renderable static mesh is built.
- */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FStaticMeshSourceModel
 {
 	GENERATED_BODY()
@@ -57,9 +47,9 @@ public:
 	 * Accessor to Load and save the raw mesh or the mesh description depending on the editor settings.
 	 * Temporary until we deprecate the RawMesh.
 	 */
-	ENGINE_API bool IsRawMeshEmpty() const;
-	ENGINE_API void LoadRawMesh(struct FRawMesh& OutRawMesh) const;
-	ENGINE_API void SaveRawMesh(struct FRawMesh& InRawMesh, bool bConvertToMeshdescription = true);
+	UE_API bool IsRawMeshEmpty() const;
+	UE_API void LoadRawMesh(struct FRawMesh& OutRawMesh) const;
+	UE_API void SaveRawMesh(struct FRawMesh& InRawMesh, bool bConvertToMeshdescription = true);
 	
 	void FillMaterialName(TMap<int32, FName>& OutMaterialMap) const;
 
@@ -91,18 +81,18 @@ public:
 	/**
 	 * Returns the static mesh which owns this source model.
 	 */
-	ENGINE_API UStaticMesh* GetStaticMeshOwner() const;
+	UE_API UStaticMesh* GetStaticMeshOwner() const;
 
 	/**
 	 * Verify that this SourceModel has been fully initialized. It may still not contain valid data ( use IsMeshDescriptionValid() for that )
 	 * Currently this checks if StaticMeshDescriptionBulkData is allocated, which the other functions below all require via checks.
 	 */
-	ENGINE_API bool IsSourceModelInitialized() const;
+	UE_API bool IsSourceModelInitialized() const;
 
 	/**
 	 * Create a new MeshDescription object
 	 */
-	ENGINE_API FMeshDescription* CreateMeshDescription();
+	UE_API FMeshDescription* CreateMeshDescription();
 
 	/**
 	 * Tries to initialize a MeshDescription into the given FMeshDescription object, returning whether it was successful.
@@ -112,55 +102,55 @@ public:
 	 * - if there's a valid RawMesh, convert it to MeshDescription and return that.
 	 * If all the above failed, then return failure.
 	 */
-	ENGINE_API bool LoadMeshDescription(FMeshDescription& OutMeshDescription) const;
+	UE_API bool LoadMeshDescription(FMeshDescription& OutMeshDescription) const;
 
 	/**
 	 * If there's a valid cached MeshDescription, return a copy of it.
 	 * Otherwise unpack the mesh description from bulk data and return the result (without caching it).
 	 */
-	ENGINE_API bool CloneMeshDescription(FMeshDescription& OutMeshDescription) const;
+	UE_API bool CloneMeshDescription(FMeshDescription& OutMeshDescription) const;
 
 	/**
 	 * Same as LoadMeshDescription, but reports why no mesh description was produced, so that a source model whose
 	 * payload exists but could not be read is not mistaken for one without source geometry.
 	 */
-	ENGINE_API EMeshDescriptionLoadResult TryLoadMeshDescription(FMeshDescription& OutMeshDescription) const;
+	UE_API EMeshDescriptionLoadResult TryLoadMeshDescription(FMeshDescription& OutMeshDescription) const;
 
 	/**
 	 * Same as CloneMeshDescription, but reports why no mesh description was produced. A cached mesh description
 	 * always reports Loaded.
 	 */
-	ENGINE_API EMeshDescriptionLoadResult TryCloneMeshDescription(FMeshDescription& OutMeshDescription) const;
+	UE_API EMeshDescriptionLoadResult TryCloneMeshDescription(FMeshDescription& OutMeshDescription) const;
 
 	/**
 	 * Gets the cached mesh description if there was one, otherwise loads, caches and returns it.
 	 */
-	ENGINE_API FMeshDescription* GetOrCacheMeshDescription();
+	UE_API FMeshDescription* GetOrCacheMeshDescription();
 
 	/**
 	 * Gets the cached mesh description, or nullptr if there wasn't one
 	 */
-	ENGINE_API FMeshDescription* GetCachedMeshDescription() const;
+	UE_API FMeshDescription* GetCachedMeshDescription() const;
 
 	/**
 	 * Gets the cached StaticMeshDescription if there is one, or nullptr if not.
 	 */
-	ENGINE_API UStaticMeshDescription* GetCachedStaticMeshDescription() const;
+	UE_API UStaticMeshDescription* GetCachedStaticMeshDescription() const;
 
 	/**
 	 * Gets the mesh description bulk data, or nullptr if not valid 
 	 */
-	ENGINE_API FMeshDescriptionBulkData* GetMeshDescriptionBulkData() const;
+	UE_API FMeshDescriptionBulkData* GetMeshDescriptionBulkData() const;
 
 	/**
 	 * Returns whether the cached mesh description is valid or not
 	 */
-	ENGINE_API bool IsMeshDescriptionValid() const;
+	UE_API bool IsMeshDescriptionValid() const;
 
 	/**
 	 * Commits the cached mesh description to bulk data
 	 */
-	ENGINE_API void CommitMeshDescription(bool bUseHashAsGuid);
+	UE_API void CommitMeshDescription(bool bUseHashAsGuid);
 
 	/**
 	 * Populates CacheMeshDescriptionTrianglesCount/CacheMeshDescriptionVerticesCount if they have
@@ -168,14 +158,14 @@ public:
 	 * before derived data key computation so reduction decisions consuming the counts are
 	 * deterministic; the build itself must not populate them.
 	 */
-	ENGINE_API void EnsureMeshDescriptionCountCache();
+	UE_API void EnsureMeshDescriptionCountCache();
 
 	/**
 	 * Clears the cached mesh description
 	 */
-	ENGINE_API void ClearMeshDescription();
+	UE_API void ClearMeshDescription();
 
-	ENGINE_API void ResetReductionSetting();
+	UE_API void ResetReductionSetting();
 #endif
 
 public:
@@ -215,21 +205,21 @@ public:
 #endif
 
 	/** Default constructor. */
-	ENGINE_API FStaticMeshSourceModel();
+	UE_API FStaticMeshSourceModel();
 
 	/** Destructor. */
-	ENGINE_API ~FStaticMeshSourceModel();
+	UE_API ~FStaticMeshSourceModel();
 
 	/** Copying not allowed */
 	FStaticMeshSourceModel(const FStaticMeshSourceModel&) = delete;
 	FStaticMeshSourceModel& operator=(const FStaticMeshSourceModel&) = delete;
 
 	/** Handle moving gracefully */
-	ENGINE_API FStaticMeshSourceModel(FStaticMeshSourceModel&& Other);
-	ENGINE_API FStaticMeshSourceModel& operator=(FStaticMeshSourceModel&& Other);
+	UE_API FStaticMeshSourceModel(FStaticMeshSourceModel&& Other);
+	UE_API FStaticMeshSourceModel& operator=(FStaticMeshSourceModel&& Other);
 
 	/** Initialize */
-	ENGINE_API void CreateSubObjects(UStaticMesh* Owner);
+	UE_API void CreateSubObjects(UStaticMesh* Owner);
 
 #if WITH_EDITOR
 	/** Serializes bulk data. */
@@ -245,3 +235,5 @@ template<> struct TStructOpsTypeTraits<FStaticMeshSourceModel> : public TStructO
 {
 	enum { WithCopy = false };
 };
+
+#undef UE_API

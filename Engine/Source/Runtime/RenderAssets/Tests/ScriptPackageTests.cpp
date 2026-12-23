@@ -4,9 +4,11 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "Engine/DepthFieldGlowInfo.h"
+#include "Engine/MeshBuildSettings.h"
 #include "Engine/StaticMaterial.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshBuildEditorEvents.h"
+#include "Engine/StaticMeshDescriptionBulkData.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/Texture.h"
 #include "ScriptPackageLowLevelTestTypes.h"
@@ -119,6 +121,7 @@ TEST_CASE("RenderAssets::ScriptPackage::StaticMesh", "[RenderAssets][ScriptPacka
 
 	CheckEnginePath(UStaticMesh::StaticClass(), TEXT("StaticMesh"));
 	CheckEnginePath(UStaticMeshSocket::StaticClass(), TEXT("StaticMeshSocket"));
+	CheckEnginePath(UStaticMeshDescriptionBulkData::StaticClass(), TEXT("StaticMeshDescriptionBulkData"));
 #if WITH_EDITOR
 	CheckEnginePath(UStaticMeshBuildEditorEvents::StaticClass(), TEXT("StaticMeshBuildEditorEvents"));
 #endif
@@ -129,6 +132,7 @@ TEST_CASE("RenderAssets::ScriptPackage::StaticMesh", "[RenderAssets][ScriptPacka
 	CheckEnginePath(FAssetEditorOrbitCameraPosition::StaticStruct(), TEXT("AssetEditorOrbitCameraPosition"));
 	CheckEnginePath(FStaticMaterialMinimalInfo::StaticStruct(), TEXT("StaticMaterialMinimalInfo"));
 	CheckEnginePath(FMaterialRemapIndex::StaticStruct(), TEXT("MaterialRemapIndex"));
+	CheckEnginePath(FMeshBuildSettings::StaticStruct(), TEXT("MeshBuildSettings"));
 
 	CheckEnginePath(StaticEnum<ENormalMode>(), TEXT("ENormalMode"));
 	CheckEnginePath(StaticEnum<EImportanceLevel>(), TEXT("EImportanceLevel"));
@@ -146,6 +150,14 @@ TEST_CASE("RenderAssets::ScriptPackage::StaticMesh", "[RenderAssets][ScriptPacka
 	const FEnumProperty* PaintSupportProperty = CastField<FEnumProperty>(Class->FindPropertyByName(TEXT("StaticMeshPaintSupport")));
 	REQUIRE(PaintSupportProperty);
 	CHECK(PaintSupportProperty->GetEnum() == StaticEnum<EStaticMeshPaintSupport>());
+	const FObjectPropertyBase* ReplacementMeshProperty = CastField<FObjectPropertyBase>(FMeshBuildSettings::StaticStruct()->FindPropertyByName(TEXT("DistanceFieldReplacementMesh")));
+	REQUIRE(ReplacementMeshProperty);
+	CHECK(ReplacementMeshProperty->PropertyClass == Class);
+	CHECK(UStaticMeshDescriptionBulkData::StaticClass()->GetSuperClass()->GetPathName() == TEXT("/Script/MeshDescription.MeshDescriptionBaseBulkData"));
+#if WITH_METADATA
+	// Blueprints make and break the build settings
+	CHECK(FMeshBuildSettings::StaticStruct()->HasMetaData(TEXT("BlueprintType")));
+#endif
 #if WITH_EDITORONLY_DATA
 	const FStructProperty* SectionInfoMapProperty = CastField<FStructProperty>(Class->FindPropertyByName(UStaticMesh::GetSectionInfoMapName()));
 	REQUIRE(SectionInfoMapProperty);

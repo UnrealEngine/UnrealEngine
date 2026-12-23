@@ -8,7 +8,7 @@
 
 #include "StaticMeshEditorData.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API MESHBUILD_API
 
 class FAssetRegistryTagsContext;
 class FDataValidationContext;
@@ -20,8 +20,9 @@ struct FMeshReductionSettings;
 
 /**
  * The editor-only data of a static mesh: the source models it is built from, with the functions that read and write the source
- * models and their mesh descriptions. Keeping them in an Engine partial keeps their type (FStaticMeshSourceModel) out of
- * UStaticMesh's own declaration. Where the mesh was imported from and how its thumbnail is drawn are in FStaticMeshEngineData.
+ * models and their mesh descriptions. Keeping them in a mesh build partial keeps their type (FStaticMeshSourceModel) out of
+ * UStaticMesh's own declaration and out of game builds. Where the mesh was imported from and how its thumbnail is drawn are in
+ * FStaticMeshEngineData.
  * Code outside UStaticMesh calls them as Mesh->GetPartial<FStaticMeshEditorData>().X(). UStaticMesh's members of the same names
  * forward here.
  *
@@ -47,7 +48,8 @@ struct FStaticMeshEditorData
 	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 	void Serialize(FArchive& Ar);
 
-#if WITH_EDITOR
+	// The partial's generated hooks call these wherever editor-only data is built; they do their work only in the editor.
+
 	/**
 	 * Validates the source models of a mesh that isn't cooked: LOD 0 must have one, and outside build machines the mesh descriptions
 	 * and the hi-res mesh description must not be empty. Returns NotValidated when it finds nothing wrong.
@@ -57,6 +59,7 @@ struct FStaticMeshEditorData
 	/** Adds the HasHiResMesh and BuildRequiredMemoryEstimate tags. */
 	void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
 
+#if WITH_EDITOR
 	/** Retrieves the names of all LOD groups. */
 	static UE_API void GetLODGroups(TArray<FName>& OutLODGroups);
 
@@ -190,16 +193,16 @@ struct FStaticMeshEditorData
 	UE_API int32 GetNumUVChannels(int32 LODIndex) const;
 
 	/** Converts legacy LODDistance in the source models to Display Factor. The post load calls it for packages saved before screen sizes. */
-	void ConvertLegacyLODDistance();
+	UE_API void ConvertLegacyLODDistance();
 
 	/** Converts legacy LOD screen area in the source models to resolution-independent screen size. The post load calls it for older packages. */
-	void ConvertLegacyLODScreenArea();
+	UE_API void ConvertLegacyLODScreenArea();
 
 	/**
 	 * Converts legacy RawMesh to MeshDescription. Only the derived data caching of the render data calls it: it is the one place
 	 * that may normalize the asset before its derived data key is computed.
 	 */
-	void ConvertLegacySourceData();
+	UE_API void ConvertLegacySourceData();
 #endif // WITH_EDITOR
 
 private:

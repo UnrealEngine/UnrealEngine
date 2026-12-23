@@ -25,7 +25,7 @@ namespace UE::StaticMesh
  * in the implementation to orphan old records); the identity itself stays a pure content
  * identity so it can also feed derived build key composition.
  */
-ENGINE_API DerivedData::FCacheKey MakeMeshDescriptionCacheKey(const FMeshDescriptionCacheId& CacheId);
+MESHBUILD_API DerivedData::FCacheKey MakeMeshDescriptionCacheKey(const FMeshDescriptionCacheId& CacheId);
 
 /**
  * The record's single value: the serialized FMeshDescription payload, byte-identical to the
@@ -39,7 +39,7 @@ ENGINE_API DerivedData::FCacheKey MakeMeshDescriptionCacheKey(const FMeshDescrip
  * off the content identity and source any versioning they need from the live asset, never from this
  * record's metadata.
  */
-ENGINE_API const DerivedData::FValueId& GetMeshDescriptionValueId();
+MESHBUILD_API const DerivedData::FValueId& GetMeshDescriptionValueId();
 
 /**
  * Stores the committed source mesh description of the given source model as a content-addressed
@@ -57,7 +57,7 @@ ENGINE_API const DerivedData::FValueId& GetMeshDescriptionValueId();
  * Producer only: the record is not consumed by anything yet; the Nanite and LOD build cache
  * entries that chain off the mesh description identity are its intended consumers.
  */
-ENGINE_API void PutMeshDescriptionCacheRecord(
+MESHBUILD_API void PutMeshDescriptionCacheRecord(
 	DerivedData::IRequestOwner& Owner,
 	const FSharedString& Name,
 	const FStaticMeshSourceModel& SourceModel);

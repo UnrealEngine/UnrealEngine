@@ -5,13 +5,16 @@
 	StaticMeshBuild.cpp: Static mesh building.
 =============================================================================*/
 
-#include "Engine/StaticMeshSourceData.h"
 #include "Math/GenericOctreePublic.h"
 #include "EngineLogs.h"
 #include "Math/GenericOctree.h"
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "StaticMeshResources.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Engine/StaticMeshSourceData.h"
+#endif
 
 /*------------------------------------------------------------------------------
 	Remapping of painted vertex colors.

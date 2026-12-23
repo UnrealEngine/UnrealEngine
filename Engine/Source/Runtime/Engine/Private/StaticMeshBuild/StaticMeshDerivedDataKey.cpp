@@ -4,7 +4,6 @@
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
 
 #include "Engine/StaticMesh.h"
-#include "Engine/StaticMeshSourceData.h"
 #include "EngineLogs.h"
 #include "MeshDescription.h"
 #include "Modules/ModuleManager.h"
@@ -18,6 +17,7 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheKeyBuilder.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "IndexBufferOptimization.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MeshUtilitiesCommon.h"

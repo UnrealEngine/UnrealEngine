@@ -5,7 +5,6 @@
 
 #include "DistanceFieldAtlas.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/StaticMeshSourceData.h"
 #include "Logging/StructuredLog.h"
 #include "MeshCardBuild.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -25,6 +24,7 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Serialization/CompactBinary.h"
 #include "StaticMeshBuild/IStaticMeshBuildHost.h"
