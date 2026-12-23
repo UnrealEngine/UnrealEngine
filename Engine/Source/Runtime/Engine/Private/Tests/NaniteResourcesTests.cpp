@@ -33,7 +33,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteData.h"
@@ -345,7 +345,7 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		Owner->SetRenderData(MakeUnique<FStaticMeshRenderData>());
 		FStaticMeshRenderData& RenderData = *Owner->GetRenderData();
 		FStaticMeshNaniteData& NaniteData = *RenderData.NaniteData;
-		const FStaticMeshRenderDataBuildData* BuildData = Owner->GetPartial<FStaticMeshBuildEvents>().FindBuildData(RenderData);
+		const FStaticMeshRenderDataBuildData* BuildData = Owner->GetPartial<FStaticMeshDerivedData>().FindBuildData(RenderData);
 		UTEST_NOT_NULL(TEXT("The running render data has build data"), BuildData);
 		// Set what caching the render data through the derived data cache would write into its build data.
 		FStaticMeshRenderDataBuildData& WritableBuildData = *const_cast<FStaticMeshRenderDataBuildData*>(BuildData);

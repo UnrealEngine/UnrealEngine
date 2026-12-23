@@ -28,12 +28,8 @@ class FStaticMeshRenderData;
 class IStaticMeshComponent;
 class ITargetPlatform;
 enum EShaderPlatform : uint16;
-struct FIoHash;
-struct FResourceSizeEx;
 struct FStaticMeshLODSerializeParams;
-struct FStaticMeshRenderDataBuildData;
 namespace UE::Cook { class FCookEventContext; }
-namespace UE::DerivedData { struct FCacheKeyProxy; }
 
 UINTERFACE(MinimalAPI, ScriptPackage=Engine, meta=(CannotImplementInterfaceInBlueprint))
 class UStaticMeshBuildEditorEvents : public UInterface
@@ -60,9 +56,6 @@ public:
 	virtual bool ExecutePostLoad(FStaticMeshPostLoadContext& Context) { return true; }
 	virtual void FinishExecutePostLoad(FStaticMeshPostLoadContext& Context) {}
 	virtual void BeginBuildFromMeshDescriptions() {}
-	virtual void ResetRunningRenderDataBuildData() {}
-	virtual void GetCachedPlatformRenderDataResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const {}
-	virtual const FStaticMeshRenderDataBuildData* FindBuildData(const FStaticMeshRenderData& RenderData) const { return nullptr; }
 	/** Null asks the caller to use the running render data. */
 	virtual FStaticMeshRenderData* BuildPlatformRenderData(const ITargetPlatform* Platform) { return nullptr; }
 	virtual void OnNaniteAssemblyReferenceBuilt() {}
@@ -80,12 +73,6 @@ public:
 	virtual bool ExecuteBuild(const UStaticMesh::FBuildParameters& BuildParameters) { return false; }
 	/** Last step of building the mesh, on the game thread. */
 	virtual void FinishBuild(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds) {}
-
-	/**
-	 * Gives the derived data cache key and raw hash of the streaming pages of a render data the mesh holds, for the Nanite
-	 * streaming manager to load them from. Returns false when the render data has no such key.
-	 */
-	virtual bool GetNaniteStreamingDDCKey(const FStaticMeshRenderData& RenderData, UE::DerivedData::FCacheKeyProxy& OutKey, FIoHash& OutRawHash) const { return false; }
 
 	/** Records the target platform settings the mesh's cooked data depends on as cook dependencies, while the mesh cooks. */
 	virtual void RecordPlatformCookDependencies(UE::Cook::FCookEventContext& CookContext) {}

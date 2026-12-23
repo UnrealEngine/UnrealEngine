@@ -14,6 +14,7 @@
 #include "MeshCardBuild.h"
 #include "StaticMeshBuild/StaticMeshBuildEvents.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshResources.h"
 #include "UObject/SoftObjectPath.h"
@@ -81,7 +82,7 @@ void UE::StaticMesh::CacheRenderData(FStaticMeshRenderData& RenderData, FStaticM
 		}
 		else
 		{
-			BeginCacheMeshCardRepresentation(Owner, RenderData, Owner->GetPartial<FStaticMeshBuildEvents>().GetRenderDataDerivedDataKey());
+			BeginCacheMeshCardRepresentation(Owner, RenderData, Owner->GetPartial<FStaticMeshDerivedData>().GetRenderDataDerivedDataKey());
 		}
 	}
 }

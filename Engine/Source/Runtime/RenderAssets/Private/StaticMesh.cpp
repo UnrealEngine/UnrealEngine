@@ -71,6 +71,7 @@
 #include "MaterialCachedData.h"
 #include "StaticMeshNaniteData.h"
 #include "Engine/StaticMeshBuildEditorEvents.h"
+#include "Engine/StaticMeshDerivedDataEvents.h"
 #include "Engine/StaticMeshSocket.h"
 #include "MaterialDomain.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -384,7 +385,7 @@ void UStaticMesh::SetRenderDataInternal(TUniquePtr<class FStaticMeshRenderData>&
 
 #if WITH_EDITOR
 	// Before the old render data goes: its build data may be loading Nanite streaming pages into it.
-	IStaticMeshBuildEditorEvents::Get(this).ResetRunningRenderDataBuildData();
+	IStaticMeshDerivedDataEvents::Get(this).ResetRunningRenderDataBuildData();
 #endif
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -527,7 +528,7 @@ void UStaticMesh::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 
 #if WITH_EDITOR
 	// When render data for other platforms is loaded, count it too.
-	IStaticMeshBuildEditorEvents::Get(this).GetCachedPlatformRenderDataResourceSizeEx(CumulativeResourceSize);
+	IStaticMeshDerivedDataEvents::Get(this).GetCachedPlatformRenderDataResourceSizeEx(CumulativeResourceSize);
 #endif
 }
 

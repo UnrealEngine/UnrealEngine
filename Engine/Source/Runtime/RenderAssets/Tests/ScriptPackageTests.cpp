@@ -8,6 +8,7 @@
 #include "Engine/StaticMaterial.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshBuildEditorEvents.h"
+#include "Engine/StaticMeshDerivedDataEvents.h"
 #include "Engine/StaticMeshDescriptionBulkData.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/Texture.h"
@@ -124,6 +125,7 @@ TEST_CASE("RenderAssets::ScriptPackage::StaticMesh", "[RenderAssets][ScriptPacka
 	CheckEnginePath(UStaticMeshDescriptionBulkData::StaticClass(), TEXT("StaticMeshDescriptionBulkData"));
 #if WITH_EDITOR
 	CheckEnginePath(UStaticMeshBuildEditorEvents::StaticClass(), TEXT("StaticMeshBuildEditorEvents"));
+	CheckEnginePath(UStaticMeshDerivedDataEvents::StaticClass(), TEXT("StaticMeshDerivedDataEvents"));
 #endif
 
 	CheckEnginePath(FMeshSectionInfo::StaticStruct(), TEXT("MeshSectionInfo"));

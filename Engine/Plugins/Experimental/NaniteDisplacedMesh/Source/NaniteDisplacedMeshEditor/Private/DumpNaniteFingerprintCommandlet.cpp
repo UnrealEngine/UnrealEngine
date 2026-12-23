@@ -35,6 +35,7 @@
 #include "RenderUtils.h"
 #include "Serialization/MemoryWriter.h"
 #include "StaticMeshBuild/StaticMeshBuildEvents.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteData.h"
@@ -1045,7 +1046,7 @@ namespace UE::NaniteDisplacedMesh::Private::DumpFingerprint
 			OutInputs.Resources = RenderData->GetNaniteResources();
 			OutInputs.Sections = RenderData->LODResources[0].Sections;
 			OutInputs.AssetTypeName = TEXT("StaticMesh");
-			if (const FStaticMeshRenderDataBuildData* BuildData = StaticMesh->GetPartial<FStaticMeshBuildEvents>().FindBuildData(*RenderData))
+			if (const FStaticMeshRenderDataBuildData* BuildData = StaticMesh->GetPartial<FStaticMeshDerivedData>().FindBuildData(*RenderData))
 			{
 				OutInputs.NaniteEditorData = &BuildData->NaniteBuildData->EditorData;
 				OutInputs.StaticMeshDerivedDataKey = BuildData->DerivedDataKey;

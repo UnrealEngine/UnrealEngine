@@ -23,7 +23,7 @@
 #include "StaticMeshCompiler.h"
 #include "MeshDescription.h"
 #include "MeshUtilities.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEditorData.h"
 #endif
 
@@ -1095,7 +1095,7 @@ void FCardRepresentationAsyncQueue::FinalizeAndDeleteTask(FAsyncCardRepresentati
 		BeginCleanup(OldCardData);
 
 		// Need also to update platform render data if it's being cached
-		InTask->StaticMesh->GetPartial<FStaticMeshBuildEvents>().ForEachCachedPlatformRenderData([InTask](FStaticMeshRenderData& PlatformRenderData)
+		InTask->StaticMesh->GetPartial<FStaticMeshDerivedData>().ForEachCachedPlatformRenderData([InTask](FStaticMeshRenderData& PlatformRenderData)
 		{
 			if (PlatformRenderData.LODResources[0].CardRepresentationData)
 			{

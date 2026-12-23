@@ -6,8 +6,9 @@ using UnrealBuildTool;
 // The mesh build without Engine, for static and skinned meshes: the static mesh source models and the editor data partial
 // that holds them (FStaticMeshSourceModel, FStaticMeshEditorData, with the mesh description cache records they write), the
 // mesh builder interface (MeshBuilder implements it), the mesh reduction interface, the static mesh LOD group settings each
-// target platform reads from its config, the derived data key inputs, the index buffer cache optimization, the mesh sections
-// the Nanite builder reads (FMeshDataSectionArray), and the editor-only Nanite build output (FStaticMeshNaniteBuildData, the
+// target platform reads from its config, the derived data key inputs, the static mesh derived data partial with the build data
+// of the cached render data (FStaticMeshDerivedData), the index buffer cache optimization, the mesh sections the Nanite
+// builder reads (FMeshDataSectionArray), and the editor-only Nanite build output (FStaticMeshNaniteBuildData, the
 // FNaniteMeshDataStats byte breakdown). Engine links it publicly wherever editor-only data is built (its mesh build paths
 // are WITH_EDITORONLY_DATA), so the modules that include the source model headers under WITH_EDITOR or
 // WITH_EDITORONLY_DATA reach it through Engine, and the target platform settings modules link it when they compile against

@@ -39,6 +39,7 @@
 #include "StaticMeshBuild/IStaticMeshBuildHost.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
 #include "StaticMeshCompiler.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshLODGroup.h"
@@ -479,7 +480,7 @@ bool FStaticMeshBuildEvents::ExecuteBuild(const UStaticMesh::FBuildParameters& B
 	StaticMeshBuildingSlowTask.EnterProgressFrame(1);
 
 	// Remember the derived data key of our current render data if any.
-	FString ExistingDerivedDataKey = GetRenderDataDerivedDataKey();
+	FString ExistingDerivedDataKey = Mesh.GetPartial<FStaticMeshDerivedData>().GetRenderDataDerivedDataKey();
 
 	// Free existing render data and recache.
 	CacheDerivedData();
@@ -531,7 +532,7 @@ bool FStaticMeshBuildEvents::ExecuteBuild(const UStaticMesh::FBuildParameters& B
 
 	// Compare the derived data keys to see if renderable mesh data has actually changed.
 	check(Mesh.GetRenderData());
-	bool bHasRenderDataChanged = GetRenderDataDerivedDataKey() != ExistingDerivedDataKey;
+	bool bHasRenderDataChanged = Mesh.GetPartial<FStaticMeshDerivedData>().GetRenderDataDerivedDataKey() != ExistingDerivedDataKey;
 
 	if (bHasRenderDataChanged)
 	{
@@ -654,7 +655,7 @@ bool FStaticMeshBuildEvents::ComputeDeterministicLightingGuid()
 {
 	UStaticMesh& Mesh = GetOwner();
 	FStaticMeshRenderData* LocalRenderData = Mesh.GetRenderData();
-	const FString& RenderDataDerivedDataKey = GetRenderDataDerivedDataKey();
+	const FString& RenderDataDerivedDataKey = Mesh.GetPartial<FStaticMeshDerivedData>().GetRenderDataDerivedDataKey();
 	if (!LocalRenderData || RenderDataDerivedDataKey.IsEmpty())
 	{
 		UE_LOGF(LogStaticMesh, Verbose, "ComputeDeterministicLightingGuid: render data unavailable for %ls; keeping existing LightingGuid %ls",
@@ -696,7 +697,7 @@ void FStaticMeshBuildEvents::ResolveSectionInfo(FStaticMeshRenderData& RenderDat
 
 bool FStaticMeshBuildEvents::HasNaniteFallbackMesh(const FStaticMeshRenderData& RenderData, EShaderPlatform ShaderPlatform) const
 {
-	return UE::StaticMesh::FRenderDataEngine::HasNaniteFallbackMesh(RenderData, ShaderPlatform, FindBuildData(RenderData));
+	return UE::StaticMesh::FRenderDataEngine::HasNaniteFallbackMesh(RenderData, ShaderPlatform, GetOwner().GetPartial<FStaticMeshDerivedData>().FindBuildData(RenderData));
 }
 
 void FStaticMeshBuildEvents::GetLODSerializeParams(FArchive& Ar, int32 LODIndex, FStaticMeshLODSerializeParams& InOutParams)
@@ -731,10 +732,11 @@ void FStaticMeshBuildEvents::OnNaniteAssemblyReferenceBuilt()
 		const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 		const FStaticMeshLODGroup& PlatformLODGroup = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(Mesh.GetLODGroup());
 		FString CurrentDDCKey = UE::Private::StaticMesh::BuildStaticMeshDerivedDataKey(TargetPlatform, &Mesh, PlatformLODGroup);
-		bool bHasRenderDataForKey = GetRenderDataDerivedDataKey() == CurrentDDCKey;
-		ForEachCachedPlatformRenderData([this, &CurrentDDCKey, &bHasRenderDataForKey](FStaticMeshRenderData& PlatformRenderData)
+		FStaticMeshDerivedData& DerivedData = Mesh.GetPartial<FStaticMeshDerivedData>();
+		bool bHasRenderDataForKey = DerivedData.GetRenderDataDerivedDataKey() == CurrentDDCKey;
+		DerivedData.ForEachCachedPlatformRenderData([&DerivedData, &CurrentDDCKey, &bHasRenderDataForKey](FStaticMeshRenderData& PlatformRenderData)
 		{
-			const FStaticMeshRenderDataBuildData* PlatformBuildData = FindBuildData(PlatformRenderData);
+			const FStaticMeshRenderDataBuildData* PlatformBuildData = DerivedData.FindBuildData(PlatformRenderData);
 			bHasRenderDataForKey |= PlatformBuildData && PlatformBuildData->DerivedDataKey == CurrentDDCKey;
 		});
 
@@ -953,7 +955,7 @@ bool FStaticMeshBuildEvents::IsReadyForFinishDestroy()
 
 	// No async build writes the build data anymore. Drop it before the render data is freed with the mesh, since it may be
 	// loading Nanite streaming pages into it.
-	ResetRunningRenderDataBuildData();
+	Mesh.GetPartial<FStaticMeshDerivedData>().ResetRunningRenderDataBuildData();
 
 	if (Mesh.GetRenderData())
 	{

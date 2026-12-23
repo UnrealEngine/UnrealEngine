@@ -17,7 +17,7 @@
 
 #if WITH_EDITOR
 #include "DerivedDataCacheKeyProxy.h"
-#include "Engine/StaticMeshBuildEditorEvents.h"
+#include "Engine/StaticMeshDerivedDataEvents.h"
 #include "IO/IoHash.h"
 #endif
 
@@ -165,7 +165,7 @@ void FStaticMeshRenderResources::InitVertexFactoriesAndNanite(FStaticMeshRenderD
 	// Streaming pages can live in the derived data cache under the key stored in the build data.
 	UE::DerivedData::FCacheKeyProxy DDCKey;
 	FIoHash DDCRawHash;
-	if (IStaticMeshBuildEditorEvents::Get(Owner).GetNaniteStreamingDDCKey(RenderData, DDCKey, DDCRawHash))
+	if (IStaticMeshDerivedDataEvents::Get(Owner).GetNaniteStreamingDDCKey(RenderData, DDCKey, DDCRawHash))
 	{
 		Nanite::InitResources(RenderData.NaniteData->Resources, Owner, DDCKey, DDCRawHash);
 		return;

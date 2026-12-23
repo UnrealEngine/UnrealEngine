@@ -29,7 +29,6 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Serialization/CompactBinary.h"
 #include "StaticMeshBuild/IStaticMeshBuildHost.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
 #include "StaticMeshBuildParameters.h"
 #include "StaticMeshDescriptionCache.h"
 #include "StaticMeshEditorData.h"
@@ -37,6 +36,7 @@
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteCacheIds.h"
+#include "StaticMeshRenderDataBuildData.h"
 #include "Streaming/UVChannelDensity.h"
 #endif // WITH_EDITOR
 

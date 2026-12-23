@@ -14,13 +14,13 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "RenderMath.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
 #include "StaticMeshBuildGlobals.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteData.h"
 #include "StaticMeshPrivateConstants.h"
+#include "StaticMeshRenderDataBuildData.h"
 #endif
 
 /*-----------------------------------------------------------------------------

@@ -23,6 +23,7 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshNaniteBuildData.h"
@@ -68,8 +69,10 @@ FStaticMeshRenderData& FStaticMeshBuildEvents::GetPlatformStaticMeshRenderData(c
 		return false;
 	};
 
+	FStaticMeshDerivedData& DerivedData = Mesh->GetPartial<FStaticMeshDerivedData>();
+	TArray<FStaticMeshPlatformRenderData>& CachedPlatformRenderData = DerivedData.GetCachedPlatformRenderDataForWrite();
 	FStaticMeshRenderData* PlatformRenderData = nullptr;
-	if (MatchesPlatform(RunningBuildData))
+	if (MatchesPlatform(DerivedData.GetRunningBuildDataForWrite()))
 	{
 		PlatformRenderData = Mesh->GetRenderData();
 	}
@@ -125,6 +128,8 @@ void FStaticMeshBuildEvents::ClearCachedCookedPlatformData(const ITargetPlatform
 void FStaticMeshBuildEvents::ClearAllCachedCookedPlatformData()
 {
 	UStaticMesh& Mesh = GetOwner();
+	FStaticMeshDerivedData& DerivedData = Mesh.GetPartial<FStaticMeshDerivedData>();
+	TArray<FStaticMeshPlatformRenderData>& CachedPlatformRenderData = DerivedData.GetCachedPlatformRenderDataForWrite();
 
 	// The render data of the cached platforms die with the array: free their vertex factories first
 	for (FStaticMeshPlatformRenderData& Cached : CachedPlatformRenderData)
@@ -136,7 +141,7 @@ void FStaticMeshBuildEvents::ClearAllCachedCookedPlatformData()
 	}
 	CachedPlatformRenderData.Empty();
 	Nanite::DropBulkData(*Mesh.GetRenderData()->GetNaniteResources());
-	RunningBuildData.NumCacheAttempts = 0;
+	DerivedData.GetRunningBuildDataForWrite().NumCacheAttempts = 0;
 }
 
 bool FStaticMeshBuildEvents::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
@@ -156,7 +161,7 @@ bool FStaticMeshBuildEvents::IsCachedCookedPlatformDataLoaded(const ITargetPlatf
 
 	FStaticMeshRenderData& PlatformRenderData = GetPlatformStaticMeshRenderData(TargetPlatform);
 
-	FStaticMeshRenderDataBuildData* PlatformBuildDataPtr = FindBuildDataForWrite(PlatformRenderData);
+	FStaticMeshRenderDataBuildData* PlatformBuildDataPtr = Mesh.GetPartial<FStaticMeshDerivedData>().FindBuildDataForWrite(PlatformRenderData);
 	check(PlatformBuildDataPtr); // GetPlatformStaticMeshRenderData returns the running render data or a cached one, both of which have build data.
 	FStaticMeshRenderDataBuildData& PlatformBuildData = *PlatformBuildDataPtr;
 
@@ -324,18 +329,10 @@ void FStaticMeshBuildEvents::CacheRunningRenderData(const ITargetPlatform* Targe
 	UStaticMesh& Mesh = GetOwner();
 	check(Mesh.GetRenderData());
 
-	ResetRunningRenderDataBuildData();
-	UE::StaticMesh::CacheRenderData(*Mesh.GetRenderData(), RunningBuildData, TargetPlatform, &Mesh, LODSettings);
+	FStaticMeshDerivedData& DerivedData = Mesh.GetPartial<FStaticMeshDerivedData>();
+	DerivedData.ResetRunningRenderDataBuildData();
+	UE::StaticMesh::CacheRenderData(*Mesh.GetRenderData(), DerivedData.GetRunningBuildDataForWrite(), TargetPlatform, &Mesh, LODSettings);
 }
-
-FStaticMeshRenderDataBuildData::FStaticMeshRenderDataBuildData()
-	: NaniteBuildData(MakeUnique<FStaticMeshNaniteBuildData>())
-{
-}
-
-FStaticMeshRenderDataBuildData::~FStaticMeshRenderDataBuildData() = default;
-FStaticMeshRenderDataBuildData::FStaticMeshRenderDataBuildData(FStaticMeshRenderDataBuildData&&) = default;
-FStaticMeshRenderDataBuildData& FStaticMeshRenderDataBuildData::operator=(FStaticMeshRenderDataBuildData&&) = default;
 
 namespace UE::StaticMesh::Private
 {
@@ -415,96 +412,6 @@ void FStaticMeshBuildEvents::RecordPlatformCookDependencies(UE::Cook::FCookEvent
 {
 	UE::StaticMesh::Private::RecordStaticMeshRayTracingSupportForCook(CookContext);
 	UE::StaticMesh::Private::RecordStaticMeshCardRepresentationForCook(CookContext);
-}
-
-bool FStaticMeshBuildEvents::GetNaniteStreamingDDCKey(const FStaticMeshRenderData& RenderData, UE::DerivedData::FCacheKeyProxy& OutKey, FIoHash& OutRawHash) const
-{
-	if (const FStaticMeshRenderDataBuildData* BuildData = FindBuildData(RenderData))
-	{
-		OutKey = BuildData->NaniteBuildData->EditorData.DDCKey;
-		OutRawHash = BuildData->NaniteBuildData->EditorData.DDCRawHash;
-		return true;
-	}
-	return false;
-}
-
-bool FStaticMeshRenderDataBuildData::EmulatesNaniteFallbackMesh(bool bDerivedDataHasFallbackMesh) const
-{
-	return DerivedDataKey.IsEmpty() ? bDerivedDataHasFallbackMesh : NaniteBuildData->bForceGenerateNaniteFallbackMesh;
-}
-
-void FStaticMeshRenderDataBuildData::CopyCacheRetryData(const FStaticMeshRenderDataBuildData& Other)
-{
-	DerivedDataKey = Other.DerivedDataKey;
-	SupportedPlatforms = Other.SupportedPlatforms;
-	NumCacheAttempts = Other.NumCacheAttempts;
-}
-
-void FStaticMeshBuildEvents::ResetRunningRenderDataBuildData()
-{
-	// Caching sets the key first, so build data without a key and without platform render data is still in its initial state;
-	// skipping it saves an allocation on every SetRenderData and on each IsReadyForFinishDestroy poll.
-	if (RunningBuildData.DerivedDataKey.IsEmpty() && CachedPlatformRenderData.IsEmpty())
-	{
-		return;
-	}
-	RunningBuildData = FStaticMeshRenderDataBuildData();
-	CachedPlatformRenderData.Empty();
-}
-
-const FStaticMeshRenderDataBuildData* FStaticMeshBuildEvents::FindBuildData(const FStaticMeshRenderData& RenderData) const
-{
-	if (&RenderData == GetOwner().GetRenderData())
-	{
-		return &RunningBuildData;
-	}
-	for (const FStaticMeshPlatformRenderData& Cached : CachedPlatformRenderData)
-	{
-		if (Cached.RenderData.Get() == &RenderData)
-		{
-			return &Cached.BuildData;
-		}
-	}
-	return nullptr;
-}
-
-FStaticMeshRenderDataBuildData* FStaticMeshBuildEvents::FindBuildDataForWrite(const FStaticMeshRenderData& RenderData)
-{
-	return const_cast<FStaticMeshRenderDataBuildData*>(FindBuildData(RenderData));
-}
-
-const FString& FStaticMeshBuildEvents::GetRenderDataDerivedDataKey() const
-{
-	// GetRenderData waits for an async build that may replace the running render data and reset its build data.
-	static const FString NoKey;
-	return GetOwner().GetRenderData() ? RunningBuildData.DerivedDataKey : NoKey;
-}
-
-uint64 FStaticMeshBuildEvents::GetEstimatedCompressedSize() const
-{
-	// GetRenderData waits for an async build that may replace the running render data and reset its build data.
-	return GetOwner().GetRenderData() ? RunningBuildData.EstimatedCompressedSize : 0;
-}
-
-uint64 FStaticMeshBuildEvents::GetEstimatedNaniteCompressedSize() const
-{
-	return GetOwner().GetRenderData() ? RunningBuildData.NaniteBuildData->EstimatedNaniteTotalCompressedSize : 0;
-}
-
-void FStaticMeshBuildEvents::ForEachCachedPlatformRenderData(TFunctionRef<void(FStaticMeshRenderData&)> Visitor)
-{
-	for (FStaticMeshPlatformRenderData& Cached : CachedPlatformRenderData)
-	{
-		Visitor(*Cached.RenderData);
-	}
-}
-
-void FStaticMeshBuildEvents::GetCachedPlatformRenderDataResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const
-{
-	for (const FStaticMeshPlatformRenderData& Cached : CachedPlatformRenderData)
-	{
-		Cached.RenderData->GetResourceSizeEx(CumulativeResourceSize);
-	}
 }
 
 #endif // WITH_EDITOR

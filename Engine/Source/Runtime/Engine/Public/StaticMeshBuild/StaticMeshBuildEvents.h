@@ -4,13 +4,11 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshBuildEditorEvents.h"
 #include "StaticMeshResources.h"
 #include "Templates/Function.h"
-#include "Templates/UniquePtr.h"
 
 #include "StaticMeshBuildEvents.generated.h"
 
@@ -19,66 +17,12 @@
 class FStaticMeshBuildContext;
 class FStaticMeshLODGroup;
 class FStaticMeshLODSettings;
-class FStaticMeshNaniteBuildData;
 class FStaticMeshPostLoadContext;
 class IStaticMeshComponent;
 class ITargetPlatform;
-struct FResourceSizeEx;
+struct FStaticMeshRenderDataBuildData;
 
 #if WITH_EDITOR
-/**
- * What caching a static mesh render data through the derived data cache produces next to the render data, for the editor
- * and the cook: the key it was cached under, the platforms that use it, the attempt count, the estimated size and the
- * build output of the Nanite data.
- *
- * Its Nanite build data may be loading streaming pages into the resources of the render data it belongs to, and its
- * destructor waits for that load: destroy or replace the build data before the render data it was made with.
- */
-struct FStaticMeshRenderDataBuildData
-{
-	UE_API FStaticMeshRenderDataBuildData();
-	UE_API ~FStaticMeshRenderDataBuildData();
-	FStaticMeshRenderDataBuildData(FStaticMeshRenderDataBuildData&&);
-	FStaticMeshRenderDataBuildData& operator=(FStaticMeshRenderDataBuildData&&);
-
-	/**
-	 * Build output of the Nanite data: the cache state of its streaming pages, the size estimates, the byte breakdown and
-	 * the fallback setting the editor emulates. Never null, except in a moved-from object. Include
-	 * StaticMeshNaniteBuildData.h for the full type.
-	 */
-	TUniquePtr<FStaticMeshNaniteBuildData> NaniteBuildData;
-
-	/** The derived data key the render data was cached under. */
-	FString DerivedDataKey;
-
-	/** The platforms that use the render data. There may be more than one when platforms share the same key. */
-	TSet<const ITargetPlatform*> SupportedPlatforms;
-
-	/** The number of times the render data was cached. Used to log errors when it is cached repeatedly. */
-	int32 NumCacheAttempts = 0;
-
-	/** Estimate of the total compressed size of the render data, including the Nanite data. */
-	uint64 EstimatedCompressedSize = 0;
-
-	/** Copies the data that has to persist when the render data is cached again for the same platform: the key, the platforms and the attempt count. Exported for EditorTests. */
-	UE_API void CopyCacheRetryData(const FStaticMeshRenderDataBuildData& Other);
-
-	/**
-	 * Returns whether the editor reports a fallback mesh for a platform that doesn't build fallback meshes: the mesh's fallback
-	 * setting when the render data was cached through the derived data cache, otherwise bDerivedDataHasFallbackMesh, the
-	 * render data's own flag (a render data cooked for the editor has no setting to emulate from).
-	 */
-	bool EmulatesNaniteFallbackMesh(bool bDerivedDataHasFallbackMesh) const;
-};
-
-/** A render data cached for a cook platform other than the running one, with its build data. */
-struct FStaticMeshPlatformRenderData
-{
-	TUniquePtr<FStaticMeshRenderData> RenderData;
-	/** Declared after RenderData so that it is destroyed first. */
-	FStaticMeshRenderDataBuildData BuildData;
-};
-
 /**
  * The editor build of a static mesh: the steps that UStaticMesh::BatchBuild and the static mesh compiling manager run, with
  * the Engine work that comes around the render data: the collision and navigation data, the render resources, the lighting
@@ -88,8 +32,8 @@ struct FStaticMeshPlatformRenderData
  * IsReadyForFinishDestroy, the cooked platform data functions and AppendToClassSchema. PostInitProperties is called after the
  * owner's. The mesh reaches the build in the middle of its own work through IStaticMeshBuildEditorEvents.
  *
- * It also holds the build data of the owner's running render data and the render data cached for cook platforms. Both belong
- * to the running render data they were made with: UStaticMesh::SetRenderData drops them before it replaces it.
+ * It caches the owner's render data through the derived data cache and keeps what that produces, the build data of the running
+ * render data and the render data cached for cook platforms, in FStaticMeshDerivedData.
  */
 UPARTIAL(UStaticMesh)
 struct FStaticMeshBuildEvents : public IStaticMeshBuildEditorEvents
@@ -134,9 +78,6 @@ struct FStaticMeshBuildEvents : public IStaticMeshBuildEditorEvents
 
 	/** Last step of building the owner, on the game thread: creates the render resources and updates the components that use it. */
 	virtual void FinishBuild(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds) override;
-
-	/** The key and raw hash the Nanite streaming pages of a render data the owner holds were cached under; false for any other render data. */
-	virtual bool GetNaniteStreamingDDCKey(const FStaticMeshRenderData& RenderData, UE::DerivedData::FCacheKeyProxy& OutKey, FIoHash& OutRawHash) const override;
 
 	/**
 	 * Records whether the cook platform uses ray tracing and keeps mesh cards, which decide what the owner's cooked data
@@ -201,47 +142,9 @@ struct FStaticMeshBuildEvents : public IStaticMeshBuildEditorEvents
 	/** Last editor-only part of the async post load: fixes the bounds and the LOD conversions, rebuilds the section info map, caches the other platforms' render data and releases the async properties. */
 	virtual void FinishExecutePostLoad(FStaticMeshPostLoadContext& Context) override;
 
-	/**
-	 * Returns the build data of a render data the owner holds: its running render data or one cached for a cook platform.
-	 * Null for any other render data.
-	 */
-	UE_API virtual const FStaticMeshRenderDataBuildData* FindBuildData(const FStaticMeshRenderData& RenderData) const override;
-
-	/** Returns the derived data key of the owner's running render data; empty when it wasn't cached through the derived data cache. */
-	UE_API const FString& GetRenderDataDerivedDataKey() const;
-
-	/** Returns the estimated compressed size of the owner's running render data, including the Nanite data; 0 when it isn't known. */
-	UE_API uint64 GetEstimatedCompressedSize() const;
-
-	/** Returns the estimated compressed size of the Nanite data of the owner's running render data, streaming and non-streaming included; 0 when it isn't known. */
-	UE_API uint64 GetEstimatedNaniteCompressedSize() const;
-
-	/** Calls Visitor on each render data cached for a cook platform other than the running one, the most recently cached first. Exported for EditorTests. */
-	UE_API void ForEachCachedPlatformRenderData(TFunctionRef<void(FStaticMeshRenderData&)> Visitor);
-
-	/** Adds the size of the render data cached for cook platforms other than the running one. */
-	virtual void GetCachedPlatformRenderDataResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const override;
-
-	/**
-	 * Drops the build data of the running render data and the render data cached for cook platforms. UStaticMesh::SetRenderData
-	 * calls this before it replaces the running render data, and UStaticMesh::IsReadyForFinishDestroy once the async build is
-	 * canceled and before the render data is freed, since the Nanite build data may be loading streaming pages into the
-	 * running render data.
-	 */
-	virtual void ResetRunningRenderDataBuildData() override;
-
 private:
 	void CheckForMissingShaderModels();
 	TWeakPtr<class SNotificationItem> ShaderModelNotificationPtr;
-
-	/** Returns the build data of a render data the owner holds; null for any other render data. */
-	FStaticMeshRenderDataBuildData* FindBuildDataForWrite(const FStaticMeshRenderData& RenderData);
-
-	/** The build data of the owner's running render data. */
-	FStaticMeshRenderDataBuildData RunningBuildData;
-
-	/** The render data cached for cook platforms other than the running one, the most recently cached first. */
-	TArray<FStaticMeshPlatformRenderData> CachedPlatformRenderData;
 };
 
 namespace UE::StaticMesh
