@@ -1281,6 +1281,13 @@ namespace UnrealBuildTool
 				target.WindowsPlatform.bStrictVolatileConformance = true;
 			}
 
+			FileReference? engineReceiptFile = GetInstalledEngineReceiptFile(UEBuildTarget.GetAppName(target), target.Platform, target.Configuration, target.Architectures);
+			WindowsCompiler engineCompiler = WindowsCompiler.Default;
+			VersionNumber? engineCompilerVersion = null;
+			bool hasEngineCompiler = engineReceiptFile != null && TryReadInstalledEngineCompiler(engineReceiptFile, out engineCompiler, out engineCompilerVersion);
+
+			bool usesEngineCompiler = hasEngineCompiler && UseInstalledEngineCompiler(target, engineCompiler, compiler => MicrosoftPlatformSDK.HasValidCompiler(compiler, target.WindowsPlatform.Architecture, Logger));
+
 			// Set the compiler version if necessary
 			if (target.WindowsPlatform.Compiler == WindowsCompiler.Default)
 			{
@@ -1458,10 +1465,22 @@ namespace UnrealBuildTool
 
 			target.bCompileISPC = true;
 
+			// Static analysis and sanitizers can replace the compiler of the installed engine above
+			if (usesEngineCompiler && target.WindowsPlatform.Compiler == engineCompiler && Interlocked.Exchange(ref s_installedEngineCompilerLogged, 1) == 0)
+			{
+				Logger.LogInformation("Compiler set to {Compiler}, the compiler of the installed engine in {Receipt}", engineCompiler, engineReceiptFile);
+			}
+
 			if (OperatingSystem.IsWindows())
 			{
-				// CompilerVersion is replaced with the concrete value below, so record whether a version was requested
+				// The version of the installed engine and the VC environment below replace CompilerVersion, so record first whether a version was requested
 				string? requestedCompilerVersion = target.WindowsPlatform.CompilerVersion;
+
+				// Runs after every compiler override, so the version is only copied to the compiler it belongs to
+				if (hasEngineCompiler)
+				{
+					UseInstalledEngineCompilerVersion(target, engineCompiler, engineCompilerVersion, (compiler, version) => MicrosoftPlatformSDK.HasValidCompilerVersion(compiler, version, target.WindowsPlatform.Architecture, Logger));
+				}
 
 				// Initialize the VC environment for the target, and set all the version numbers to the concrete values we chose
 				target.WindowsPlatform._environment = CreateVCEnvironment(target);
@@ -1473,7 +1492,7 @@ namespace UnrealBuildTool
 				target.WindowsPlatform.ToolchainVersion = target.WindowsPlatform._environment.ToolChainVersion.ToString();
 				target.WindowsPlatform.WindowsSdkVersion = target.WindowsPlatform._environment.WindowsSdkVersion.ToString();
 
-				ValidateToolchainVersion(target, requestedCompilerVersion);
+				ValidateToolchainVersion(target, requestedCompilerVersion, hasEngineCompiler, engineCompiler, engineCompilerVersion);
 
 				VersionNumber headerUnitsVersion = new(14, 51, 36246);
 				if (target.bUseHeaderUnitsForPch && target.WindowsPlatform.Compiler.IsClang())
@@ -1540,6 +1559,11 @@ namespace UnrealBuildTool
 		private static int s_clangEditAndContinueWarningLogged;
 
 		/// <summary>
+		/// Nonzero once the compiler taken from the receipt of the installed engine has been logged
+		/// </summary>
+		private static int s_installedEngineCompilerLogged;
+
+		/// <summary>
 		/// Turns off Edit and Continue when the compiler of the target is a Clang compiler
 		/// </summary>
 		/// <param name="target">The target rules</param>
@@ -1557,6 +1581,41 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Sets the compiler of a target with the default compiler to the compiler of the installed engine, if that compiler is valid and is not ClangCustom
+		/// </summary>
+		/// <param name="target">The target rules</param>
+		/// <param name="engineCompiler">Compiler of the installed engine</param>
+		/// <param name="isCompilerValid">Returns true if a compiler is installed and valid for the target</param>
+		/// <returns>True if the compiler was set; false otherwise</returns>
+		internal static bool UseInstalledEngineCompiler(TargetRules target, WindowsCompiler engineCompiler, Func<WindowsCompiler, bool> isCompilerValid)
+		{
+			// Each machine points LLVM_CUSTOM_PATH at its own Clang, and the toolchain search throws when it is not set
+			if (target.WindowsPlatform.Compiler != WindowsCompiler.Default || engineCompiler == WindowsCompiler.ClangCustom || !isCompilerValid(engineCompiler))
+			{
+				return false;
+			}
+
+			target.WindowsPlatform.Compiler = engineCompiler;
+			return true;
+		}
+
+		/// <summary>
+		/// Sets the compiler version of a target that uses the Clang compiler of the installed engine and requests no version to the version of the installed engine, if that version is valid
+		/// </summary>
+		/// <param name="target">The target rules</param>
+		/// <param name="engineCompiler">Compiler of the installed engine</param>
+		/// <param name="engineCompilerVersion">Version of the compiler of the installed engine, or null if the receipt has none</param>
+		/// <param name="isCompilerVersionValid">Returns true if a version of a compiler is installed and valid for the target</param>
+		internal static void UseInstalledEngineCompilerVersion(TargetRules target, WindowsCompiler engineCompiler, VersionNumber? engineCompilerVersion, Func<WindowsCompiler, VersionNumber, bool> isCompilerVersionValid)
+		{
+			// A newer MSVC can link against the engine binaries, so only a Clang version has to match
+			if (engineCompilerVersion != null && engineCompiler.IsClang() && target.WindowsPlatform.Compiler == engineCompiler && String.IsNullOrEmpty(target.WindowsPlatform.CompilerVersion) && isCompilerVersionValid(engineCompiler, engineCompilerVersion))
+			{
+				target.WindowsPlatform.CompilerVersion = engineCompilerVersion.ToString();
+			}
+		}
+
+		/// <summary>
 		/// Validate if a precompiled engine compiler is compatitable with the currently used compiler
 		/// </summary>
 		/// <param name="engineCompiler"></param>
@@ -1566,25 +1625,49 @@ namespace UnrealBuildTool
 		/// <exception cref="BuildLogEventException"></exception>
 		public static void ValidateToolchainVersion(WindowsCompiler engineCompiler, VersionNumber? engineCompilerVersion, WindowsCompiler currentCompiler, VersionNumber? currentCompilerVersion)
 		{
+			ValidateToolchainVersion(engineCompiler, engineCompilerVersion, currentCompiler, currentCompilerVersion, "this installed (Launcher/binary) engine", Unreal.IsEngineInstalled());
+		}
+
+		/// <summary>
+		/// Validates that the compiler of precompiled engine binaries is compatible with the current compiler
+		/// </summary>
+		/// <param name="engineCompiler">Compiler of the engine binaries</param>
+		/// <param name="engineCompilerVersion">Version of the engine compiler, if known</param>
+		/// <param name="currentCompiler">Compiler of the target</param>
+		/// <param name="currentCompilerVersion">Version of the compiler of the target, if known</param>
+		/// <param name="engineCompilerSource">Binaries that the engine compiler was read from, for the messages</param>
+		/// <param name="engineCompilerFromReceipt">True if the engine compiler was read from the receipt of an installed engine, which a target with the default compiler follows</param>
+		/// <exception cref="BuildLogEventException">The compilers are not compatible</exception>
+		internal static void ValidateToolchainVersion(WindowsCompiler engineCompiler, VersionNumber? engineCompilerVersion, WindowsCompiler currentCompiler, VersionNumber? currentCompilerVersion, string engineCompilerSource, bool engineCompilerFromReceipt)
+		{
+			string sourceEngineFix = engineCompilerFromReceipt ? " Otherwise, use an engine built from source." : String.Empty;
+
 			// Check for incompatible compilers
 			if (engineCompiler.IsMSVC() != currentCompiler.IsMSVC()
 				|| (engineCompiler.IsClang() && currentCompiler.IsClang() && engineCompiler != currentCompiler))
 			{
+				string defaultCompilerFix = engineCompilerFromReceipt ? "set Project Settings > Platforms > Windows > Toolchain > Compiler Version to Default, which follows the engine; " : String.Empty;
 				throw new BuildLogEventException(
-					"The {Compiler} compiler cannot be used with this installed (Launcher/binary) engine, which was built with {EngineCompiler}. " +
-					"The precompiled engine binaries are not binary-compatible with it, so project and editor modules must be built with a matching compiler. " +
-					"Select a matching compiler under Project Settings > Platforms > Windows > Toolchain > Compiler Version, or use an engine built from source.",
-					WindowsPlatform.GetCompilerName(currentCompiler), WindowsPlatform.GetCompilerName(engineCompiler));
+					"The {Compiler} compiler does not match the {EngineCompiler} compiler of {EngineCompilerSource}, and the precompiled engine binaries are not binary-compatible with it. " +
+					"Install {RequiredCompiler} and select it in one of these ways: " + defaultCompilerFix +
+					"add the line Compiler={IniCompiler} under [/Script/WindowsTargetPlatform.WindowsTargetSettings] in Config/DefaultEngine.ini of the project; " +
+					"set WindowsPlatform.Compiler = WindowsCompiler.{TargetCompiler}; in the .Target.cs of the target; or pass -Compiler={CommandLineCompiler}. " +
+					"A .Target.cs that sets WindowsPlatform.Compiler overrides the project settings and -Compiler. " +
+					"Static analysis, sanitizer, AutoRTFM and instrumentation settings that need another compiler override all of these." + sourceEngineFix,
+					WindowsPlatform.GetCompilerName(currentCompiler), WindowsPlatform.GetCompilerName(engineCompiler), engineCompilerSource, WindowsPlatform.GetCompilerName(engineCompiler), engineCompiler, engineCompiler, engineCompiler);
 			}
 
 			// Check for incompatible MSVC version (newer MSVC is allowed)
 			if (engineCompiler.IsMSVC() && currentCompiler.IsMSVC() && currentCompiler < engineCompiler)
 			{
 				throw new BuildLogEventException(
-					"This installed (Launcher/binary) engine was built with {EngineCompiler}, which is newer than the currently selected {Compiler}. " +
+					"The {EngineCompiler} compiler of {EngineCompilerSource} is newer than the currently selected {Compiler}. " +
 					"The precompiled engine binaries may reference intrinsics the older compiler does not provide, which will cause linker errors. " +
-					"Select {RequiredCompiler} or newer under Project Settings > Platforms > Windows > Toolchain > Compiler Version, or use an engine built from source.",
-					WindowsPlatform.GetCompilerName(engineCompiler), WindowsPlatform.GetCompilerName(currentCompiler), WindowsPlatform.GetCompilerName(engineCompiler));
+					"Select {RequiredCompiler} or newer in one of these ways: set Project Settings > Platforms > Windows > Toolchain > Compiler Version; " +
+					"add the line Compiler={IniCompiler} under [/Script/WindowsTargetPlatform.WindowsTargetSettings] in Config/DefaultEngine.ini of the project; " +
+					"set WindowsPlatform.Compiler = WindowsCompiler.{TargetCompiler}; in the .Target.cs of the target; or pass -Compiler={CommandLineCompiler}. " +
+					"A .Target.cs that sets WindowsPlatform.Compiler overrides the project settings and -Compiler." + sourceEngineFix,
+					WindowsPlatform.GetCompilerName(engineCompiler), engineCompilerSource, WindowsPlatform.GetCompilerName(currentCompiler), WindowsPlatform.GetCompilerName(engineCompiler), engineCompiler, engineCompiler, engineCompiler);
 			}
 
 			// Check for incompatible Clang version
@@ -1592,27 +1675,66 @@ namespace UnrealBuildTool
 				&& engineCompilerVersion != null && currentCompilerVersion != null
 				&& engineCompilerVersion != currentCompilerVersion)
 			{
+				string defaultVersionFix = engineCompilerFromReceipt ? "set no compiler version, which follows the engine; " : String.Empty;
 				throw new BuildLogEventException(
-					"This installed (Launcher/binary) engine was built with {EngineCompiler} {EngineVersion} but the currently selected compiler is {Compiler} {Version}. " +
+					"The compiler of {EngineCompilerSource} is {EngineCompiler} {EngineVersion} but the currently selected compiler is {Compiler} {Version}. " +
 					"Modules built with a different compiler version cannot be linked against the precompiled engine binaries. " +
-					"Select {RequiredVersion}, or use an engine built from source.",
-					WindowsPlatform.GetCompilerName(engineCompiler), engineCompilerVersion, WindowsPlatform.GetCompilerName(currentCompiler), currentCompilerVersion, engineCompilerVersion);
+					"Install {RequiredCompiler} {RequiredVersion} and select it in one of these ways: " + defaultVersionFix +
+					"add the line CompilerVersion={IniVersion} under [/Script/WindowsTargetPlatform.WindowsTargetSettings] in Config/DefaultEngine.ini of the project; " +
+					"set WindowsPlatform.CompilerVersion = \"{TargetVersion}\"; in the .Target.cs of the target; or pass -CompilerVersion={CommandLineVersion}." + sourceEngineFix,
+					engineCompilerSource, WindowsPlatform.GetCompilerName(engineCompiler), engineCompilerVersion, WindowsPlatform.GetCompilerName(currentCompiler), currentCompilerVersion, WindowsPlatform.GetCompilerName(engineCompiler), engineCompilerVersion, engineCompilerVersion, engineCompilerVersion, engineCompilerVersion);
 			}
 		}
 
+		/// <summary>
+		/// Gets the receipt of the installed engine target that a target builds against
+		/// </summary>
+		/// <param name="appName">App name of the target</param>
+		/// <param name="platform">Platform of the target</param>
+		/// <param name="configuration">Configuration of the target</param>
+		/// <param name="architectures">Architectures of the target</param>
+		/// <returns>The receipt file, or null if the engine is not installed</returns>
+		internal static FileReference? GetInstalledEngineReceiptFile(string appName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures) =>
+			Unreal.IsEngineInstalled() ? TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, appName, platform, configuration, architectures) : null;
+
+		/// <summary>
+		/// Reads the compiler of an installed engine target from its receipt
+		/// </summary>
+		/// <param name="receiptFile">Receipt of the engine target</param>
+		/// <param name="engineCompiler">Receives the compiler of the engine target</param>
+		/// <param name="engineCompilerVersion">Receives the version of the engine compiler, or null if the receipt has none</param>
+		/// <returns>True if the receipt was read and names a compiler; false otherwise</returns>
+		internal static bool TryReadInstalledEngineCompiler(FileReference receiptFile, out WindowsCompiler engineCompiler, out VersionNumber? engineCompilerVersion)
+		{
+			if (TargetReceipt.TryRead(receiptFile, Unreal.EngineDirectory, out TargetReceipt? engineReceipt) && engineReceipt.Compiler != null)
+			{
+				engineCompiler = engineReceipt.Compiler.Value;
+				engineCompilerVersion = engineReceipt.CompilerVersion;
+				return true;
+			}
+
+			engineCompiler = WindowsCompiler.Default;
+			engineCompilerVersion = null;
+			return false;
+		}
+
 		static bool s_toolchainWarningLogged = false;
-		void ValidateToolchainVersion(TargetRules target, string? requestedCompilerVersion)
+
+		/// <summary>
+		/// Validates the compiler and toolchain of a target against the installed engine and the preferred versions
+		/// </summary>
+		/// <param name="target">The target rules</param>
+		/// <param name="requestedCompilerVersion">Compiler version that the target requested, or null for none</param>
+		/// <param name="hasEngineCompiler">True if the receipt of the installed engine names a compiler</param>
+		/// <param name="engineCompiler">Compiler of the installed engine</param>
+		/// <param name="engineCompilerVersion">Version of the compiler of the installed engine, or null if the receipt has none</param>
+		void ValidateToolchainVersion(TargetRules target, string? requestedCompilerVersion, bool hasEngineCompiler, WindowsCompiler engineCompiler, VersionNumber? engineCompilerVersion)
 		{
 			// An installed engine ships prebuilt binaries and objects that are only compatible with the compiler that produced them.
 			// This runs before any module is set up so the mismatch is reported instead of causing a build or runtime issue.
-			if (Unreal.IsEngineInstalled() && !target.bGenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
+			if (hasEngineCompiler && !target.bGenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
-				FileReference engineReceiptFile = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, UEBuildTarget.GetAppName(target), target.Platform, target.Configuration, target.Architectures);
-
-				if (TargetReceipt.TryRead(engineReceiptFile, Unreal.EngineDirectory, out TargetReceipt? engineReceipt) && engineReceipt.Compiler != null)
-				{
-					ValidateToolchainVersion(engineReceipt.Compiler.Value, engineReceipt.CompilerVersion, target.WindowsPlatform.Compiler, target.WindowsPlatform._environment?.CompilerVersion);
-				}
+				ValidateToolchainVersion(engineCompiler, engineCompilerVersion, target.WindowsPlatform.Compiler, target.WindowsPlatform._environment?.CompilerVersion);
 			}
 
 			if (s_toolchainWarningLogged || target.WindowsPlatform._environment == null)

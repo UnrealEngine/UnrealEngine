@@ -313,6 +313,13 @@ namespace UnrealBuildTool
 			{
 				externalDependencies.Add(FileItem.GetItemByFileReference(pdbCopyLocation));
 			}
+
+			// The receipt of an installed engine selects the compiler of a target with the default compiler. A missing dependency would invalidate the makefile on every run.
+			FileReference? engineReceiptFile = WindowsPlatform.GetInstalledEngineReceiptFile(UEBuildTarget.GetAppName(Target), Target.Platform, Target.Configuration, Target.Architectures);
+			if (engineReceiptFile != null && FileReference.Exists(engineReceiptFile))
+			{
+				externalDependencies.Add(FileItem.GetItemByFileReference(engineReceiptFile));
+			}
 		}
 
 		public static void AddDefinition(List<string> arguments, string definition)

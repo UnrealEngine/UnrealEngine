@@ -660,5 +660,32 @@ namespace UnrealBuildTool.Tests
 			ConfigCache.InvalidateCaches();
 			Assert.IsFalse(rules.ConfigValueTracker.IsValid(), "after an edit of a key the target's arguments do not override");
 		}
+
+		/// <summary>
+		/// Regression guard: checks that Compiler=EpicClang under [/Script/WindowsTargetPlatform.WindowsTargetSettings] in the DefaultEngine.ini of a project gives WindowsPlatform.Compiler EpicClang for the unvalidated Win64 Development rules of TestStub
+		/// </summary>
+		[TestMethod]
+		public void ProjectIniCompilerEpicClangSetsWindowsCompiler()
+		{
+			if (XmlConfig.TryGetValue(typeof(WindowsTargetRules), nameof(WindowsTargetRules.Compiler), out _))
+			{
+				Assert.Inconclusive("BuildConfiguration.xml sets WindowsPlatform.Compiler, which overrides the project settings");
+			}
+
+			using SafeTestDirectory testRootDirectory = TestDirs.Create();
+			using SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(DirectoryReference.Combine(new DirectoryReference(testRootDirectory.TemporaryDirectory), "Source").FullName);
+			using SafeTestFile testTargetTestFile = new(FileReference.ReadAllText(FileReference.Combine(TestDirs.Stubs, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory);
+			using SafeTestFile testUprojectTestFile = TestDirs.CreateUniqueUproject(testRootDirectory.TemporaryDirectory);
+			FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
+			DirectoryReference configDirectory = DirectoryReference.Combine(testUproject.Directory, "Config");
+			DirectoryReference.CreateDirectory(configDirectory);
+			FileReference.WriteAllText(FileReference.Combine(configDirectory, "DefaultEngine.ini"), "[/Script/WindowsTargetPlatform.WindowsTargetSettings]\nCompiler=EpicClang\n");
+			ConfigCache.InvalidateCaches();
+			RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStub", false, false, false, null, false, new TestLogger());
+
+			TargetRules rules = generatedTestRulesAssembly.CreateTargetRules("TestStub", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger(), false, TargetRulesValidationOptions.ValidateNothing);
+
+			Assert.AreEqual(WindowsCompiler.EpicClang, rules.WindowsPlatform.Compiler);
+		}
 	}
 }
