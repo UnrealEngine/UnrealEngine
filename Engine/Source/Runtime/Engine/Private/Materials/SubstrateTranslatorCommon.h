@@ -25,6 +25,10 @@ namespace MIR
 // This limitation is required so that the operator array is never reallocated, invalidating references to it while parsing the Substrate tree within SubstrateGenerateMaterialTopologyTree for instance.
 #define SUBSTRATE_MAX_COMPILER_REGISTERED_OPERATOR_COUNT 128
 
+void AssignOperatorIndexIfNotNull(int32& NextOperatorPin, FSubstrateOperator* Operator);
+
+void CombineFlagForParameterBlending(FSubstrateOperator& DstOp, FSubstrateOperator* OpA, FSubstrateOperator* OpB = nullptr);
+
 namespace Substrate
 {
 

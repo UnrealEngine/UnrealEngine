@@ -22,6 +22,7 @@
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionParameter.h"
+#include "Materials/SubstrateExpressionTranslation.h"
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"
 #endif
@@ -43,26 +44,6 @@ static int32 SubstrateBlendNormal(class FMaterialCompiler* Compiler, int32 Norma
 	return BlendedNormalCodeChunk;
 }
 
-void AssignOperatorIndexIfNotNull(int32& NextOperatorPin, FSubstrateOperator* Operator)
-{
-	NextOperatorPin = Operator ? Operator->Index : INDEX_NONE;
-}
-
-void CombineFlagForParameterBlending(FSubstrateOperator& DstOp, FSubstrateOperator* OpA, FSubstrateOperator* OpB)
-{
-	if (OpA && OpB)
-	{
-		DstOp.CombineFlagsForParameterBlending(*OpA, *OpB);
-	}
-	else if (OpA)
-	{
-		DstOp.CopyFlagsForParameterBlending(*OpA);
-	}
-	else if (OpB)
-	{
-		DstOp.CopyFlagsForParameterBlending(*OpB);
-	}
-}
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -227,7 +208,7 @@ FExpressionInput* UMaterialExpressionSubstrateShadingModels::GetInput(int32 Inpu
 																					Compiler->PopMaterialAttribute();
 
 
-int32 UMaterialExpressionSubstrateShadingModels::CompileCommon(class FMaterialCompiler* Compiler,
+int32 FMaterialExpressionSubstrateShadingModelsTranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& BaseColor, FExpressionInput& Specular, FExpressionInput& Metallic, FExpressionInput& Roughness, FExpressionInput& EmissiveColor,
 	FExpressionInput& Opacity, FExpressionInput& SubSurfaceColor, FExpressionInput& ClearCoat, FExpressionInput& ClearCoatRoughness,
 	FExpressionInput& ShadingModel, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
@@ -374,18 +355,20 @@ int32 UMaterialExpressionSubstrateShadingModels::CompileCommon(class FMaterialCo
 	return OutputCodeChunk;
 }
 
-int32 UMaterialExpressionSubstrateShadingModels::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateShadingModelsTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	return UMaterialExpressionSubstrateShadingModels::CompileCommon(Compiler,
-		BaseColor, Specular, Metallic, Roughness, EmissiveColor,
-		Opacity, SubSurfaceColor, ClearCoat, ClearCoatRoughness,
-		ShadingModel, ShadingModelOverride,
-		TransmittanceColor, ThinTranslucentSurfaceCoverage,
-		WaterScatteringCoefficients, WaterAbsorptionCoefficients, WaterPhaseG, ColorScaleBehindWater,
-		HasAnisotropy(), Anisotropy,
-		Normal, Tangent,
-		ClearCoatNormal, CustomTangent,
-		HasSSS(), SubsurfaceProfile);
+	UMaterialExpressionSubstrateShadingModels& ShadingModels = GetOwner();
+
+	return FMaterialExpressionSubstrateShadingModelsTranslation::CompileCommon(Compiler,
+		ShadingModels.BaseColor, ShadingModels.Specular, ShadingModels.Metallic, ShadingModels.Roughness, ShadingModels.EmissiveColor,
+		ShadingModels.Opacity, ShadingModels.SubSurfaceColor, ShadingModels.ClearCoat, ShadingModels.ClearCoatRoughness,
+		ShadingModels.ShadingModel, ShadingModels.ShadingModelOverride,
+		ShadingModels.TransmittanceColor, ShadingModels.ThinTranslucentSurfaceCoverage,
+		ShadingModels.WaterScatteringCoefficients, ShadingModels.WaterAbsorptionCoefficients, ShadingModels.WaterPhaseG, ShadingModels.ColorScaleBehindWater,
+		ShadingModels.HasAnisotropy(), ShadingModels.Anisotropy,
+		ShadingModels.Normal, ShadingModels.Tangent,
+		ShadingModels.ClearCoatNormal, ShadingModels.CustomTangent,
+		ShadingModels.HasSSS(), ShadingModels.SubsurfaceProfile);
 }
 
 
@@ -545,23 +528,25 @@ bool UMaterialExpressionSubstrateShadingModels::IsResultSubstrateMaterial(int32 
 	return true;
 }
 
-void UMaterialExpressionSubstrateShadingModels::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateShadingModelsTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	// Track connected input
-	if (BaseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
-	if (Metallic.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Metallic); }
-	if (Specular.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
-	if (Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
-	if (Anisotropy.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Anisotropy); }
-	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
-	if (Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
-	if (Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
-	if (SubSurfaceColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_SubsurfaceColor); }
-	if (ClearCoat.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData0); }
-	if (ClearCoatRoughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData1); }
-	if (Opacity.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Opacity); }
+	UMaterialExpressionSubstrateShadingModels& ShadingModels = GetOwner();
 
-	if (ShadingModel.IsConnected())
+	// Track connected input
+	if (ShadingModels.BaseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
+	if (ShadingModels.Metallic.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Metallic); }
+	if (ShadingModels.Specular.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
+	if (ShadingModels.Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
+	if (ShadingModels.Anisotropy.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Anisotropy); }
+	if (ShadingModels.EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
+	if (ShadingModels.Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
+	if (ShadingModels.Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
+	if (ShadingModels.SubSurfaceColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_SubsurfaceColor); }
+	if (ShadingModels.ClearCoat.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData0); }
+	if (ShadingModels.ClearCoatRoughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData1); }
+	if (ShadingModels.Opacity.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Opacity); }
+
+	if (ShadingModels.ShadingModel.IsConnected())
 	{
 		SubstrateMaterialInfo.AddPropertyConnected(MP_ShadingModel);
 
@@ -571,23 +556,23 @@ void UMaterialExpressionSubstrateShadingModels::GatherSubstrateMaterialInfo(FSub
 	else
 	{
 		// If the ShadingModel pin is NOT plugged in, we simply use the shading model selected on the root node drop box.
-		if (ShadingModelOverride == MSM_Unlit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Unlit); }
-		if (ShadingModelOverride == MSM_DefaultLit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_DefaultLit); }
-		if (ShadingModelOverride == MSM_Subsurface) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
-		if (ShadingModelOverride == MSM_PreintegratedSkin) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
-		if (ShadingModelOverride == MSM_ClearCoat) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ClearCoat); }
-		if (ShadingModelOverride == MSM_SubsurfaceProfile) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceProfile); }
-		if (ShadingModelOverride == MSM_TwoSidedFoliage) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceThinTwoSided); }
-		if (ShadingModelOverride == MSM_Hair) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Hair); }
-		if (ShadingModelOverride == MSM_Cloth) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Cloth); }
-		if (ShadingModelOverride == MSM_Eye) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Eye); }
-		if (ShadingModelOverride == MSM_SingleLayerWater) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SingleLayerWater); }
-		if (ShadingModelOverride == MSM_ThinTranslucent) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ThinTranslucent); }
+		if (ShadingModels.ShadingModelOverride == MSM_Unlit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Unlit); }
+		if (ShadingModels.ShadingModelOverride == MSM_DefaultLit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_DefaultLit); }
+		if (ShadingModels.ShadingModelOverride == MSM_Subsurface) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
+		if (ShadingModels.ShadingModelOverride == MSM_PreintegratedSkin) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
+		if (ShadingModels.ShadingModelOverride == MSM_ClearCoat) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ClearCoat); }
+		if (ShadingModels.ShadingModelOverride == MSM_SubsurfaceProfile) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceProfile); }
+		if (ShadingModels.ShadingModelOverride == MSM_TwoSidedFoliage) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceThinTwoSided); }
+		if (ShadingModels.ShadingModelOverride == MSM_Hair) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Hair); }
+		if (ShadingModels.ShadingModelOverride == MSM_Cloth) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Cloth); }
+		if (ShadingModels.ShadingModelOverride == MSM_Eye) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Eye); }
+		if (ShadingModels.ShadingModelOverride == MSM_SingleLayerWater) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SingleLayerWater); }
+		if (ShadingModels.ShadingModelOverride == MSM_ThinTranslucent) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ThinTranslucent); }
 	}
 
-	if (SubsurfaceProfile)
+	if (ShadingModels.SubsurfaceProfile)
 	{
-		SubstrateMaterialInfo.AddSubsurfaceProfile(SubsurfaceProfile);
+		SubstrateMaterialInfo.AddSubsurfaceProfile(ShadingModels.SubsurfaceProfile);
 	}
 }
 
@@ -771,15 +756,17 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 	}
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+FSubstrateOperator* FMaterialExpressionSubstrateShadingModelsTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	return SubstrateGenerateMaterialTopologyTreeCommon(
-		SubstrateTranslatorData, this->MaterialExpressionGuid, Parent, OutputIndex,
-		EmissiveColor,
-		Anisotropy,
-		ClearCoatNormal,
-		CustomTangent,
-		ShadingModel);
+	UMaterialExpressionSubstrateShadingModels& ShadingModels = GetOwner();
+
+	return UMaterialExpressionSubstrateShadingModels::SubstrateGenerateMaterialTopologyTreeCommon(
+		SubstrateTranslatorData, ShadingModels.MaterialExpressionGuid, Parent, OutputIndex,
+		ShadingModels.EmissiveColor,
+		ShadingModels.Anisotropy,
+		ShadingModels.ClearCoatNormal,
+		ShadingModels.CustomTangent,
+		ShadingModels.ShadingModel);
 }
 
 bool UMaterialExpressionSubstrateShadingModels::HasSSS() const
@@ -798,10 +785,12 @@ UMaterialExpressionSubstrateBSDF::UMaterialExpressionSubstrateBSDF(const FObject
 {
 }
 
-int32 UMaterialExpressionSubstrateBSDF::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateBSDFTranslation::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateBSDF& BSDF = GetOwner();
+
 	// Compile the SubstrateData output.
-	int32 SubstrateDataCodeChunk = Compile(Compiler, OutputIndex);
+	int32 SubstrateDataCodeChunk = BSDF.Compile(Compiler, OutputIndex);
 	// Convert the SubstrateData to a preview color.
 	int32 PreviewCodeChunk = Compiler->SubstrateCompilePreview(SubstrateDataCodeChunk);
 	return PreviewCodeChunk;
@@ -824,8 +813,10 @@ UMaterialExpressionSubstrateSlabBSDF::UMaterialExpressionSubstrateSlabBSDF(const
 	static_assert(MSS_MAX == SSS_TYPE_COUNT);
 }
 
-int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateSlabBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateSlabBSDF& Slab = GetOwner();
+
 	FGuid PathUniqueId = Compiler->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(PathUniqueId);
 
@@ -834,9 +825,9 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
 
 	int32 SSSProfileCodeChunk = INDEX_NONE;
-	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SSS) && SubsurfaceProfile)
+	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SSS) && Slab.SubsurfaceProfile)
 	{
-		SSSProfileCodeChunk = CreateSubsurfaceProfileParameter(Compiler, SubsurfaceProfile);
+		SSSProfileCodeChunk = CreateSubsurfaceProfileParameter(Compiler, Slab.SubsurfaceProfile);
 	}
 	else
 	{
@@ -846,15 +837,15 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 	int32 SpecularProfileCodeChunk = INDEX_NONE;
 	if (SubstrateOperator.Has(ESubstrateBsdfFeature::SpecularProfile))
 	{
-		const FName SpecularProfileParameterName = SpecularProfile::CreateSpecularProfileParameterName(SpecularProfile);
+		const FName SpecularProfileParameterName = SpecularProfile::CreateSpecularProfileParameterName(Slab.SpecularProfile);
 		SpecularProfileCodeChunk = Compiler->ForceCast(Compiler->ScalarParameter(SpecularProfileParameterName, 1.0f), MCT_Float1);
 	}
 
 	const float DefaultSpecular = 0.5f;
-	const float DefaultF0 = DielectricSpecularToF0(DefaultSpecular);
+	const float DefaultF0 = Slab.DielectricSpecularToF0(DefaultSpecular);
 
-	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Normal);
-	int32 TangentCodeChunk = bHasAnisotropy ? CompileWithDefaultTangentWS(Compiler, Tangent) : INDEX_NONE;
+	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Slab.Normal);
+	int32 TangentCodeChunk = bHasAnisotropy ? CompileWithDefaultTangentWS(Compiler, Slab.Tangent) : INDEX_NONE;
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, TangentCodeChunk);
 
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
@@ -871,24 +862,24 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 	}
 	check(ThicknesCodeChunk != INDEX_NONE);
 
-	int32 DiffuseAlbedoCodeChunk = CompileWithDefaultFloat3(Compiler, DiffuseAlbedo, 0.18f, 0.18f, 0.18f);
-	int32 F0CodeChunk = CompileWithDefaultFloat3(Compiler, F0, DefaultF0, DefaultF0, DefaultF0);
-	int32 RoughnessCodeChunk = CompileWithDefaultFloat1(Compiler, Roughness, 0.5f);
-	int32 AnisotropyCodeChunk = CompileWithDefaultFloat1(Compiler, Anisotropy, 0.0f);
-	int32 F90CodeChunk = CompileWithDefaultFloat3(Compiler, F90, 1.0f, 1.0f, 1.0f);
-	int32 SSSMFPCodeChunk = CompileWithDefaultFloat3(Compiler, SSSMFP, 0.0f, 0.0f, 0.0f);
-	int32 SSSMFPScaleCodeChunk = CompileWithDefaultFloat1(Compiler, SSSMFPScale, 1.0f);
-	int32 SSSPhaseAnisotropyCodeChunk = CompileWithDefaultFloat1(Compiler, SSSPhaseAnisotropy, 0.0f);
-	int32 SecondRoughnessCodeChunk = CompileWithDefaultFloat1(Compiler, SecondRoughness, 0.0f);
-	int32 SecondRoughnessWeightCodeChunk = CompileWithDefaultFloat1(Compiler, SecondRoughnessWeight, 0.0f);
-	int32 FuzzAmountCodeChunk = CompileWithDefaultFloat1(Compiler, FuzzAmount, 0.0f);
-	int32 FuzzColorCodeChunk = CompileWithDefaultFloat3(Compiler, FuzzColor, 0.0f, 0.0f, 0.0f);
-	int32 FuzzRoughnessCodeChunk = HasFuzzRoughness() ? CompileWithDefaultFloat1(Compiler, FuzzRoughness, 0.5f) : RoughnessCodeChunk;
-	int32 GlintValueCodeChunk = CompileWithDefaultFloat1(Compiler, GlintValue, 1.0f);
-	int32 GlintUVCodeChunk = CompileWithDefaultFloat2(Compiler, GlintUV, 0.0f, 0.0f);
+	int32 DiffuseAlbedoCodeChunk = CompileWithDefaultFloat3(Compiler, Slab.DiffuseAlbedo, 0.18f, 0.18f, 0.18f);
+	int32 F0CodeChunk = CompileWithDefaultFloat3(Compiler, Slab.F0, DefaultF0, DefaultF0, DefaultF0);
+	int32 RoughnessCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.Roughness, 0.5f);
+	int32 AnisotropyCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.Anisotropy, 0.0f);
+	int32 F90CodeChunk = CompileWithDefaultFloat3(Compiler, Slab.F90, 1.0f, 1.0f, 1.0f);
+	int32 SSSMFPCodeChunk = CompileWithDefaultFloat3(Compiler, Slab.SSSMFP, 0.0f, 0.0f, 0.0f);
+	int32 SSSMFPScaleCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.SSSMFPScale, 1.0f);
+	int32 SSSPhaseAnisotropyCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.SSSPhaseAnisotropy, 0.0f);
+	int32 SecondRoughnessCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.SecondRoughness, 0.0f);
+	int32 SecondRoughnessWeightCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.SecondRoughnessWeight, 0.0f);
+	int32 FuzzAmountCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.FuzzAmount, 0.0f);
+	int32 FuzzColorCodeChunk = CompileWithDefaultFloat3(Compiler, Slab.FuzzColor, 0.0f, 0.0f, 0.0f);
+	int32 FuzzRoughnessCodeChunk = Slab.HasFuzzRoughness() ? CompileWithDefaultFloat1(Compiler, Slab.FuzzRoughness, 0.5f) : RoughnessCodeChunk;
+	int32 GlintValueCodeChunk = CompileWithDefaultFloat1(Compiler, Slab.GlintValue, 1.0f);
+	int32 GlintUVCodeChunk = CompileWithDefaultFloat2(Compiler, Slab.GlintUV, 0.0f, 0.0f);
 
 	// Disable some features if requested by the simplification process
-	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::MFPPluggedIn) || SubSurfaceType == EMaterialSubSurfaceType::MSS_None)
+	if (!SubstrateOperator.Has(ESubstrateBsdfFeature::MFPPluggedIn) || Slab.SubSurfaceType == EMaterialSubSurfaceType::MSS_None)
 	{
 		SSSMFPCodeChunk = Compiler->Constant3(0.0f, 0.0f, 0.0f);
 	}
@@ -927,8 +918,8 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 		SSSMFPCodeChunk,
 		SSSMFPScaleCodeChunk,
 		SSSPhaseAnisotropyCodeChunk,
-		Compiler->Constant(SubSurfaceType),
-		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
+		Compiler->Constant(Slab.SubSurfaceType),
+		CompileWithDefaultFloat3(Compiler, Slab.EmissiveColor, 0.0f, 0.0f, 0.0f),
 		SecondRoughnessCodeChunk,
 		SecondRoughnessWeightCodeChunk,
 		Compiler->Constant(0.0f),										// SecondRoughnessAsSimpleClearCoat
@@ -1181,31 +1172,33 @@ bool UMaterialExpressionSubstrateSlabBSDF::IsResultSubstrateMaterial(int32 Outpu
 	return true;
 }
 
-void UMaterialExpressionSubstrateSlabBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateSlabBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	// Track connected inputs
-	if (DiffuseAlbedo.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_DiffuseColor); }
-	if (F0.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_SpecularColor); }
-	if (Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
-	if (Anisotropy.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Anisotropy); }
-	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
-	if (Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
-	if (Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
-	if (SSSMFP.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_SubsurfaceColor); }
+	UMaterialExpressionSubstrateSlabBSDF& Slab = GetOwner();
 
-	if (HasSSS())
+	// Track connected inputs
+	if (Slab.DiffuseAlbedo.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_DiffuseColor); }
+	if (Slab.F0.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_SpecularColor); }
+	if (Slab.Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
+	if (Slab.Anisotropy.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Anisotropy); }
+	if (Slab.EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
+	if (Slab.Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
+	if (Slab.Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
+	if (Slab.SSSMFP.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_SubsurfaceColor); }
+
+	if (Slab.HasSSS())
 	{
 		// We still do not know if this is going to be a real SSS node because it is only possible for BSDF at the bottom of the stack. Nevertheless, we take the worst case into account.
-		if (SubsurfaceProfile)
+		if (Slab.SubsurfaceProfile)
 		{
 			// When a profile is specified, Substrate request the SubsurfaceProfile shading model.
 			SubstrateMaterialInfo.AddShadingModel(SSM_SubsurfaceProfile);
-			SubstrateMaterialInfo.AddSubsurfaceProfile(SubsurfaceProfile);
+			SubstrateMaterialInfo.AddSubsurfaceProfile(Slab.SubsurfaceProfile);
 		}
 		else
 		{
 			// Without a profile, the sub-surface type selects the shading model the material is classified as. This mirrors ConvertSlabExpressionMaterialSubSurfaceType.
-			switch (SubSurfaceType)
+			switch (Slab.SubSurfaceType)
 			{
 			case EMaterialSubSurfaceType::MSS_Wrap:
 				SubstrateMaterialInfo.AddShadingModel(SSM_SubsurfaceWrap);
@@ -1225,33 +1218,35 @@ void UMaterialExpressionSubstrateSlabBSDF::GatherSubstrateMaterialInfo(FSubstrat
 		SubstrateMaterialInfo.AddShadingModel(SSM_DefaultLit);
 	}
 
-	if (HasSpecularProfile())
+	if (Slab.HasSpecularProfile())
 	{
-		SubstrateMaterialInfo.AddSpecularProfile(SpecularProfile);
+		SubstrateMaterialInfo.AddSpecularProfile(Slab.SpecularProfile);
 	}
 
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Slab.MaterialExpressionGuid);
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateSlabBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateSlabBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateSlabBSDF& Slab = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Slab.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
 
-	if (HasEdgeColor())			{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::EdgeColor; }
-	if (HasFuzz())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Fuzz; }
-	if (HasSecondRoughness())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; }
-	if (HasSSS())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SSS; }
-	if (HasMFPPluggedIn())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::MFPPluggedIn; }
-	if (HasAnisotropy())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy; }
-	if (HasGlint())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Glint; }
-	if (HasSpecularProfile())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SpecularProfile; }
-	if (HasSSSProfile())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; } // If a Slab has a subsurface profile, it will have haziness in order to to support the dual-specular lobe from the profile.
+	if (Slab.HasEdgeColor())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::EdgeColor; }
+	if (Slab.HasFuzz())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Fuzz; }
+	if (Slab.HasSecondRoughness())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; }
+	if (Slab.HasSSS())				{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SSS; }
+	if (Slab.HasMFPPluggedIn())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::MFPPluggedIn; }
+	if (Slab.HasAnisotropy())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy; }
+	if (Slab.HasGlint())			{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Glint; }
+	if (Slab.HasSpecularProfile())	{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SpecularProfile; }
+	if (Slab.HasSSSProfile())		{ SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; } // If a Slab has a subsurface profile, it will have haziness in order to to support the dual-specular lobe from the profile.
 
-	SubstrateOperator.SubSurfaceType = SubSurfaceType;
+	SubstrateOperator.SubSurfaceType = Slab.SubSurfaceType;
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = Slab.EmissiveColor.IsConnected();
 	return &SubstrateOperator;
 }
 
@@ -1335,12 +1330,14 @@ UMaterialExpressionSubstrateSimpleClearCoatBSDF::UMaterialExpressionSubstrateSim
 #endif
 }
 
-int32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	const float DefaultSpecular = 0.5f;
-	const float DefaultF0 = DielectricSpecularToF0(DefaultSpecular);
+	UMaterialExpressionSubstrateSimpleClearCoatBSDF& SimpleClearCoat = GetOwner();
 
-	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Normal);
+	const float DefaultSpecular = 0.5f;
+	const float DefaultF0 = SimpleClearCoat.DielectricSpecularToF0(DefaultSpecular);
+
+	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, SimpleClearCoat.Normal);
 	const int32 NullTangentCodeChunk = INDEX_NONE;
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, NullTangentCodeChunk);
 
@@ -1350,18 +1347,18 @@ int32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::Compile(class FMaterialCo
 	int32 ThicknessCodeChunk = Compiler->SubstrateThicknessStackGetThicknessCode(SubstrateOperator.ThicknessIndex);
 	check(ThicknessCodeChunk != INDEX_NONE);
 
-	int32 RoughnessCodeChunk = CompileWithDefaultFloat1(Compiler, Roughness, 0.5f);
+	int32 RoughnessCodeChunk = CompileWithDefaultFloat1(Compiler, SimpleClearCoat.Roughness, 0.5f);
 
 	int32 BottomNormalCodeChunk = NormalCodeChunk;
-	const bool bHasCoatBottomNormal = BottomNormal.IsConnected();
+	const bool bHasCoatBottomNormal = SimpleClearCoat.BottomNormal.IsConnected();
 	if (bHasCoatBottomNormal)
 	{
-		BottomNormalCodeChunk = Compiler->ForceCast(CompileWithDefaultNormalWS(Compiler, BottomNormal), MCT_Float3, MFCF_ExactMatch | MFCF_ReplicateValue);
+		BottomNormalCodeChunk = Compiler->ForceCast(CompileWithDefaultNormalWS(Compiler, SimpleClearCoat.BottomNormal), MCT_Float3, MFCF_ExactMatch | MFCF_ReplicateValue);
 	}
 
 	int32 OutputCodeChunk = Compiler->SubstrateSlabBSDF(
-		CompileWithDefaultFloat3(Compiler, DiffuseAlbedo, 0.18f, 0.18f, 0.18f),		// DiffuseAlbedo
-		CompileWithDefaultFloat3(Compiler, F0, DefaultF0, DefaultF0, DefaultF0),	// F0
+		CompileWithDefaultFloat3(Compiler, SimpleClearCoat.DiffuseAlbedo, 0.18f, 0.18f, 0.18f),		// DiffuseAlbedo
+		CompileWithDefaultFloat3(Compiler, SimpleClearCoat.F0, DefaultF0, DefaultF0, DefaultF0),	// F0
 		Compiler->Constant3(1.0f, 1.0f, 1.0f),					// F90		
 		RoughnessCodeChunk,										// Roughness
 		Compiler->Constant(0.0f),								// Anisotropy
@@ -1370,9 +1367,9 @@ int32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::Compile(class FMaterialCo
 		Compiler->Constant(0.0f),								// SSSMFPScale
 		Compiler->Constant(0.0f),								// SSSPhaseAnisotropy
 		Compiler->Constant(EMaterialSubSurfaceType::MSS_None),	// SSSType
-		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat1(Compiler, ClearCoatRoughness, 0.1f),
-		CompileWithDefaultFloat1(Compiler, ClearCoatCoverage, 1.0f),
+		CompileWithDefaultFloat3(Compiler, SimpleClearCoat.EmissiveColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, SimpleClearCoat.ClearCoatRoughness, 0.1f),
+		CompileWithDefaultFloat1(Compiler, SimpleClearCoat.ClearCoatCoverage, 1.0f),
 		Compiler->Constant(1.0f),								// SecondRoughnessAsSimpleClearCoat == true for UMaterialExpressionSubstrateSimpleClearCoatBSDF
 		BottomNormalCodeChunk,									// ClearCoatBottomNormal
 		Compiler->Constant(0.0f),								// FuzzAmount
@@ -1491,28 +1488,32 @@ bool UMaterialExpressionSubstrateSimpleClearCoatBSDF::IsResultSubstrateMaterial(
 	return true;
 }
 
-void UMaterialExpressionSubstrateSimpleClearCoatBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateSimpleClearCoatBSDF& SimpleClearCoat = GetOwner();
+
 	// Track connected inputs
-	if (DiffuseAlbedo.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
+	if (SimpleClearCoat.DiffuseAlbedo.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
 	SubstrateMaterialInfo.AddPropertyConnected(MP_Metallic); // Metallic is always connected with Diffuse/F0 parameterisation
-	if (F0.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
-	if (Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
-	if (Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
-	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
+	if (SimpleClearCoat.F0.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
+	if (SimpleClearCoat.Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
+	if (SimpleClearCoat.Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
+	if (SimpleClearCoat.EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_ClearCoat);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(SimpleClearCoat.MaterialExpressionGuid);
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateSimpleClearCoatBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateSimpleClearCoatBSDF& SimpleClearCoat = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), SimpleClearCoat.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
 	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat; // This node explicitly requires simple clear coat
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = SimpleClearCoat.EmissiveColor.IsConnected();
 	return &SubstrateOperator;
 }
 
@@ -1533,7 +1534,7 @@ UMaterialExpressionSubstrateVolumetricFogCloudBSDF::UMaterialExpressionSubstrate
 }
 
 
-int32 UMaterialExpressionSubstrateVolumetricFogCloudBSDF::CompileCommon(class FMaterialCompiler* Compiler,
+int32 FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Albedo, FExpressionInput& Extinction, FExpressionInput& EmissiveColor, FExpressionInput& AmbientOcclusion,
 	bool bEmissiveOnly,	
 	const UMaterialEditorOnlyData* EditorOnlyData)
@@ -1548,11 +1549,13 @@ int32 UMaterialExpressionSubstrateVolumetricFogCloudBSDF::CompileCommon(class FM
 	return OutputCodeChunk;
 }
 
-int32 UMaterialExpressionSubstrateVolumetricFogCloudBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateVolumetricFogCloudBSDF& VolumetricFogCloud = GetOwner();
+
 	return CompileCommon(Compiler,
-		Albedo, Extinction, EmissiveColor, AmbientOcclusion,
-		bEmissiveOnly);
+		VolumetricFogCloud.Albedo, VolumetricFogCloud.Extinction, VolumetricFogCloud.EmissiveColor, VolumetricFogCloud.AmbientOcclusion,
+		VolumetricFogCloud.bEmissiveOnly);
 }
 
 void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetCaption(TArray<FString>& OutCaptions) const
@@ -1593,10 +1596,12 @@ bool UMaterialExpressionSubstrateVolumetricFogCloudBSDF::IsResultSubstrateMateri
 	return true;
 }
 
-void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateVolumetricFogCloudBSDF& VolumetricFogCloud = GetOwner();
+
 	SubstrateMaterialInfo.AddShadingModel(SSM_VolumetricFogCloud);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(VolumetricFogCloud.MaterialExpressionGuid);
 }
 
 FSubstrateOperator* UMaterialExpressionSubstrateVolumetricFogCloudBSDF::SubstrateGenerateMaterialTopologyTreeCommon(
@@ -1623,12 +1628,14 @@ FSubstrateOperator* UMaterialExpressionSubstrateVolumetricFogCloudBSDF::Substrat
 	return &SubstrateOperator;
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateVolumetricFogCloudBSDF::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+FSubstrateOperator* FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	return SubstrateGenerateMaterialTopologyTreeCommon(
-		SubstrateTranslatorData, this->MaterialExpressionGuid, Parent, OutputIndex,
-		EmissiveColor,
-		AmbientOcclusion);
+	UMaterialExpressionSubstrateVolumetricFogCloudBSDF& VolumetricFogCloud = GetOwner();
+
+	return UMaterialExpressionSubstrateVolumetricFogCloudBSDF::SubstrateGenerateMaterialTopologyTreeCommon(
+		SubstrateTranslatorData, VolumetricFogCloud.MaterialExpressionGuid, Parent, OutputIndex,
+		VolumetricFogCloud.EmissiveColor,
+		VolumetricFogCloud.AmbientOcclusion);
 }
 
 
@@ -1648,7 +1655,7 @@ UMaterialExpressionSubstrateLightFunction::UMaterialExpressionSubstrateLightFunc
 #endif
 }
 
-int32 UMaterialExpressionSubstrateLightFunction::CompileCommon(class FMaterialCompiler* Compiler,
+int32 FMaterialExpressionSubstrateLightFunctionTranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Color, 
 	const UMaterialEditorOnlyData* EditorOnlyData)
 {
@@ -1661,9 +1668,11 @@ int32 UMaterialExpressionSubstrateLightFunction::CompileCommon(class FMaterialCo
 	return OutputCodeChunk;
 }
 
-int32 UMaterialExpressionSubstrateLightFunction::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateLightFunctionTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	return CompileCommon(Compiler, Color);
+	UMaterialExpressionSubstrateLightFunction& LightFunction = GetOwner();
+
+	return CompileCommon(Compiler, LightFunction.Color);
 }
 
 void UMaterialExpressionSubstrateLightFunction::GetCaption(TArray<FString>& OutCaptions) const
@@ -1693,10 +1702,12 @@ bool UMaterialExpressionSubstrateLightFunction::IsResultSubstrateMaterial(int32 
 	return true;
 }
 
-void UMaterialExpressionSubstrateLightFunction::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateLightFunctionTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateLightFunction& LightFunction = GetOwner();
+
 	SubstrateMaterialInfo.AddShadingModel(SSM_LightFunction);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(LightFunction.MaterialExpressionGuid);
 }
 
 FSubstrateOperator* UMaterialExpressionSubstrateLightFunction::SubstrateGenerateMaterialTopologyTreeCommon(
@@ -1715,9 +1726,11 @@ FSubstrateOperator* UMaterialExpressionSubstrateLightFunction::SubstrateGenerate
 	return &SubstrateOperator;
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateLightFunction::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+FSubstrateOperator* FMaterialExpressionSubstrateLightFunctionTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	return SubstrateGenerateMaterialTopologyTreeCommon(SubstrateTranslatorData, this->MaterialExpressionGuid, Parent, OutputIndex);
+	UMaterialExpressionSubstrateLightFunction& LightFunction = GetOwner();
+
+	return UMaterialExpressionSubstrateLightFunction::SubstrateGenerateMaterialTopologyTreeCommon(SubstrateTranslatorData, LightFunction.MaterialExpressionGuid, Parent, OutputIndex);
 }
 
 
@@ -1737,7 +1750,7 @@ UMaterialExpressionSubstratePostProcess::UMaterialExpressionSubstratePostProcess
 #endif
 }
 
-int32 UMaterialExpressionSubstratePostProcess::CompileCommon(class FMaterialCompiler* Compiler,
+int32 FMaterialExpressionSubstratePostProcessTranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Color, FExpressionInput& Opacity,
 	const UMaterialEditorOnlyData* EditorOnlyData)
 {
@@ -1753,9 +1766,11 @@ int32 UMaterialExpressionSubstratePostProcess::CompileCommon(class FMaterialComp
 	return OutputCodeChunk;
 }
 
-int32 UMaterialExpressionSubstratePostProcess::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstratePostProcessTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	return CompileCommon(Compiler, Color, Opacity);
+	UMaterialExpressionSubstratePostProcess& PostProcess = GetOwner();
+
+	return CompileCommon(Compiler, PostProcess.Color, PostProcess.Opacity);
 }
 
 void UMaterialExpressionSubstratePostProcess::GetCaption(TArray<FString>& OutCaptions) const
@@ -1787,10 +1802,12 @@ bool UMaterialExpressionSubstratePostProcess::IsResultSubstrateMaterial(int32 Ou
 	return true;
 }
 
-void UMaterialExpressionSubstratePostProcess::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstratePostProcessTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstratePostProcess& PostProcess = GetOwner();
+
 	SubstrateMaterialInfo.AddShadingModel(SSM_PostProcess);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(PostProcess.MaterialExpressionGuid);
 }
 
 FSubstrateOperator* UMaterialExpressionSubstratePostProcess::SubstrateGenerateMaterialTopologyTreeCommon(
@@ -1809,9 +1826,11 @@ FSubstrateOperator* UMaterialExpressionSubstratePostProcess::SubstrateGenerateMa
 	return &SubstrateOperator;
 }
 
-FSubstrateOperator* UMaterialExpressionSubstratePostProcess::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+FSubstrateOperator* FMaterialExpressionSubstratePostProcessTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	return SubstrateGenerateMaterialTopologyTreeCommon(SubstrateTranslatorData, this->MaterialExpressionGuid, Parent, OutputIndex);
+	UMaterialExpressionSubstratePostProcess& PostProcess = GetOwner();
+
+	return UMaterialExpressionSubstratePostProcess::SubstrateGenerateMaterialTopologyTreeCommon(SubstrateTranslatorData, PostProcess.MaterialExpressionGuid, Parent, OutputIndex);
 }
 
 
@@ -1830,7 +1849,7 @@ UMaterialExpressionSubstrateUI::UMaterialExpressionSubstrateUI(const FObjectInit
 #endif
 }
 
-int32 UMaterialExpressionSubstrateUI::CompileCommon(class FMaterialCompiler* Compiler,
+int32 FMaterialExpressionSubstrateUITranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Color, FExpressionInput& Opacity,
 	const UMaterialEditorOnlyData* EditorOnlyData)
 {
@@ -1844,9 +1863,11 @@ int32 UMaterialExpressionSubstrateUI::CompileCommon(class FMaterialCompiler* Com
 	return OutputCodeChunk;
 }
 
-int32 UMaterialExpressionSubstrateUI::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateUITranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	return CompileCommon(Compiler, Color, Opacity);
+	UMaterialExpressionSubstrateUI& UI = GetOwner();
+
+	return CompileCommon(Compiler, UI.Color, UI.Opacity);
 }
 
 void UMaterialExpressionSubstrateUI::GetCaption(TArray<FString>& OutCaptions) const
@@ -1878,10 +1899,12 @@ bool UMaterialExpressionSubstrateUI::IsResultSubstrateMaterial(int32 OutputIndex
 	return true;
 }
 
-void UMaterialExpressionSubstrateUI::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateUITranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateUI& UI = GetOwner();
+
 	SubstrateMaterialInfo.AddShadingModel(SSM_UI);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(UI.MaterialExpressionGuid);
 }
 
 FSubstrateOperator* UMaterialExpressionSubstrateUI::SubstrateGenerateMaterialTopologyTreeCommon(
@@ -1900,9 +1923,11 @@ FSubstrateOperator* UMaterialExpressionSubstrateUI::SubstrateGenerateMaterialTop
 	return &SubstrateOperator;
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateUI::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+FSubstrateOperator* FMaterialExpressionSubstrateUITranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	return SubstrateGenerateMaterialTopologyTreeCommon(SubstrateTranslatorData, this->MaterialExpressionGuid, Parent, OutputIndex);
+	UMaterialExpressionSubstrateUI& UI = GetOwner();
+
+	return UMaterialExpressionSubstrateUI::SubstrateGenerateMaterialTopologyTreeCommon(SubstrateTranslatorData, UI.MaterialExpressionGuid, Parent, OutputIndex);
 }
 
 
@@ -1921,16 +1946,18 @@ UMaterialExpressionSubstrateConvertToDecal::UMaterialExpressionSubstrateConvertT
 #endif
 }
 
-int32 UMaterialExpressionSubstrateConvertToDecal::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateConvertToDecalTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!DecalMaterial.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateConvertToDecal& ConvertToDecal = GetOwner();
+
+	if (!ConvertToDecal.DecalMaterial.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing DecalMaterial input"));
 	}
 
-	int32 CoverageCodeChunk = Coverage.GetTracedInput().Expression ? Coverage.Compile(Compiler) : Compiler->Constant(1.0f);
-	Compiler->SubstrateTreeStackPush(this, 0);
-	int32 DecalMaterialCodeChunk = DecalMaterial.Compile(Compiler);
+	int32 CoverageCodeChunk = ConvertToDecal.Coverage.GetTracedInput().Expression ? ConvertToDecal.Coverage.Compile(Compiler) : Compiler->Constant(1.0f);
+	Compiler->SubstrateTreeStackPush(&ConvertToDecal, 0);
+	int32 DecalMaterialCodeChunk = ConvertToDecal.DecalMaterial.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
 
 	int32 OutputCodeChunk = INDEX_NONE;
@@ -1984,42 +2011,46 @@ bool UMaterialExpressionSubstrateConvertToDecal::IsResultSubstrateMaterial(int32
 	return true;
 }
 
-void UMaterialExpressionSubstrateConvertToDecal::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateConvertToDecalTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateConvertToDecal& ConvertToDecal = GetOwner();
+
 	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
 	{
 		return;
 	}
 
-	FExpressionInput TracedInput = DecalMaterial.GetTracedInput();
+	FExpressionInput TracedInput = ConvertToDecal.DecalMaterial.GetTracedInput();
 	if (TracedInput.Expression)
 	{
 		TracedInput.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInput.OutputIndex);
 	}
 	SubstrateMaterialInfo.AddShadingModel(SSM_Decal);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(ConvertToDecal.MaterialExpressionGuid);
 
 	SubstrateMaterialInfo.PopSubstrateTreeStack();
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateConvertToDecal::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateConvertToDecalTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateConvertToDecal& ConvertToDecal = GetOwner();
+
 	const bool bUseParameterBlending = true;
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_WEIGHT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_WEIGHT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), ConvertToDecal.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
 	SubstrateOperator.SubUsage = SUBSTRATE_OPERATOR_SUBUSAGE_DECAL;
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
 		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
-	FExpressionInput TracedInput = DecalMaterial.GetTracedInput();
+	FExpressionInput TracedInput = ConvertToDecal.DecalMaterial.GetTracedInput();
 	UMaterialExpression* ChildDecalMaterialExpression = TracedInput.Expression;
 	FSubstrateOperator* OpA = nullptr;
 	if (ChildDecalMaterialExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildDecalMaterialExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInput.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&ConvertToDecal, 0);
+		OpA = ChildDecalMaterialExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &ConvertToDecal, TracedInput.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
 	}
@@ -2044,12 +2075,14 @@ UMaterialExpressionSubstrateUnlitBSDF::UMaterialExpressionSubstrateUnlitBSDF(con
 #endif
 }
 
-int32 UMaterialExpressionSubstrateUnlitBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateUnlitBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateUnlitBSDF& Unlit = GetOwner();
+
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
-	const int32 EmissiveColorIdx = CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f);
-	const int32 TransmittanceColorIdx = CompileWithDefaultFloat3(Compiler, TransmittanceColor, 1.0f, 1.0f, 1.0f);
-	const int32 NormalIdx = CompileWithDefaultNormalWS(Compiler, Normal);
+	const int32 EmissiveColorIdx = CompileWithDefaultFloat3(Compiler, Unlit.EmissiveColor, 0.0f, 0.0f, 0.0f);
+	const int32 TransmittanceColorIdx = CompileWithDefaultFloat3(Compiler, Unlit.TransmittanceColor, 1.0f, 1.0f, 1.0f);
+	const int32 NormalIdx = CompileWithDefaultNormalWS(Compiler, Unlit.Normal);
 
 	int32 OutputCodeChunk = Compiler->SubstrateUnlitBSDF(
 		EmissiveColorIdx,
@@ -2090,20 +2123,24 @@ bool UMaterialExpressionSubstrateUnlitBSDF::IsResultSubstrateMaterial(int32 Outp
 	return true;
 }
 
-void UMaterialExpressionSubstrateUnlitBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateUnlitBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
+	UMaterialExpressionSubstrateUnlitBSDF& Unlit = GetOwner();
+
+	if (Unlit.EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
 	SubstrateMaterialInfo.AddShadingModel(SSM_Unlit);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Unlit.MaterialExpressionGuid);
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateUnlitBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateUnlitBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateUnlitBSDF& Unlit = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Unlit.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_UNLIT;
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = Unlit.EmissiveColor.IsConnected();
 	return &SubstrateOperator;
 }
 
@@ -2123,22 +2160,24 @@ UMaterialExpressionSubstrateHairBSDF::UMaterialExpressionSubstrateHairBSDF(const
 #endif
 }
 
-int32 UMaterialExpressionSubstrateHairBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateHairBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateHairBSDF& Hair = GetOwner();
+
 	// Hair tangent is specified on MP_Normal pin. So the world space normal is the default tangent, we keep this to have it match the legacy behavior.
-	int32 TangentCodeChunk = CompileWithDefaultNormalWS(Compiler, Tangent);
+	int32 TangentCodeChunk = CompileWithDefaultNormalWS(Compiler, Hair.Tangent);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, TangentCodeChunk);
 
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
 	int32 OutputCodeChunk = Compiler->SubstrateHairBSDF(
-		CompileWithDefaultFloat3(Compiler, BaseColor, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat1(Compiler, Scatter, 0.0f),
-		CompileWithDefaultFloat1(Compiler, Specular, 0.5f),
-		CompileWithDefaultFloat1(Compiler, Roughness, 0.5f),
-		CompileWithDefaultFloat1(Compiler, Backlit, 1.0f),
-		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat3(Compiler, Hair.BaseColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Hair.Scatter, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Hair.Specular, 0.5f),
+		CompileWithDefaultFloat1(Compiler, Hair.Roughness, 0.5f),
+		CompileWithDefaultFloat1(Compiler, Hair.Backlit, 1.0f),
+		CompileWithDefaultFloat3(Compiler, Hair.EmissiveColor, 0.0f, 0.0f, 0.0f),
 		TangentCodeChunk,
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
@@ -2185,27 +2224,31 @@ bool UMaterialExpressionSubstrateHairBSDF::IsResultSubstrateMaterial(int32 Outpu
 	return true;
 }
 
-void UMaterialExpressionSubstrateHairBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateHairBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateHairBSDF& Hair = GetOwner();
+
 	// Track connected inputs
-	if (BaseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
-	if (Specular.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
-	if (Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
-	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
-	if (Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); } // Hair tangent is specified on MP_Normal pin. So the world space normal is the default tangent, we keep this to have it match the legacy behavior.
+	if (Hair.BaseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
+	if (Hair.Specular.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
+	if (Hair.Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
+	if (Hair.EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
+	if (Hair.Tangent.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); } // Hair tangent is specified on MP_Normal pin. So the world space normal is the default tangent, we keep this to have it match the legacy behavior.
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_Hair);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Hair.MaterialExpressionGuid);
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateHairBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateHairBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateHairBSDF& Hair = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Hair.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_HAIR;
 	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature::Hair;
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = Hair.EmissiveColor.IsConnected();
 	return &SubstrateOperator;
 }
 
@@ -2223,15 +2266,17 @@ UMaterialExpressionSubstrateEyeBSDF::UMaterialExpressionSubstrateEyeBSDF(const F
 #endif
 }
 
-int32 UMaterialExpressionSubstrateEyeBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateEyeBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 CorneaNormalCodeChunk = CompileWithDefaultTangentWS(Compiler, CorneaNormal);
+	UMaterialExpressionSubstrateEyeBSDF& Eye = GetOwner();
+
+	int32 CorneaNormalCodeChunk = CompileWithDefaultTangentWS(Compiler, Eye.CorneaNormal);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, CorneaNormalCodeChunk);
 
 	int32 SSSProfileCodeChunk = INDEX_NONE;
-	if (SubsurfaceProfile != nullptr)
+	if (Eye.SubsurfaceProfile != nullptr)
 	{
-		SSSProfileCodeChunk = CreateSubsurfaceProfileParameter(Compiler, SubsurfaceProfile);
+		SSSProfileCodeChunk = CreateSubsurfaceProfileParameter(Compiler, Eye.SubsurfaceProfile);
 	}
 	else
 	{
@@ -2242,14 +2287,14 @@ int32 UMaterialExpressionSubstrateEyeBSDF::Compile(class FMaterialCompiler* Comp
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	 
 	int32 OutputCodeChunk = Compiler->SubstrateEyeBSDF(
-		CompileWithDefaultFloat3(Compiler, DiffuseColor, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat1(Compiler, Roughness, 0.5f),
-		CompileWithDefaultFloat1(Compiler, IrisMask, 0.0f),
-		CompileWithDefaultFloat1(Compiler, IrisDistance, 0.0f),
-		CompileWithDefaultNormalWS(Compiler, IrisNormal),
-		CompileWithDefaultNormalWS(Compiler, IrisPlaneNormal),
+		CompileWithDefaultFloat3(Compiler, Eye.DiffuseColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Eye.Roughness, 0.5f),
+		CompileWithDefaultFloat1(Compiler, Eye.IrisMask, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Eye.IrisDistance, 0.0f),
+		CompileWithDefaultNormalWS(Compiler, Eye.IrisNormal),
+		CompileWithDefaultNormalWS(Compiler, Eye.IrisPlaneNormal),
 		SSSProfileCodeChunk != INDEX_NONE ? SSSProfileCodeChunk : Compiler->Constant(0.0f),
-		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat3(Compiler, Eye.EmissiveColor, 0.0f, 0.0f, 0.0f),
 		CorneaNormalCodeChunk,
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
@@ -2290,42 +2335,46 @@ bool UMaterialExpressionSubstrateEyeBSDF::IsResultSubstrateMaterial(int32 Output
 	return true;
 }
 
-void UMaterialExpressionSubstrateEyeBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateEyeBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateEyeBSDF& Eye = GetOwner();
+
 	// Track connected inputs
-	if (DiffuseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
-	if (Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
-	if (CorneaNormal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
-	if (IrisNormal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
-	if (IrisPlaneNormal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
-	if (IrisMask.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData0); }
-	if (IrisDistance.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData1); }
-	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
-	if (SubsurfaceProfile)
+	if (Eye.DiffuseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
+	if (Eye.Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
+	if (Eye.CorneaNormal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
+	if (Eye.IrisNormal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
+	if (Eye.IrisPlaneNormal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Tangent); }
+	if (Eye.IrisMask.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData0); }
+	if (Eye.IrisDistance.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData1); }
+	if (Eye.EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
+	if (Eye.SubsurfaceProfile)
 	{
-		SubstrateMaterialInfo.AddSubsurfaceProfile(SubsurfaceProfile);
+		SubstrateMaterialInfo.AddSubsurfaceProfile(Eye.SubsurfaceProfile);
 	}
 	SubstrateMaterialInfo.AddShadingModel(SSM_Eye);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Eye.MaterialExpressionGuid);
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateEyeBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateEyeBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateEyeBSDF& Eye = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Eye.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_EYE;
 	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature::Eye;
-	if (IrisNormal.IsConnected())
+	if (Eye.IrisNormal.IsConnected())
 	{
 		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::EyeIrisNormalPluggedIn;
 	}
-	if (IrisPlaneNormal.IsConnected())
+	if (Eye.IrisPlaneNormal.IsConnected())
 	{
 		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::EyeIrisTangentPluggedIn;
 	}
 
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = Eye.EmissiveColor.IsConnected();
 	return &SubstrateOperator;
 }
 
@@ -2344,9 +2393,11 @@ UMaterialExpressionSubstrateSingleLayerWaterBSDF::UMaterialExpressionSubstrateSi
 #endif
 }
 
-int32 UMaterialExpressionSubstrateSingleLayerWaterBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Normal);
+	UMaterialExpressionSubstrateSingleLayerWaterBSDF& Water = GetOwner();
+
+	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Water.Normal);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk);
 
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
@@ -2362,16 +2413,16 @@ int32 UMaterialExpressionSubstrateSingleLayerWaterBSDF::Compile(class FMaterialC
 	}
 
 	int32 OutputCodeChunk = Compiler->SubstrateSingleLayerWaterBSDF(
-		CompileWithDefaultFloat3(Compiler, BaseColor, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat1(Compiler, Metallic, 0.0f),
-		CompileWithDefaultFloat1(Compiler, Specular, 0.5f),
-		CompileWithDefaultFloat1(Compiler, Roughness, 0.5f),
-		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat1(Compiler, TopMaterialOpacity, 0.0f),
-		CompileWithDefaultFloat3(Compiler, WaterAlbedo, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat3(Compiler, WaterExtinction, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat1(Compiler, WaterPhaseG, 0.0f),
-		CompileWithDefaultFloat3(Compiler, ColorScaleBehindWater, 1.0f, 1.0f, 1.0f),
+		CompileWithDefaultFloat3(Compiler, Water.BaseColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Water.Metallic, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Water.Specular, 0.5f),
+		CompileWithDefaultFloat1(Compiler, Water.Roughness, 0.5f),
+		CompileWithDefaultFloat3(Compiler, Water.EmissiveColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Water.TopMaterialOpacity, 0.0f),
+		CompileWithDefaultFloat3(Compiler, Water.WaterAlbedo, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat3(Compiler, Water.WaterExtinction, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Water.WaterPhaseG, 0.0f),
+		CompileWithDefaultFloat3(Compiler, Water.ColorScaleBehindWater, 1.0f, 1.0f, 1.0f),
 		NormalCodeChunk,
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		&SubstrateOperator);
@@ -2426,27 +2477,31 @@ bool UMaterialExpressionSubstrateSingleLayerWaterBSDF::IsResultSubstrateMaterial
 	return true;
 }
 
-void UMaterialExpressionSubstrateSingleLayerWaterBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateSingleLayerWaterBSDF& Water = GetOwner();
+
 	// Track connected inputs
-	if (BaseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
-	if (Metallic.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Metallic); }
-	if (Specular.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
-	if (Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
-	if (EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
-	if (Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
+	if (Water.BaseColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
+	if (Water.Metallic.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Metallic); }
+	if (Water.Specular.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Specular); }
+	if (Water.Roughness.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Roughness); }
+	if (Water.EmissiveColor.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_EmissiveColor); }
+	if (Water.Normal.IsConnected()) { SubstrateMaterialInfo.AddPropertyConnected(MP_Normal); }
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_SingleLayerWater);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Water.MaterialExpressionGuid);
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateSingleLayerWaterBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateSingleLayerWaterBSDF& Water = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Water.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = Water.EmissiveColor.IsConnected();
 	return &SubstrateOperator;
 }
 
@@ -2471,24 +2526,26 @@ UMaterialExpressionSubstrateToonBSDF::UMaterialExpressionSubstrateToonBSDF(const
 #endif
 }
 
-int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateToonBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateToonBSDF& Toon = GetOwner();
+
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
 
 	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
 	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
 	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
 
-	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Normal);
-	int32 TangentCodeChunk = bHasAnisotropy ? CompileWithDefaultTangentWS(Compiler, Tangent) : Compiler->VertexTangent();
+	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Toon.Normal);
+	int32 TangentCodeChunk = bHasAnisotropy ? CompileWithDefaultTangentWS(Compiler, Toon.Tangent) : Compiler->VertexTangent();
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, TangentCodeChunk);
 
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
 	int32 ToonProfileIdCodeChunk = INDEX_NONE;
-	if (ToonProfile.GetTracedInput().Expression)
+	if (Toon.ToonProfile.GetTracedInput().Expression)
 	{
-		ToonProfileIdCodeChunk = ToonProfile.Compile(Compiler);
+		ToonProfileIdCodeChunk = Toon.ToonProfile.Compile(Compiler);
 	}
 	if (ToonProfileIdCodeChunk == INDEX_NONE)
 	{
@@ -2496,18 +2553,18 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 	}
 
 	// Unplugged PatternUVs result in UV0 being used, scaled by 10 to make offset/hatching textures visible by default.
-	int32 PatternUVsCodeChunk = PatternUVs.GetTracedInput().Expression ? PatternUVs.Compile(Compiler) : Compiler->Mul(Compiler->TextureCoordinate(0, false, false), Compiler->Constant(10.0f));
+	int32 PatternUVsCodeChunk = Toon.PatternUVs.GetTracedInput().Expression ? Toon.PatternUVs.Compile(Compiler) : Compiler->Mul(Compiler->TextureCoordinate(0, false, false), Compiler->Constant(10.0f));
 
 	int32 OutputCodeChunk = Compiler->SubstrateToonBSDF(
 		ToonProfileIdCodeChunk,
-		CompileWithDefaultFloat3(Compiler, BaseColor, 0.18f, 0.18f, 0.18f),
-		CompileWithDefaultFloat1(Compiler, Metallic, 0.0f),
-		CompileWithDefaultFloat1(Compiler, Specular, 0.5f),
-		CompileWithDefaultFloat1(Compiler, Roughness, 0.5f),
-		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat3(Compiler, Toon.BaseColor, 0.18f, 0.18f, 0.18f),
+		CompileWithDefaultFloat1(Compiler, Toon.Metallic, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Toon.Specular, 0.5f),
+		CompileWithDefaultFloat1(Compiler, Toon.Roughness, 0.5f),
+		CompileWithDefaultFloat3(Compiler, Toon.EmissiveColor, 0.0f, 0.0f, 0.0f),
 		NormalCodeChunk,
 		PatternUVsCodeChunk,
-		CompileWithDefaultFloat1(Compiler, Anisotropy, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Toon.Anisotropy, 0.0f),
 		TangentCodeChunk,
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
@@ -2560,33 +2617,37 @@ bool UMaterialExpressionSubstrateToonBSDF::IsResultSubstrateMaterial(int32 Outpu
 	return true;
 }
 
-void UMaterialExpressionSubstrateToonBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateToonBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	SubstrateMaterialInfo.AddShadingModel(SSM_Toon);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	UMaterialExpressionSubstrateToonBSDF& Toon = GetOwner();
 
-	FExpressionInput TracedToonProfile = ToonProfile.GetTracedInput();
+	SubstrateMaterialInfo.AddShadingModel(SSM_Toon);
+	SubstrateMaterialInfo.AddGuid(Toon.MaterialExpressionGuid);
+
+	FExpressionInput TracedToonProfile = Toon.ToonProfile.GetTracedInput();
 	if (TracedToonProfile.Expression)
 	{
 		TracedToonProfile.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedToonProfile.OutputIndex);
 	}
 
-	if (Anisotropy.IsConnected())
+	if (Toon.Anisotropy.IsConnected())
 	{
 		SubstrateMaterialInfo.AddPropertyConnected(MP_Anisotropy);
 	}
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateToonBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateToonBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateToonBSDF& Toon = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Toon.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_TOON;
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = Toon.EmissiveColor.IsConnected();
 	SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Toon;
 
-	if (Anisotropy.IsConnected())
+	if (Toon.Anisotropy.IsConnected())
 	{
 		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy;
 	}
@@ -2611,8 +2672,10 @@ UMaterialExpressionSubstrateVolumetric6AxisBSDF::UMaterialExpressionSubstrateVol
 #endif
 }
 
-int32 UMaterialExpressionSubstrateVolumetric6AxisBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateVolumetric6AxisBSDF& Volumetric = GetOwner();
+
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
 
 	int32 NormalCodeChunk = Compiler->VertexNormal();
@@ -2630,29 +2693,29 @@ int32 UMaterialExpressionSubstrateVolumetric6AxisBSDF::Compile(class FMaterialCo
 		return LocalAxisCodeChunk;
 	};
 
-	const int32 AAxisCodeChunk = CompileAxisWithDefaultLocalDirection(AAxis,  1.0f,  0.0f,  0.0f);
-	const int32 BAxisCodeChunk = CompileAxisWithDefaultLocalDirection(BAxis,  0.0f,  1.0f,  0.0f);
-	const int32 CAxisCodeChunk = CompileAxisWithDefaultLocalDirection(CAxis,  0.0f,  0.0f,  1.0f);
-	const int32 DAxisCodeChunk = CompileAxisWithDefaultLocalDirection(DAxis, -1.0f,  0.0f,  0.0f);
-	const int32 EAxisCodeChunk = CompileAxisWithDefaultLocalDirection(EAxis,  0.0f, -1.0f,  0.0f);
-	const int32 FAxisCodeChunk = CompileAxisWithDefaultLocalDirection(FAxis,  0.0f,  0.0f, -1.0f);
+	const int32 AAxisCodeChunk = CompileAxisWithDefaultLocalDirection(Volumetric.AAxis,  1.0f,  0.0f,  0.0f);
+	const int32 BAxisCodeChunk = CompileAxisWithDefaultLocalDirection(Volumetric.BAxis,  0.0f,  1.0f,  0.0f);
+	const int32 CAxisCodeChunk = CompileAxisWithDefaultLocalDirection(Volumetric.CAxis,  0.0f,  0.0f,  1.0f);
+	const int32 DAxisCodeChunk = CompileAxisWithDefaultLocalDirection(Volumetric.DAxis, -1.0f,  0.0f,  0.0f);
+	const int32 EAxisCodeChunk = CompileAxisWithDefaultLocalDirection(Volumetric.EAxis,  0.0f, -1.0f,  0.0f);
+	const int32 FAxisCodeChunk = CompileAxisWithDefaultLocalDirection(Volumetric.FAxis,  0.0f,  0.0f, -1.0f);
 
 	int32 OutputCodeChunk = Compiler->SubstrateVolumetric6AxisBSDF(
-		CompileWithDefaultFloat3(Compiler, Albedo, 0.18f, 0.18f, 0.18f),
-		CompileWithDefaultFloat3(Compiler, BakedScatteringABC, 1.0f, 1.0f, 1.0f),
-		CompileWithDefaultFloat3(Compiler, BakedScatteringDEF, 1.0f, 1.0f, 1.0f),
+		CompileWithDefaultFloat3(Compiler, Volumetric.Albedo, 0.18f, 0.18f, 0.18f),
+		CompileWithDefaultFloat3(Compiler, Volumetric.BakedScatteringABC, 1.0f, 1.0f, 1.0f),
+		CompileWithDefaultFloat3(Compiler, Volumetric.BakedScatteringDEF, 1.0f, 1.0f, 1.0f),
 		AAxisCodeChunk,
 		BAxisCodeChunk,
 		CAxisCodeChunk,
 		DAxisCodeChunk,
 		EAxisCodeChunk,
 		FAxisCodeChunk,
-		CompileWithDefaultFloat1(Compiler, PhaseG, 0.0f),
-		CompileWithDefaultFloat3(Compiler, EnvLightingNormalOverride, 0.0f, 0.0f, 1.0f),
-		EnvLightingNormalOverride.IsConnected(),
-		CompileWithDefaultFloat3(Compiler, EnvLightingMultipleScatteringFactor, 1.0f, 1.0f, 1.0f),
-		CompileWithDefaultFloat1(Compiler, EnvLightingSharpness, 1.0f),
-		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Volumetric.PhaseG, 0.0f),
+		CompileWithDefaultFloat3(Compiler, Volumetric.EnvLightingNormalOverride, 0.0f, 0.0f, 1.0f),
+		Volumetric.EnvLightingNormalOverride.IsConnected(),
+		CompileWithDefaultFloat3(Compiler, Volumetric.EnvLightingMultipleScatteringFactor, 1.0f, 1.0f, 1.0f),
+		CompileWithDefaultFloat1(Compiler, Volumetric.EnvLightingSharpness, 1.0f),
+		CompileWithDefaultFloat3(Compiler, Volumetric.EmissiveColor, 0.0f, 0.0f, 0.0f),
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
 
@@ -2712,19 +2775,23 @@ bool UMaterialExpressionSubstrateVolumetric6AxisBSDF::IsResultSubstrateMaterial(
 	return true;
 }
 
-void UMaterialExpressionSubstrateVolumetric6AxisBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateVolumetric6AxisBSDF& Volumetric = GetOwner();
+
 	SubstrateMaterialInfo.AddShadingModel(SSM_Volumetric6Axis);
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Volumetric.MaterialExpressionGuid);
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateVolumetric6AxisBSDF::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateVolumetric6AxisBSDF& Volumetric = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Volumetric.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS;
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+	SubstrateOperator.bBSDFWritesEmissive = Volumetric.EmissiveColor.IsConnected();
 
 	return &SubstrateOperator;
 }
@@ -2752,12 +2819,14 @@ UMaterialExpressionSubstrateToonProfileParameter::UMaterialExpressionSubstrateTo
 #endif
 }
 
-int32 UMaterialExpressionSubstrateToonProfileParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateToonProfileParameterTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateToonProfileParameter& ToonProfileParameter = GetOwner();
+
 	int32 ToonProfileIdCodeChunk = INDEX_NONE;
-	if (ParameterName != NAME_None)
+	if (ToonProfileParameter.ParameterName != NAME_None)
 	{
-		ToonProfileIdCodeChunk = Compiler->ToonProfileParameter(ParameterName, ToonProfile);
+		ToonProfileIdCodeChunk = Compiler->ToonProfileParameter(ToonProfileParameter.ParameterName, ToonProfileParameter.ToonProfile);
 	}
 
 	if (ToonProfileIdCodeChunk == INDEX_NONE)
@@ -2778,11 +2847,13 @@ EMaterialValueType UMaterialExpressionSubstrateToonProfileParameter::GetOutputVa
 	return MCT_ToonProfileId;
 }
 
-void UMaterialExpressionSubstrateToonProfileParameter::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateToonProfileParameterTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	if (ToonProfile != nullptr)
+	UMaterialExpressionSubstrateToonProfileParameter& ToonProfileParameter = GetOwner();
+
+	if (ToonProfileParameter.ToonProfile != nullptr)
 	{
-		SubstrateMaterialInfo.AddToonProfile(ToonProfile, ParameterName);
+		SubstrateMaterialInfo.AddToonProfile(ToonProfileParameter.ToonProfile, ToonProfileParameter.ParameterName);
 	}
 }
 
@@ -2819,27 +2890,29 @@ UMaterialExpressionSubstrateSelectToonProfile::UMaterialExpressionSubstrateSelec
 #endif
 }
 
-int32 UMaterialExpressionSubstrateSelectToonProfile::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateSelectToonProfileTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!A.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateSelectToonProfile& Select = GetOwner();
+
+	if (!Select.A.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing A input"));
 	}
-	if (!B.GetTracedInput().Expression)
+	if (!Select.B.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing B input"));
 	}
 
-	int32 ACodeChunk = A.Compile(Compiler);
-	int32 BCodeChunk = B.Compile(Compiler);
+	int32 ACodeChunk = Select.A.Compile(Compiler);
+	int32 BCodeChunk = Select.B.Compile(Compiler);
 
 	// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
-	int32 SelectValueCodeChunk = CompileWithDefaultFloat1(Compiler, SelectValue, 0.0f);
+	int32 SelectValueCodeChunk = CompileWithDefaultFloat1(Compiler, Select.SelectValue, 0.0f);
 	SelectValueCodeChunk = Compiler->ValidCast(SelectValueCodeChunk, MCT_Float1);
 
 	int32 ZeroCodeChunk = Compiler->Constant(0.0f);
 	int32 OneCodeChunk = Compiler->Constant(1.0f);
-	int32 ThresholdCodeChunk = Compiler->Constant(Threshold);
+	int32 ThresholdCodeChunk = Compiler->Constant(Select.Threshold);
 	int32 SelectedToonProfileValueCodeChunk = Compiler->If(SelectValueCodeChunk, ThresholdCodeChunk, BCodeChunk, ACodeChunk, ACodeChunk, ZeroCodeChunk);
 
 	return SelectedToonProfileValueCodeChunk;
@@ -2869,13 +2942,15 @@ bool UMaterialExpressionSubstrateSelectToonProfile::IsResultSubstrateMaterial(in
 	return false;
 }
 
-void UMaterialExpressionSubstrateSelectToonProfile::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateSelectToonProfileTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateSelectToonProfile& Select = GetOwner();
+
 	// No need to push / pop the substrate stack tree as this is not used to build the substrate tree.
 	// We only need to parse the graph to gather ToonProfile Parameters.
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
-	FExpressionInput TracedInputB = B.GetTracedInput();
+	FExpressionInput TracedInputA = Select.A.GetTracedInput();
+	FExpressionInput TracedInputB = Select.B.GetTracedInput();
 	if (TracedInputA.Expression)
 	{
 		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
@@ -2886,7 +2961,7 @@ void UMaterialExpressionSubstrateSelectToonProfile::GatherSubstrateMaterialInfo(
 	}
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateSelectToonProfile::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateSelectToonProfileTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	SubstrateTranslatorData.Errorf(TEXT("UMaterialExpressionSubstrateSelectToonProfile::SubstrateGenerateMaterialTopologyTree should not be reachable.")); // This is because it never deals or change the Substrate tree.
@@ -2910,25 +2985,27 @@ UMaterialExpressionSubstrateHorizontalMixing::UMaterialExpressionSubstrateHorizo
 #endif
 }
 
-int32 UMaterialExpressionSubstrateHorizontalMixing::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateHorizontalMixingTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!Foreground.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateHorizontalMixing& HorizontalMixing = GetOwner();
+
+	if (!HorizontalMixing.Foreground.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing Foreground input"));
 	}
-	if (!Background.GetTracedInput().Expression)
+	if (!HorizontalMixing.Background.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing Background input"));
 	}
 
-	Compiler->SubstrateTreeStackPush(this, 0);
-	int32 BackgroundCodeChunk = Background.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&HorizontalMixing, 0);
+	int32 BackgroundCodeChunk = HorizontalMixing.Background.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
-	Compiler->SubstrateTreeStackPush(this, 1);
-	int32 ForegroundCodeChunk = Foreground.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&HorizontalMixing, 1);
+	int32 ForegroundCodeChunk = HorizontalMixing.Foreground.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
 
-	const int32 HorizontalMixCodeChunk = CompileWithDefaultFloat1(Compiler, Mix, 0.5f);
+	const int32 HorizontalMixCodeChunk = CompileWithDefaultFloat1(Compiler, HorizontalMixing.Mix, 0.5f);
 
 	int32 OutputCodeChunk = INDEX_NONE;
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
@@ -3017,15 +3094,17 @@ bool UMaterialExpressionSubstrateHorizontalMixing::IsResultSubstrateMaterial(int
 	return true;
 }
 
-void UMaterialExpressionSubstrateHorizontalMixing::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateHorizontalMixingTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateHorizontalMixing& HorizontalMixing = GetOwner();
+
 	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
 	{
 		return;
 	}
 
-	FExpressionInput TracedInputA = Foreground.GetTracedInput();
-	FExpressionInput TracedInputB = Background.GetTracedInput();
+	FExpressionInput TracedInputA = HorizontalMixing.Foreground.GetTracedInput();
+	FExpressionInput TracedInputB = HorizontalMixing.Background.GetTracedInput();
 	if (TracedInputA.Expression)
 	{
 		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
@@ -3034,37 +3113,39 @@ void UMaterialExpressionSubstrateHorizontalMixing::GatherSubstrateMaterialInfo(F
 	{
 		TracedInputB.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputB.OutputIndex);
 	}
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(HorizontalMixing.MaterialExpressionGuid);
 
 	SubstrateMaterialInfo.PopSubstrateTreeStack();
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateHorizontalMixing::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateHorizontalMixingTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_HORIZONTAL, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
+	UMaterialExpressionSubstrateHorizontalMixing& HorizontalMixing = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_HORIZONTAL, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), HorizontalMixing.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), HorizontalMixing.bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
 		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
-	FExpressionInput TracedInputA = Background.GetTracedInput();
-	FExpressionInput TracedInputB = Foreground.GetTracedInput();
+	FExpressionInput TracedInputA = HorizontalMixing.Background.GetTracedInput();
+	FExpressionInput TracedInputB = HorizontalMixing.Foreground.GetTracedInput();
 	UMaterialExpression* ChildAExpression = TracedInputA.Expression;
 	UMaterialExpression* ChildBExpression = TracedInputB.Expression;
 	FSubstrateOperator* OpA = nullptr;
 	FSubstrateOperator* OpB = nullptr;
 	if (ChildAExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputA.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&HorizontalMixing, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &HorizontalMixing, TracedInputA.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
 	}
 	if (ChildBExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 1);
-		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputB.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&HorizontalMixing, 1);
+		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &HorizontalMixing, TracedInputB.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.RightIndex, OpB);
 	}
@@ -3090,25 +3171,27 @@ UMaterialExpressionSubstrateVerticalLayering::UMaterialExpressionSubstrateVertic
 #endif
 }
 
-int32 UMaterialExpressionSubstrateVerticalLayering::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateVerticalLayeringTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!Top.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateVerticalLayering& VerticalLayering = GetOwner();
+
+	if (!VerticalLayering.Top.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing Top input"));
 	}
-	if (!Base.GetTracedInput().Expression)
+	if (!VerticalLayering.Base.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing Base input"));
 	}
 
-	Compiler->SubstrateTreeStackPush(this, 0);
-	int32 TopCodeChunk = Top.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&VerticalLayering, 0);
+	int32 TopCodeChunk = VerticalLayering.Top.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
-	Compiler->SubstrateTreeStackPush(this, 1);
-	int32 BaseCodeChunk = Base.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&VerticalLayering, 1);
+	int32 BaseCodeChunk = VerticalLayering.Base.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
-	Compiler->SubstrateTreeStackPush(this, 2);
-	int32 ThicknessCodeChunk = Thickness.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&VerticalLayering, 2);
+	int32 ThicknessCodeChunk = VerticalLayering.Thickness.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
 
 	int32 OutputCodeChunk = INDEX_NONE;
@@ -3216,15 +3299,17 @@ bool UMaterialExpressionSubstrateVerticalLayering::IsResultSubstrateMaterial(int
 	return true;
 }
 
-void UMaterialExpressionSubstrateVerticalLayering::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateVerticalLayeringTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateVerticalLayering& VerticalLayering = GetOwner();
+
 	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
 	{
 		return;
 	}
 
-	FExpressionInput TracedInputTop = Top.GetTracedInput();
-	FExpressionInput TracedInputBase = Base.GetTracedInput();
+	FExpressionInput TracedInputTop = VerticalLayering.Top.GetTracedInput();
+	FExpressionInput TracedInputBase = VerticalLayering.Base.GetTracedInput();
 	if (TracedInputTop.Expression)
 	{
 		TracedInputTop.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputTop.OutputIndex);
@@ -3233,22 +3318,24 @@ void UMaterialExpressionSubstrateVerticalLayering::GatherSubstrateMaterialInfo(F
 	{
 		TracedInputBase.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputBase.OutputIndex);
 	}
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(VerticalLayering.MaterialExpressionGuid);
 
 	SubstrateMaterialInfo.PopSubstrateTreeStack();
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateVerticalLayering::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateVerticalLayeringTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_VERTICAL, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
+	UMaterialExpressionSubstrateVerticalLayering& VerticalLayering = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_VERTICAL, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), VerticalLayering.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), VerticalLayering.bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
 		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
-	FExpressionInput TracedInputTop = Top.GetTracedInput();
-	FExpressionInput TracedInputBase = Base.GetTracedInput();
+	FExpressionInput TracedInputTop = VerticalLayering.Top.GetTracedInput();
+	FExpressionInput TracedInputBase = VerticalLayering.Base.GetTracedInput();
 	UMaterialExpression* ChildAExpression = TracedInputTop.Expression;
 	UMaterialExpression* ChildBExpression = TracedInputBase.Expression;
 	FSubstrateOperator* OpA = nullptr;
@@ -3257,9 +3344,9 @@ FSubstrateOperator* UMaterialExpressionSubstrateVerticalLayering::SubstrateGener
 	// Top - Use the vertical operator thickness
 	if (ChildAExpression)
 	{
-		SubstrateTranslatorData.SubstrateThicknessStackPush(this, &Thickness);
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputTop.OutputIndex);
+		SubstrateTranslatorData.SubstrateThicknessStackPush(&VerticalLayering, &VerticalLayering.Thickness);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&VerticalLayering, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &VerticalLayering, TracedInputTop.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		SubstrateTranslatorData.SubstrateThicknessStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
@@ -3267,8 +3354,8 @@ FSubstrateOperator* UMaterialExpressionSubstrateVerticalLayering::SubstrateGener
 	// Bottom - Use the propagated thickness from parent
 	if (ChildBExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 1);
-		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputBase.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&VerticalLayering, 1);
+		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &VerticalLayering, TracedInputBase.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.RightIndex, OpB);
 	}
@@ -3294,22 +3381,24 @@ UMaterialExpressionSubstrateAdd::UMaterialExpressionSubstrateAdd(const FObjectIn
 #endif
 }
 
-int32 UMaterialExpressionSubstrateAdd::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateAddTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!A.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateAdd& Add = GetOwner();
+
+	if (!Add.A.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing A input"));
 	}
-	if (!B.GetTracedInput().Expression)
+	if (!Add.B.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing B input"));
 	}
 
-	Compiler->SubstrateTreeStackPush(this, 0);
-	int32 ACodeChunk = A.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&Add, 0);
+	int32 ACodeChunk = Add.A.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
-	Compiler->SubstrateTreeStackPush(this, 1);
-	int32 BCodeChunk = B.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&Add, 1);
+	int32 BCodeChunk = Add.B.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
 
 	int32 OutputCodeChunk = INDEX_NONE;
@@ -3394,15 +3483,17 @@ bool UMaterialExpressionSubstrateAdd::IsResultSubstrateMaterial(int32 OutputInde
 	return true;
 }
 
-void UMaterialExpressionSubstrateAdd::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateAddTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateAdd& Add = GetOwner();
+
 	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
 	{
 		return;
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
-	FExpressionInput TracedInputB = B.GetTracedInput();
+	FExpressionInput TracedInputA = Add.A.GetTracedInput();
+	FExpressionInput TracedInputB = Add.B.GetTracedInput();
 	if (TracedInputA.Expression)
 	{
 		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
@@ -3411,37 +3502,39 @@ void UMaterialExpressionSubstrateAdd::GatherSubstrateMaterialInfo(FSubstrateMate
 	{
 		TracedInputB.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputB.OutputIndex);
 	}
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Add.MaterialExpressionGuid);
 
 	SubstrateMaterialInfo.PopSubstrateTreeStack();
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateAdd::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateAddTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_ADD, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
+	UMaterialExpressionSubstrateAdd& Add = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_ADD, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Add.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), Add.bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
 		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
-	FExpressionInput TracedInputB = B.GetTracedInput();
+	FExpressionInput TracedInputA = Add.A.GetTracedInput();
+	FExpressionInput TracedInputB = Add.B.GetTracedInput();
 	UMaterialExpression* ChildAExpression = TracedInputA.Expression;
 	UMaterialExpression* ChildBExpression = TracedInputB.Expression;
 	FSubstrateOperator* OpA = nullptr;
 	FSubstrateOperator* OpB = nullptr;
 	if (ChildAExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputA.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&Add, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &Add, TracedInputA.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
 	}
 	if (ChildBExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 1);
-		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputB.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&Add, 1);
+		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &Add, TracedInputB.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.RightIndex, OpB);
 	}
@@ -3466,17 +3559,19 @@ UMaterialExpressionSubstrateWeight::UMaterialExpressionSubstrateWeight(const FOb
 #endif
 }
 
-int32 UMaterialExpressionSubstrateWeight::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateWeightTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!A.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateWeight& WeightExpr = GetOwner();
+
+	if (!WeightExpr.A.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing A input"));
 	}
 
-	Compiler->SubstrateTreeStackPush(this, 0);
-	int32 ACodeChunk = A.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&WeightExpr, 0);
+	int32 ACodeChunk = WeightExpr.A.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
-	int32 WeightCodeChunk = Weight.GetTracedInput().Expression ? Weight.Compile(Compiler) : Compiler->Constant(1.0f);
+	int32 WeightCodeChunk = WeightExpr.Weight.GetTracedInput().Expression ? WeightExpr.Weight.Compile(Compiler) : Compiler->Constant(1.0f);
 	if (WeightCodeChunk != INDEX_NONE)
 	{
 		// SubstrateWeight takes a float, an LWC weight (e.g. a world height fade) would emit a struct.
@@ -3541,39 +3636,43 @@ bool UMaterialExpressionSubstrateWeight::IsResultSubstrateMaterial(int32 OutputI
 	return true;
 }
 
-void UMaterialExpressionSubstrateWeight::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateWeightTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateWeight& WeightExpr = GetOwner();
+
 	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
 	{
 		return;
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
+	FExpressionInput TracedInputA = WeightExpr.A.GetTracedInput();
 	if (TracedInputA.Expression)
 	{
 		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
 	}
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(WeightExpr.MaterialExpressionGuid);
 
 	SubstrateMaterialInfo.PopSubstrateTreeStack();
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateWeight::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateWeightTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_WEIGHT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateWeight& WeightExpr = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_WEIGHT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), WeightExpr.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
 		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
+	FExpressionInput TracedInputA = WeightExpr.A.GetTracedInput();
 	UMaterialExpression* ChildAExpression = TracedInputA.Expression;
 	FSubstrateOperator* OpA = nullptr;
 	if (ChildAExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputA.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&WeightExpr, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &WeightExpr, TracedInputA.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
 	}
@@ -3599,31 +3698,33 @@ UMaterialExpressionSubstrateSelect::UMaterialExpressionSubstrateSelect(const FOb
 #endif
 }
 
-int32 UMaterialExpressionSubstrateSelect::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateSelectTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!A.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateSelect& Select = GetOwner();
+
+	if (!Select.A.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing A input"));
 	}
-	if (!B.GetTracedInput().Expression)
+	if (!Select.B.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing B input"));
 	}
 
-	Compiler->SubstrateTreeStackPush(this, 0);
-	int32 ACodeChunk = A.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&Select, 0);
+	int32 ACodeChunk = Select.A.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
-	Compiler->SubstrateTreeStackPush(this, 1);
-	int32 BCodeChunk = B.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&Select, 1);
+	int32 BCodeChunk = Select.B.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
 
 	// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
-	int32 SelectValueCodeChunk = CompileWithDefaultFloat1(Compiler, SelectValue, 0.0f);
+	int32 SelectValueCodeChunk = CompileWithDefaultFloat1(Compiler, Select.SelectValue, 0.0f);
 	SelectValueCodeChunk = Compiler->ValidCast(SelectValueCodeChunk, MCT_Float1);
 
 	int32 ZeroCodeChunk = Compiler->Constant(0.0f);
 	int32 OneCodeChunk = Compiler->Constant(1.0f);
-	int32 ThresholdCodeChunk = Compiler->Constant(Threshold);
+	int32 ThresholdCodeChunk = Compiler->Constant(Select.Threshold);
 	SelectValueCodeChunk = Compiler->If(SelectValueCodeChunk, ThresholdCodeChunk, OneCodeChunk, ZeroCodeChunk, ZeroCodeChunk, ZeroCodeChunk);
 	// Now, SelectValueCodeChunk is 0 or 1 for any threshold.
 
@@ -3713,15 +3814,17 @@ bool UMaterialExpressionSubstrateSelect::IsResultSubstrateMaterial(int32 OutputI
 	return true;
 }
 
-void UMaterialExpressionSubstrateSelect::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateSelectTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateSelect& Select = GetOwner();
+
 	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
 	{
 		return;
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
-	FExpressionInput TracedInputB = B.GetTracedInput();
+	FExpressionInput TracedInputA = Select.A.GetTracedInput();
+	FExpressionInput TracedInputB = Select.B.GetTracedInput();
 	if (TracedInputA.Expression)
 	{
 		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
@@ -3730,37 +3833,39 @@ void UMaterialExpressionSubstrateSelect::GatherSubstrateMaterialInfo(FSubstrateM
 	{
 		TracedInputB.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputB.OutputIndex);
 	}
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Select.MaterialExpressionGuid);
 
 	SubstrateMaterialInfo.PopSubstrateTreeStack();
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateSelect::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateSelectTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_SELECT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
+	UMaterialExpressionSubstrateSelect& Select = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_SELECT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), Select.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), Select.bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
 		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
-	FExpressionInput TracedInputB = B.GetTracedInput();
+	FExpressionInput TracedInputA = Select.A.GetTracedInput();
+	FExpressionInput TracedInputB = Select.B.GetTracedInput();
 	UMaterialExpression* ChildAExpression = TracedInputA.Expression;
 	UMaterialExpression* ChildBExpression = TracedInputB.Expression;
 	FSubstrateOperator* OpA = nullptr;
 	FSubstrateOperator* OpB = nullptr;
 	if (ChildAExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputA.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&Select, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &Select, TracedInputA.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
 	}
 	if (ChildBExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 1);
-		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputB.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&Select, 1);
+		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &Select, TracedInputB.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.RightIndex, OpB);
 	}
@@ -3787,17 +3892,19 @@ UMaterialExpressionSubstrateMetallicCorrection::UMaterialExpressionSubstrateMeta
 #endif
 }
 
-int32 UMaterialExpressionSubstrateMetallicCorrection::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateMetallicCorrectionTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!A.GetTracedInput().Expression)
+	UMaterialExpressionSubstrateMetallicCorrection& MetallicCorrection = GetOwner();
+
+	if (!MetallicCorrection.A.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing A input"));
 	}
 
-	Compiler->SubstrateTreeStackPush(this, 0);
-	int32 ACodeChunk = A.Compile(Compiler);
+	Compiler->SubstrateTreeStackPush(&MetallicCorrection, 0);
+	int32 ACodeChunk = MetallicCorrection.A.Compile(Compiler);
 	Compiler->SubstrateTreeStackPop();
-	int32 MetallicCodeChunk = Metallic.GetTracedInput().Expression ? Metallic.Compile(Compiler) : Compiler->Constant(1.0f);
+	int32 MetallicCodeChunk = MetallicCorrection.Metallic.GetTracedInput().Expression ? MetallicCorrection.Metallic.Compile(Compiler) : Compiler->Constant(1.0f);
 
 	int32 OutputCodeChunk = INDEX_NONE;
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
@@ -3863,39 +3970,43 @@ bool UMaterialExpressionSubstrateMetallicCorrection::IsResultSubstrateMaterial(i
 	return true;
 }
 
-void UMaterialExpressionSubstrateMetallicCorrection::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateMetallicCorrectionTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateMetallicCorrection& MetallicCorrection = GetOwner();
+
 	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
 	{
 		return;
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
+	FExpressionInput TracedInputA = MetallicCorrection.A.GetTracedInput();
 	if (TracedInputA.Expression)
 	{
 		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
 	}
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(MetallicCorrection.MaterialExpressionGuid);
 
 	SubstrateMaterialInfo.PopSubstrateTreeStack();
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateMetallicCorrection::SubstrateGenerateMaterialTopologyTree(
+FSubstrateOperator* FMaterialExpressionSubstrateMetallicCorrectionTranslation::SubstrateGenerateMaterialTopologyTree(
 	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_METALLICCORRECTION, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	UMaterialExpressionSubstrateMetallicCorrection& MetallicCorrection = GetOwner();
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_METALLICCORRECTION, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), MetallicCorrection.MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
 		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
-	FExpressionInput TracedInputA = A.GetTracedInput();
+	FExpressionInput TracedInputA = MetallicCorrection.A.GetTracedInput();
 	UMaterialExpression* ChildAExpression = TracedInputA.Expression;
 	FSubstrateOperator* OpA = nullptr;
 	if (ChildAExpression)
 	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputA.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPush(&MetallicCorrection, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, &MetallicCorrection, TracedInputA.OutputIndex);
 		SubstrateTranslatorData.SubstrateTreeStackPop();
 		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
 	}
@@ -3931,10 +4042,12 @@ UMaterialExpressionSubstrateTransmittanceToMFP::UMaterialExpressionSubstrateTran
 #endif
 }
 
-int32 UMaterialExpressionSubstrateTransmittanceToMFP::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateTransmittanceToMFPTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 TransmittanceColorCodeChunk = TransmittanceColor.GetTracedInput().Expression ? TransmittanceColor.Compile(Compiler) : Compiler->Constant(0.5f);
-	int32 ThicknessCodeChunk = Thickness.GetTracedInput().Expression ? Thickness.Compile(Compiler) : Compiler->Constant(SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
+	UMaterialExpressionSubstrateTransmittanceToMFP& TransmittanceToMFP = GetOwner();
+
+	int32 TransmittanceColorCodeChunk = TransmittanceToMFP.TransmittanceColor.GetTracedInput().Expression ? TransmittanceToMFP.TransmittanceColor.Compile(Compiler) : Compiler->Constant(0.5f);
+	int32 ThicknessCodeChunk = TransmittanceToMFP.Thickness.GetTracedInput().Expression ? TransmittanceToMFP.Thickness.Compile(Compiler) : Compiler->Constant(SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
 	if (TransmittanceColorCodeChunk == INDEX_NONE)
 	{
 		return Compiler->Errorf(TEXT("TransmittanceColor input graph could not be evaluated for TransmittanceToMFP."));
@@ -4036,11 +4149,13 @@ UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::UMaterialExpressionSubst
 #endif
 }
 
-int32 UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0Translation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 BaseColorCodeChunk = BaseColor.GetTracedInput().Expression ? BaseColor.Compile(Compiler) : Compiler->Constant(0.18f);
-	int32 SpecularCodeChunk = Specular.GetTracedInput().Expression ? Specular.Compile(Compiler) : Compiler->Constant(0.5f);
-	int32 MetallicCodeChunk = Metallic.GetTracedInput().Expression ? Metallic.Compile(Compiler) : Compiler->Constant(0.0f);
+	UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0& MetalnessToDiffuseAlbedoF0 = GetOwner();
+
+	int32 BaseColorCodeChunk = MetalnessToDiffuseAlbedoF0.BaseColor.GetTracedInput().Expression ? MetalnessToDiffuseAlbedoF0.BaseColor.Compile(Compiler) : Compiler->Constant(0.18f);
+	int32 SpecularCodeChunk = MetalnessToDiffuseAlbedoF0.Specular.GetTracedInput().Expression ? MetalnessToDiffuseAlbedoF0.Specular.Compile(Compiler) : Compiler->Constant(0.5f);
+	int32 MetallicCodeChunk = MetalnessToDiffuseAlbedoF0.Metallic.GetTracedInput().Expression ? MetalnessToDiffuseAlbedoF0.Metallic.Compile(Compiler) : Compiler->Constant(0.0f);
 	if (BaseColorCodeChunk == INDEX_NONE)
 	{
 		return Compiler->Errorf(TEXT("BaseColor input graph could not be evaluated for MetalnessToDiffuseAlbedoF0."));
@@ -4125,10 +4240,12 @@ UMaterialExpressionSubstrateHazinessToSecondaryRoughness::UMaterialExpressionSub
 #endif
 }
 
-int32 UMaterialExpressionSubstrateHazinessToSecondaryRoughness::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateHazinessToSecondaryRoughnessTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 BaseRoughnessCodeChunk = BaseRoughness.GetTracedInput().Expression ? BaseRoughness.Compile(Compiler) : Compiler->Constant(0.1f);
-	int32 HazinessCodeChunk = Haziness.GetTracedInput().Expression ? Haziness.Compile(Compiler) : Compiler->Constant(0.5f);
+	UMaterialExpressionSubstrateHazinessToSecondaryRoughness& HazinessToSecondaryRoughness = GetOwner();
+
+	int32 BaseRoughnessCodeChunk = HazinessToSecondaryRoughness.BaseRoughness.GetTracedInput().Expression ? HazinessToSecondaryRoughness.BaseRoughness.Compile(Compiler) : Compiler->Constant(0.1f);
+	int32 HazinessCodeChunk = HazinessToSecondaryRoughness.Haziness.GetTracedInput().Expression ? HazinessToSecondaryRoughness.Haziness.Compile(Compiler) : Compiler->Constant(0.5f);
 	if (BaseRoughnessCodeChunk == INDEX_NONE)
 	{
 		return Compiler->Errorf(TEXT("BaseRoughness input graph could not be evaluated for HazinessToSecondaryRoughness."));
@@ -4231,15 +4348,17 @@ UMaterialExpressionSubstrateThinFilm::UMaterialExpressionSubstrateThinFilm(const
 	Outputs.Add(FExpressionOutput(TEXT("Edge Specular Color")));
 }
 
-int32 UMaterialExpressionSubstrateThinFilm::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateThinFilmTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Normal);
+	UMaterialExpressionSubstrateThinFilm& ThinFilm = GetOwner();
 
-	int32 F0CodeChunk = F0.GetTracedInput().Expression ? F0.Compile(Compiler) : Compiler->Constant3(0.04f, 0.04f, 0.04f);
-	int32 F90CodeChunk = F90.GetTracedInput().Expression ? F90.Compile(Compiler) : Compiler->Constant3(1.0f, 1.0f, 1.0f);
+	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, ThinFilm.Normal);
 
-	int32 ThicknessCodeChunk = Thickness.GetTracedInput().Expression ? Thickness.Compile(Compiler) : Compiler->Constant(1.0f);
-	int32 IORCodeChunk = IOR.GetTracedInput().Expression ? IOR.Compile(Compiler) : Compiler->Constant(1.44f);
+	int32 F0CodeChunk = ThinFilm.F0.GetTracedInput().Expression ? ThinFilm.F0.Compile(Compiler) : Compiler->Constant3(0.04f, 0.04f, 0.04f);
+	int32 F90CodeChunk = ThinFilm.F90.GetTracedInput().Expression ? ThinFilm.F90.Compile(Compiler) : Compiler->Constant3(1.0f, 1.0f, 1.0f);
+
+	int32 ThicknessCodeChunk = ThinFilm.Thickness.GetTracedInput().Expression ? ThinFilm.Thickness.Compile(Compiler) : Compiler->Constant(1.0f);
+	int32 IORCodeChunk = ThinFilm.IOR.GetTracedInput().Expression ? ThinFilm.IOR.Compile(Compiler) : Compiler->Constant(1.44f);
 
 	if (NormalCodeChunk == INDEX_NONE)
 	{
@@ -4364,7 +4483,7 @@ FExpressionInput* UMaterialExpressionSubstrateConvertMaterialAttributes::GetInpu
 	}
 }
 
-int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(class FMaterialCompiler* Compiler, int32 OutputIndex,
+int32 FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::CompileCommon(class FMaterialCompiler* Compiler, int32 OutputIndex,
 	const uint64 CachedConnectedMaterialAttributesInputs, FMaterialAttributesInput& MaterialAttributes, enum EMaterialShadingModel ShadingModelOverride,
 	FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
 	const bool bHasSSS, USubsurfaceProfile* SSSProfile,
@@ -4565,16 +4684,18 @@ int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(class
 	return OutputCodeChunk;
 }
 
-int32 UMaterialExpressionSubstrateConvertMaterialAttributes::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionSubstrateConvertMaterialAttributes& Convert = GetOwner();
+
 	FExpressionInput DummyInput;
-	return CompileCommon(Compiler, OutputIndex, GetConnectedMaterialAttributesInputs(Material), MaterialAttributes, ShadingModelOverride,
-		WaterScatteringCoefficients, WaterAbsorptionCoefficients, WaterPhaseG, ColorScaleBehindWater,
-		HasSSS(), SubsurfaceProfile,
+	return CompileCommon(Compiler, OutputIndex, GetConnectedMaterialAttributesInputs(Convert.Material), Convert.MaterialAttributes, Convert.ShadingModelOverride,
+		Convert.WaterScatteringCoefficients, Convert.WaterAbsorptionCoefficients, Convert.WaterPhaseG, Convert.ColorScaleBehindWater,
+		Convert.HasSSS(), Convert.SubsurfaceProfile,
 		DummyInput, DummyInput);
 }
 
-int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(FMaterialCompiler* Compiler, int32 EmissiveOverride)
+int32 FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::CompileDefaultSlab(FMaterialCompiler* Compiler, int32 EmissiveOverride)
 {
 	if (!Substrate::IsSubstrateEnabled())
 	{
@@ -4626,7 +4747,7 @@ int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(
 		(SubstrateOperator.Index != INDEX_NONE && SubstrateOperator.BSDFIndex != INDEX_NONE) && (!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree)) ? &SubstrateOperator : nullptr);
 }
 
-int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(FMaterialCompiler* Compiler, FVector3f EmissiveOverride)
+int32 FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::CompileDefaultSlab(FMaterialCompiler* Compiler, FVector3f EmissiveOverride)
 {
 	return CompileDefaultSlab(Compiler, Compiler->Constant3(EmissiveOverride.X, EmissiveOverride.Y, EmissiveOverride.Z));
 }
@@ -4699,9 +4820,11 @@ bool UMaterialExpressionSubstrateConvertMaterialAttributes::IsResultMaterialAttr
 	return false;
 }
 
-void UMaterialExpressionSubstrateConvertMaterialAttributes::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+void FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	const uint64 Cached = GetConnectedMaterialAttributesInputs(Material);
+	UMaterialExpressionSubstrateConvertMaterialAttributes& Convert = GetOwner();
+
+	const uint64 Cached = GetConnectedMaterialAttributesInputs(Convert.Material);
 
 	if (FMaterialAttributeDefinitionMap::IsAttributeInBitmask(Cached, MP_BaseColor)) { SubstrateMaterialInfo.AddPropertyConnected(MP_BaseColor); }
 	if (FMaterialAttributeDefinitionMap::IsAttributeInBitmask(Cached, MP_Metallic)) { SubstrateMaterialInfo.AddPropertyConnected(MP_Metallic); }
@@ -4716,7 +4839,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::GatherSubstrateMater
 	if (FMaterialAttributeDefinitionMap::IsAttributeInBitmask(Cached, MP_CustomData1)) { SubstrateMaterialInfo.AddPropertyConnected(MP_CustomData1); }
 	if (FMaterialAttributeDefinitionMap::IsAttributeInBitmask(Cached, MP_Opacity)) { SubstrateMaterialInfo.AddPropertyConnected(MP_Opacity); }
 
-	if (FMaterialAttributeDefinitionMap::IsAttributeInBitmask(Cached, MP_ShadingModel) || ShadingModelOverride == MSM_FromMaterialExpression)
+	if (FMaterialAttributeDefinitionMap::IsAttributeInBitmask(Cached, MP_ShadingModel) || Convert.ShadingModelOverride == MSM_FromMaterialExpression)
 	{
 		SubstrateMaterialInfo.AddPropertyConnected(MP_ShadingModel);
 
@@ -4726,25 +4849,25 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::GatherSubstrateMater
 	else
 	{
 		// If the ShadingModel pin is NOT plugged in, we simply use the shading model selected on the root node drop box.
-		if (ShadingModelOverride == MSM_Unlit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Unlit); }
-		if (ShadingModelOverride == MSM_DefaultLit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_DefaultLit); }
-		if (ShadingModelOverride == MSM_Subsurface) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
-		if (ShadingModelOverride == MSM_PreintegratedSkin) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
-		if (ShadingModelOverride == MSM_ClearCoat) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ClearCoat); }
-		if (ShadingModelOverride == MSM_SubsurfaceProfile) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceProfile); }
-		if (ShadingModelOverride == MSM_TwoSidedFoliage) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceThinTwoSided); }
-		if (ShadingModelOverride == MSM_Hair) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Hair); }
-		if (ShadingModelOverride == MSM_Cloth) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Cloth); }
-		if (ShadingModelOverride == MSM_Eye) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Eye); }
-		if (ShadingModelOverride == MSM_SingleLayerWater) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SingleLayerWater); }
-		if (ShadingModelOverride == MSM_ThinTranslucent) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ThinTranslucent); }
+		if (Convert.ShadingModelOverride == MSM_Unlit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Unlit); }
+		if (Convert.ShadingModelOverride == MSM_DefaultLit) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_DefaultLit); }
+		if (Convert.ShadingModelOverride == MSM_Subsurface) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
+		if (Convert.ShadingModelOverride == MSM_PreintegratedSkin) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceWrap); }
+		if (Convert.ShadingModelOverride == MSM_ClearCoat) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ClearCoat); }
+		if (Convert.ShadingModelOverride == MSM_SubsurfaceProfile) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceProfile); }
+		if (Convert.ShadingModelOverride == MSM_TwoSidedFoliage) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SubsurfaceThinTwoSided); }
+		if (Convert.ShadingModelOverride == MSM_Hair) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Hair); }
+		if (Convert.ShadingModelOverride == MSM_Cloth) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Cloth); }
+		if (Convert.ShadingModelOverride == MSM_Eye) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_Eye); }
+		if (Convert.ShadingModelOverride == MSM_SingleLayerWater) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_SingleLayerWater); }
+		if (Convert.ShadingModelOverride == MSM_ThinTranslucent) { SubstrateMaterialInfo.AddShadingModel(ESubstrateShadingModel::SSM_ThinTranslucent); }
 	}
 
-	if (SubsurfaceProfile)
+	if (Convert.SubsurfaceProfile)
 	{
-		SubstrateMaterialInfo.AddSubsurfaceProfile(SubsurfaceProfile);
+		SubstrateMaterialInfo.AddSubsurfaceProfile(Convert.SubsurfaceProfile);
 	}
-	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+	SubstrateMaterialInfo.AddGuid(Convert.MaterialExpressionGuid);
 }
 
 FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::SubstrateGenerateMaterialTopologyTreeCommon(
@@ -4868,14 +4991,16 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::Subst
 	}
 }
 
-FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+FSubstrateOperator* FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	const uint64 Cached = GetConnectedMaterialAttributesInputs(Material);
+	UMaterialExpressionSubstrateConvertMaterialAttributes& Convert = GetOwner();
 
-	return SubstrateGenerateMaterialTopologyTreeCommon(
-		SubstrateTranslatorData, MaterialExpressionGuid, Parent, OutputIndex,
+	const uint64 Cached = GetConnectedMaterialAttributesInputs(Convert.Material);
+
+	return UMaterialExpressionSubstrateConvertMaterialAttributes::SubstrateGenerateMaterialTopologyTreeCommon(
+		SubstrateTranslatorData, Convert.MaterialExpressionGuid, Parent, OutputIndex,
 		// Connected attributes always carry an emissive color, the default one when no expression sets it.
-		Cached, ShadingModelOverride == MSM_FromMaterialExpression, MaterialAttributes.IsConnected());
+		Cached, Convert.ShadingModelOverride == MSM_FromMaterialExpression, Convert.MaterialAttributes.IsConnected());
 }
 
 bool UMaterialExpressionSubstrateConvertMaterialAttributes::HasSSS() const

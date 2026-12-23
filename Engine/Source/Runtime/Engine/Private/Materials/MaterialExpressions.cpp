@@ -280,6 +280,7 @@
 #include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/SubstrateExpressionTranslation.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
@@ -8429,7 +8430,7 @@ int32 FMaterialExpressionFunctionInputTranslation::CompilePreviewValue(FMaterial
 		}
 		case FunctionInput_Substrate:
 		{
-			return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(Compiler, FVector3f(Input.PreviewValue.X, Input.PreviewValue.Y, Input.PreviewValue.Z));
+			return FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::CompileDefaultSlab(Compiler, FVector3f(Input.PreviewValue.X, Input.PreviewValue.Y, Input.PreviewValue.Z));
 		}
 		case FunctionInput_Texture2D:
 		case FunctionInput_TextureCube:
