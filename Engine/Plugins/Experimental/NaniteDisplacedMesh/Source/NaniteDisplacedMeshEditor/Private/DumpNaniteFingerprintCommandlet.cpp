@@ -27,6 +27,7 @@
 #include "Misc/Paths.h"
 #include "DerivedDataCacheKey.h"
 #include "Misc/ScopeExit.h"
+#include "Nanite/NaniteMeshDataSection.h"
 #include "NaniteDisplacedMesh.h"
 #include "NaniteDisplacedMeshLog.h"
 #include "RayTracingGeometry.h"

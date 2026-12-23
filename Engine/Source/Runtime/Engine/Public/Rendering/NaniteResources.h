@@ -45,11 +45,9 @@ namespace UE::DerivedData { struct FCacheKeyProxy; }
 struct FMeshNaniteSettings;
 class FNaniteVertexFactory;
 
-class FStaticMeshSectionArray;
 class FSkelMeshSectionArray;
 class ITargetPlatform;
 
-struct FStaticMeshSection;
 struct FSkelMeshSection;
 
 namespace Nanite
@@ -142,18 +140,10 @@ struct FMeshSkinningData
 
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-
-// The Nanite builder's mesh sections (Nanite/NaniteMeshDataSection.h in MeshBuild, which only builds with editor-only data link).
-class FMeshDataSectionArray;
-
-// The static mesh conversions also run when a displaced mesh with editor-only data loads its cooked sections.
-UE_API FMeshDataSectionArray BuildMeshSections(const FStaticMeshSectionArray& InSections);
-UE_API FStaticMeshSectionArray BuildStaticMeshSections(const FMeshDataSectionArray& InSections);
-
-#endif // WITH_EDITORONLY_DATA
-
 #if WITH_EDITOR
+
+// The Nanite builder's mesh sections (Nanite/NaniteMeshDataSection.h in MeshBuild, which also converts static mesh sections).
+class FMeshDataSectionArray;
 
 UE_API FMeshDataSectionArray BuildMeshSections(const TConstArrayView<const FSkelMeshSection> InSections);
 UE_API FSkelMeshSectionArray BuildSkeletalMeshSections(const FMeshDataSectionArray& InSections);

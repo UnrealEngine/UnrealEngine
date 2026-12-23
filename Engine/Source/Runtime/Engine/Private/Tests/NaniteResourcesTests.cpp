@@ -721,13 +721,6 @@ bool FNaniteMeshDataSectionSkinningTest::RunTest(const FString& Parameters)
 		UTEST_EQUAL(TEXT("One skeletal mesh section from the static section"), FromStaticSkel.Num(), 1);
 		UTEST_EQUAL(TEXT("No vertices"), FromStaticSkel[0].SoftVertices.Num(), 0);
 		UTEST_EQUAL(TEXT("No bones"), FromStaticSkel[0].BoneMap.Num(), 0);
-
-		// The displaced mesh stores its sections as static mesh sections and converts them back when it loads
-		FStaticMeshSectionArray BackToStatic = Nanite::BuildStaticMeshSections(FromStatic);
-		UTEST_EQUAL(TEXT("One static mesh section back"), BackToStatic.Num(), 1);
-		UTEST_EQUAL(TEXT("Material index back"), BackToStatic[0].MaterialIndex, 1);
-		UTEST_EQUAL(TEXT("Triangle count back"), BackToStatic[0].NumTriangles, uint32(4));
-		UTEST_TRUE(TEXT("Cast shadow back"), bool(BackToStatic[0].bCastShadow) == bool(StaticSection.bCastShadow));
 	}
 
 	return true;

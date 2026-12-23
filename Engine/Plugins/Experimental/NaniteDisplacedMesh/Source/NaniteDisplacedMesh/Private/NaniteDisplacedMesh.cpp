@@ -13,6 +13,7 @@
 #include "RenderUtils.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Nanite/NaniteMeshDataSection.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 
