@@ -5,7 +5,7 @@
 	MaterialExpressionSubstrate.cpp - Substrate material expressions implementation.
 =============================================================================*/
 
-#include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialExpressionSubstrateEngineTypes.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialExpressionGraphData.h"
@@ -28,7 +28,7 @@
 #endif
 #endif
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSubstrate)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSubstrateEngineTypes)
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionSubstrate"
 
@@ -780,11 +780,6 @@ bool UMaterialExpressionSubstrateShadingModels::HasAnisotropy() const
 }
 
 
-UMaterialExpressionSubstrateBSDF::UMaterialExpressionSubstrateBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 int32 FMaterialExpressionSubstrateBSDFTranslation::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateBSDF& BSDF = GetOwner();
@@ -1316,20 +1311,6 @@ void UMaterialExpressionSubstrateSlabBSDF::PostEditChangeProperty(FPropertyChang
 
 
 
-UMaterialExpressionSubstrateSimpleClearCoatBSDF::UMaterialExpressionSubstrateSimpleClearCoatBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
-
 int32 FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateSimpleClearCoatBSDF& SimpleClearCoat = GetOwner();
@@ -1388,106 +1369,6 @@ int32 FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation::Compile(class 
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Simple Clear Coat"));
-}
-
-void UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	OutToolTip.Add(FText(LOCTEXT("SCCNodeTT0", "Substrate Simple Clear Coat BSDF")).ToString());
-	OutToolTip.Add(FText(LOCTEXT("SCCNodeTT1", "It corresponds to the legacy \"Clear Coat\" shading model (also available using the \"Substrate Shading Models\" node).")).ToString());
-	OutToolTip.Add(FText(LOCTEXT("SCCNodeTT2", "It has the complexity \"Single\".")).ToString());
-	OutToolTip.Add(FText(LOCTEXT("SCCNodeTT3", "Clear coat top layer controls are limited to coverage and roughness. It always has a fixed grey scale transmittance and F0=0.04.")).ToString());
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 0)
-	{
-		return MCT_Float3; // DiffuseAlbedo
-	}
-	else if (InputIndex == 1)
-	{
-		return MCT_Float3; // F0
-	}
-	else if (InputIndex == 2)
-	{
-		return MCT_Float1; // Roughness
-	}
-	else if (InputIndex == 3)
-	{
-		return MCT_Float1; // ClearCoatCoverage 
-	}
-	else if (InputIndex == 4)
-	{
-		return MCT_Float1; // ClearCoatRoughness
-	}
-	else if (InputIndex == 5)
-	{
-		return MCT_Float3; // Normal
-	}
-	else if (InputIndex == 6)
-	{
-		return MCT_Float3; // Emissive Color
-	}
-	else if (InputIndex == 7)
-	{
-		return MCT_Float3; // Bottom Normal
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-FName UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetInputName(int32 InputIndex) const
-{
-	if (InputIndex == 0)
-	{
-		return TEXT("Diffuse Albedo");
-	}
-	else if (InputIndex == 1)
-	{
-		return TEXT("F0");
-	}
-	else if (InputIndex == 2)
-	{
-		return TEXT("Roughness");
-	}
-	else if (InputIndex == 3)
-	{
-		return TEXT("Clear Coat Coverage");
-	}
-	else if (InputIndex == 4)
-	{
-		return TEXT("Clear Coat Roughness");
-	}
-	else if (InputIndex == 5)
-	{
-		return TEXT("Normal");
-	}
-	else if (InputIndex == 6)
-	{
-		return TEXT("Emissive Color");
-	}
-	else if (InputIndex == 7)
-	{
-		return TEXT("Bottom Normal");
-	}
-
-	return TEXT("Unknown");
-}
-
-bool UMaterialExpressionSubstrateSimpleClearCoatBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateSimpleClearCoatBSDF& SimpleClearCoat = GetOwner();
@@ -1519,21 +1400,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation::
 
 
 
-UMaterialExpressionSubstrateVolumetricFogCloudBSDF::UMaterialExpressionSubstrateVolumetricFogCloudBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
-
-
 int32 FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Albedo, FExpressionInput& Extinction, FExpressionInput& EmissiveColor, FExpressionInput& AmbientOcclusion,
 	bool bEmissiveOnly,	
@@ -1558,74 +1424,12 @@ int32 FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::Compile(cla
 		VolumetricFogCloud.bEmissiveOnly);
 }
 
-void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetCaption(TArray<FString>& OutCaptions) const
-{
-	FString Caption = "Substrate Volumetric-Fog-Cloud BSDF";
-	if (bEmissiveOnly)
-	{
-		Caption += TEXT("(Emissive Only)");
-	}
-	OutCaptions.Add(Caption);
-}
-
-EMaterialValueType UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3;
-	case 1:
-		return MCT_Float3;
-	case 2:
-		return MCT_Float3;
-	case 3:
-		return MCT_Float1;
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateVolumetricFogCloudBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateVolumetricFogCloudBSDF& VolumetricFogCloud = GetOwner();
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_VolumetricFogCloud);
 	SubstrateMaterialInfo.AddGuid(VolumetricFogCloud.MaterialExpressionGuid);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstrateVolumetricFogCloudBSDF::SubstrateGenerateMaterialTopologyTreeCommon(
-	class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex,
-	const FExpressionInput& EmissiveColor,
-	const FExpressionInput& AmbientOcclusion)
-{
-	return SubstrateGenerateMaterialTopologyTreeCommon(
-		Compiler->GetSubstrateTranslatorData(), ThisExpressionGuid, Parent, OutputIndex,
-		EmissiveColor,
-		AmbientOcclusion);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstrateVolumetricFogCloudBSDF::SubstrateGenerateMaterialTopologyTreeCommon(
-	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex,
-	const FExpressionInput& EmissiveColor,
-	const FExpressionInput& AmbientOcclusion)
-{
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
-	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_VOLUMETRICFOGCLOUD;
-	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
-	SubstrateOperator.bBSDFWritesAmbientOcclusion = AmbientOcclusion.IsConnected();
-	return &SubstrateOperator;
 }
 
 FSubstrateOperator* FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
@@ -1640,20 +1444,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslatio
 
 
 
-
-UMaterialExpressionSubstrateLightFunction::UMaterialExpressionSubstrateLightFunction(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Extras", "Substrate Extras")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateLightFunctionTranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Color, 
@@ -1675,55 +1465,12 @@ int32 FMaterialExpressionSubstrateLightFunctionTranslation::Compile(class FMater
 	return CompileCommon(Compiler, LightFunction.Color);
 }
 
-void UMaterialExpressionSubstrateLightFunction::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Light Function"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateLightFunction::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateLightFunction::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3;
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateLightFunction::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateLightFunctionTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateLightFunction& LightFunction = GetOwner();
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_LightFunction);
 	SubstrateMaterialInfo.AddGuid(LightFunction.MaterialExpressionGuid);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstrateLightFunction::SubstrateGenerateMaterialTopologyTreeCommon(
-	class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex)
-{
-	return SubstrateGenerateMaterialTopologyTreeCommon(Compiler->GetSubstrateTranslatorData(), ThisExpressionGuid, Parent, OutputIndex);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstrateLightFunction::SubstrateGenerateMaterialTopologyTreeCommon(
-	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex)
-{
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
-	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_UNLIT;
-	SubstrateOperator.SubUsage = SUBSTRATE_OPERATOR_SUBUSAGE_LIGHTFUNCTION;
-	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	return &SubstrateOperator;
 }
 
 FSubstrateOperator* FMaterialExpressionSubstrateLightFunctionTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
@@ -1735,20 +1482,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateLightFunctionTranslation::Substr
 
 
 
-
-UMaterialExpressionSubstratePostProcess::UMaterialExpressionSubstratePostProcess(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Extras", "Substrate Extras")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstratePostProcessTranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Color, FExpressionInput& Opacity,
@@ -1773,57 +1506,12 @@ int32 FMaterialExpressionSubstratePostProcessTranslation::Compile(class FMateria
 	return CompileCommon(Compiler, PostProcess.Color, PostProcess.Opacity);
 }
 
-void UMaterialExpressionSubstratePostProcess::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Post Process"));
-}
-
-EMaterialValueType UMaterialExpressionSubstratePostProcess::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstratePostProcess::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3;
-	case 1:
-		return MCT_Float1;
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstratePostProcess::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstratePostProcessTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstratePostProcess& PostProcess = GetOwner();
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_PostProcess);
 	SubstrateMaterialInfo.AddGuid(PostProcess.MaterialExpressionGuid);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstratePostProcess::SubstrateGenerateMaterialTopologyTreeCommon(
-	class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex)
-{
-	return SubstrateGenerateMaterialTopologyTreeCommon(Compiler->GetSubstrateTranslatorData(), ThisExpressionGuid, Parent, OutputIndex);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstratePostProcess::SubstrateGenerateMaterialTopologyTreeCommon(
-	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex)
-{
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
-	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_UNLIT;
-	SubstrateOperator.SubUsage = SUBSTRATE_OPERATOR_SUBUSAGE_POSTPROCESS;
-	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	return &SubstrateOperator;
 }
 
 FSubstrateOperator* FMaterialExpressionSubstratePostProcessTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
@@ -1834,20 +1522,6 @@ FSubstrateOperator* FMaterialExpressionSubstratePostProcessTranslation::Substrat
 }
 
 
-
-UMaterialExpressionSubstrateUI::UMaterialExpressionSubstrateUI(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Extras", "Substrate Extras")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateUITranslation::CompileCommon(class FMaterialCompiler* Compiler,
 	FExpressionInput& Color, FExpressionInput& Opacity,
@@ -1870,57 +1544,12 @@ int32 FMaterialExpressionSubstrateUITranslation::Compile(class FMaterialCompiler
 	return CompileCommon(Compiler, UI.Color, UI.Opacity);
 }
 
-void UMaterialExpressionSubstrateUI::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate UI"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateUI::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateUI::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3;
-	case 1:
-		return MCT_Float;
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateUI::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateUITranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateUI& UI = GetOwner();
 
 	SubstrateMaterialInfo.AddShadingModel(SSM_UI);
 	SubstrateMaterialInfo.AddGuid(UI.MaterialExpressionGuid);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstrateUI::SubstrateGenerateMaterialTopologyTreeCommon(
-	class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex)
-{
-	return SubstrateGenerateMaterialTopologyTreeCommon(Compiler->GetSubstrateTranslatorData(), ThisExpressionGuid, Parent, OutputIndex);
-}
-
-FSubstrateOperator* UMaterialExpressionSubstrateUI::SubstrateGenerateMaterialTopologyTreeCommon(
-	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex)
-{
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), ThisExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
-	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_UNLIT;
-	SubstrateOperator.SubUsage = SUBSTRATE_OPERATOR_SUBUSAGE_UI;
-	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
-	return &SubstrateOperator;
 }
 
 FSubstrateOperator* FMaterialExpressionSubstrateUITranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
@@ -1931,20 +1560,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateUITranslation::SubstrateGenerate
 }
 
 
-
-UMaterialExpressionSubstrateConvertToDecal::UMaterialExpressionSubstrateConvertToDecal(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Extras", "Substrate Extras")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateConvertToDecalTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -1980,35 +1595,6 @@ int32 FMaterialExpressionSubstrateConvertToDecalTranslation::Compile(class FMate
 		SubstrateOperator.bRootOfParameterBlendingSubTree ? &SubstrateOperator : nullptr);
 
 	return OutputCodeChunk;
-}
-
-void UMaterialExpressionSubstrateConvertToDecal::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Convert To Decal"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateConvertToDecal::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateConvertToDecal::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Substrate;
-	case 1:
-		return MCT_Float1;
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateConvertToDecal::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
 }
 
 void FMaterialExpressionSubstrateConvertToDecalTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
@@ -2061,20 +1647,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateConvertToDecalTranslation::Subst
 
 
 
-UMaterialExpressionSubstrateUnlitBSDF::UMaterialExpressionSubstrateUnlitBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
-
 int32 FMaterialExpressionSubstrateUnlitBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateUnlitBSDF& Unlit = GetOwner();
@@ -2090,37 +1662,6 @@ int32 FMaterialExpressionSubstrateUnlitBSDFTranslation::Compile(class FMaterialC
 		NormalIdx,
 		&SubstrateOperator);
 	return OutputCodeChunk;
-}
-
-void UMaterialExpressionSubstrateUnlitBSDF::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Unlit BSDF"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateUnlitBSDF::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateUnlitBSDF::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3;
-	case 1:
-		return MCT_Float3;
-	case 2:
-		return MCT_Float3;
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateUnlitBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
 }
 
 void FMaterialExpressionSubstrateUnlitBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
@@ -2146,20 +1687,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateUnlitBSDFTranslation::SubstrateG
 
 
 
-UMaterialExpressionSubstrateHairBSDF::UMaterialExpressionSubstrateHairBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
-
 int32 FMaterialExpressionSubstrateHairBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateHairBSDF& Hair = GetOwner();
@@ -2183,45 +1710,6 @@ int32 FMaterialExpressionSubstrateHairBSDFTranslation::Compile(class FMaterialCo
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
 
 	return OutputCodeChunk;
-}
-
-void UMaterialExpressionSubstrateHairBSDF::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Hair BSDF"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateHairBSDF::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateHairBSDF::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3;
-	case 1:
-		return MCT_Float1;
-	case 2:
-		return MCT_Float1;
-	case 3:
-		return MCT_Float1;
-	case 4:
-		return MCT_Float1;
-	case 5:
-		return MCT_Float3;
-	case 6:
-		return MCT_Float3;
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateHairBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
 }
 
 void FMaterialExpressionSubstrateHairBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
@@ -2379,20 +1867,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateEyeBSDFTranslation::SubstrateGen
 }
 
 
-UMaterialExpressionSubstrateSingleLayerWaterBSDF::UMaterialExpressionSubstrateSingleLayerWaterBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
-
 int32 FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateSingleLayerWaterBSDF& Water = GetOwner();
@@ -2430,53 +1904,6 @@ int32 FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation::Compile(class
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Single Layer Water BSDF"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3; // BaseColor
-	case 1:
-		return MCT_Float1; // Metallic
-	case 2:
-		return MCT_Float1; // Specular
-	case 3:
-		return MCT_Float1; // Roughness
-	case 4:
-		return MCT_Float3; // Normal
-	case 5:
-		return MCT_Float3; // Emissive Color
-	case 6:
-		return MCT_Float1; // TopMaterialOpacity
-	case 7:
-		return MCT_Float3; // WaterAlbedo
-	case 8:
-		return MCT_Float3; // WaterExtinction
-	case 9:
-		return MCT_Float1; // WaterPhaseG
-	case 10:
-		return MCT_Float3; // ColorScaleBehindWater
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateSingleLayerWaterBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateSingleLayerWaterBSDF& Water = GetOwner();
@@ -2511,20 +1938,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation:
 
 
 
-
-UMaterialExpressionSubstrateToonBSDF::UMaterialExpressionSubstrateToonBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) {}
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateToonBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -2572,51 +1985,6 @@ int32 FMaterialExpressionSubstrateToonBSDFTranslation::Compile(class FMaterialCo
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateToonBSDF::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Toon BSDF - EXPERIMENTAL"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateToonBSDF::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateToonBSDF::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3; // BaseColor
-	case 1:
-		return MCT_Float1; // Metallic
-	case 2:
-		return MCT_Float1; // Specular
-	case 3:
-		return MCT_Float1; // Roughness
-	case 4:
-		return MCT_Float3; // Normal
-	case 5:
-		return MCT_Float3; // Emissive Color
-	case 6:
-		return MCT_Float2; // Pattern UVs
-	case 7:
-		return MCT_Float1; // Anisotropy
-	case 8:
-		return MCT_Float3; // Tangent
-	case 9:
-		return MCT_ToonProfileId; // Toon Profile Id
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateToonBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateToonBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateToonBSDF& Toon = GetOwner();
@@ -2657,20 +2025,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateToonBSDFTranslation::SubstrateGe
 
 
 
-
-UMaterialExpressionSubstrateVolumetric6AxisBSDF::UMaterialExpressionSubstrateVolumetric6AxisBSDF(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) {}
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -2722,59 +2076,6 @@ int32 FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation::Compile(class 
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateVolumetric6AxisBSDF::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Volumetric 6-Axis BSDF - EXPERIMENTAL"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateVolumetric6AxisBSDF::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateVolumetric6AxisBSDF::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3; // Albedo
-	case 1:
-		return MCT_Float3; // BakedScatteringABC
-	case 2:
-		return MCT_Float3; // BakedScatteringDEF
-	case 3:
-		return MCT_Float3; // AAxis
-	case 4:
-		return MCT_Float3; // BAxis
-	case 5:
-		return MCT_Float3; // CAxis
-	case 6:
-		return MCT_Float3; // DAxis
-	case 7:
-		return MCT_Float3; // EAxis
-	case 8:
-		return MCT_Float3; // FAxis
-	case 9:
-		return MCT_Float1; // PhaseG
-	case 10:
-		return MCT_Float3; // EnvLightingNormalOverride
-	case 11:
-		return MCT_Float3; // EnvLightingMultipleScatteringFactor
-	case 12:
-		return MCT_Float1; // EnvLightingSharpness
-	case 13:
-		return MCT_Float3; // Emissive Color
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateVolumetric6AxisBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateVolumetric6AxisBSDF& Volumetric = GetOwner();
@@ -2799,26 +2100,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation::
 
 
 
-UMaterialExpressionSubstrateToonProfileParameter::UMaterialExpressionSubstrateToonProfileParameter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) {}
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-	ParameterName = TEXT("ToonProfileParameterName");
-	Group = TEXT("ToonProfiles");
-
-#if WITH_EDITORONLY_DATA
-	bIsParameterExpression = true;
-#endif
-}
-
 int32 FMaterialExpressionSubstrateToonProfileParameterTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateToonProfileParameter& ToonProfileParameter = GetOwner();
@@ -2837,16 +2118,6 @@ int32 FMaterialExpressionSubstrateToonProfileParameterTranslation::Compile(class
 	return ToonProfileIdCodeChunk;
 }
 
-void UMaterialExpressionSubstrateToonProfileParameter::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString::Printf(TEXT("Substrate Toon Profile Parameter - %s"), *ParameterName.ToString()));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateToonProfileParameter::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_ToonProfileId;
-}
-
 void FMaterialExpressionSubstrateToonProfileParameterTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateToonProfileParameter& ToonProfileParameter = GetOwner();
@@ -2855,39 +2126,6 @@ void FMaterialExpressionSubstrateToonProfileParameterTranslation::GatherSubstrat
 	{
 		SubstrateMaterialInfo.AddToonProfile(ToonProfileParameter.ToonProfile, ToonProfileParameter.ParameterName);
 	}
-}
-
-FString UMaterialExpressionSubstrateToonProfileParameter::GetEditableName() const
-{
-	return ParameterName.ToString();
-}
-
-void UMaterialExpressionSubstrateToonProfileParameter::SetEditableName(const FString& NewName)
-{
-	ParameterName = *NewName;
-}
-
-void UMaterialExpressionSubstrateToonProfileParameter::ValidateParameterName(const bool bAllowDuplicateName)
-{
-	const bool bAllowDuplicateNameOverride = false;
-	ValidateParameterNameInternal(this, Material, bAllowDuplicateNameOverride);
-}
-
-
-
-UMaterialExpressionSubstrateSelectToonProfile::UMaterialExpressionSubstrateSelectToonProfile(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, Threshold(0.5f)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) {}
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
 }
 
 int32 FMaterialExpressionSubstrateSelectToonProfileTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -2918,30 +2156,6 @@ int32 FMaterialExpressionSubstrateSelectToonProfileTranslation::Compile(class FM
 	return SelectedToonProfileValueCodeChunk;
 }
 
-void UMaterialExpressionSubstrateSelectToonProfile::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Select Toon Profile"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSelectToonProfile::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_ToonProfileId;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSelectToonProfile::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 2)
-	{
-		return MCT_Float1;
-	}
-	return MCT_ToonProfileId;
-}
-
-bool UMaterialExpressionSubstrateSelectToonProfile::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return false;
-}
-
 void FMaterialExpressionSubstrateSelectToonProfileTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateSelectToonProfile& Select = GetOwner();
@@ -2969,21 +2183,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateSelectToonProfileTranslation::Su
 }
 
 
-
-UMaterialExpressionSubstrateHorizontalMixing::UMaterialExpressionSubstrateHorizontalMixing(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, bUseParameterBlending(false)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateHorizontalMixingTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -3067,33 +2266,6 @@ int32 FMaterialExpressionSubstrateHorizontalMixingTranslation::Compile(class FMa
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateHorizontalMixing::GetCaption(TArray<FString>& OutCaptions) const
-{
-	if (bUseParameterBlending)
-	{
-		OutCaptions.Add(TEXT("Substrate Horizontal Blend (Parameter Blend)"));
-	}
-	else
-	{
-		OutCaptions.Add(TEXT("Substrate Horizontal Blend"));
-	}
-}
-
-EMaterialValueType UMaterialExpressionSubstrateHorizontalMixing::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateHorizontalMixing::GetInputValueType(int32 InputIndex)
-{
-	return InputIndex == 2 ? MCT_Float1 : MCT_Substrate;
-}
-
-bool UMaterialExpressionSubstrateHorizontalMixing::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateHorizontalMixingTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateHorizontalMixing& HorizontalMixing = GetOwner();
@@ -3155,21 +2327,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateHorizontalMixingTranslation::Sub
 }
 
 
-
-UMaterialExpressionSubstrateVerticalLayering::UMaterialExpressionSubstrateVerticalLayering(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, bUseParameterBlending(false)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateVerticalLayeringTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -3250,55 +2407,6 @@ int32 FMaterialExpressionSubstrateVerticalLayeringTranslation::Compile(class FMa
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateVerticalLayering::GetCaption(TArray<FString>& OutCaptions) const
-{
-	if (bUseParameterBlending)
-	{
-		OutCaptions.Add(TEXT("Substrate Vertical Layer (Parameter Blend)"));
-	}
-	else
-	{
-		OutCaptions.Add(TEXT("Substrate Vertical Layer"));
-	}
-}
-
-FName UMaterialExpressionSubstrateVerticalLayering::GetInputName(int32 InputIndex) const
-{
-	if (InputIndex == 0)
-	{
-		return TEXT("Top");
-	}
-	else if (InputIndex == 1)
-	{
-		return TEXT("Bottom");
-	}
-	else if (InputIndex == 2)
-	{
-		return  TEXT("Top Thickness");
-	}
-
-	return TEXT("Unknown");
-}
-
-EMaterialValueType UMaterialExpressionSubstrateVerticalLayering::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateVerticalLayering::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 2)
-	{
-		return MCT_Float;
-	}
-	return MCT_Substrate;
-}
-
-bool UMaterialExpressionSubstrateVerticalLayering::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateVerticalLayeringTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateVerticalLayering& VerticalLayering = GetOwner();
@@ -3365,21 +2473,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateVerticalLayeringTranslation::Sub
 }
 
 
-
-UMaterialExpressionSubstrateAdd::UMaterialExpressionSubstrateAdd(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, bUseParameterBlending(false)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateAddTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -3456,33 +2549,6 @@ int32 FMaterialExpressionSubstrateAddTranslation::Compile(class FMaterialCompile
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateAdd::GetCaption(TArray<FString>& OutCaptions) const
-{
-	if (bUseParameterBlending)
-	{
-		OutCaptions.Add(TEXT("Substrate Add (Parameter Blend)"));
-	}
-	else
-	{
-		OutCaptions.Add(TEXT("Substrate Add"));
-	}
-}
-
-EMaterialValueType UMaterialExpressionSubstrateAdd::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateAdd::GetInputValueType(int32 InputIndex)
-{
-	return MCT_Substrate;
-}
-
-bool UMaterialExpressionSubstrateAdd::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateAddTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateAdd& Add = GetOwner();
@@ -3545,20 +2611,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateAddTranslation::SubstrateGenerat
 
 
 
-UMaterialExpressionSubstrateWeight::UMaterialExpressionSubstrateWeight(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
-
 int32 FMaterialExpressionSubstrateWeightTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateWeight& WeightExpr = GetOwner();
@@ -3612,30 +2664,6 @@ int32 FMaterialExpressionSubstrateWeightTranslation::Compile(class FMaterialComp
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateWeight::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Coverage Weight"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateWeight::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateWeight::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 0)
-	{
-		return MCT_Substrate;
-	}
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateWeight::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateWeightTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateWeight& WeightExpr = GetOwner();
@@ -3682,21 +2710,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateWeightTranslation::SubstrateGene
 }
 
 
-
-UMaterialExpressionSubstrateSelect::UMaterialExpressionSubstrateSelect(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, Threshold(0.5f)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
 
 int32 FMaterialExpressionSubstrateSelectTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -3783,37 +2796,6 @@ int32 FMaterialExpressionSubstrateSelectTranslation::Compile(class FMaterialComp
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateSelect::GetCaption(TArray<FString>& OutCaptions) const
-{
-	if (bUseParameterBlending)
-	{
-		OutCaptions.Add(TEXT("Substrate Select (Parameter Blend)"));
-	}
-	else
-	{
-		OutCaptions.Add(TEXT("Substrate Select"));
-	}
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSelect::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateSelect::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 2)
-	{
-		return MCT_Float1;
-	}
-	return MCT_Substrate;
-}
-
-bool UMaterialExpressionSubstrateSelect::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateSelectTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateSelect& Select = GetOwner();
@@ -3878,20 +2860,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateSelectTranslation::SubstrateGene
 
 
 
-UMaterialExpressionSubstrateMetallicCorrection::UMaterialExpressionSubstrateMetallicCorrection(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) {}
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-}
-
 int32 FMaterialExpressionSubstrateMetallicCorrectionTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateMetallicCorrection& MetallicCorrection = GetOwner();
@@ -3946,30 +2914,6 @@ int32 FMaterialExpressionSubstrateMetallicCorrectionTranslation::Compile(class F
 	return OutputCodeChunk;
 }
 
-void UMaterialExpressionSubstrateMetallicCorrection::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Metallic Correction"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateMetallicCorrection::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Substrate;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateMetallicCorrection::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 0)
-	{
-		return MCT_Substrate;
-	}
-	return MCT_Float1;
-}
-
-bool UMaterialExpressionSubstrateMetallicCorrection::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return true;
-}
-
 void FMaterialExpressionSubstrateMetallicCorrectionTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateMetallicCorrection& MetallicCorrection = GetOwner();
@@ -4017,31 +2961,6 @@ FSubstrateOperator* FMaterialExpressionSubstrateMetallicCorrectionTranslation::S
 
 
 
-UMaterialExpressionSubstrateUtilityBase::UMaterialExpressionSubstrateUtilityBase(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-UMaterialExpressionSubstrateTransmittanceToMFP::UMaterialExpressionSubstrateTransmittanceToMFP(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Helpers", "Substrate Helpers")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-
-	bShowOutputNameOnPin = true;
-
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("MFP")));
-	Outputs.Add(FExpressionOutput(TEXT("Thickness")));
-#endif
-}
-
 int32 FMaterialExpressionSubstrateTransmittanceToMFPTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateTransmittanceToMFP& TransmittanceToMFP = GetOwner();
@@ -4060,93 +2979,6 @@ int32 FMaterialExpressionSubstrateTransmittanceToMFPTranslation::Compile(class F
 		TransmittanceColorCodeChunk,
 		ThicknessCodeChunk,
 		OutputIndex);
-}
-
-void UMaterialExpressionSubstrateTransmittanceToMFP::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Transmittance-To-MeanFreePath"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateTransmittanceToMFP::GetOutputValueType(int32 OutputIndex)
-{
-	switch (OutputIndex)
-	{
-	case 0:
-		return MCT_Float3; // MFP
-	case 1:
-		return MCT_Float1; // Thickness
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateTransmittanceToMFP::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float3; // Transmittance
-	case 1:
-		return MCT_Float1; // Thickness
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-void UMaterialExpressionSubstrateTransmittanceToMFP::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
-{
-	if (InputIndex != INDEX_NONE)
-	{
-		switch (InputIndex)
-		{
-		case 0:
-			ConvertToMultilineToolTip(FText(LOCTEXT("TransMFPNodeI0", "The colored transmittance for a view perpendicular to the surface. The transmittance for other view orientations will automatically be deduced according to surface thickness.")).ToString(), 80, OutToolTip);
-			break;
-		case 1:
-			ConvertToMultilineToolTip(FText(LOCTEXT("TransMFPNodeI1", "The thickness (in centimeter) at which the desired colored transmittance is reached. Default thickness: 0.01cm. Another use case example: this node output called thickness can be modulated before it is plugged in a slab node.this can be used to achieve simple scattering/transmittance variation of the same material.")).ToString(), 80, OutToolTip);
-			break;
-		}
-	}
-	else if (OutputIndex != INDEX_NONE)
-	{
-		switch (OutputIndex)
-		{
-		case 0:
-			ConvertToMultilineToolTip(FText(LOCTEXT("TransMFPNodeO0", "The Mean Free Path defining the participating media constituting the slab of material (unit = centimeters).")).ToString(), 80, OutToolTip);
-			break;
-		case 1:
-			ConvertToMultilineToolTip(FText(LOCTEXT("TransMFPNodeO1", "The thickness of the slab of material (unit = centimeters).")).ToString(), 80, OutToolTip);
-			break;
-		}
-	}
-}
-
-void UMaterialExpressionSubstrateTransmittanceToMFP::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	OutToolTip.Add(FText(LOCTEXT("TransMFPNodeTT0", "Convert a transmittance color corresponding to a slab of participating media viewed perpendicularly to its surface.")).ToString());
-	OutToolTip.Add(FText(LOCTEXT("TransMFPNodeTT1", "This node directly maps to the Slab MFP input. It is recommended to use it when specifying the colored transmittance of a top layer slab.")).ToString());
-	OutToolTip.Add(FText(LOCTEXT("TransMFPNodeTT2", "For Subsurface scattering, you might prefer to specify the MFP(light mean free path) as world space centimeter directly.")).ToString());
-}
-
-UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Helpers", "Substrate Helpers")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-
-	bShowOutputNameOnPin = true;
-
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("DiffuseAlbedo")));
-	Outputs.Add(FExpressionOutput(TEXT("F0")));
-#endif
 }
 
 int32 FMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0Translation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -4175,71 +3007,6 @@ int32 FMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0Translation::Compile
 		OutputIndex);
 }
 
-void UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Metalness-To-DiffuseAlbedo-F0"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetOutputValueType(int32 OutputIndex)
-{
-	switch (OutputIndex)
-	{
-	case 0:
-		return MCT_Float3; // Diffuse Albedo
-	case 1:
-		return MCT_Float3; // F0
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 0) { return MCT_Float3; }
-	if (InputIndex == 1) { return MCT_Float1; }
-	if (InputIndex == 2) { return MCT_Float1; }
-	return MCT_Float1;
-}
-
-void UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
-{
-	switch (OutputIndex)
-	{
-	case 1: ConvertToMultilineToolTip(FText(LOCTEXT("MetalnessNodeO0", "Defines the overall color of the Material. (type = float3, unit = unitless, defaults to 0.18)")).ToString(), 80, OutToolTip); break;
-	case 2: ConvertToMultilineToolTip(FText(LOCTEXT("MetalnessNodeO1", "Controls how \"metal-like\" your surface looks like. 0 means dielectric, 1 means conductor (type = float, unit = unitless, defaults to 0)")).ToString(), 80, OutToolTip); break;
-	case 3: ConvertToMultilineToolTip(FText(LOCTEXT("MetalnessNodeO2", "Used to scale the current amount of specularity on non-metallic surfaces and is a value between 0 and 1 (type = float, unit = unitless, defaults to plastic 0.5)")).ToString(), 80, OutToolTip); break;
-	}
-}
-
-void UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(FText(LOCTEXT("MetalnessNodeTT0", "Convert a metalness parameterization (BaseColor/Specular/Metallic) into DiffuseAlbedo/F0 parameterization.")).ToString(), 80, OutToolTip);
-
-}
-
-
-
-UMaterialExpressionSubstrateHazinessToSecondaryRoughness::UMaterialExpressionSubstrateHazinessToSecondaryRoughness(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Helpers", "Substrate Helpers")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-
-	bShowOutputNameOnPin = true;
-
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("Second Roughness")));
-	Outputs.Add(FExpressionOutput(TEXT("Second Roughness Weight")));
-#endif
-}
-
 int32 FMaterialExpressionSubstrateHazinessToSecondaryRoughnessTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionSubstrateHazinessToSecondaryRoughness& HazinessToSecondaryRoughness = GetOwner();
@@ -4258,94 +3025,6 @@ int32 FMaterialExpressionSubstrateHazinessToSecondaryRoughnessTranslation::Compi
 		BaseRoughnessCodeChunk,
 		HazinessCodeChunk,
 		OutputIndex);
-}
-
-void UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Haziness-To-Secondary-Roughness"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetOutputValueType(int32 OutputIndex)
-{
-	switch (OutputIndex)
-	{
-	case 0:
-		return MCT_Float1; // Second Roughness
-	case 1:
-		return MCT_Float1; // Second Roughness Weight
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0:
-		return MCT_Float1; // BaseRoughness
-	case 1:
-		return MCT_Float1; // Haziness
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-void UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
-{
-	if (InputIndex != INDEX_NONE)
-	{
-		switch (InputIndex)
-		{
-		case 0:
-			ConvertToMultilineToolTip(FText(LOCTEXT("HazinessNodeI0", "The base roughness of the surface. It represented the smoothest part of the reflection.")).ToString(), 80, OutToolTip);
-			break;
-		case 1:
-			ConvertToMultilineToolTip(FText(LOCTEXT("HazinessNodeI1", "Haziness represent the amount of irregularity of the surface. A high value will lead to a second rough specular lobe causing the surface too look `milky`.")).ToString(), 80, OutToolTip);
-			break;
-		}
-	}
-	else if (OutputIndex != INDEX_NONE)
-	{
-		switch (OutputIndex)
-		{
-		case 0:
-			ConvertToMultilineToolTip(FText(LOCTEXT("HazinessNodeO0", "The roughness of the second lobe.")).ToString(), 80, OutToolTip);
-			break;
-		case 1:
-			ConvertToMultilineToolTip(FText(LOCTEXT("HazinessNodeO1", "The weight of the secondary specular lobe, while the primary specular lobe will have a weight of (1 - SecondRoughnessWeight).")).ToString(), 80, OutToolTip);
-			break;
-		}
-	}
-}
-
-void UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(FText(LOCTEXT("HazinessNodeTT0", "Compute a second specular lobe roughness from a base surface roughness and haziness. This parameterisation ensure that the haziness makes physically and is perceptually easy to author.")).ToString(), 80, OutToolTip);
-
-}
-
-
-
-UMaterialExpressionSubstrateThinFilm::UMaterialExpressionSubstrateThinFilm(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	struct FConstructorStatics
-	{
-		FText NAME_Substrate;
-		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Helpers", "Substrate Helpers")) { }
-	};
-	static FConstructorStatics ConstructorStatics;
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
-#endif
-
-	bShowOutputNameOnPin = true;
-
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("Specular Color")));
-	Outputs.Add(FExpressionOutput(TEXT("Edge Specular Color")));
 }
 
 int32 FMaterialExpressionSubstrateThinFilmTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -4384,60 +3063,6 @@ int32 FMaterialExpressionSubstrateThinFilmTranslation::Compile(class FMaterialCo
 	return Compiler->SubstrateThinFilm(NormalCodeChunk, F0CodeChunk, F90CodeChunk, ThicknessCodeChunk, IORCodeChunk, OutputIndex);
 }
 
-void UMaterialExpressionSubstrateThinFilm::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Substrate Thin-Film"));
-}
-
-EMaterialValueType UMaterialExpressionSubstrateThinFilm::GetOutputValueType(int32 OutputIndex)
-{
-	switch (OutputIndex)
-	{
-	case 0:
-		return MCT_Float3; // F0
-	case 1:
-		return MCT_Float3; // F90
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
-EMaterialValueType UMaterialExpressionSubstrateThinFilm::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 0) { return MCT_Float3; } // Normal
-	if (InputIndex == 1) { return MCT_Float3; } // F0
-	if (InputIndex == 2) { return MCT_Float3; } // F90
-	if (InputIndex == 3) { return MCT_Float1; } // Thickness
-	if (InputIndex == 4) { return MCT_Float1; } // IOR
-
-	check(false);
-	return MCT_Float1;
-}
-void UMaterialExpressionSubstrateThinFilm::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
-{
-	if (OutputIndex != INDEX_NONE)
-	{
-		switch (OutputIndex)
-		{
-		case 0:
-			ConvertToMultilineToolTip(FText(LOCTEXT("ThinFilmNodeO0", "F0 accounting for thin film interferences. This is percentage of light reflected as specular from a surface when the view is perpendicular to the surface. (type = float3, unit = unitless, defaults to plastic 0.04)")).ToString(), 80, OutToolTip);
-			break;
-		case 1:
-			ConvertToMultilineToolTip(FText(LOCTEXT("ThinFilmNodeO1", "F90 accounting for thin film interferences. the percentage of light reflected as specular from a surface when the view is tangent to the surface. (type = float3, unit = unitless, defaults to 1.0f).")).ToString(), 80, OutToolTip);
-			break;
-		}
-		return;
-	}
-
-	// Else use the default input tooltip
-	Super::GetConnectorToolTip(InputIndex, OutputIndex, OutToolTip);
-}
-
-void UMaterialExpressionSubstrateThinFilm::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(FText(LOCTEXT("ThinFilmNodeTT0", "Compute the resulting material specular parameter F0 and F90 according to input surface properties as well as the thin film parameters.")).ToString(), 80, OutToolTip);
-}
 #endif // WITH_EDITOR
 
 // Return a conservative list of connected material attribute inputs

@@ -45,7 +45,6 @@ enum ESubstrateCompilationContext : uint8
 FString GetParametersSharedLocalBasesName(ESubstrateCompilationContext CompilationContextIndex);
 FString GetParametersSubstrateTreeName(ESubstrateCompilationContext CompilationContextIndex);
 FString GetSubstrateSharedLocalBasisIndexMacroInner(const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, uint32 Mode);
-const TCHAR* GetSubstrateOperatorStr(int32 OperatorType);
 
 // Returns the index of the BSDF a metallic correction applies to in the Substrate tree, or INDEX_NONE if it cannot be found.
 int32 GetMetallicCorrectionBSDFIndex(TFunctionRef<const FSubstrateOperator*(int32)> GetOperator, const FSubstrateOperator& MetallicCorrection);

@@ -25,10 +25,11 @@
 #include "Materials/MaterialExpressionGraphData.h"
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #endif
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
-#include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialExpressionSubstrateEngineTypes.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterfaceBuildData.h"
