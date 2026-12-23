@@ -49,4 +49,10 @@ public class MeshBuild : ModuleRules
 		// CacheOptimizeIndexBuffer (IndexBufferOptimization.cpp)
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "nvTriStrip", "ForsythTriOptimizer");
 	}
+
+	// The tests create objects, in the process Tests/MeshBuildTestSetup.cpp starts
+	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+	{
+		TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "MainLoop"]);
+	}
 }

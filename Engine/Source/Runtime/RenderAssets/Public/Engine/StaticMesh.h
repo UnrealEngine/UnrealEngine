@@ -1472,7 +1472,7 @@ private:
 	 */
 	UE_API void SerializeAssetMembers(FArchive& Ar, const FStripDataFlags& StripFlags);
 
-	/** Reads or writes the extension's data at a point of the stream. Fails when the mesh has no extension to do it. */
+	/** Reads or writes the extension's data at a point of the stream. IStaticMeshExtension::SerializeExtension says what a mesh without one does. */
 	UE_API void SerializeExtension(FArchive& Ar, EStaticMeshSerializePoint Point);
 
 #if WITH_EDITORONLY_DATA

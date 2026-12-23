@@ -1453,6 +1453,21 @@ FUObjectAnnotationSparseBool UE::StaticMesh::Private::GStaticMeshesThatNeedMater
 void UStaticMesh::SerializeExtension(FArchive& Ar, EStaticMeshSerializePoint Point)
 {
 	IStaticMeshExtension* Extension = Cast<IStaticMeshExtension>(this);
+#if !WITH_ENGINE
+	// Only Engine has an extension. Without it, a load drops the two object references reserved for the extension and a save writes
+	// null ones. With Engine a missing extension is a bug, and dropping the references would lose them at the next save.
+	if (!Extension && Point == EStaticMeshSerializePoint::Asset)
+	{
+		UObject* FirstReference = nullptr;
+		Ar << FirstReference;
+		if (Ar.UEVer() >= VER_UE4_STATIC_MESH_STORE_NAV_COLLISION)
+		{
+			UObject* SecondReference = nullptr;
+			Ar << SecondReference;
+		}
+		return;
+	}
+#endif
 	if (!Extension)
 	{
 		UE_LOGF(LogStaticMesh, Fatal, "%ls has no extension to serialize its data at point %d of its stream, which can be neither written nor skipped without it.", *GetPathName(), (int32)Point);
