@@ -12,7 +12,7 @@
 #include "MaterialExpressionCurveAtlasRowParameter.generated.h"
 
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=(Object, MaterialExpressionScalarParameter), MinimalAPI)
+UCLASS(collapsecategories, hidecategories=(Object, MaterialExpressionScalarParameter), MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScalarParameter
 {
 	GENERATED_UCLASS_BODY()
@@ -40,7 +40,6 @@ class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScal
 
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override { return true; }
 	virtual void Build(FMaterialEmitter& Em) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetTexturesForceMaterialRecompile(TArray<UTexture *> &Textures) const override;
 	virtual uint64 GetTexturesForceMaterialRecompileHash() const override;
 	virtual bool CanEditChange(const FProperty* InProperty) const override;

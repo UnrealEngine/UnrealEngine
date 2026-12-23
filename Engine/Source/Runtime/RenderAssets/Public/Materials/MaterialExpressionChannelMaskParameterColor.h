@@ -5,7 +5,7 @@
 
 #include "MaterialExpressionChannelMaskParameterColor.generated.h"
 
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 namespace EChannelMaskParameterColor
 {
 	enum Type : int

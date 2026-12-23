@@ -2,8 +2,10 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Curves/ColorRampPresets.h"
-#include "Curves/LinearColorRamp.h"
+
+#include "Curves/CurveOwnerInterface.h"
 #include "Curves/RealCurve.h"
+#include "Curves/RichCurve.h"
 
 #define LOCTEXT_NAMESPACE "ColorRampPresets"
 
@@ -138,7 +140,7 @@ namespace UE::ColorRampPresets
 		}
 	}
 
-	void ApplyBuiltInPreset(FName Id, FLinearColorRamp& Ramp)
+	void ApplyBuiltInPreset(FName Id, FCurveOwnerInterface& Ramp)
 	{
 		TArray<FRichCurveEditInfo> Curves = Ramp.GetCurves();
 		ApplyBuiltInPreset(Id, *Curves[0].CurveToEdit, *Curves[1].CurveToEdit, *Curves[2].CurveToEdit);

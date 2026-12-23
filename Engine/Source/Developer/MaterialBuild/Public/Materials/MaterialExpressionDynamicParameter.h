@@ -17,12 +17,12 @@
 #endif // WITH_EDITOR
 #include "MaterialExpressionDynamicParameter.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 struct FPropertyChangedEvent;
 
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionDynamicParameter : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -50,7 +50,6 @@ class UMaterialExpressionDynamicParameter : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void AnalyzeCachedData(IMaterialCachedExpressionAnalysis& Analysis) override;
 	virtual TArray<FExpressionOutput>& GetOutputs() override;
@@ -73,7 +72,7 @@ class UMaterialExpressionDynamicParameter : public UMaterialExpression
 	 * @param	FromParam	The param to copy from
 	 * @return	true if sucessful
 	 */
-	bool CopyDynamicParameterProperties(const UMaterialExpressionDynamicParameter* FromParam);
+	UE_API bool CopyDynamicParameterProperties(const UMaterialExpressionDynamicParameter* FromParam);
 };
 #endif // WITH_EDITOR
 

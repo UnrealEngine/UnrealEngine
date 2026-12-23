@@ -12,8 +12,10 @@
 
 struct FPropertyChangedEvent;
 
+#define UE_API MATERIALBUILD_API
+
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionDoubleVectorParameter : public UMaterialExpressionParameter
 {
 	GENERATED_UCLASS_BODY()
@@ -23,7 +25,6 @@ class UMaterialExpressionDoubleVectorParameter : public UMaterialExpressionParam
 
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override
 	{
@@ -48,8 +49,10 @@ class UMaterialExpressionDoubleVectorParameter : public UMaterialExpressionParam
 	}
 	//~ End UMaterialExpression Interface
 
-	bool SetParameterValue(FName InParameterName, FVector4d InValue, EMaterialExpressionSetParameterValueFlags Flags);
+	UE_API bool SetParameterValue(FName InParameterName, FVector4d InValue, EMaterialExpressionSetParameterValueFlags Flags);
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 };
 #endif // WITH_EDITOR
+
+#undef UE_API

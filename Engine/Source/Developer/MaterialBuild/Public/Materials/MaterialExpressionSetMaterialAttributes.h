@@ -12,10 +12,12 @@
 #endif // WITH_EDITOR
 #include "MaterialExpressionSetMaterialAttributes.generated.h"
 
+#define UE_API MATERIALBUILD_API
+
 #if WITH_EDITOR
 struct FPropertyChangedEvent;
 
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionSetMaterialAttributes : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -36,7 +38,6 @@ class UMaterialExpressionSetMaterialAttributes : public UMaterialExpression
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest().EnableAttributePins(); }
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void AnalyzeCachedData(IMaterialCachedExpressionAnalysis& Analysis) override;
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
@@ -46,17 +47,18 @@ class UMaterialExpressionSetMaterialAttributes : public UMaterialExpression
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override {return true;}
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override {return true;}
-	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 
-	int32 CreateOrGetInputAttribute(EMaterialProperty Attribute);
-	bool ConnectInputAttribute(EMaterialProperty Attribute, UMaterialExpression* Expression, int32 OutputIndex = 0);
+	UE_API int32 CreateOrGetInputAttribute(EMaterialProperty Attribute);
+	UE_API bool ConnectInputAttribute(EMaterialProperty Attribute, UMaterialExpression* Expression, int32 OutputIndex = 0);
 	bool GetSubstrateMaterialInputIndex(int32 OutputIndex, int32& InputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard = {});
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 
-	uint64 GetConnectedInputs() const;
+	UE_API uint64 GetConnectedInputs() const;
 	//~ End UMaterialExpression Interface
 };
 #endif // WITH_EDITOR
+
+#undef UE_API

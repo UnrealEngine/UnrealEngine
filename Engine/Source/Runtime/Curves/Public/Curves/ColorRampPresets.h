@@ -5,8 +5,8 @@
 
 #include "CoreMinimal.h"
 
+class FCurveOwnerInterface;
 struct FRealCurve;
-struct FLinearColorRamp;
 
 /**
  * Built-in color ramp presets, shared by every color ramp in the editor.
@@ -58,14 +58,14 @@ namespace UE::ColorRampPresets
 	};
 
 	/** Every built-in preset, in the order the presets menu shows them */
-	ENGINE_API const TArray<FColorRampPreset>& GetBuiltInPresets();
+	CURVES_API const TArray<FColorRampPreset>& GetBuiltInPresets();
 
 	/** The built-in preset with this id, or null if there isn't one */
-	ENGINE_API const FColorRampPreset* FindBuiltInPreset(FName Id);
+	CURVES_API const FColorRampPreset* FindBuiltInPreset(FName Id);
 
 	/** Replaces the keys of the red, green and blue curves with the preset's stops. Opacity is not touched. Id must name a built-in preset. */
-	ENGINE_API void ApplyBuiltInPreset(FName Id, FRealCurve& RedCurve, FRealCurve& GreenCurve, FRealCurve& BlueCurve);
+	CURVES_API void ApplyBuiltInPreset(FName Id, FRealCurve& RedCurve, FRealCurve& GreenCurve, FRealCurve& BlueCurve);
 
-	/** Same as above, for the R, G and B curves of a ramp. Doesn't broadcast the ramp's change delegate. */
-	ENGINE_API void ApplyBuiltInPreset(FName Id, FLinearColorRamp& Ramp);
+	/** Same as above, for a ramp whose first three curves are R, G and B, such as FLinearColorRamp. Doesn't broadcast the ramp's change delegate. */
+	CURVES_API void ApplyBuiltInPreset(FName Id, FCurveOwnerInterface& Ramp);
 }

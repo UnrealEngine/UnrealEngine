@@ -15,8 +15,10 @@
 
 struct FPropertyChangedEvent;
 
+#define UE_API MATERIALBUILD_API
+
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionGetMaterialAttributes : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -35,10 +37,9 @@ class UMaterialExpressionGetMaterialAttributes : public UMaterialExpression
 	//~ End UObject Interface
  
 	//~ Begin UMaterialExpression Interface
-	ENGINE_API int32 CreateOrGetOutputAttribute(EMaterialProperty Attribute);
+	UE_API int32 CreateOrGetOutputAttribute(EMaterialProperty Attribute);
 	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual FBuildParams GetBuildParams() const override { return UMaterialExpression::GetBuildParams().EnableOnDemandInputRequest(); }
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -51,3 +52,5 @@ class UMaterialExpressionGetMaterialAttributes : public UMaterialExpression
 	//~ End UMaterialExpression Interface
 };
 #endif // WITH_EDITOR
+
+#undef UE_API

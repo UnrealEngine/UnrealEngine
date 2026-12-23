@@ -5,6 +5,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Curves/CurveLinearColor.h"
+#include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
@@ -16,13 +18,16 @@
 #include "Materials/MaterialExpressionAtmosphericFogColor.h"
 #include "Materials/MaterialExpressionBounds.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
+#include "Materials/MaterialExpressionChannelMaskParameter.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
+#include "Materials/MaterialExpressionColorRamp.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialExpressionDecalColor.h"
 #include "Materials/MaterialExpressionDecalDerivative.h"
@@ -36,10 +41,13 @@
 #include "Materials/MaterialExpressionDistanceFieldGradient.h"
 #include "Materials/MaterialExpressionDistanceFieldsRenderingSwitch.h"
 #include "Materials/MaterialExpressionDistanceToNearestSurface.h"
+#include "Materials/MaterialExpressionDoubleVectorParameter.h"
+#include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionEyeAdaptation.h"
 #include "Materials/MaterialExpressionEyeAdaptationInverse.h"
 #include "Materials/MaterialExpressionFontSample.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
+#include "Materials/MaterialExpressionGetMaterialAttributes.h"
 #include "Materials/MaterialExpressionHairAttributes.h"
 #include "Materials/MaterialExpressionHairColor.h"
 #include "Materials/MaterialExpressionLightVector.h"
@@ -87,6 +95,7 @@
 #include "Materials/MaterialExpressionSceneTexelSize.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
 #include "Materials/MaterialExpressionScreenPosition.h"
+#include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionSkyAtmosphereLightDirection.h"
 #include "Materials/MaterialExpressionSkyAtmosphereLightIlluminance.h"
 #include "Materials/MaterialExpressionSkyAtmosphereViewLuminance.h"
@@ -1620,6 +1629,133 @@ bool FMaterialTranslationLegacySceneInputsTest::RunTest(const FString& Parameter
 	const FString ParticleSource = TranslateLegacy(*this, *Particle);
 	TestTrue(TEXT("Spherical opacity"), AddedCalls(ParticleSource, EmptyScene, TEXT("GetSphericalParticleOpacity(Parameters,")) > 0);
 	TestTrue(TEXT("SubUV blend"), AddedCalls(ParticleSource, EmptyScene, TEXT("Parameters.Particle.SubUVLerp")) > 0);
+	return true;
+}
+
+// The legacy translator runs the Compile of the parameter, color ramp and Get/SetMaterialAttributes expressions, which live in
+// translation partials. Catches one that isn't registered, so the expression compiles to nothing, or that reads the wrong value.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationLegacyParameterAttributeTest,
+	"System.Engine.Materials.Translation.Legacy.ParameterAttributeExpressions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialTranslationLegacyParameterAttributeTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialTranslationLegacyBatch3Tests;
+
+	const auto Constant = [](UMaterial& Material, float Value)
+	{
+		UMaterialExpressionConstant* Expression = AddExpression<UMaterialExpressionConstant>(Material);
+		Expression->R = Value;
+		return Expression;
+	};
+	const auto Reports = [](const TArray<FString>& Errors, const TCHAR* Message)
+	{
+		return Errors.ContainsByPredicate([Message](const FString& Error) { return Error.Contains(Message); });
+	};
+
+	// Get reads the attribute that Set set, and not the other one.
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionSetMaterialAttributes* Set = AddExpression<UMaterialExpressionSetMaterialAttributes>(*Material);
+		Set->ConnectInputAttribute(MP_Specular, Constant(*Material, 0.328125f));
+		Set->ConnectInputAttribute(MP_Roughness, Constant(*Material, 0.421875f));
+		UMaterialExpressionGetMaterialAttributes* Get = AddExpression<UMaterialExpressionGetMaterialAttributes>(*Material);
+		Get->MaterialAttributes.Connect(0, Set);
+		Material->GetEditorOnlyData()->Roughness.Connect(Get->CreateOrGetOutputAttribute(MP_Roughness), Get);
+		const FString Source = TranslateLegacy(*this, *Material);
+		TestTrue(TEXT("GetMaterialAttributes reads the roughness SetMaterialAttributes set"), Source.Contains(TEXT("0.421875")));
+		TestFalse(TEXT("GetMaterialAttributes doesn't read the specular for the roughness"), Source.Contains(TEXT("0.328125")));
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionGetMaterialAttributes* Get = AddExpression<UMaterialExpressionGetMaterialAttributes>(*Material);
+		Get->CreateOrGetOutputAttribute(MP_Roughness);
+		Get->AttributeGetTypes.Add(FGuid(Get->AttributeGetTypes[0]));
+		Material->GetEditorOnlyData()->Roughness.Connect(1, Get);
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		TestTrue(TEXT("GetMaterialAttributes reports a repeated attribute"), Reports(Errors, TEXT("Duplicate attribute types.")));
+	}
+
+	// A ramp with a constant input is its curve's value: the default curve goes from white to black.
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionColorRamp* Ramp = AddExpression<UMaterialExpressionColorRamp>(*Material);
+		Ramp->ConstInput = 0.421875f;
+		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Ramp);
+		TestTrue(TEXT("ColorRamp evaluates its curve"), TranslateLegacy(*this, *Material).Contains(TEXT("MaterialFloat4(0.57812500f,0.57812500f,0.57812500f,")));
+	}
+
+	// The parameters.
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionDynamicParameter* Dynamic = AddExpression<UMaterialExpressionDynamicParameter>(*Material);
+		Dynamic->ParameterIndex = 2;
+		Material->GetEditorOnlyData()->EmissiveColor.Connect(4, Dynamic);
+		UMaterialExpressionChannelMaskParameter* Mask = AddExpression<UMaterialExpressionChannelMaskParameter>(*Material);
+		Mask->ParameterName = TEXT("LegacyMask");
+		Mask->Input.Connect(0, AddExpression<UMaterialExpressionVertexColor>(*Material));
+		Material->GetEditorOnlyData()->Roughness.Connect(0, Mask);
+		UMaterialExpressionDoubleVectorParameter* Wide = AddExpression<UMaterialExpressionDoubleVectorParameter>(*Material);
+		Wide->ParameterName = TEXT("LegacyWide");
+		Material->GetEditorOnlyData()->BaseColor.Connect(0, Wide);
+
+		FMaterialCompilationOutput CompilationOutput;
+		const FString Source = TranslateLegacy(*this, *Material, nullptr, &CompilationOutput);
+		if (!TestFalse(TEXT("The parameters translate"), Source.IsEmpty()))
+		{
+			return false;
+		}
+		const int32 CallStart = Source.Find(TEXT("GetDynamicParameter(Parameters.Particle"), ESearchCase::CaseSensitive);
+		const int32 CallEnd = Source.Find(TEXT(";"), ESearchCase::CaseSensitive, ESearchDir::FromStart, CallStart);
+		TestTrue(TEXT("DynamicParameter reads the particle's parameter of its index"), CallStart != INDEX_NONE && Source.Mid(CallStart, CallEnd - CallStart).Contains(TEXT(", 2)")));
+		const auto HasNumericParameter = [&CompilationOutput](FName Name, EMaterialParameterType Type)
+		{
+			// The material has three numeric parameters: these two, and the SelectionColor that the editor adds to the emissive color.
+			for (const uint32 Index : { 0u, 1u, 2u })
+			{
+				const FMaterialNumericParameterInfo& Parameter = CompilationOutput.UniformExpressionSet.GetNumericParameter(Index);
+				if (Parameter.ParameterInfo.GetName() == Name && Parameter.ParameterType == Type)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		TestTrue(TEXT("ChannelMaskParameter is a vector parameter of its name"), HasNumericParameter(TEXT("LegacyMask"), EMaterialParameterType::Vector));
+		TestTrue(TEXT("DoubleVectorParameter is a double vector parameter of its name"), HasNumericParameter(TEXT("LegacyWide"), EMaterialParameterType::DoubleVector));
+	}
+
+	// Only the channel mask's own Compile reports this. Without it, the mask would compile as its base class, a vector parameter.
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		Material->GetEditorOnlyData()->Roughness.Connect(0, AddExpression<UMaterialExpressionChannelMaskParameter>(*Material));
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		TestTrue(TEXT("ChannelMaskParameter reports a missing input"), Reports(Errors, TEXT("Missing mask input")));
+	}
+
+	// A curve atlas row samples its atlas at the row of its curve, and reports a missing atlas and curve.
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, AddExpression<UMaterialExpressionCurveAtlasRowParameter>(*Material));
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		TestTrue(TEXT("CurveAtlasRowParameter reports that it has no curve or atlas"), Reports(Errors, TEXT("The curve and atlas are not currently set.")));
+	}
+	{
+		const TStrongObjectPtr<UCurveLinearColorAtlas> Atlas(NewObject<UCurveLinearColorAtlas>(GetTransientPackage(), NAME_None, RF_Transient));
+		UCurveLinearColor* Curve = NewObject<UCurveLinearColor>(Atlas.Get());
+		Atlas->GetGradientCurves() = { NewObject<UCurveLinearColor>(Atlas.Get()), Curve };
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionCurveAtlasRowParameter* Row = AddExpression<UMaterialExpressionCurveAtlasRowParameter>(*Material);
+		Row->ParameterName = TEXT("LegacyRow");
+		Row->Atlas = Atlas.Get();
+		Row->Curve = Curve;
+		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Row);
+		TranslateLegacy(*this, *Material);
+		TestEqual(TEXT("CurveAtlasRowParameter takes the row of its curve"), Row->DefaultValue, 1.0f);
+	}
+
 	return true;
 }
 

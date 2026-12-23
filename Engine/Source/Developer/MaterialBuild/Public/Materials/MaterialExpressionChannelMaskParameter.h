@@ -13,7 +13,7 @@
 #include "MaterialExpressionChannelMaskParameter.generated.h"
 
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=(Object, MaterialExpressionVectorParameter), MinimalAPI)
+UCLASS(collapsecategories, hidecategories=(Object, MaterialExpressionVectorParameter), MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionChannelMaskParameter : public UMaterialExpressionVectorParameter
 {
 	GENERATED_UCLASS_BODY()
@@ -38,7 +38,6 @@ class UMaterialExpressionChannelMaskParameter : public UMaterialExpressionVector
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 

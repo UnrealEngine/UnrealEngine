@@ -44,10 +44,8 @@
 #include "Materials/MaterialExpressionBumpOffset.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
-#include "Materials/MaterialExpressionChannelMaskParameter.h"
 #include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionClip.h"
-#include "Materials/MaterialExpressionColorRamp.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
@@ -55,7 +53,6 @@
 #include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
-#include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDynamicLayers.h"
 #include "Materials/MaterialExpressionDDX.h"
@@ -71,15 +68,12 @@
 #include "Materials/MaterialExpressionDistanceToNearestSurface.h"
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionDotProduct.h"
-#include "Materials/MaterialExpressionDoubleVectorParameter.h"
-#include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionFloor.h"
 #include "Materials/MaterialExpressionFrac.h"
 #include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionGenericConstant.h"
-#include "Materials/MaterialExpressionGetMaterialAttributes.h"
 #include "Materials/MaterialExpressionHsvToRgb.h"
 #include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionIfThenElse.h"
@@ -117,7 +111,6 @@
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScreenPosition.h"
-#include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionSine.h"
 #include "Materials/MaterialExpressionSmoothStep.h"
 #include "Materials/MaterialExpressionSobol.h"
@@ -493,22 +486,6 @@ void UMaterialExpressionLayerStack::Build(FMaterialEmitter& Em)
 	Em.Output(0, Em.Error(RemovedError));
 }
 
-void UMaterialExpressionDoubleVectorParameter::Build(FMaterialEmitter& Em)
-{
-	FValueRef Value = BuildParameterValue(Em, this);
-	Em.Output(0, Em.Cast(Value, MIR::FType::MakeDoubleVector(3)));
-	Em.Output(1, Em.Subscript(Value, 0));
-	Em.Output(2, Em.Subscript(Value, 1));
-	Em.Output(3, Em.Subscript(Value, 2));
-	Em.Output(4, Em.Subscript(Value, 3));
-}
-
-void UMaterialExpressionChannelMaskParameter::Build(FMaterialEmitter& Em)
-{
-	FValueRef Value = BuildParameterValue(Em, this);
-	Em.Output(0, Em.Dot(Em.CastToFloat(Em.Input(&Input), 4), Value));
-}
-
 void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(FMaterialEmitter& Em)
 {
 	const bool bDistanceFieldsEnabled = MaterialTranslation::IsDistanceFieldsEnabled(Em.GetShaderPlatform());
@@ -533,56 +510,6 @@ static FValueRef SceneTextureExpressionTexCoords(FMaterialEmitter& Em, FValueRef
 {
 	const FValueRef UV = DefaultOffset ? Em.InputDefaultFloat2(&Coordinates, { (float)DefaultOffset->X, (float)DefaultOffset->Y }) : Em.TryInput(&Coordinates);
 	return MaterialTranslation::EmitSceneTextureUV(Em, SceneTextureInput, UV, DefaultOffset != nullptr, bClamped);
-}
-
-void UMaterialExpressionCurveAtlasRowParameter::Build(FMaterialEmitter& Em)
-{
-	// Some error checking. Note that when bUseCustomPrimitiveData is true we don't rely on the Curve at all
-	if (!Atlas && !Curve && !bUseCustomPrimitiveData)
-	{
-		UE_MIR_ERROR(Em, TEXT("The curve and atlas are not currently set."));
-	}
-	else if (!Atlas)
-	{
-		UE_MIR_ERROR(Em, TEXT("The atlas is not currently set."));
-	}
-	else if (!Curve && !bUseCustomPrimitiveData)
-	{
-		UE_MIR_ERROR(Em, TEXT("The curve is not currently set."));
-	}
-
-	FValueRef Slot;
-	int32 CurveIndex = 0;
-
-	// Support for using the Custom Primitive Data to fetch an atlas index if that is chosen
-	if (bUseCustomPrimitiveData)
-	{
-		Slot = Em.CustomPrimitiveDataFloat1(PrimitiveDataIndex, this);
-	}
-	else if (Curve && Atlas->GetEditorCurveIndex(Curve, CurveIndex))
-	{
-		// Retrieve the curve index directly from the atlas rather than relying on the scalar parameter defaults
-		Slot = Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat((float)CurveIndex));
-	}
-	else if (Em.IsCompatibilityMode())
-	{
-		// Compatibility: fall back to the serialized scalar default so content with a curve not in the atlas keeps compiling, matching the legacy translator.
-		Slot = Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat(DefaultValue));
-	}
-	else
-	{
-		// The curve is set but isn't part of the atlas, so there is no valid row to sample.
-		Slot = Em.Error(TEXT("The curve is not contained within the atlas."));
-	}
-
-	const FValueRef Sample = Em.SampleCurveAtlas(Atlas, Slot, Em.InputDefaultFloat(&InputTime, 0.0f), MaterialTranslation::GetPrecisionFlags(Precision));
-
-	Em.Output(0, Em.Swizzle(Sample, MIR::FSwizzleMask::XYZ()));
-	Em.Output(1, Em.Subscript(Sample, 0));
-	Em.Output(2, Em.Subscript(Sample, 1));
-	Em.Output(3, Em.Subscript(Sample, 2));
-	Em.Output(4, Em.Subscript(Sample, 3));
-	Em.Output(5, Sample);
 }
 
 // Unpacks the runtime argument array into a compile-time Em.Extern call. Em.Extern bakes its argument count into the
@@ -955,135 +882,6 @@ void UMaterialExpressionMaterialCache::Build(FMaterialEmitter& Em)
 	}
 }
 
-void UMaterialExpressionColorRamp::Build(FMaterialEmitter& Em)
-{	
-	// Check that the ColorCurve is set
-	if (!ColorCurve)
-	{
-		UE_MIR_ERROR(Em, TEXT("Missing ColorCurve"));
-	}
-
-	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&Input, ConstInput), 1);
-
-	// If the input is constant, evaluate at compile time.
-	if (const MIR::FConstant* Constant = MIR::As<MIR::FConstant>(InputValue))
-	{
-		FLinearColor ColorValue = ColorCurve->GetLinearColorValue(Constant->Float);
-		Em.Output(0, Em.ConstantFloat4(ColorValue));
-		return;
-	}
-
-	// Helper lambda to evaluate a curve
-	auto EvaluateCurve = [&Em, InputValue](const FRichCurve& Curve) -> FValueRef
-		{
-			const int32 NumKeys = Curve.Keys.Num();
-
-			switch (NumKeys)
-			{
-				case 0:
-					return Em.ConstantFloat(0.0f);
-
-				case 1:
-					return Em.ConstantFloat(Curve.Keys[0].Value);
-
-				case 2:
-				{
-					float StartTime = Curve.Keys[0].Time;
-					float EndTime = Curve.Keys[1].Time;
-					float StartValue = Curve.Keys[0].Value;
-					float EndValue = Curve.Keys[1].Value;
-
-					FValueRef TimeDelta = Em.ConstantFloat(EndTime - StartTime);
-					FValueRef TimeDiff = Em.Subtract(InputValue, Em.ConstantFloat(StartTime));
-					FValueRef Fraction = Em.Divide(TimeDiff, TimeDelta);
-
-					return Em.Lerp(Em.ConstantFloat(StartValue), Em.ConstantFloat(EndValue), Fraction);
-				}
-			}
-
-			FValueRef InValueVec = Em.Vector4(InputValue, InputValue, InputValue, InputValue);
-
-			FValueRef Result = Em.ConstantFloat(Curve.Keys[0].Value);
-			int32 i = 0;
-
-			// Use vector operations for segments of 4
-			for (; i < NumKeys - 4; i += 4)
-			{
-				FVector4f StartTimeVector(
-					Curve.Keys[i].Time,
-					Curve.Keys[i + 1].Time,
-					Curve.Keys[i + 2].Time,
-					Curve.Keys[i + 3].Time
-				);
-				FValueRef StartTimeVec = Em.ConstantFloat4(StartTimeVector);
-
-				FVector4f EndTimeVector(
-					Curve.Keys[i + 1].Time,
-					Curve.Keys[i + 2].Time,
-					Curve.Keys[i + 3].Time,
-					Curve.Keys[i + 4].Time
-				);
-				FValueRef EndTimeVec = Em.ConstantFloat4(EndTimeVector);
-
-				FVector4f StartValueVector(
-					Curve.Keys[i].Value,
-					Curve.Keys[i + 1].Value,
-					Curve.Keys[i + 2].Value,
-					Curve.Keys[i + 3].Value
-				);
-				FValueRef StartValueVec = Em.ConstantFloat4(StartValueVector);
-
-				FVector4f EndValueVector(
-					Curve.Keys[i + 1].Value,
-					Curve.Keys[i + 2].Value,
-					Curve.Keys[i + 3].Value,
-					Curve.Keys[i + 4].Value
-				);
-				FValueRef EndValueVec = Em.ConstantFloat4(EndValueVector);
-
-				FValueRef TimeDeltaVec = Em.Subtract(EndTimeVec, StartTimeVec);
-				FValueRef ValueDeltaVec = Em.Subtract(EndValueVec, StartValueVec);
-
-				FValueRef TimeDiffVec = Em.Subtract(InValueVec, StartTimeVec);
-				FValueRef FractionVec = Em.Divide(TimeDiffVec, TimeDeltaVec);
-				FValueRef SatFractionVec = Em.Saturate(FractionVec);
-				FValueRef ContributionVec = Em.Multiply(ValueDeltaVec, SatFractionVec);
-
-				FVector4f Ones(1.0f, 1.0f, 1.0f, 1.0f);
-				FValueRef OnesVec = Em.ConstantFloat4(Ones);
-				FValueRef ContributionSum = Em.Dot(ContributionVec, OnesVec);
-
-				Result = Em.Add(Result, ContributionSum);
-			}
-			
-			// Use scalar operations for the remaining keys
-			for (; i < NumKeys - 1; i++)
-			{
-				float StartTime = Curve.Keys[i].Time;
-				float EndTime = Curve.Keys[i + 1].Time;
-				float StartValue = Curve.Keys[i].Value;
-				float EndValue = Curve.Keys[i + 1].Value;
-
-				FValueRef TimeDelta = Em.ConstantFloat(EndTime - StartTime);
-				FValueRef ValueDelta = Em.ConstantFloat(EndValue - StartValue);
-				FValueRef TimeDiff = Em.Subtract(InputValue, Em.ConstantFloat(StartTime));
-				FValueRef Fraction = Em.Divide(TimeDiff, TimeDelta);
-				FValueRef SatFraction = Em.Saturate(Fraction);
-				FValueRef Contribution = Em.Multiply(ValueDelta, SatFraction);
-				Result = Em.Add(Result, Contribution);
-			}
-			return Result;
-		};
-
-	FValueRef Red = EvaluateCurve(ColorCurve->FloatCurves[0]);
-	FValueRef Green = EvaluateCurve(ColorCurve->FloatCurves[1]);
-	FValueRef Blue = EvaluateCurve(ColorCurve->FloatCurves[2]);
-	FValueRef Alpha = EvaluateCurve(ColorCurve->FloatCurves[3]);
-
-	FValueRef FinalVector = Em.Vector4(Red, Green, Blue, Alpha);
-	Em.Output(0, FinalVector);
-}
-
 void UMaterialExpressionConvert::Build(FMaterialEmitter& Em)
 {
 	TArray<FValueRef, TInlineAllocator<8>> InputValues;
@@ -1229,274 +1027,6 @@ void UMaterialExpressionOperator::Build(FMaterialEmitter& Em)
 
 		Em.Output(0, Em.Operator(OpMIR, AValue, BValue, CValue));
 	}
-}
-
-// Returns the MaterialAttributes aggregate attribute index of the given attribute, INDEX_NONE for attributes without one (deprecated).
-static int32 GetMaterialAttributeIndex(const FGuid& AttributeID)
-{
-	return UE::MaterialAggregate::FindAttributeIndexByName(*MaterialAttributesAggregate::Get(), *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID));
-}
-
-// Verifies that the attribute ids in the MaterialAttributes expression are valid (e.g. no duplicates, proper mapping).
-// Returns null on success, otherwise the error value for the caller to flow (see UE_MIR_CHECK).
-static FValueRef CheckMaterialAttributesExpression(FMaterialEmitter& Em, TConstArrayView<FGuid> AttributeIds)
-{
-	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
-
-	for (int32 i = 0; i < AttributeIds.Num(); ++i)
-	{
-		for (int j = i + 1; j < AttributeIds.Num(); ++j)
-		{
-			if (AttributeIds[i] == AttributeIds[j])
-			{
-				return Em.Error(TEXT("Duplicate attribute types."));
-			}
-		}
-
-		const FString& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeIds[i]);
-		if (UE::MaterialAggregate::FindAttributeIndexByName(*Aggregate, *AttributeName) == INDEX_NONE)
-		{
-			// Deprecated attributes (e.g. WorldDisplacement, TessellationMultiplier) are still registered in FMaterialAttributeDefinitionMap but were dropped from MaterialAttributesAggregate.
-			// The legacy translator silently no-ops them so mirror that in Compatibility mode. Strict mode still errors so authors fix stale slots.
-			// MIREmitter::Aggregate drops unknown-name assignments at lowering, so a continue here is enough.
-			if (Em.IsCompatibilityMode())
-			{
-				continue;
-			}
-			return Em.Errorf(TEXT("Unknown material attribute '%s' on Get/SetMaterialAttributes pin %d."), *AttributeName, i);
-		}
-	}
-	return {};
-}
-
-// Emits the registered default value of an attribute that no longer has a slot in MaterialAttributesAggregate.
-// Deprecated attributes still live in FMaterialAttributeDefinitionMap.
-static FValueRef ConstantDeprecatedAttributeDefault(FMaterialEmitter& Em, FGuid const& AttributeID)
-{
-	const MIR::FType Type = Em.TypeFromMaterialValue(FMaterialAttributeDefinitionMap::GetValueType(AttributeID));
-	TOptional<MIR::FPrimitive> const Primitive = Type.AsPrimitive();
-	if (!Primitive || Primitive->IsMatrix())
-	{
-		return Em.Errorf(TEXT("Removed material attribute '%s' has type '%s'. Expected a scalar or vector."),
-			*FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID), *Type.GetSpelling());
-	}
-
-	return Em.ConstantPrimitive(Type, FMaterialAttributeDefinitionMap::GetDefaultValue(AttributeID));
-}
-
-void UMaterialExpressionGetMaterialAttributes::Build(FMaterialEmitter& Em)
-{
-	UE_MIR_CHECK(Em, CheckMaterialAttributesExpression(Em, AttributeGetTypes));
-
-	// Built for a single output, the pass-through output 0 reads the input in the requested variant and any other output
-	// reads only its attribute.
-	const int32 RequestedOutput = Em.GetRequestedOutput();
-	FMaterialAttributesSlice InputSlice = RequestedOutput == 0 ? FMaterialAttributesSlice::FromVariant(Em.GetVariant()) : FMaterialAttributesSlice::Whole();
-	if (RequestedOutput > 0 && AttributeGetTypes.IsValidIndex(RequestedOutput - 1))
-	{
-		const int32 AttributeIndex = GetMaterialAttributeIndex(AttributeGetTypes[RequestedOutput - 1]);
-		if (AttributeIndex == INDEX_NONE)
-		{
-			// A deprecated attribute's default doesn't depend on the input, see below.
-			Em.Output(RequestedOutput, ConstantDeprecatedAttributeDefault(Em, AttributeGetTypes[RequestedOutput - 1]));
-			return;
-		}
-		InputSlice = FMaterialAttributesSlice::Single(AttributeIndex);
-	}
-
-	FValueRef Input = Em.TryInput(&MaterialAttributes, InputSlice.ToVariant());
-	UE_MIR_CHECK(Em, Input);
-
-	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
-	// Allow on compatibility mode, though this is likely never an intentional setup. Error on strict mode.
-	const MIR::FAggregate* MIRMaterialAttributes = Em.GetMaterialAttributesAggregate();
-
-	MaterialTranslation::ApplyStaticSwitchPrimitive(Em, Input);
-
-	const bool bBroadcastNonAggregate = Em.IsCompatibilityMode() && Input.IsValid() && !Em.IsMaterialAttributes(Input->Type);
-
-	FValueRef Prototype;
-	if (!bBroadcastNonAggregate)
-	{
-		Prototype = Em.CheckIsAggregate(Input, MIRMaterialAttributes);
-		UE_MIR_CHECK(Em, Prototype);
-
-		// When the MaterialAttributes input is disconnected, fall back to a default aggregate.
-		if (!Prototype)
-		{
-			Prototype = Em.DefaultMaterialAttributes();
-		}
-	}
-
-	if (RequestedOutput == INDEX_NONE || RequestedOutput == 0)
-	{
-		Em.Output(0, bBroadcastNonAggregate ? Input : Prototype);
-	}
-
-	// Lookup by AttributeID-derived name covers both standard and custom-output slots uniformly.
-	for (int32 i = 0; i < AttributeGetTypes.Num(); ++i)
-	{
-		if (RequestedOutput != INDEX_NONE && i + 1 != RequestedOutput)
-		{
-			continue;
-		}
-
-		FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeGetTypes[i]);
-		int32 const AttributeIndex = MIRMaterialAttributes->FindAttributeIndex(*AttributeName);
-		if (AttributeIndex == INDEX_NONE)
-		{
-			// Deprecated attributes (e.g. WorldDisplacement, TessellationMultiplier) are still registered in FMaterialAttributeDefinitionMap.
-			// CheckMaterialAttributesExpression lets them through on the Compatibility mode only and errors out on the strict mode before reaching here.
-			Em.Output(i + 1, ConstantDeprecatedAttributeDefault(Em, AttributeGetTypes[i]));
-			continue;
-		}
-
-		FValueRef SlotValue;
-		if (bBroadcastNonAggregate)
-		{
-			SlotValue = Input;
-		}
-		else
-		{
-			SlotValue = MaterialTranslation::ReadMaterialAttributePin(Em, Prototype, AttributeIndex);
-
-			// Custom output slots are Optional attributes, intentionally left null unless assigned so the builder
-			// knows which slots were explicitly assigned. That null leaks through Subscript here as an invalid
-			// FValueRef, which would cause Em.Output to skip binding, and any downstream reader to error.
-			// Mirror the legacy behavior and fall back to the attribute default.
-			if (!SlotValue.IsValid() && Prototype.IsValid())
-			{
-				SlotValue = MaterialTranslation::EmitMaterialAttributeTypeDefault(Em, AttributeIndex);
-			}
-		}
-
-		Em.Output(i + 1, SlotValue);
-	}
-}
-
-// Compatibility mode: whether a SetMaterialAttributes attribute pin connected to an expression with no value gives the
-// attribute default instead of the base's attribute, like legacy compiling the pin to INDEX_NONE for that attribute.
-// Custom output attributes are left to the base, there is no default to assign them.
-static bool IsConnectedPinWithoutValueDefaulted(FMaterialEmitter& Em, const FExpressionInput& Pin, const FGuid& AttributeID)
-{
-	return Em.IsCompatibilityMode()
-		&& Em.IsInputConnected(&Pin)
-		&& !FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID)
-		&& GetMaterialAttributeIndex(AttributeID) != INDEX_NONE;
-}
-
-void UMaterialExpressionSetMaterialAttributes::Build(FMaterialEmitter& Em)
-{
-	UE_MIR_CHECK(Em, CheckMaterialAttributesExpression(Em, AttributeSetTypes));
-
-	// Built for a single attribute, only the attribute's own pin is read, and the base only if that pin yields no value.
-	const FMaterialAttributesSlice Slice = FMaterialAttributesSlice::FromVariant(Em.GetVariant());
-	int32 SlicePinIndex = INDEX_NONE;
-	bool bSlicePinHasValue = false;
-	if (!Slice.IsWhole())
-	{
-		SlicePinIndex = AttributeSetTypes.IndexOfByPredicate([&Slice](const FGuid& AttributeID) { return GetMaterialAttributeIndex(AttributeID) == Slice.GetAttributeIndex(); });
-		if (SlicePinIndex != INDEX_NONE)
-		{
-			// Read like in the pin loop below.
-			FValueRef SlicePinValue = Em.TryAttributePinInput(&Inputs[SlicePinIndex + 1], GetMaterialAttributeIndex(AttributeSetTypes[SlicePinIndex]));
-			UE_MIR_CHECK(Em);
-			bSlicePinHasValue = static_cast<bool>(SlicePinValue) || IsConnectedPinWithoutValueDefaulted(Em, Inputs[SlicePinIndex + 1], AttributeSetTypes[SlicePinIndex]);
-		}
-	}
-
-	FValueRef Prototype = bSlicePinHasValue ? FValueRef{} : Em.TryInput(&Inputs[0]);
-	UE_MIR_CHECK(Em, Prototype);
-
-	const MIR::FAggregate* MIRMaterialAttributes = Em.GetMaterialAttributesAggregate();
-
-	// Compatibility mode: a non-MaterialAttributes value on the MA base pin is routed to BaseColor only (the rest default), matching legacy CompileStaticSwitchBranch. Strict mode errors via CheckIsAggregate.
-	if (Em.IsCompatibilityMode())
-	{
-		if (Prototype.IsValid() && !Em.IsMaterialAttributes(Prototype->Type))
-		{
-			// Seed a prototype carrying only BaseColor; the attribute pins below layer over it, so an explicit BaseColor pin takes precedence.
-			const MIR::FAttributeAssignment BaseColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_BaseColor), Prototype };
-			Prototype = Em.Aggregate(MIRMaterialAttributes, {}, MakeArrayView(&BaseColorAssignment, 1));
-		}
-	}
-	else
-	{
-		Prototype = Em.CheckIsAggregate(Prototype, MIRMaterialAttributes);
-	}
-
-	// Som custom output attributes are grouped as siblings under the same custom output expression class.
-	// For example TransmittanceColor and ThinTranslucentSurfaceCoverage are both managed by UMaterialExpressionThinTranslucentMaterialOutput.
-	// If we only partially set the group attributes, then we want to at default all the unset siblings here.
-	TArray<FMaterialCustomOutputAttributeDefinition> AllCustomAttribs;
-	FMaterialAttributeDefinitionMap::GetCustomAttributeList(AllCustomAttribs);
-
-	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() + AllCustomAttribs.Num() };
-	int32 NumAssignments = 0;
-
-	TSet<UClass*> TouchedClasses;
-	TSet<FGuid> UserSetGuids;
-
-	for (int32 i = 0; i < AttributeSetTypes.Num(); ++i)
-	{
-		if (!Slice.IsWhole() && i != SlicePinIndex)
-		{
-			continue;
-		}
-
-		// Attribute pins hold whole values, whatever attribute this expression is built for.
-		FValueRef Value = Em.TryAttributePinInput(&Inputs[i + 1], GetMaterialAttributeIndex(AttributeSetTypes[i]));
-		if (!Value && IsConnectedPinWithoutValueDefaulted(Em, Inputs[i + 1], AttributeSetTypes[i]))
-		{
-			const int32 SlotIndex = GetMaterialAttributeIndex(AttributeSetTypes[i]);
-			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[i]), MaterialTranslation::EmitMaterialAttributeTypeDefault(Em, SlotIndex) };
-		}
-		else if (Value)
-		{
-			FGuid const& AttributeID = AttributeSetTypes[i];
-			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID);
-			Assignments[NumAssignments++] = { *AttributeName, Value };
-			UserSetGuids.Add(AttributeID);
-
-			if (FMaterialCustomOutputAttributeDefinition const* Custom = FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID))
-			{
-				if (Custom->CustomOutputExpressionStaticClass)
-				{
-					TouchedClasses.Add(Custom->CustomOutputExpressionStaticClass);
-				}
-			}
-		}
-	}
-	UE_MIR_CHECK(Em);
-
-	if (!TouchedClasses.IsEmpty())
-	{
-		const int32 FirstCustomSlot = MIRMaterialAttributes->Attributes.Num() - AllCustomAttribs.Num();
-
-		for (int32 i = 0; i < AllCustomAttribs.Num(); ++i)
-		{
-			FMaterialCustomOutputAttributeDefinition const& Sibling = AllCustomAttribs[i];
-			if (!TouchedClasses.Contains(Sibling.CustomOutputExpressionStaticClass))
-			{
-				continue;
-			}
-			if (UserSetGuids.Contains(Sibling.AttributeID))
-			{
-				continue;
-			}
-			// If the prototype already carries this sibling, let it pass through unchanged.
-			const int32 SiblingSlotIndex = FirstCustomSlot + i;
-			if (Prototype && Em.Subscript(Prototype, SiblingSlotIndex))
-			{
-				continue;
-			}
-			Assignments[NumAssignments++] = { *Sibling.AttributeName, MaterialTranslation::EmitMaterialAttributeTypeDefault(Em, SiblingSlotIndex) };
-		}
-	}
-
-	Prototype = Em.Aggregate(MIRMaterialAttributes, Prototype, Assignments.Left(NumAssignments));
-
-	Em.Output(0, Prototype);
 }
 
 void UMaterialExpressionAggregate::Build(FMaterialEmitter& Em)
@@ -1737,19 +1267,6 @@ void UMaterialExpressionCustom::Build(FMaterialEmitter& Em)
 	{
 		Em.Output(i + 1, Em.CallParameterOutput(Call, i));
 	}
-}
-
-void UMaterialExpressionDynamicParameter::Build(FMaterialEmitter& Em)
-{
-	FValueRef Result = Em.DynamicParameter(ParameterIndex, FVector4f(DefaultValue.R, DefaultValue.G, DefaultValue.B, DefaultValue.A));
-	UE_MIR_CHECK(Em, Result);
-
-	Em.Output(0, Em.Subscript(Result, 0));
-	Em.Output(1, Em.Subscript(Result, 1));
-	Em.Output(2, Em.Subscript(Result, 2));
-	Em.Output(3, Em.Subscript(Result, 3));
-	Em.Output(4, Em.Swizzle(Result, MIR::FSwizzleMask::XYZ()));		// RGB
-	Em.Output(5, Result);											// RGBA
 }
 
 // Reads the physics field Target, of the type OutputType (see MaterialTranslation::EmitPhysicsField).
