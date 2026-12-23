@@ -1,19 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "StaticMeshEngineRenderResources.h"
+#include "StaticMeshRenderSceneResources.h"
 
 #include "Engine/StaticMeshExtension.h"
-#include "Engine/World.h"
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInterface.h"
 #include "NaniteStreamingManagerInterface.h"
 #include "NaniteVertexFactory.h"
-#include "PSOPrecache.h"
 #include "PSOPrecacheEnabled.h"
+#include "PSOPrecacheParams.h"
 #include "RenderUtils.h"
-#include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteData.h"
+#include "StaticMeshRenderData.h"
 #include "StaticMeshVertexFactories.h"
 
 #if WITH_EDITOR
@@ -22,7 +21,7 @@
 #include "IO/IoHash.h"
 #endif
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshEngineRenderResources)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshRenderSceneResources)
 
 namespace UE::StaticMesh::Private
 {
@@ -73,8 +72,9 @@ void FStaticMeshRenderResources::PostLoad()
 		return;
 	}
 
-	const ERHIFeatureLevel::Type FeatureLevel = Mesh.GetWorld() ? Mesh.GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
-	const bool bUseNanite = UseNanite(GetFeatureLevelShaderPlatform(FeatureLevel)) && Mesh.HasValidNaniteData();
+	// The running platform: at load the mesh has no world (its outer is its package), or a world that still has the platform its
+	// constructor gave it. Components precache again for their own world's platform.
+	const bool bUseNanite = UseNanite(GMaxRHIShaderPlatform) && Mesh.HasValidNaniteData();
 	const FVertexFactoryType* VertexFactory = bUseNanite ? &FNaniteVertexFactory::StaticType : &FLocalVertexFactory::StaticType;
 
 	bool bAnySectionCastsShadows = false;
@@ -90,7 +90,8 @@ void FStaticMeshRenderResources::PostLoad()
 
 	FPSOPrecacheParams PrecachePSOParams;
 	PrecachePSOParams.bCastShadow = bAnySectionCastsShadows;
-	PrecachePSOParams.SetMovable(IsMovableForPSOPrecache(EComponentMobility::Movable));
+	// As a movable component, which can use any mesh draw path.
+	PrecachePSOParams.SetMovable(true);
 	for (uint16 MaterialIndex : UsedMaterialIndices)
 	{
 		UMaterialInterface* Material = Mesh.GetMaterial(MaterialIndex);
@@ -105,7 +106,7 @@ FStaticMeshRenderResources::~FStaticMeshRenderResources()
 {
 	if (FStaticMeshRenderData* RenderData = GetOwner().GetRenderData())
 	{
-		UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(*RenderData);
+		DeleteVertexFactories(*RenderData);
 	}
 }
 
@@ -134,12 +135,12 @@ void FStaticMeshRenderResources::ReleaseNaniteRenderResources(FStaticMeshRenderD
 
 void FStaticMeshRenderResources::FreeVertexFactories(FStaticMeshRenderData& RenderData)
 {
-	UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(RenderData);
+	DeleteVertexFactories(RenderData);
 }
 
 void FStaticMeshRenderResources::FreeVertexFactories(FStaticMeshRayTracingProxy& RayTracingProxy)
 {
-	UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(RayTracingProxy);
+	DeleteVertexFactories(RayTracingProxy);
 }
 
 void FStaticMeshRenderResources::InitVertexFactoriesAndNanite(FStaticMeshRenderData& RenderData, UStaticMesh* Owner)
@@ -224,18 +225,18 @@ void FStaticMeshRenderResources::ReleaseNaniteResources(FStaticMeshRenderData& R
 	Nanite::ReleaseResources(RenderData.NaniteData->Resources);
 }
 
-void UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(FStaticMeshRenderData& RenderData)
+void FStaticMeshRenderResources::DeleteVertexFactories(FStaticMeshRenderData& RenderData)
 {
 	delete RenderData.LODVertexFactories;
 	RenderData.LODVertexFactories = nullptr;
 
 	if (RenderData.RayTracingProxy)
 	{
-		FreeVertexFactories(*RenderData.RayTracingProxy);
+		DeleteVertexFactories(*RenderData.RayTracingProxy);
 	}
 }
 
-void UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(FStaticMeshRayTracingProxy& RayTracingProxy)
+void FStaticMeshRenderResources::DeleteVertexFactories(FStaticMeshRayTracingProxy& RayTracingProxy)
 {
 	delete RayTracingProxy.LODVertexFactories;
 	RayTracingProxy.LODVertexFactories = nullptr;

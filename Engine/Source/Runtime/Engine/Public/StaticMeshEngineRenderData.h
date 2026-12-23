@@ -21,23 +21,12 @@ namespace UE::StaticMesh
 {
 	/**
 	 * Engine's half of FStaticMeshRenderData and its ray tracing proxy, which live in RenderAssets: the editor's build and cook
-	 * decisions that need Engine's mesh build settings or the static mesh's source models, and the renderer's vertex factories.
-	 * A friend of those types. FStaticMeshRenderData's own members serialize, init and release it, and reach this through the
-	 * mesh's partials (IStaticMeshRenderResources, IStaticMeshBuildEditorEvents).
-	 *
-	 * Engine owns the vertex factories the render data and its proxy point to (RenderScene's type, which RenderAssets can't free):
-	 * the mesh's render resources partial makes them, and FreeVertexFactories frees them, which Engine calls before every point where a
-	 * render data or its proxy is destroyed or its LODs are reset (the static mesh's destructor, SetRenderData, the render data cached
-	 * for cook platforms, a rebuild and a load). The RenderAssets destructors ensure that happened.
+	 * decisions that need Engine's mesh build settings or the static mesh's source models. A friend of those types.
+	 * FStaticMeshRenderData's own members serialize, init and release it, and reach this through the mesh's build partial
+	 * (IStaticMeshBuildEditorEvents). The vertex factories are RenderScene's (FStaticMeshRenderResources).
 	 */
 	struct FRenderDataEngine
 	{
-		/** Frees the vertex factories of the render data and of its ray tracing proxy. Call it once the render data is released. */
-		static UE_API void FreeVertexFactories(FStaticMeshRenderData& RenderData);
-
-		/** Frees the vertex factories of the ray tracing proxy's own LODs. */
-		static UE_API void FreeVertexFactories(FStaticMeshRayTracingProxy& RayTracingProxy);
-
 #if WITH_EDITOR
 		/** Resolve all per-section settings. */
 		static UE_API void ResolveSectionInfo(FStaticMeshRenderData& RenderData, UStaticMesh* Owner);

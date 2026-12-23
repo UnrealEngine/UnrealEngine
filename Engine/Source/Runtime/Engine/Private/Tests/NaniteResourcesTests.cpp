@@ -37,6 +37,7 @@
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteData.h"
+#include "StaticMeshRenderSceneResources.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 
@@ -403,7 +404,7 @@ bool FNaniteResourcesStreamingManagerEditorInfoTest::RunTest(const FString& Para
 		RenderData.ReleaseResources(Owner);
 		FlushRenderingCommands();
 		// The stack local dies here: free the vertex factories InitResources made, now that the release has completed
-		UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(RenderData);
+		FStaticMeshRenderResources::DeleteVertexFactories(RenderData);
 	}
 	FlushRenderingCommands();
 	Owner->SetRenderData(nullptr);

@@ -24,10 +24,10 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
 #include "StaticMeshEditorData.h"
-#include "StaticMeshEngineRenderData.h"
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteData.h"
+#include "StaticMeshRenderSceneResources.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 
@@ -131,7 +131,7 @@ void FStaticMeshBuildEvents::ClearAllCachedCookedPlatformData()
 	{
 		if (Cached.RenderData)
 		{
-			UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(*Cached.RenderData);
+			FStaticMeshRenderResources::DeleteVertexFactories(*Cached.RenderData);
 		}
 	}
 	CachedPlatformRenderData.Empty();
@@ -183,7 +183,7 @@ bool FStaticMeshBuildEvents::IsCachedCookedPlatformDataLoaded(const ITargetPlatf
 		RetryBuildData.CopyCacheRetryData(PlatformBuildData);
 		PlatformBuildData = MoveTemp(RetryBuildData);
 
-		UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(PlatformRenderData);
+		FStaticMeshRenderResources::DeleteVertexFactories(PlatformRenderData);
 		PlatformRenderData.~FStaticMeshRenderData();
 		new (&PlatformRenderData) FStaticMeshRenderData();
 
@@ -280,7 +280,7 @@ void FStaticMeshBuildEvents::CacheDerivedData()
 			Mesh.ReleaseResourcesFence.Wait();
 
 			// The release has completed: free the vertex factories before the render data is destroyed
-			UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(*OldMeshRenderData);
+			FStaticMeshRenderResources::DeleteVertexFactories(*OldMeshRenderData);
 		}
 		else
 		{
@@ -290,7 +290,7 @@ void FStaticMeshBuildEvents::CacheDerivedData()
 				[OldMeshRenderData = MoveTemp(OldMeshRenderData)](FRHICommandListBase&) mutable
 				{
 					// Runs after the release commands queued above: free the vertex factories before the render data is destroyed
-					UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(*OldMeshRenderData);
+					FStaticMeshRenderResources::DeleteVertexFactories(*OldMeshRenderData);
 				});
 		}
 	}

@@ -38,6 +38,7 @@
 #include "StaticMeshEditorData.h"
 #include "StaticMeshEngineData.h"
 #include "StaticMeshEngineRenderData.h"
+#include "StaticMeshRenderSceneResources.h"
 #include "StaticMeshResources.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -786,9 +787,9 @@ bool FStaticMeshExtensionCookedCookerCollisionTest::RunTest(const FString& Param
 }
 
 /**
- * Every static mesh has an IStaticMeshRenderResources, which Engine implements in its own partial of UStaticMesh: it makes and releases the
- * vertex factories and Nanite resources when the render data initializes and releases its resources, and frees the vertex factories. The
- * render data serializes itself, and the Engine render data code resolves the section info.
+ * Every static mesh has an IStaticMeshRenderResources, which RenderScene implements in its partial of UStaticMesh: it makes and releases
+ * the vertex factories and Nanite resources when the render data initializes and releases its resources, and frees the vertex factories.
+ * The render data serializes itself, and the Engine render data code resolves the section info.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshRenderResourcesTest, "Editor.Meshes.StaticMesh.RenderResources", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -799,6 +800,8 @@ bool FStaticMeshRenderResourcesTest::RunTest(const FString& Parameters)
 	UStaticMesh* StaticMesh = CreateBuiltCube(50.0);
 	IStaticMeshRenderResources* RenderResources = Cast<IStaticMeshRenderResources>(StaticMesh);
 	UTEST_NOT_NULL(TEXT("The mesh has render resources"), RenderResources);
+	UTEST_TRUE(TEXT("The render resources are RenderScene's partial"),
+		RenderResources == static_cast<IStaticMeshRenderResources*>(&StaticMesh->GetPartial<FStaticMeshRenderResources>()));
 	UTEST_TRUE(TEXT("The render resources aren't the extension"), static_cast<void*>(RenderResources) != static_cast<void*>(Cast<IStaticMeshExtension>(StaticMesh)));
 	FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData();
 	UTEST_NOT_NULL(TEXT("Render data"), RenderData);

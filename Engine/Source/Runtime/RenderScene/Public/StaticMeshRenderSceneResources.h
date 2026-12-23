@@ -6,11 +6,14 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshRenderResources.h"
 
-#include "StaticMeshEngineRenderResources.generated.h"
+#include "StaticMeshRenderSceneResources.generated.h"
+
+#define UE_API RENDERSCENE_API
 
 /**
  * The static mesh's IStaticMeshRenderResources (Cast<IStaticMeshRenderResources>(Mesh) returns this partial): the vertex factories and
- * Nanite resources of the mesh's render data, for the mesh it belongs to. It has no data.
+ * Nanite resources of the mesh's render data, for the mesh it belongs to. It has no data. RenderScene declares it, so a game without
+ * Engine gets them too.
  */
 UPARTIAL(UStaticMesh)
 struct FStaticMeshRenderResources : public IStaticMeshRenderResources
@@ -39,10 +42,21 @@ struct FStaticMeshRenderResources : public IStaticMeshRenderResources
 	 * Called after the corresponding LOD buffers are initialized. Static, so StaticMeshLODStreamingTests can drive the
 	 * vertex factories of a render data the mesh doesn't hold.
 	 */
-	static void InitVertexFactoriesAndNanite(FStaticMeshRenderData& RenderData, UStaticMesh* Owner);
-	static void InitVertexFactories(FStaticMeshRayTracingProxy& RayTracingProxy, UStaticMesh* Owner);
+	static UE_API void InitVertexFactoriesAndNanite(FStaticMeshRenderData& RenderData, UStaticMesh* Owner);
+	static UE_API void InitVertexFactories(FStaticMeshRayTracingProxy& RayTracingProxy, UStaticMesh* Owner);
 
 	/** Release every factory before the buffers it references. Keep the arrays for render thread readers. */
-	static void ReleaseVertexFactories(FStaticMeshRenderData& RenderData);
-	static void ReleaseNaniteResources(FStaticMeshRenderData& RenderData);
+	static UE_API void ReleaseVertexFactories(FStaticMeshRenderData& RenderData);
+	static UE_API void ReleaseNaniteResources(FStaticMeshRenderData& RenderData);
+
+	/**
+	 * Deletes the vertex factories of the render data and of its ray tracing proxy. Call it once the render data is released, before
+	 * the render data or its proxy is destroyed or its LODs are reset. The RenderAssets destructors ensure that happened.
+	 */
+	static UE_API void DeleteVertexFactories(FStaticMeshRenderData& RenderData);
+
+	/** Deletes the vertex factories of the ray tracing proxy's own LODs. */
+	static UE_API void DeleteVertexFactories(FStaticMeshRayTracingProxy& RayTracingProxy);
 };
+
+#undef UE_API

@@ -16,6 +16,7 @@
 #include "StaticMeshDescription.h"
 #include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteData.h"
+#include "StaticMeshRenderSceneResources.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 
@@ -376,7 +377,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 		auto ResetRenderData = [&RenderData, &BuildData, bForceGenerateNaniteFallbackMesh]()
 		{
 			// The vertex factories first (the render data's and the proxy's): FreeLODResources and the proxy delete don't free them
-			UE::StaticMesh::FRenderDataEngine::FreeVertexFactories(RenderData);
+			FStaticMeshRenderResources::DeleteVertexFactories(RenderData);
 			RenderData.FreeLODResources();
 			if (RenderData.RayTracingProxy != nullptr)
 			{
