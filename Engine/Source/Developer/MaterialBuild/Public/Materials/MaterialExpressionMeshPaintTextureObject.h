@@ -9,7 +9,7 @@
 #include "MaterialExpressionMeshPaintTextureObject.generated.h"
 
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionMeshPaintTextureObject : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()

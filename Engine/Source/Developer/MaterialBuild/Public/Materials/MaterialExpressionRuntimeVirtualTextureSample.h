@@ -4,7 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
+#include "Engine/TextureDefines.h"
 #include "UObject/ObjectMacros.h"
 #include "VT/RuntimeVirtualTexture.h"
 #if WITH_EDITOR
@@ -13,13 +13,13 @@
 #endif // WITH_EDITOR
 #include "MaterialExpressionRuntimeVirtualTextureSample.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 /**
  * Set how Mip levels are calculated.
  * Internally we will convert to ETextureMipValueMode which is used by internal APIs.
  */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ERuntimeVirtualTextureMipValueMode : int
 {
 	/* 
@@ -63,7 +63,7 @@ enum ERuntimeVirtualTextureMipValueMode : int
 /**
  * Defines texture addressing behavior.
  */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ERuntimeVirtualTextureTextureAddressMode : int
 {
 	/* Clamp mode. */
@@ -76,7 +76,7 @@ enum ERuntimeVirtualTextureTextureAddressMode : int
 
 #if WITH_EDITOR
 /** Material expression for sampling from a runtime virtual texture. */
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionRuntimeVirtualTextureSample : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -141,7 +141,15 @@ class UMaterialExpressionRuntimeVirtualTextureSample : public UMaterialExpressio
 	UE_API bool InitVirtualTextureDependentSettings();
 
 	/** Returns the sampler source mode for the respective TextureAddressMode value. */
-	ESamplerSourceMode GetSamplerSourceMode() const;
+	UE_API ESamplerSourceMode GetSamplerSourceMode() const;
+
+	/** Returns true if this material expression has a valid virtual texture object that matches the parameters of this expression. */
+	UE_API bool ValidateVirtualTextureParameters(FString& OutError, bool& bOutIsVirtualTextureValid) const;
+
+	/** Returns true if this is a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter. */
+	UE_API bool IsParameter() const;
+
+	UE_API bool GetRVTUnpackProperties(int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output) const;
 
 protected:
 	/** Initialize the output pins. */
@@ -155,17 +163,8 @@ protected:
 	FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
-
-	/** Returns true if this material expression has a valid virtual texture object that matches the parameters of this expression. */
-	bool ValidateVirtualTextureParameters(FString& OutError, bool& bOutIsVirtualTextureValid) const;
-
-	/** Returns true if this is a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter. */
-	bool IsParameter() const;
-
-	bool GetRVTUnpackProperties(int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output) const;
 
 public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Materials/MaterialExposedTextureProperty.h"
 #include "UObject/ObjectMacros.h"
 #if WITH_EDITOR
 #include "MaterialExpressionIO.h"
@@ -14,24 +15,8 @@
 
 class UTexture;
 
-/** Selects the texture property to output */
-UENUM()
-enum EMaterialExposedTextureProperty : int
-{
-	/* The texture's size. */
-	TMTM_TextureSize UMETA(DisplayName="Texture Size"),
-
-	/* The texture's texel size in the UV space (1 / Texture Size) */
-	TMTM_TexelSize UMETA(DisplayName="Texel Size"),
-
-	/* The currently bound texture dimensions (GetDimensions), which can change with streaming. Only supports 2D, 2D array and volume textures. */
-	TMTM_ResidentTextureSize UMETA(DisplayName="Resident Texture Size"),
-	
-	TMTM_MAX,
-};
-
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionTextureProperty : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -45,7 +30,6 @@ class UMaterialExpressionTextureProperty : public UMaterialExpression
 	
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetTexturesForceMaterialRecompile(TArray<UTexture *> &Textures) const override;
 	virtual uint64 GetTexturesForceMaterialRecompileHash() const override;
 	

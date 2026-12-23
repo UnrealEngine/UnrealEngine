@@ -13,7 +13,7 @@
 #endif
 #include "MaterialExpressionSparseVolumeTextureSample.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 class USparseVolumeTexture;
 enum ETextureMipValueMode : int;
@@ -21,7 +21,7 @@ struct FMaterialParameterMetadata;
 
 #if WITH_EDITOR
 /** Material expression for sampling from a runtime virtual texture. */
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionSparseVolumeTextureSample : public UMaterialExpressionSparseVolumeTextureBase
 {
 	GENERATED_UCLASS_BODY()
@@ -70,7 +70,6 @@ protected:
 	UE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	UE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	UE_API virtual FName GetInputName(int32 InputIndex) const override;
-	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	UE_API virtual void Build(FMaterialEmitter& Em) override;
 	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	UE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
@@ -81,7 +80,7 @@ public:
 };
 
 
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionSparseVolumeTextureSampleParameter : public UMaterialExpressionSparseVolumeTextureSample
 {
 	GENERATED_UCLASS_BODY()
@@ -103,7 +102,7 @@ class UMaterialExpressionSparseVolumeTextureSampleParameter : public UMaterialEx
 	int32 SortPriority = 32;
 
 	/** If this is the named parameter from this material expression, then set its value. */
-	bool SetParameterValue(FName InParameterName, USparseVolumeTexture* InValue, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None);
+	UE_API bool SetParameterValue(FName InParameterName, USparseVolumeTexture* InValue, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None);
 
 	//~ Begin UMaterialExpression Interface
 	virtual bool CanRenameNode() const override { return true; }

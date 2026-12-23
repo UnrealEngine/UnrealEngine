@@ -162,6 +162,9 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMaterialProxyReplace.h"
 #include "Materials/MaterialExpressionMax.h"
+#include "Materials/MaterialExpressionMeshPaintTextureCoordinateIndex.h"
+#include "Materials/MaterialExpressionMeshPaintTextureObject.h"
+#include "Materials/MaterialExpressionMeshPaintTextureReplace.h"
 #include "Materials/MaterialExpressionMin.h"
 #include "Materials/MaterialExpressionModulo.h"
 #include "Materials/MaterialExpressionMultiply.h"
@@ -198,11 +201,15 @@
 #include "Materials/MaterialExpressionPreSkinnedPosition.h"
 #include "Materials/MaterialExpressionPrecomputedAOMask.h"
 #include "Materials/MaterialExpressionPrimitiveData.h"
+#include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionRerouteBase.h"
 #include "Materials/MaterialExpressionRound.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureCustomData.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureReplace.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSceneTexelSize.h"
@@ -215,6 +222,9 @@
 #include "Materials/MaterialExpressionSkyAtmosphereViewLuminance.h"
 #include "Materials/MaterialExpressionSkyLightEnvMapSample.h"
 #include "Materials/MaterialExpressionSmoothStep.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionSquareRoot.h"
 #include "Materials/MaterialExpressionStaticBool.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
@@ -265,27 +275,17 @@
 #include "Materials/MaterialExpressionDistanceFieldsRenderingSwitch.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionGetMaterialAttributes.h"
-#include "Materials/MaterialExpressionMeshPaintTextureCoordinateIndex.h"
-#include "Materials/MaterialExpressionMeshPaintTextureObject.h"
-#include "Materials/MaterialExpressionMeshPaintTextureReplace.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
 #include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionDoubleVectorParameter.h"
-#include "Materials/MaterialExpressionRuntimeVirtualTextureCustomData.h"
-#include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
-#include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
 #include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/SubstrateExpressionTranslation.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
-#include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
-#include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
-#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
-#include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "EditorSupportDelegates.h"
@@ -833,245 +833,16 @@ int32 FMaterialExpressionRuntimeVirtualTextureOutputTranslation::Compile(class F
 	return Result;
 }
 
-UMaterialExpressionRuntimeVirtualTextureSample::UMaterialExpressionRuntimeVirtualTextureSample(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionRuntimeVirtualTextureSampleTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	InitOutputs();
-	bShowOutputNameOnPin = true;
-	bShowMaskColorsOnPin = false;
-}
-
-bool UMaterialExpressionRuntimeVirtualTextureSample::InitVirtualTextureDependentSettings()
-{
-	bool bChanged = false;
-	if (VirtualTexture != nullptr)
-	{
-		bChanged |= MaterialType != VirtualTexture->GetMaterialType();
-		MaterialType = VirtualTexture->GetMaterialType();
-		bChanged |= bSinglePhysicalSpace != VirtualTexture->GetSinglePhysicalSpace();
-		bSinglePhysicalSpace = VirtualTexture->GetSinglePhysicalSpace();
-		bChanged |= bAdaptive != VirtualTexture->GetAdaptivePageTable();
-		bAdaptive = VirtualTexture->GetAdaptivePageTable();
-	}
-	return bChanged;
-}
-
-ESamplerSourceMode UMaterialExpressionRuntimeVirtualTextureSample::GetSamplerSourceMode() const
-{
-	// Convert texture address mode to matching sampler source mode.
-	// Would be better if ESamplerSourceMode had a Mirror enum that we could also use...
-	switch (TextureAddressMode)
-	{
-	case RVTTA_Clamp:
-		return SSM_Clamp_WorldGroupSettings;
-	case RVTTA_Wrap:
-		return SSM_Wrap_WorldGroupSettings;
-	case RVTTA_MAX:
-		break;
-	}
-	return SSM_Clamp_WorldGroupSettings;
-}
-
-void UMaterialExpressionRuntimeVirtualTextureSample::InitOutputs()
-{
-	Outputs.Reset();
-	
-	Outputs.Add(FExpressionOutput(TEXT("BaseColor"), 1, 1, 1, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT("Specular")));
-	Outputs.Add(FExpressionOutput(TEXT("Roughness")));
-	Outputs.Add(FExpressionOutput(TEXT("Normal")));
-	Outputs.Add(FExpressionOutput(TEXT("WorldHeight")));
-	Outputs.Add(FExpressionOutput(TEXT("Mask")));
-	Outputs.Add(FExpressionOutput(TEXT("Displacement")));
-	Outputs.Add(FExpressionOutput(TEXT("Mask4")));
-}
-
-UObject* UMaterialExpressionRuntimeVirtualTextureSample::GetReferencedTexture() const
-{
-	return VirtualTexture; 
-}
-
-FExpressionInput* UMaterialExpressionRuntimeVirtualTextureSample::GetInput(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0: 
-		return &Coordinates;
-	case 1: 
-		return &WorldPosition;
-	case 2:
-		if (MipValueMode == RVTMVM_MipLevel || MipValueMode == RVTMVM_MipBias)
-		{
-			return &MipValue;
-		}
-		else if (MipValueMode == RVTMVM_DerivativeUV || MipValueMode == RVTMVM_DerivativeWorld)
-		{
-			return &DDX;
-		}
-		break;
-	case 3:
-		if (MipValueMode == RVTMVM_DerivativeUV || MipValueMode == RVTMVM_DerivativeWorld)
-		{
-			return &DDY;
-		}
-		break;
-	}
-
-	return nullptr;
-}
-
-FName UMaterialExpressionRuntimeVirtualTextureSample::GetInputName(int32 InputIndex) const
-{
-	switch (InputIndex)
-	{
-	case 1:
-		return MaterialTranslation::GetWorldPositionInputName(WorldPositionOriginType);
-	case 2:
-		if (MipValueMode == RVTMVM_MipLevel)
-		{
-			return TEXT("Mip Level");
-		}
-		if (MipValueMode == RVTMVM_MipBias)
-		{
-			return TEXT("Mip Bias");
-		}
-		else if (MipValueMode == RVTMVM_DerivativeUV)
-		{
-			return TEXT("DDX (UV)");
-		}
-		else if (MipValueMode == RVTMVM_DerivativeWorld)
-		{
-			return TEXT("DDX (World)");
-		}
-		break;
-	case 3:
-		if (MipValueMode == RVTMVM_DerivativeUV)
-		{
-			return TEXT("DDY (UV)");
-		}
-		else if (MipValueMode == RVTMVM_DerivativeWorld)
-		{
-			return TEXT("DDY (World)");
-		}
-		break;
-	}
-
-	return Super::GetInputName(InputIndex);
-}
-
-void UMaterialExpressionRuntimeVirtualTextureSample::PostLoad()
-{
-	Super::PostLoad();
-
-	InitOutputs();
-}
-
-bool UMaterialExpressionRuntimeVirtualTextureSample::CanEditChange(const FProperty* InProperty) const
-{
-	bool bIsEditable = Super::CanEditChange(InProperty);
-	if (bIsEditable && InProperty != nullptr)
-	{
-		const FString PropertyName = InProperty->GetName();
-
-		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterialExpressionRuntimeVirtualTextureSample, bEnableFeedback))
-		{
-			// We can support disabling feedback for MipLevel mode.
-			// We could allow for other modes too, but it's not a good idea to freely expose this option since it makes it easy could break things by accicent.
-			// Instead the user has to explicitly set the mip level mode before disabling feedback.
-			bIsEditable &= MipValueMode == RVTMVM_MipLevel;
-		}
-	}
-	return bIsEditable;
-}
-
-void UMaterialExpressionRuntimeVirtualTextureSample::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	// Update MaterialType setting to match VirtualTexture
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, VirtualTexture))
-	{
-		if (VirtualTexture != nullptr)
-		{
-			InitVirtualTextureDependentSettings();
-			FEditorSupportDelegates::ForcePropertyWindowRebuild.Broadcast(this);
-		}
-	}
-	else if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType) || PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MipValueMode))
-	{
-		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-bool UMaterialExpressionRuntimeVirtualTextureSample::IsParameter() const
-{
-	return HasAParameterName() && GetParameterName().IsValid() && !GetParameterName().IsNone();
-}
-
-bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParameters(FString& OutError, bool& bOutIsVirtualTextureValid) const
-{
-	bOutIsVirtualTextureValid = VirtualTexture != nullptr;
-	if (!bOutIsVirtualTextureValid)
-	{
-		if (IsParameter())
-		{
-			OutError = TEXT("Missing input Virtual Texture");
-			return false;
-		}
-	}
-	else if (VirtualTexture->GetMaterialType() != MaterialType)
-	{
-		UEnum const* Enum = StaticEnum<ERuntimeVirtualTextureMaterialType>();
-		FString MaterialTypeDisplayName = Enum->GetDisplayNameTextByValue((int64)MaterialType).ToString();
-		FString TextureTypeDisplayName = Enum->GetDisplayNameTextByValue((int64)VirtualTexture->GetMaterialType()).ToString();
-
-		OutError = FString::Printf(TEXT("Material type is '%s', should be '%s' to match %s"),
-			*MaterialTypeDisplayName,
-			*TextureTypeDisplayName,
-			*VirtualTexture->GetName());
-
-		bOutIsVirtualTextureValid = false;
-	}
-	else if (VirtualTexture->GetSinglePhysicalSpace() != bSinglePhysicalSpace)
-	{
-		OutError = FString::Printf(TEXT("Page table packing is '%d', should be '%d' to match %s"),
-			bSinglePhysicalSpace ? 1 : 0,
-			VirtualTexture->GetSinglePhysicalSpace() ? 1 : 0,
-			*VirtualTexture->GetName());
-
-		bOutIsVirtualTextureValid = false;
-	}
-	else if ((VirtualTexture->GetAdaptivePageTable()) != bAdaptive)
-	{
-		OutError = FString::Printf(TEXT("Adaptive page table is '%d', should be '%d' to match %s"),
-			bAdaptive ? 1 : 0,
-			VirtualTexture->GetAdaptivePageTable() ? 1 : 0,
-			*VirtualTexture->GetName());
-
-		bOutIsVirtualTextureValid = false;
-	}
-
-	return true;
-}
-
-bool UMaterialExpressionRuntimeVirtualTextureSample::GetRVTUnpackProperties(int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output) const
-{
-	return MaterialExpressionUtils::GetRuntimeVirtualTextureUnpackProperties(MaterialType, OutputIndex, bIsVirtualTextureValid, Output);
-}
-
-int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
+	UMaterialExpressionRuntimeVirtualTextureSample& Sample = GetOwner();
 	// Is this a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter?
-	const bool bIsParameter = IsParameter();
+	const bool bIsParameter = Sample.IsParameter();
 
 	// Check validity of current virtual texture
 	FString TextureValidityError;
 	bool bIsVirtualTextureValid = false;
-	if (!ValidateVirtualTextureParameters(TextureValidityError, bIsVirtualTextureValid))
+	if (!Sample.ValidateVirtualTextureParameters(TextureValidityError, bIsVirtualTextureValid))
 	{
 		Compiler->Error(*TextureValidityError);
 		return INDEX_NONE;
@@ -1084,7 +855,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 	// Calculate the virtual texture layer and sampling/unpacking functions for this output
 	// Fallback to a sensible default value if the output isn't valid for the bound virtual texture
 	FRuntimeVirtualTextureUnpackProperties UnpackProperties;
-	if (!GetRVTUnpackProperties(OutputIndex, bIsVirtualTextureValid, UnpackProperties))
+	if (!Sample.GetRVTUnpackProperties(OutputIndex, bIsVirtualTextureValid, UnpackProperties))
 	{
 		return INDEX_NONE;
 	}
@@ -1109,22 +880,22 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 	const EVirtualTextureUnpackType UnpackType = UnpackProperties.UnpackType;
 
 	// Compile the texture object references
-	const int32 TextureLayerCount = URuntimeVirtualTexture::GetLayerCount(MaterialType);
+	const int32 TextureLayerCount = URuntimeVirtualTexture::GetLayerCount(Sample.MaterialType);
 	check(TextureLayerCount <= RuntimeVirtualTexture::MaxTextureLayers);
 
 	int32 TextureCodeIndex[RuntimeVirtualTexture::MaxTextureLayers] = { INDEX_NONE };
 	int32 TextureReferenceIndex[RuntimeVirtualTexture::MaxTextureLayers] = { INDEX_NONE };
 	for (int32 TexureLayerIndex = 0; TexureLayerIndex < TextureLayerCount; TexureLayerIndex++)
 	{
-		const int32 PageTableLayerIndex = bSinglePhysicalSpace ? 0 : TexureLayerIndex;
+		const int32 PageTableLayerIndex = Sample.bSinglePhysicalSpace ? 0 : TexureLayerIndex;
 
 		if (bIsParameter)
 		{
-			TextureCodeIndex[TexureLayerIndex] = Compiler->VirtualTextureParameter(GetParameterName(), VirtualTexture, TexureLayerIndex, PageTableLayerIndex, TextureReferenceIndex[TexureLayerIndex], SAMPLERTYPE_VirtualMasks);
+			TextureCodeIndex[TexureLayerIndex] = Compiler->VirtualTextureParameter(Sample.GetParameterName(), Sample.VirtualTexture, TexureLayerIndex, PageTableLayerIndex, TextureReferenceIndex[TexureLayerIndex], SAMPLERTYPE_VirtualMasks);
 		}
 		else
 		{
-			TextureCodeIndex[TexureLayerIndex] = Compiler->VirtualTexture(VirtualTexture, TexureLayerIndex, PageTableLayerIndex, TextureReferenceIndex[TexureLayerIndex], SAMPLERTYPE_VirtualMasks);
+			TextureCodeIndex[TexureLayerIndex] = Compiler->VirtualTexture(Sample.VirtualTexture, TexureLayerIndex, PageTableLayerIndex, TextureReferenceIndex[TexureLayerIndex], SAMPLERTYPE_VirtualMasks);
 		}
 	}
 
@@ -1135,7 +906,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 		const UE::Shader::EValueType Type = MaterialExpressionUtils::GetRuntimeVirtualTextureUniformType(UniformIndex);
 		if (bIsParameter)
 		{
-			Uniforms[UniformIndex] = Compiler->VirtualTextureUniform(GetParameterName(), TextureReferenceIndex[0], UniformIndex, Type);
+			Uniforms[UniformIndex] = Compiler->VirtualTextureUniform(Sample.GetParameterName(), TextureReferenceIndex[0], UniformIndex, Type);
 		}
 		else
 		{
@@ -1147,38 +918,38 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 	// We use the virtual texture world space transform by default
 	int32 CoordinateIndex = INDEX_NONE;
 
-	if (Coordinates.GetTracedInput().Expression != nullptr && WorldPosition.GetTracedInput().Expression != nullptr)
+	if (Sample.Coordinates.GetTracedInput().Expression != nullptr && Sample.WorldPosition.GetTracedInput().Expression != nullptr)
 	{
 		Compiler->Errorf(TEXT("Only one of 'Coordinates' and 'WorldPosition' can be used"));
 	}
 
-	if (Coordinates.GetTracedInput().Expression != nullptr)
+	if (Sample.Coordinates.GetTracedInput().Expression != nullptr)
 	{
-		CoordinateIndex = Coordinates.Compile(Compiler);
+		CoordinateIndex = Sample.Coordinates.Compile(Compiler);
 	}
 	else
 	{
 		int32 WorldPositionIndex = INDEX_NONE;
-		if (WorldPosition.GetTracedInput().Expression != nullptr)
+		if (Sample.WorldPosition.GetTracedInput().Expression != nullptr)
 		{
-			WorldPositionIndex = WorldPosition.Compile(Compiler);
+			WorldPositionIndex = Sample.WorldPosition.Compile(Compiler);
 		}
 		else
 		{
-			WorldPositionIndex = Compiler->WorldPosition(MaterialTranslation::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+			WorldPositionIndex = Compiler->WorldPosition(MaterialTranslation::GetWorldPositionTypeWithOrigin(Sample.WorldPositionOriginType));
 			ensure(WorldPositionIndex != INDEX_NONE);
 		}
 		
 		if (WorldPositionIndex != INDEX_NONE)
 		{
-			if (WorldPositionOriginType == EPositionOrigin::Absolute)
+			if (Sample.WorldPositionOriginType == EPositionOrigin::Absolute)
 			{
 				const int32 P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
 				const int32 P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
 				const int32 P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
 				CoordinateIndex = Compiler->VirtualTextureWorldToUV(WorldPositionIndex, P0, P1, P2, EPositionOrigin::Absolute);
 			}
-			else if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
+			else if (Sample.WorldPositionOriginType == EPositionOrigin::CameraRelative)
 			{
 				//TODO: optimize by calculating translated world to VT directly.
 				//This requires some more work as the transform is currently fed in through a preshader variable, which is cached.
@@ -1200,34 +971,34 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 	ETextureMipValueMode TextureMipLevelMode = TMVM_None;
 	int32 MipValue0Index = INDEX_NONE;
 	int32 MipValue1Index = INDEX_NONE;
-	const bool bMipValueExpressionValid = MipValue.GetTracedInput().Expression != nullptr;
-	if (MipValueMode == RVTMVM_MipLevel)
+	const bool bMipValueExpressionValid = Sample.MipValue.GetTracedInput().Expression != nullptr;
+	if (Sample.MipValueMode == RVTMVM_MipLevel)
 	{
 		TextureMipLevelMode = TMVM_MipLevel;
-		MipValue0Index = bMipValueExpressionValid ? MipValue.Compile(Compiler) : Compiler->Constant(0);
+		MipValue0Index = bMipValueExpressionValid ? Sample.MipValue.Compile(Compiler) : Compiler->Constant(0);
 	}
-	else if (MipValueMode == RVTMVM_MipBias)
+	else if (Sample.MipValueMode == RVTMVM_MipBias)
 	{
 		TextureMipLevelMode = TMVM_MipBias;
-		MipValue0Index = bMipValueExpressionValid ? MipValue.Compile(Compiler) : Compiler->Constant(0);
+		MipValue0Index = bMipValueExpressionValid ? Sample.MipValue.Compile(Compiler) : Compiler->Constant(0);
 	}
-	else if (MipValueMode == RVTMVM_DerivativeUV || MipValueMode == RVTMVM_DerivativeWorld)
+	else if (Sample.MipValueMode == RVTMVM_DerivativeUV || Sample.MipValueMode == RVTMVM_DerivativeWorld)
 	{
-		if (DDX.GetTracedInput().Expression == nullptr || DDY.GetTracedInput().Expression == nullptr)
+		if (Sample.DDX.GetTracedInput().Expression == nullptr || Sample.DDY.GetTracedInput().Expression == nullptr)
 		{
 			Compiler->Errorf(TEXT("Derivative MipValueMode requires connected DDX and DDY pins."));
 		}
 
 		TextureMipLevelMode = TMVM_Derivative;
-		const int32 Ddx = DDX.Compile(Compiler);
-		const int32 Ddy = DDY.Compile(Compiler);
+		const int32 Ddx = Sample.DDX.Compile(Compiler);
+		const int32 Ddy = Sample.DDY.Compile(Compiler);
 
-		if (MipValueMode == RVTMVM_DerivativeUV)
+		if (Sample.MipValueMode == RVTMVM_DerivativeUV)
 		{
 			MipValue0Index = Ddx;
 			MipValue1Index = Ddy;
 		}
-		else if (MipValueMode == RVTMVM_DerivativeWorld)
+		else if (Sample.MipValueMode == RVTMVM_DerivativeWorld)
 		{
  			const int32 UDdx = Compiler->Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
  			const int32 VDdx = Compiler->Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
@@ -1238,7 +1009,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 			MipValue1Index = Compiler->AppendVector(UDdy, VDdy);
 		}
 	}
-	else if (MipValueMode == RVTMVM_RecalculateDerivatives)
+	else if (Sample.MipValueMode == RVTMVM_RecalculateDerivatives)
 	{
 		// Calculate derivatives from world position.
 		// This is legacy/hidden, and is better implemented in the material graph using RVTMVM_DerivativeWorld.
@@ -1258,7 +1029,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 	const bool bForceEnableFeedback = TextureMipLevelMode != TMVM_MipLevel;
 
 	// Compile the texture sample code
-	const ESamplerSourceMode SamplerSourceMode = GetSamplerSourceMode();
+	const ESamplerSourceMode SamplerSourceMode = Sample.GetSamplerSourceMode();
 	const bool bAutomaticMipViewBias = true;
 	int32 SampleCodeIndex[RuntimeVirtualTexture::MaxTextureLayers] = { INDEX_NONE };
 	for (int32 TexureLayerIndex = 0; TexureLayerIndex < TextureLayerCount; TexureLayerIndex++)
@@ -1269,7 +1040,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 			SAMPLERTYPE_VirtualMasks,
 			MipValue0Index, MipValue1Index, TextureMipLevelMode, SamplerSourceMode, TGM_None,
 			TextureReferenceIndex[TexureLayerIndex],
-			bAutomaticMipViewBias, bAdaptive, (bEnableFeedback || bForceEnableFeedback));
+			bAutomaticMipViewBias, Sample.bAdaptive, (Sample.bEnableFeedback || bForceEnableFeedback));
 	}
 
 	// Compile any unpacking code
@@ -1285,68 +1056,8 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 	}
 	return UnpackCodeIndex;
 }
-
-void UMaterialExpressionRuntimeVirtualTextureSample::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString("Runtime Virtual Texture Sample"));
-}
-
-UMaterialExpressionRuntimeVirtualTextureSampleParameter::UMaterialExpressionRuntimeVirtualTextureSampleParameter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	bIsParameterExpression = true;
-}
-
 using UE::Materials::SendPostEditChangeProperty;
 
-bool UMaterialExpressionRuntimeVirtualTextureSampleParameter::SetParameterValue(FName InParameterName, URuntimeVirtualTexture* InValue, EMaterialExpressionSetParameterValueFlags Flags)
-{
-	if (InParameterName == ParameterName)
-	{
-		if (VirtualTexture != InValue)
-		{
-			VirtualTexture = InValue;
-			if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::SendPostEditChangeProperty))
-			{
-				SendPostEditChangeProperty(this, GET_MEMBER_NAME_STRING_CHECKED(ThisClass, VirtualTexture));
-			}
-		}
-		return true;
-	}
-
-	return false;
-}
-
-void UMaterialExpressionRuntimeVirtualTextureSampleParameter::SetEditableName(const FString& NewName)
-{
-	ParameterName = *NewName;
-}
-
-FString UMaterialExpressionRuntimeVirtualTextureSampleParameter::GetEditableName() const
-{
-	return ParameterName.ToString();
-}
-
-void UMaterialExpressionRuntimeVirtualTextureSampleParameter::ValidateParameterName(const bool bAllowDuplicateName)
-{
-	ValidateParameterNameInternal(this, Material, bAllowDuplicateName);
-}
-
-void UMaterialExpressionRuntimeVirtualTextureSampleParameter::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString("Runtime Virtual Texture Sample Param "));
-	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
-}
-
-bool UMaterialExpressionRuntimeVirtualTextureSampleParameter::MatchesSearchQuery(const TCHAR* SearchQuery)
-{
-	if (ParameterName.ToString().Contains(SearchQuery))
-	{
-		return true;
-	}
-
-	return Super::MatchesSearchQuery(SearchQuery);
-}
 #endif
 
 #if WITH_EDITOR
@@ -1371,11 +1082,6 @@ int32 FMaterialExpressionRuntimeVirtualTextureReplaceTranslation::Compile(class 
 
 #if WITH_EDITOR
 
-void UMaterialExpressionRuntimeVirtualTextureCustomData::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("RuntimeVirtualTextureCustomData"));
-}
-
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -1399,30 +1105,6 @@ int32 FMaterialExpressionVirtualTextureFeatureSwitchTranslation::Compile(class F
 	}
 
 	return VirtualTextureFeatureSwitch.No.Compile(Compiler);
-}
-
-UMaterialExpressionMeshPaintTextureCoordinateIndex::UMaterialExpressionMeshPaintTextureCoordinateIndex(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("")));
-}
-
-void UMaterialExpressionMeshPaintTextureCoordinateIndex::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Mesh Paint Texture Coordinate Index"));
-}
-
-void UMaterialExpressionMeshPaintTextureCoordinateIndex::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(TEXT("Get the Mesh Paint Texture UV coordinate index."), 40, OutToolTip);
-}
-
-UMaterialExpressionMeshPaintTextureObject::UMaterialExpressionMeshPaintTextureObject(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("")));
 }
 
 int32 FMaterialExpressionExternalCodeBaseTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -1453,62 +1135,24 @@ int32 FMaterialExpressionExternalCodeBaseTranslation::Compile(FMaterialCompiler*
 
 #if WITH_EDITOR
 
-void UMaterialExpressionMeshPaintTextureObject::GetCaption(TArray<FString>& OutCaptions) const
+int32 FMaterialExpressionMeshPaintTextureReplaceTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	OutCaptions.Add(TEXT("Mesh Paint Texture Object"));
-}
-
-void UMaterialExpressionMeshPaintTextureObject::AnalyzeCachedData(IMaterialCachedExpressionAnalysis& Analysis)
-{
-	Super::AnalyzeCachedData(Analysis);
-	Analysis.GetData().bHasMeshPaintTexture = true;
-}
-
-void UMaterialExpressionMeshPaintTextureObject::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(TEXT("Get the Mesh Paint Texture object for feeding to a Texture Sample node."), 40, OutToolTip);
-}
-
-EMaterialValueType UMaterialExpressionMeshPaintTextureObject::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Texture2D;
-}
-
-UMaterialExpressionMeshPaintTextureReplace::UMaterialExpressionMeshPaintTextureReplace(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("")));
-}
-
-void UMaterialExpressionMeshPaintTextureReplace::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Mesh Paint Texture Replace"));
-}
-
-void UMaterialExpressionMeshPaintTextureReplace::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(TEXT("Switch between inputs according to whether there is a valid Mesh Paint Texture available to sample."), 40, OutToolTip);
-}
-
-int32 UMaterialExpressionMeshPaintTextureReplace::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (!Default.GetTracedInput().Expression)
+	UMaterialExpressionMeshPaintTextureReplace& Replace = GetOwner();
+	if (!Replace.Default.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing input Default"));
 	}
-	else if (!MeshPaintTexture.GetTracedInput().Expression)
+	else if (!Replace.MeshPaintTexture.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing input MeshPaintTexture"));
 	}
 	else
 	{
-		const int32 Arg1 = Default.Compile(Compiler);
-		const int32 Arg2 = MeshPaintTexture.Compile(Compiler);
+		const int32 Arg1 = Replace.Default.Compile(Compiler);
+		const int32 Arg2 = Replace.MeshPaintTexture.Compile(Compiler);
 		return Compiler->MeshPaintTextureReplace(Arg1, Arg2);
 	}
 }
-
 //
 //  UMaterialExpressionTextureSampleParameter
 //
@@ -1620,105 +1264,27 @@ int32 FMaterialExpressionTextureObjectTranslation::CompilePreview(class FMateria
 	return CompileTextureSample(Compiler, TextureObject.Texture, Compiler->TextureCoordinate(0, false, false), UE::Textures::GetSamplerTypeForTexture(TextureObject.Texture));
 }
 
-//
-//  UMaterialExpressionTextureProperty
-//
-UMaterialExpressionTextureProperty::UMaterialExpressionTextureProperty(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionTexturePropertyTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	bShowOutputNameOnPin = false;
-	
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("")));
-}
-
-int32 UMaterialExpressionTextureProperty::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{	
-	if (!TextureObject.GetTracedInput().Expression)
+	UMaterialExpressionTextureProperty& TextureProperty = GetOwner();
+	if (!TextureProperty.TextureObject.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("TextureSample> Missing input texture"));
 	}
 
-	const int32 TextureCodeIndex = TextureObject.Compile(Compiler);
+	const int32 TextureCodeIndex = TextureProperty.TextureObject.Compile(Compiler);
 	if (TextureCodeIndex == INDEX_NONE)
 	{
 		return INDEX_NONE;
 	}
 
-	return Compiler->TextureProperty(TextureCodeIndex, Property);
+	return Compiler->TextureProperty(TextureCodeIndex, TextureProperty.Property);
 }
-
-void UMaterialExpressionTextureProperty::GetTexturesForceMaterialRecompile(TArray<UTexture *> &Textures) const
-{
-	UMaterialExpression *TextureObjectExpression = TextureObject.GetTracedInput().Expression;
-
-	if (TextureObjectExpression && TextureObjectExpression->IsA(UMaterialExpressionTextureBase::StaticClass()))
-	{
-		UMaterialExpressionTextureBase *TextureExpressionBase = Cast<UMaterialExpressionTextureBase>(TextureObjectExpression);
-		if (TextureExpressionBase->Texture)
-		{
-			Textures.Add(TextureExpressionBase->Texture);
-		}
-	}
-}
-
-uint64 UMaterialExpressionTextureProperty::GetTexturesForceMaterialRecompileHash() const
-{
-	UMaterialExpression* TextureObjectExpression = TextureObject.GetTracedInput().Expression;
-	UMaterialExpressionTextureBase* TextureExpressionBase = Cast<UMaterialExpressionTextureBase>(TextureObjectExpression);
-
-	if (!TextureExpressionBase || !TextureExpressionBase->Texture)
-	{
-		return 0;
-	}
-
-	const EMaterialValueType TextureType = TextureExpressionBase->Texture->GetMaterialType();
-	FXxHash64Builder TextureCompileDependencies;
-	TextureCompileDependencies.Update(&TextureType, sizeof(TextureType));
-
-	return TextureCompileDependencies.Finalize().Hash;
-}
-
-void UMaterialExpressionTextureProperty::GetCaption(TArray<FString>& OutCaptions) const
-{
-#if WITH_EDITOR
-	const UEnum* TexturePropertyEnum = StaticEnum<EMaterialExposedTextureProperty>();
-	check(TexturePropertyEnum);
-
-	const FString PropertyDisplayName = TexturePropertyEnum->GetDisplayNameTextByValue(Property).ToString();
-#else
-	const FString PropertyDisplayName;
-#endif
-
-	OutCaptions.Add(PropertyDisplayName);
-}
-
 // this define is only used for the following function
 #define IF_INPUT_RETURN(Type) if(!InputIndex) return Type; --InputIndex
 
-EMaterialValueType UMaterialExpressionTextureProperty::GetInputValueType(int32 InputIndex)
-{
-	// TextureObject
-	IF_INPUT_RETURN(static_cast<EMaterialValueType>(MCT_Texture | MCT_SparseVolumeTexture));
-	return MCT_Unknown;
-}
 #undef IF_INPUT_RETURN
 
-
-bool UMaterialExpressionTextureProperty::MatchesSearchQuery(const TCHAR* SearchQuery)
-{
-	TArray<FString> Captions;
-	GetCaption(Captions);
-	for (const FString& Caption : Captions)
-	{
-		if (Caption.Contains(SearchQuery))
-		{
-			return true;
-		}
-	}
-
-	return Super::MatchesSearchQuery(SearchQuery);
-}
 
 //
 //  UMaterialExpressionTextureSampleParameterCube
@@ -11819,98 +11385,35 @@ int32 FMaterialExpressionSkyLightEnvMapSampleTranslation::Compile(class FMateria
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// UMaterialExpressionSparseVolumeTextureBase
-///////////////////////////////////////////////////////////////////////////////
-UObject* UMaterialExpressionSparseVolumeTextureBase::GetReferencedTexture() const
-{
-	return SparseVolumeTexture;
-}
-
-///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSparseVolumeTextureObject
 ///////////////////////////////////////////////////////////////////////////////
 
-UMaterialExpressionSparseVolumeTextureObject::UMaterialExpressionSparseVolumeTextureObject(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionSparseVolumeTextureObjectTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	Outputs.Empty();
-	Outputs.Add(FExpressionOutput(TEXT("")));
-
-	bCollapsed = true;
-	bHidePreviewWindow = true;
-}
-
-void UMaterialExpressionSparseVolumeTextureObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	// Update what needs to be when the texture is changed
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, SparseVolumeTexture))
+	UMaterialExpressionSparseVolumeTextureObject& Object = GetOwner();
+	if (!Object.SparseVolumeTexture)
 	{
-		if (SparseVolumeTexture != nullptr)
-		{
-			FEditorSupportDelegates::ForcePropertyWindowRebuild.Broadcast(this);
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-int32 UMaterialExpressionSparseVolumeTextureObject::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (!SparseVolumeTexture)
-	{
-		return UE::Materials::CompilerError(*this, Compiler, TEXT("Requires valid SparseVolumeTexture"));
+		return UE::Materials::CompilerError(Object, Compiler, TEXT("Requires valid SparseVolumeTexture"));
 	}
 
 	int32 TextureReferenceIndex = INDEX_NONE;
-	return Compiler->SparseVolumeTexture(SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
+	return Compiler->SparseVolumeTexture(Object.SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
 }
-
-void UMaterialExpressionSparseVolumeTextureObject::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("SparseVolumeTexture Object"));
-}
-
-EMaterialValueType UMaterialExpressionSparseVolumeTextureObject::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_SparseVolumeTexture;
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSparseVolumeTextureObjectParameter
 ///////////////////////////////////////////////////////////////////////////////
 
-UMaterialExpressionSparseVolumeTextureObjectParameter::UMaterialExpressionSparseVolumeTextureObjectParameter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionSparseVolumeTextureObjectParameterTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	Outputs.Empty();
-	Outputs.Add(FExpressionOutput(TEXT("")));
-
-	// Hide the texture coordinate input
-	CachedInputs.Empty();
-}
-
-void UMaterialExpressionSparseVolumeTextureObjectParameter::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Param Tex Object"));
-	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
-}
-
-int32 UMaterialExpressionSparseVolumeTextureObjectParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (!SparseVolumeTexture)
+	UMaterialExpressionSparseVolumeTextureObjectParameter& Object = GetOwner();
+	if (!Object.SparseVolumeTexture)
 	{
-		return UE::Materials::CompilerError(*this, Compiler, TEXT("Requires valid SparseVolumeTexture"));
+		return UE::Materials::CompilerError(Object, Compiler, TEXT("Requires valid SparseVolumeTexture"));
 	}
 
 	int32 TextureReferenceIndex = INDEX_NONE;
-	return Compiler->SparseVolumeTextureParameter(ParameterName, SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
+	return Compiler->SparseVolumeTextureParameter(Object.ParameterName, Object.SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
 }
-
-EMaterialValueType UMaterialExpressionSparseVolumeTextureObjectParameter::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_SparseVolumeTexture;
-}
-
 #endif // WITH_EDITOR
 
 
@@ -11919,193 +11422,43 @@ EMaterialValueType UMaterialExpressionSparseVolumeTextureObjectParameter::GetOut
 ///////////////////////////////////////////////////////////////////////////////
 
 #if WITH_EDITOR
-UMaterialExpressionSparseVolumeTextureSample::UMaterialExpressionSparseVolumeTextureSample(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("Attributes A"), 1, 1, 1, 1, 1));
-	Outputs.Add(FExpressionOutput(TEXT("Attributes B"), 1, 1, 1, 1, 1));
-	bShowOutputNameOnPin = true;
-	bShowMaskColorsOnPin = false;
-}
-
-bool UMaterialExpressionSparseVolumeTextureSample::CanEditChange(const FProperty* InProperty) const
-{
-	bool bIsEditable = Super::CanEditChange(InProperty);
-	if (bIsEditable && InProperty != nullptr)
-	{
-		FName PropertyFName = InProperty->GetFName();
-
-		if (PropertyFName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionSparseVolumeTextureSample, ConstMipValue))
-		{
-			bIsEditable = MipValueMode == TMVM_MipLevel || MipValueMode == TMVM_MipBias;
-		}
-		else if (PropertyFName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionSparseVolumeTextureSample, SparseVolumeTexture))
-		{
-			// The Texture property is overridden by a connection to TextureObject
-			bIsEditable = TextureObject.GetTracedInput().Expression == nullptr;
-		}
-	}
-
-	return bIsEditable;
-}
-
-void UMaterialExpressionSparseVolumeTextureSample::PostLoad()
-{
-	Super::PostLoad();
-}
-
-TArrayView<FExpressionInput*> UMaterialExpressionSparseVolumeTextureSample::GetInputsView()
-{
-	CachedInputs.Empty();
-	uint32 InputIndex = 0;
-	while (FExpressionInput* Ptr = GetInput(InputIndex++))
-	{
-		CachedInputs.Add(Ptr);
-	}
-	return CachedInputs;
-}
-
-void UMaterialExpressionSparseVolumeTextureSample::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	// Update what needs to be when the texture is changed
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, SparseVolumeTexture))
-	{
-		if (SparseVolumeTexture != nullptr)
-		{
-			FEditorSupportDelegates::ForcePropertyWindowRebuild.Broadcast(this);
-		}
-	}
-
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, MipValueMode))
-	{
-		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-EMaterialValueType UMaterialExpressionSparseVolumeTextureSample::GetOutputValueType(int32 OutputIndex)
-{
-	switch (OutputIndex)
-	{
-	case 0:
-	case 1:
-		return MCT_Float;	// Attributes A and B defined in constructor for now
-	}
-
-	check(false);
-	return MCT_Float1;
-}
-
 // this define is only used for the following function
 #define IF_INPUT_RETURN(Item) if(!InputIndex) return &Item; --InputIndex
-FExpressionInput* UMaterialExpressionSparseVolumeTextureSample::GetInput(int32 InputIndex)
-{
-	IF_INPUT_RETURN(Coordinates);
-
-	IF_INPUT_RETURN(TextureObject);
-
-	if (MipValueMode == TMVM_Derivative)
-	{
-		IF_INPUT_RETURN(CoordinatesDX);
-		IF_INPUT_RETURN(CoordinatesDY);
-	}
-	else if (MipValueMode != TMVM_None)
-	{
-		IF_INPUT_RETURN(MipValue);
-	}
-
-	return nullptr;
-}
 #undef IF_INPUT_RETURN
 
 // this define is only used for the following function
 #define IF_INPUT_RETURN(Name) if(!InputIndex) return Name; --InputIndex
-FName UMaterialExpressionSparseVolumeTextureSample::GetInputName(int32 InputIndex) const
-{
-	// Coordinates
-	IF_INPUT_RETURN(TEXT("Coordinates"));
-
-	// TextureObject
-	IF_INPUT_RETURN(TEXT("TextureObject"));
-
-	if (MipValueMode == TMVM_MipLevel)
-	{
-		// MipValue
-		IF_INPUT_RETURN(TEXT("MipLevel"));
-	}
-	else if (MipValueMode == TMVM_MipBias)
-	{
-		// MipValue
-		IF_INPUT_RETURN(TEXT("MipBias"));
-	}
-	else if (MipValueMode == TMVM_Derivative)
-	{
-		// CoordinatesDX
-		IF_INPUT_RETURN(TEXT("DDX(UVs)"));
-		// CoordinatesDY
-		IF_INPUT_RETURN(TEXT("DDY(UVs)"));
-	}
-
-	return TEXT("");
-}
 #undef IF_INPUT_RETURN
 
 // this define is only used for the following function
 #define IF_INPUT_RETURN(Type) if(!InputIndex) return (Type); --InputIndex
 
-EMaterialValueType UMaterialExpressionSparseVolumeTextureSample::GetInputValueType(int32 InputIndex)
-{
-	// Coordinates
-	IF_INPUT_RETURN(MCT_Float3);
-
-	// TextureObject
-	IF_INPUT_RETURN(MCT_SparseVolumeTexture);
-
-	if (MipValueMode == TMVM_MipLevel || MipValueMode == TMVM_MipBias)
-	{
-		// MipValue
-		IF_INPUT_RETURN(MCT_Float);
-	}
-	else if (MipValueMode == TMVM_Derivative)
-	{
-		// CoordinatesDX
-		IF_INPUT_RETURN(MCT_Float);
-		// CoordinatesDY
-		IF_INPUT_RETURN(MCT_Float);
-	}
-
-	return MCT_Unknown;
-}
 #undef IF_INPUT_RETURN
 
-int32 UMaterialExpressionSparseVolumeTextureSample::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSparseVolumeTextureSampleTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	UMaterialExpression* InputExpression = TextureObject.GetTracedInput().Expression;
+	UMaterialExpressionSparseVolumeTextureSample& Sample = GetOwner();
+	UMaterialExpression* InputExpression = Sample.TextureObject.GetTracedInput().Expression;
 
-	if (SparseVolumeTexture || InputExpression)
+	if (Sample.SparseVolumeTexture || InputExpression)
 	{
-		const bool bIsParameter = HasAParameterName() && GetParameterName().IsValid() && !GetParameterName().IsNone();
+		const bool bIsParameter = Sample.HasAParameterName() && Sample.GetParameterName().IsValid() && !Sample.GetParameterName().IsNone();
 
 		int32 SparseVolumeTextureIndex = INDEX_NONE;
 		if (InputExpression)
 		{
-			SparseVolumeTextureIndex = TextureObject.Compile(Compiler);
+			SparseVolumeTextureIndex = Sample.TextureObject.Compile(Compiler);
 		}
 		else
 		{
 			int32 TextureReferenceIndex = INDEX_NONE;
 			if (bIsParameter)
 			{
-				SparseVolumeTextureIndex = Compiler->SparseVolumeTextureParameter(GetParameterName(), SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
+				SparseVolumeTextureIndex = Compiler->SparseVolumeTextureParameter(Sample.GetParameterName(), Sample.SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
 			}
 			else
 			{
-				SparseVolumeTextureIndex = Compiler->SparseVolumeTexture(SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
+				SparseVolumeTextureIndex = Compiler->SparseVolumeTexture(Sample.SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
 			}
 		}
 
@@ -12117,9 +11470,9 @@ int32 UMaterialExpressionSparseVolumeTextureSample::Compile(class FMaterialCompi
 
 		// Get sampling coordinates/UVWs. Fall back to computing them as (LocalPosition - LocalBoundsMin) / BoundsSize.
 		int32 CoordinateIndex = INDEX_NONE;
-		if (Coordinates.GetTracedInput().Expression)
+		if (Sample.Coordinates.GetTracedInput().Expression)
 		{
-			CoordinateIndex = Coordinates.Compile(Compiler);
+			CoordinateIndex = Sample.Coordinates.Compile(Compiler);
 		}
 		else
 		{
@@ -12133,47 +11486,41 @@ int32 UMaterialExpressionSparseVolumeTextureSample::Compile(class FMaterialCompi
 
 			if (CoordinateIndex == INDEX_NONE)
 			{
-				return UE::Materials::CompilerError(*this, Compiler, TEXT("Failed to generate fallback UVW input for sparse volume texture"));
+				return UE::Materials::CompilerError(Sample, Compiler, TEXT("Failed to generate fallback UVW input for sparse volume texture"));
 			}
 		}
 
 		int32 MipValue0Index = INDEX_NONE;
 		int32 MipValue1Index = INDEX_NONE;
-		if (MipValueMode == TMVM_Derivative)
+		if (Sample.MipValueMode == TMVM_Derivative)
 		{
-			if (CoordinatesDX.GetTracedInput().IsConnected())
+			if (Sample.CoordinatesDX.GetTracedInput().IsConnected())
 			{
-				MipValue0Index = CoordinatesDX.Compile(Compiler);
+				MipValue0Index = Sample.CoordinatesDX.Compile(Compiler);
 			}
-			if (CoordinatesDY.GetTracedInput().IsConnected())
+			if (Sample.CoordinatesDY.GetTracedInput().IsConnected())
 			{
-				MipValue1Index = CoordinatesDY.Compile(Compiler);
+				MipValue1Index = Sample.CoordinatesDY.Compile(Compiler);
 			}
 		}
-		else if (MipValue.GetTracedInput().IsConnected())
+		else if (Sample.MipValue.GetTracedInput().IsConnected())
 		{
-			MipValue0Index = MipValue.Compile(Compiler);
+			MipValue0Index = Sample.MipValue.Compile(Compiler);
 		}
 		else
 		{
-			MipValue0Index = Compiler->Constant(ConstMipValue);
+			MipValue0Index = Compiler->Constant(Sample.ConstMipValue);
 		}
 
 		int32 PhysicalTileDataIdxIndex = Compiler->Constant(OutputIndex);
 
-		return Compiler->SparseVolumeTextureSample(SparseVolumeTextureIndex, CoordinateIndex, MipValue0Index, MipValue1Index, PhysicalTileDataIdxIndex, MipValueMode, SamplerSource);
+		return Compiler->SparseVolumeTextureSample(SparseVolumeTextureIndex, CoordinateIndex, MipValue0Index, MipValue1Index, PhysicalTileDataIdxIndex, Sample.MipValueMode, Sample.SamplerSource);
 	}
 	else
 	{
-		return UE::Materials::CompilerError(*this, Compiler, TEXT("Missing input texture"));
+		return UE::Materials::CompilerError(Sample, Compiler, TEXT("Missing input texture"));
 	}
 }
-
-void UMaterialExpressionSparseVolumeTextureSample::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString("Sparse Volume Texture Sample"));
-}
-
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -12181,77 +11528,6 @@ void UMaterialExpressionSparseVolumeTextureSample::GetCaption(TArray<FString>& O
 ///////////////////////////////////////////////////////////////////////////////
 
 #if WITH_EDITOR
-UMaterialExpressionSparseVolumeTextureSampleParameter::UMaterialExpressionSparseVolumeTextureSampleParameter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	bIsParameterExpression = true;
-}
-
-bool UMaterialExpressionSparseVolumeTextureSampleParameter::SetParameterValue(FName InParameterName, USparseVolumeTexture* InValue, EMaterialExpressionSetParameterValueFlags Flags)
-{
-	if (InParameterName == ParameterName)
-	{
-		if (SparseVolumeTexture != InValue)
-		{
-			SparseVolumeTexture = InValue;
-			if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::SendPostEditChangeProperty))
-			{
-				SendPostEditChangeProperty(this, GET_MEMBER_NAME_STRING_CHECKED(ThisClass, SparseVolumeTexture));
-			}
-		}
-		return true;
-	}
-
-	return false;
-}
-
-void UMaterialExpressionSparseVolumeTextureSampleParameter::ValidateParameterName(const bool bAllowDuplicateName)
-{
-	ValidateParameterNameInternal(this, Material, bAllowDuplicateName);
-}
-
-void UMaterialExpressionSparseVolumeTextureSampleParameter::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString("Sparse Volume Texture Sample Param "));
-	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
-}
-
-bool UMaterialExpressionSparseVolumeTextureSampleParameter::MatchesSearchQuery(const TCHAR* SearchQuery)
-{
-	if (ParameterName.ToString().Contains(SearchQuery))
-	{
-		return true;
-	}
-	return Super::MatchesSearchQuery(SearchQuery);
-}
-
-bool UMaterialExpressionSparseVolumeTextureSampleParameter::GetParameterValue(FMaterialParameterMetadata& OutMeta) const
-{
-	OutMeta.Value = SparseVolumeTexture;
-	OutMeta.Description = Desc;
-	OutMeta.ExpressionGuid = ExpressionGUID;
-	OutMeta.Group = Group;
-	OutMeta.SortPriority = SortPriority;
-	return true;
-}
-
-bool UMaterialExpressionSparseVolumeTextureSampleParameter::SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags)
-{
-	if (Meta.Value.Type == EMaterialParameterType::SparseVolumeTexture)
-	{
-		if (SetParameterValue(Name, Meta.Value.SparseVolumeTexture, Flags))
-		{
-			if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::AssignGroupAndSortPriority))
-			{
-				Group = Meta.Group;
-				SortPriority = Meta.SortPriority;
-			}
-			return true;
-		}
-	}
-	return false;
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSubsurfaceMediumMaterialOutput
 ///////////////////////////////////////////////////////////////////////////////
@@ -12818,76 +12094,24 @@ bool UMaterialExpressionConvert::IsValidComponentIndex(int32 InComponentIndex, E
 }
 
 
-UMaterialExpressionRecordTextureStreamingInfo::UMaterialExpressionRecordTextureStreamingInfo(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionRecordTextureStreamingInfoTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	bShowOutputNameOnPin = true;
-
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("Tex")));
-}
-
-FExpressionInput* UMaterialExpressionRecordTextureStreamingInfo::GetInput(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0: return &TextureObject;
-	case 1: return &Coordinates;
-	}
-
-	return nullptr;
-}
-
-EMaterialValueType UMaterialExpressionRecordTextureStreamingInfo::GetInputValueType(int32 InputIndex)
-{
-	switch (InputIndex)
-	{
-	case 0: return MCT_Texture2D;
-	case 1: return MCT_Float2;
-	}
-
-	return MCT_Unknown;
-}
-
-EMaterialValueType UMaterialExpressionRecordTextureStreamingInfo::GetOutputValueType(int32 OutputIndex)
-{
-	if (TextureObject.GetTracedInput().Expression)
-	{
-		return TextureObject.GetTracedInput().Expression->GetOutputValueType(0);
-	}
-	return MCT_Texture2D;
-}
-
-void UMaterialExpressionRecordTextureStreamingInfo::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Record Texture Streaming"));
-}
-
-void UMaterialExpressionRecordTextureStreamingInfo::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(
-		TEXT("Adds functionality to record the material UV scales for use by the automatic texture streaming system. If this material uses Texture ")
-		TEXT("Sample nodes then this node isn't required. But if any texture sampling is done inside Custom HLSL nodes then this node should be added ")
-		TEXT("so that the texture streaming system can record the UV scales of the texture being sampled."), 40, OutToolTip);
-}
-
-int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (!TextureObject.GetTracedInput().Expression)	
+	UMaterialExpressionRecordTextureStreamingInfo& Record = GetOwner();
+	if (!Record.TextureObject.GetTracedInput().Expression)	
 	{
 		return Compiler->Errorf(TEXT("Missing input TextureObject"));
 	}
-	const int32 TextureCodeIndex = TextureObject.Compile(Compiler);
+	const int32 TextureCodeIndex = Record.TextureObject.Compile(Compiler);
 	if (TextureCodeIndex == INDEX_NONE)
 	{
 		return INDEX_NONE;
 	}
 
-	if (!Coordinates.GetTracedInput().Expression)
+	if (!Record.Coordinates.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing input UV Coordinates"));
 	}
-	const int32 CoordinatesCodeIndex = Coordinates.Compile(Compiler);
+	const int32 CoordinatesCodeIndex = Record.Coordinates.Compile(Compiler);
 
 	// Streaming stat collection for texture collections and mesh paint textures are not supported.
 	EMaterialValueType TextureType = Compiler->GetParameterType(TextureCodeIndex);
@@ -12901,14 +12125,13 @@ int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialComp
 	TOptional<FName> EffectiveParameterName;
 	if (!Compiler->GetTextureForExpression(TextureCodeIndex, TextureReferenceIndex, EffectiveSamplerType, EffectiveParameterName))
 	{
-		return UE::Materials::CompilerError(*this, Compiler, TEXT("TextureObject input requires a texture value"));
+		return UE::Materials::CompilerError(Record, Compiler, TEXT("TextureObject input requires a texture value"));
 	}
 
 	Compiler->TextureStreamingInfo(TextureReferenceIndex, TextureCodeIndex, CoordinatesCodeIndex);
 
 	return TextureCodeIndex;
 }
-
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////

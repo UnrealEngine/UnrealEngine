@@ -11,7 +11,9 @@
 #include "MaterialExpressionRuntimeVirtualTextureSampleParameter.generated.h"
 
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
+#define UE_API MATERIALBUILD_API
+
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionRuntimeVirtualTextureSampleParameter : public UMaterialExpressionRuntimeVirtualTextureSample
 {
 	GENERATED_UCLASS_BODY()
@@ -33,7 +35,7 @@ class UMaterialExpressionRuntimeVirtualTextureSampleParameter : public UMaterial
 	int32 SortPriority = 32;
 
 	/** If this is the named parameter from this material expression, then set its value. */
-	bool SetParameterValue(FName InParameterName, URuntimeVirtualTexture* InValue, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None);
+	UE_API bool SetParameterValue(FName InParameterName, URuntimeVirtualTexture* InValue, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None);
 
 	//~ Begin UMaterialExpression Interface
 	virtual bool CanRenameNode() const override { return true; }
@@ -73,4 +75,6 @@ class UMaterialExpressionRuntimeVirtualTextureSampleParameter : public UMaterial
 	virtual FGuid& GetParameterExpressionId() override { return ExpressionGUID; }
 	//~ End UMaterialExpression Interface
 };
+
+#undef UE_API
 #endif // WITH_EDITOR

@@ -47,6 +47,7 @@
 #include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "Materials/MaterialExpressionMapARPassthroughCameraUV.h"
+#include "Materials/MaterialExpressionMeshPaintTextureReplace.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionObjectBounds.h"
@@ -78,6 +79,7 @@
 #include "Materials/MaterialExpressionPreSkinnedPosition.h"
 #include "Materials/MaterialExpressionPrecomputedAOMask.h"
 #include "Materials/MaterialExpressionPrimitiveData.h"
+#include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionSceneColor.h"
 #include "Materials/MaterialExpressionSceneDepth.h"
@@ -90,8 +92,10 @@
 #include "Materials/MaterialExpressionSkyAtmosphereViewLuminance.h"
 #include "Materials/MaterialExpressionSkyLightEnvMapSample.h"
 #include "Materials/MaterialExpressionSobol.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionSphericalParticleOpacity.h"
 #include "Materials/MaterialExpressionTemporalSobol.h"
+#include "Materials/MaterialExpressionTextureProperty.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2DArray.h"
 #include "Materials/MaterialExpressionTextureSampleParameterCubeArray.h"
 #include "Materials/MaterialExpressionTwoSidedSign.h"
@@ -1449,6 +1453,37 @@ bool FMaterialTranslationLegacyHairFontVertexTest::RunTest(const FString& Parame
 		}
 		TestTrue(TEXT("A font parameter samples its page through a texture parameter of its name"), bNamedParameter);
 	}
+
+	return true;
+}
+
+// The legacy translator runs the Compile of the texture expressions, which live in translation partials. Each one reports
+// the input it is missing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationLegacyBatch5TextureTest,
+	"System.Engine.Materials.Translation.Legacy.Batch5TextureExpressions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialTranslationLegacyBatch5TextureTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialTranslationLegacyBatch3Tests;
+
+	const auto ErrorsOf = [this](TFunctionRef<UMaterialExpression*(UMaterial&)> AddExpressionToTest)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpression* Expression = AddExpressionToTest(*Material);
+		Material->GetEditorOnlyData()->BaseColor.Connect(0, Expression);
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		return Errors;
+	};
+	const auto Reports = [](const TArray<FString>& Errors, const TCHAR* Message)
+	{
+		return Errors.ContainsByPredicate([Message](const FString& Error) { return Error.Contains(Message); });
+	};
+
+	UTEST_TRUE(TEXT("TextureProperty without a texture reports it"), Reports(ErrorsOf([](UMaterial& Material) -> UMaterialExpression* { return AddExpression<UMaterialExpressionTextureProperty>(Material); }), TEXT("Missing input texture")));
+	UTEST_TRUE(TEXT("MeshPaintTextureReplace without a default reports it"), Reports(ErrorsOf([](UMaterial& Material) -> UMaterialExpression* { return AddExpression<UMaterialExpressionMeshPaintTextureReplace>(Material); }), TEXT("Missing input Default")));
+	UTEST_TRUE(TEXT("RecordTextureStreamingInfo without a texture reports it"), Reports(ErrorsOf([](UMaterial& Material) -> UMaterialExpression* { return AddExpression<UMaterialExpressionRecordTextureStreamingInfo>(Material); }), TEXT("Missing input TextureObject")));
+	UTEST_TRUE(TEXT("SparseVolumeTextureSample without a texture reports it"), Reports(ErrorsOf([](UMaterial& Material) -> UMaterialExpression* { return AddExpression<UMaterialExpressionSparseVolumeTextureSample>(Material); }), TEXT("Missing input texture")));
 
 	return true;
 }

@@ -12,13 +12,13 @@
 #endif
 #include "MaterialExpressionSparseVolumeTextureBase.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 class USparseVolumeTexture;
 struct FMaterialParameterMetadata;
 
 #if WITH_EDITOR
-UCLASS(abstract, hidecategories = Object, MinimalAPI)
+UCLASS(abstract, hidecategories = Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionSparseVolumeTextureBase : public UMaterialExpression
 {
 	GENERATED_BODY()

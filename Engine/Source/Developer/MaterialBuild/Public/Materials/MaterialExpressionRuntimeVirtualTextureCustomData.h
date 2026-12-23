@@ -6,17 +6,22 @@
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionExternalCodeBase.h"
 #endif // WITH_EDITOR
-#include "MaterialExpressionMeshPaintTextureCoordinateIndex.generated.h"
+#include "MaterialExpressionRuntimeVirtualTextureCustomData.generated.h"
 
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
-class UMaterialExpressionMeshPaintTextureCoordinateIndex : public UMaterialExpressionExternalCodeBase
+/** 
+ * Get the float4 custom material data stored on a Runtime Virtual Texture asset.
+ * This only has valid data during the pass that writes to Runtime Virtual Texture Output.
+ * In other passes it will return zero.
+ */
+UCLASS(collapsecategories, hidecategories=Object, Partial, ScriptPackage=Engine)
+class UMaterialExpressionRuntimeVirtualTextureCustomData : public UMaterialExpressionExternalCodeBase
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
+public:
 	//~ Begin UMaterialExpression Interface
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	//~ End UMaterialExpression Interface
 };
 #endif // WITH_EDITOR

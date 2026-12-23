@@ -10,7 +10,7 @@
 
 #if WITH_EDITOR
 /** Adds functionality to record the material UV scales for use by the automatic texture streaming system. */
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionRecordTextureStreamingInfo : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -28,7 +28,6 @@ class UMaterialExpressionRecordTextureStreamingInfo : public UMaterialExpression
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void Build(FMaterialEmitter& Em) override;
 };
 #endif // WITH_EDITOR
