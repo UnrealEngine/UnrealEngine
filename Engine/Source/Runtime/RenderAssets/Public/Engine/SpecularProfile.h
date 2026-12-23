@@ -10,6 +10,8 @@
 #include "Curves/CurveLinearColor.h"
 #include "SpecularProfile.generated.h"
 
+#define UE_API RENDERASSETS_API
+
 #define MAX_SPECULAR_PROFILE_COUNT 256
 
 class UTexture2D;
@@ -19,7 +21,7 @@ class FTextureReference;
 namespace UE::Materials { class FMaterialProfileType; }
 
 /** List of niagara solvers */
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 enum class ESpecularProfileFormat : uint8
 {
 	ViewLightVector UMETA(DisplayName = "View / Light", ToolTip="The specular LUT will be sampled based on NoV (angle between the Normal and View direction) for the view color axis and NoL (angle between the Normal and Light direction) for the light color axis."),
@@ -27,7 +29,7 @@ enum class ESpecularProfileFormat : uint8
 };
 
 // struct with all the settings we want in USpecularProfile, separate to make it easer to pass this data around in the engine.
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, ScriptPackage=Engine)
 struct FSpecularProfileStruct
 {
 	GENERATED_USTRUCT_BODY()
@@ -58,7 +60,7 @@ struct FSpecularProfileStruct
 	UPROPERTY(Category  ="Texture", EditAnywhere, BlueprintReadOnly, meta=(DisplayName="Texture"))
 	TObjectPtr<UTexture2D> Texture;
 
-	FSpecularProfileStruct();
+	UE_API FSpecularProfileStruct();
 
 	bool IsProcedural() const { return Texture == nullptr; }
 
@@ -72,7 +74,7 @@ struct FSpecularProfileStruct
  * Specular profile asset, can be specified at a material. 
  * Don't change at runtime. All properties in here are per material.
  */
-UCLASS(autoexpandcategories = SpecularProfile, MinimalAPI)
+UCLASS(autoexpandcategories = SpecularProfile, MinimalAPI, ScriptPackage=Engine)
 class USpecularProfile : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -108,25 +110,27 @@ class USpecularProfile : public UObject
 namespace SpecularProfile
 {
 // Atlas - Initializes or updates the contents of the specular profile texture.
-ENGINE_API void UpdateSpecularProfileTextureAtlas(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
+UE_API void UpdateSpecularProfileTextureAtlas(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
 
 // Atlas - Returns the specular profile texture if it exists, or null.
-ENGINE_API FRHITexture* GetSpecularProfileTextureAtlas();
+UE_API FRHITexture* GetSpecularProfileTextureAtlas();
 
 // Atlas - Returns the specular profile texture if it exists, or black.
-ENGINE_API FRHITexture* GetSpecularProfileTextureAtlasWithFallback();
+UE_API FRHITexture* GetSpecularProfileTextureAtlasWithFallback();
 
 // Profile - Initializes or updates the contents of the specular profile texture.
-ENGINE_API int32 AddOrUpdateProfile(const USpecularProfile* InProfile, const FGuid& InGuid, const FSpecularProfileStruct InSettings, const FTextureReference* InTexture);
+UE_API int32 AddOrUpdateProfile(const USpecularProfile* InProfile, const FGuid& InGuid, const FSpecularProfileStruct InSettings, const FTextureReference* InTexture);
 
 // Profile - Returns the specular profile ID shader parameter name
-ENGINE_API FName GetSpecularProfileParameterName(const USpecularProfile* InProfile);
+UE_API FName GetSpecularProfileParameterName(const USpecularProfile* InProfile);
 
 // Profile - Returns the specular profile ID for a given Specular Profile object
-ENGINE_API float GetSpecularProfileId(const USpecularProfile* In);
+UE_API float GetSpecularProfileId(const USpecularProfile* In);
 
 // Profile - Returns the shader parameter name for a Specular profile.
-ENGINE_API FName CreateSpecularProfileParameterName(USpecularProfile* InProfile);
+UE_API FName CreateSpecularProfileParameterName(USpecularProfile* InProfile);
 
-const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
+UE_API const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
 }
+
+#undef UE_API

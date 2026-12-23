@@ -8,13 +8,13 @@
 #include "RenderResource.h"
 #include "SubsurfaceProfile.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 #define MAX_SUBSURFACE_PROFILE_COUNT 256
 
 namespace UE::Materials { class FMaterialProfileType; }
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum class ESubsurfaceImplementationTechniqueHint : uint8
 {
 	/** 
@@ -28,7 +28,7 @@ enum class ESubsurfaceImplementationTechniqueHint : uint8
 };
 
 // struct with all the settings we want in USubsurfaceProfile, separate to make it easer to pass this data around in the engine.
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, ScriptPackage=Engine)
 struct FSubsurfaceProfileStruct
 {
 	GENERATED_USTRUCT_BODY()
@@ -178,7 +178,7 @@ struct FSubsurfaceProfileStruct
  * Subsurface Scattering profile asset, can be specified at the material. Only for "Subsurface Profile" materials, is use during Screenspace Subsurface Scattering
  * Don't change at runtime. All properties in here are per material - texture like variations need to come from properties that are in the GBuffer.
  */
-UCLASS(autoexpandcategories = SubsurfaceProfile, MinimalAPI)
+UCLASS(autoexpandcategories = SubsurfaceProfile, MinimalAPI, ScriptPackage=Engine)
 class USubsurfaceProfile : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -235,7 +235,7 @@ public:
 	// O(n) n is a small number
 	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
 	// @return AllocationId -1: no allocation, should be deallocated with DeallocateSubsurfaceProfile()
-	int32 AddProfile(const FSubsurfaceProfileStruct Settings, const USubsurfaceProfile* InProfile);
+	UE_API int32 AddProfile(const FSubsurfaceProfileStruct Settings, const USubsurfaceProfile* InProfile);
 
 	// O(n) to find the element, n is the SSProfile count and usually quite small
 	void RemoveProfile(const USubsurfaceProfile* InProfile);
@@ -244,7 +244,7 @@ public:
 	void UpdateProfile(const FSubsurfaceProfileStruct Settings, const USubsurfaceProfile* Profile) { int32 AllocationId = FindAllocationId(Profile); UpdateProfile(AllocationId, Settings); }
 
 	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
-	void UpdateProfile(int32 AllocationId, const FSubsurfaceProfileStruct Settings);
+	UE_API void UpdateProfile(int32 AllocationId, const FSubsurfaceProfileStruct Settings);
 
 	// @return can be 0 if there is no SubsurfaceProfile
 	struct IPooledRenderTarget* GetTexture(FRHICommandListImmediate& RHICmdList);
@@ -266,7 +266,7 @@ public:
 
 	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
 	// @return -1 if not found
-	int32 FindAllocationId(const USubsurfaceProfile* InProfile) const;
+	UE_API int32 FindAllocationId(const USubsurfaceProfile* InProfile) const;
 
 private:
 
@@ -350,7 +350,7 @@ UE_API float GetSubsurfaceProfileId(const USubsurfaceProfile* In);
 // Returns the shader parameter name for a Subsurface profile.
 UE_API FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile);
 
-const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
+UE_API const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
 };
 
 #undef UE_API

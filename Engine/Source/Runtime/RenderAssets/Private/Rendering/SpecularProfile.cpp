@@ -2,20 +2,21 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/SpecularProfile.h"
-#include "Engine/Texture2D.h"
+
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialProfileType.h"
 #include "Math/Float16.h"
-#include "Rendering/BurleyNormalizedSSS.h"
-#include "EngineModule.h"
-#include "RenderTargetPool.h"
 #include "PixelShaderUtils.h"
-#include "RenderingThread.h"
-#include "Rendering/Texture2DResource.h"
-#include "RenderGraphResources.h"
+#include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
-#include "SubstrateDefinitions.h"
+#include "RenderGraphResources.h"
+#include "Rendering/Texture2DResource.h"
+#include "RenderingThread.h"
+#include "RenderTargetPool.h"
 #include "ShaderCompilerCore.h"
+#include "SubstrateDefinitions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SpecularProfile)
 

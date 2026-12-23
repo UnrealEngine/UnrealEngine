@@ -2,22 +2,23 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/SubsurfaceProfile.h"
-#include "Engine/SubsurfaceScatteringMath.h"
-#include "Engine/Engine.h"
-#include "Engine/Texture2D.h"
-#include "TextureResource.h"
+
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/SubsurfaceScatteringMath.h"
+#include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialProfileType.h"
 #include "Math/Float16.h"
-#include "Rendering/BurleyNormalizedSSS.h"
-#include "EngineModule.h"
-#include "RenderTargetPool.h"
 #include "PixelShaderUtils.h"
+#include "RendererInterface.h"
+#include "Rendering/BurleyNormalizedSSS.h"
 #include "RenderingThread.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "RenderTargetPool.h"
 #include "Serialization/CustomVersion.h"
 #include "Textures/DefaultTextures.h"
+#include "Textures/TextureResource.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsurfaceProfile)
 
@@ -57,7 +58,7 @@ static bool ForceUpdateSSProfilesPreIntegratedTexture()
 }
 
 // lives on the render thread
-ENGINE_API TGlobalResource<FSubsurfaceProfileTexture> GSubsurfaceProfileTextureObject;
+TGlobalResource<FSubsurfaceProfileTexture> GSubsurfaceProfileTextureObject;
 
 class FSubsurfaceProfileOps final : public UE::Materials::IMaterialProfileOps
 {
