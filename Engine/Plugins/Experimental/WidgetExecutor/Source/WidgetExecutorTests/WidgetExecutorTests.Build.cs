@@ -17,10 +17,12 @@ public class WidgetExecutorTests : ModuleRules
 			"CoreUObject",
 			"CQTest",
 			"Engine",
+			"ImageCore",
 			"InputCore",
 			"Json",
 			"Slate",
 			"SlateCore",
+			"UnrealEd",
 			"WidgetExecutor",
 			"WidgetHelper",
 		});
