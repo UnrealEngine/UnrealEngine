@@ -1908,20 +1908,16 @@ namespace UnrealBuildTool
 			{
 				UEBuildPlatformSDK? sdk = GetSDK(UnrealTargetPlatform.Win64);
 				VersionNumber? minimumMsvcVersion = sdk?.GetVersionNumberFromConfig("MinimumVisualCppVersion");
-				VersionNumber? minimumVsVersion = sdk?.GetVersionNumberFromConfig("MinimumVisualStudio2022Version");
 				VersionNumber? preferredMsvcVersion = sdk?.GetVersionNumberRangeArrayFromConfig("PreferredVisualCppVersions")?.FirstOrDefault()?.Min;
 				string minimumMsvcVersionStr = minimumMsvcVersion?.ToString() ?? "Latest";
-				string minimumVsVersionStr = minimumVsVersion?.ToString() ?? "Latest";
+				string minimumVsVersionStr = GetMinimumVisualStudioVersionString();
 				string preferredMsvcVersionStr = preferredMsvcVersion?.ToString() ?? "Latest";
-				string archStr = architecture == UnrealArch.X64 ? "x64/x86" : "ARM64/ARM64EC";
-				string preferredComponentStr = preferredMsvcVersion != null ?
-					$"MSVC Build Tools v{preferredMsvcVersion.Components[0]}.{preferredMsvcVersion.Components[1]} for {archStr}" :
-					$"MSVC Build Tools for {archStr} (Latest)";
+				string preferredComponentStr = GetMsvcComponentName(architecture);
 
 				// If we do have a Visual Studio installation, but we're missing just the C++ parts, warn about that.
 				if (MicrosoftPlatformSDK.FindVisualStudioInstallations(NullLogger.Instance).Any())
 				{
-					logger.LogWarning("Visual Studio is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
+					logger.LogWarning("Visual Studio is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update to Visual Studio {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
 						minimumMsvcVersionStr,
 						preferredMsvcVersionStr,
 						minimumVsVersionStr,
@@ -1939,6 +1935,37 @@ namespace UnrealBuildTool
 
 			// Default to any available visual studio compiler
 			return WindowsCompiler.VisualStudio;
+		}
+
+		/// <summary>
+		/// Gets the name of the Visual Studio Installer component of the preferred MSVC toolchain
+		/// </summary>
+		/// <param name="architecture">The target architecture</param>
+		/// <returns>The component name</returns>
+		internal static string GetMsvcComponentName(UnrealArch architecture) => GetMsvcComponentName(GetSDK(UnrealTargetPlatform.Win64)?.GetVersionNumberRangeArrayFromConfig("PreferredVisualCppVersions")?.FirstOrDefault()?.Min, architecture);
+
+		/// <summary>
+		/// Gets the name of the Visual Studio Installer component of an MSVC toolchain
+		/// </summary>
+		/// <param name="msvcVersion">The MSVC version, or null for the latest</param>
+		/// <param name="architecture">The target architecture</param>
+		/// <returns>The component name</returns>
+		internal static string GetMsvcComponentName(VersionNumber? msvcVersion, UnrealArch architecture)
+		{
+			string archStr = architecture == UnrealArch.X64 ? "x64/x86" : "ARM64/ARM64EC";
+			return msvcVersion != null ?
+				$"MSVC Build Tools v{String.Join('.', msvcVersion.Components.Take(2))} for {archStr}" :
+				$"MSVC Build Tools for {archStr} (Latest)";
+		}
+
+		/// <summary>
+		/// Gets the minimum Visual Studio version to install for a valid MSVC toolchain
+		/// </summary>
+		/// <returns>The year and the minimum Visual Studio 2026 version, or "Latest" if the version is not configured</returns>
+		internal static string GetMinimumVisualStudioVersionString()
+		{
+			VersionNumber? minimumVsVersion = GetSDK(UnrealTargetPlatform.Win64)?.GetVersionNumberFromConfig("MinimumVisualStudio2026Version");
+			return minimumVsVersion != null ? $"2026 {minimumVsVersion}" : "Latest";
 		}
 
 		/// <summary>
