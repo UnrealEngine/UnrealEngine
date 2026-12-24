@@ -570,6 +570,22 @@ namespace UnrealBuildTool
 			return "/Z7";
 		}
 
+		/// <summary>
+		/// Determines whether a compile uses link time code generation
+		/// </summary>
+		/// <param name="compileEnvironment">Compile environment of the compile</param>
+		/// <returns>True for LTCG and PGO compiles, false otherwise</returns>
+		internal static bool UsesLinkTimeCodeGeneration(CppCompileEnvironment compileEnvironment) => compileEnvironment.PGOProfile || compileEnvironment.PGOOptimize || compileEnvironment.AllowLTCG;
+
+		/// <summary>
+		/// Determines whether a compile writes an assembly file
+		/// </summary>
+		/// <param name="compiler">Compiler of the target</param>
+		/// <param name="compileEnvironment">Compile environment of the compile</param>
+		/// <param name="isAnalyzing">Whether the compile runs static analysis</param>
+		/// <returns>True with WithAssembly, false without it or for a Clang compile with static analysis or link time code generation</returns>
+		internal static bool WritesAssemblyFile(WindowsCompiler compiler, CppCompileEnvironment compileEnvironment, bool isAnalyzing) => compileEnvironment.WithAssembly && !(compiler.IsClang() && (isAnalyzing || UsesLinkTimeCodeGeneration(compileEnvironment)));
+
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		protected virtual void AppendCLArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
@@ -1152,10 +1168,7 @@ namespace UnrealBuildTool
 			//
 			// LTCG and PGO
 			//
-			bool enableLTCG =
-				compileEnvironment.PGOProfile ||
-				compileEnvironment.PGOOptimize ||
-				compileEnvironment.AllowLTCG;
+			bool enableLTCG = UsesLinkTimeCodeGeneration(compileEnvironment);
 			if (enableLTCG && !Target.WindowsPlatform.Compiler.IsClang())
 			{
 				// Enable link-time code generation.
@@ -2464,7 +2477,7 @@ namespace UnrealBuildTool
 						compileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".alt.obj")));
 					}
 
-					if (Target.WindowsPlatform.Compiler.IsMSVC() && compileEnvironment.WithAssembly && sourceFile.HasExtension(".cpp"))
+					if (WritesAssemblyFile(Target.WindowsPlatform.Compiler, compileEnvironment, compileAction.IsAnalyzing) && sourceFile.HasExtension(".cpp"))
 					{
 						compileAction.AssemblyFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".asm"));
 					}

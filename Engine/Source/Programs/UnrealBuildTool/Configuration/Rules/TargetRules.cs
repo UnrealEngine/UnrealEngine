@@ -2426,7 +2426,7 @@ namespace UnrealBuildTool
 		public bool bPreprocessOnly { get; set; }
 
 		/// <summary>
-		/// Whether to generate assembly data while compiling this target. Works exclusively on MSVC for now.
+		/// Whether to generate assembly data while compiling this target. Works only with VCToolChain. Clang compiles with link time code generation write no assembly data.
 		/// </summary>
 		[CommandLine("-WithAssembly")]
 		public bool bWithAssembly { get; set; }

@@ -7,7 +7,7 @@ using UnrealBuildTool.Tests.TestUtilities;
 namespace UnrealBuildTool.Tests;
 
 /// <summary>
-/// Tests the compile pdb check and the debug info argument of VCToolChain
+/// Tests the compile pdb check, the debug info argument and the assembly file check of VCToolChain
 /// </summary>
 [TestClass]
 public class VCToolChainTests
@@ -105,6 +105,99 @@ public class VCToolChainTests
 	}
 
 	/// <summary>
+	/// Checks that a Clang, EpicClang, ClangCustom or Intel compile writes an assembly file with WithAssembly and without static analysis, AllowLTCG, PGOProfile and PGOOptimize
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Clang)]
+	[DataRow(WindowsCompiler.EpicClang)]
+	[DataRow(WindowsCompiler.ClangCustom)]
+	[DataRow(WindowsCompiler.Intel)]
+	public void ClangCompileWithAssemblyWritesAssemblyFile(WindowsCompiler compiler) => Assert.IsTrue(VCToolChain.WritesAssemblyFile(compiler, CreateAssemblyCompileEnvironment(true, false, false, false), false));
+
+	/// <summary>
+	/// Checks that a Clang, EpicClang, ClangCustom or Intel compile writes no assembly file with WithAssembly, without static analysis and with AllowLTCG, PGOProfile or PGOOptimize
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="allowLtcg">Value of AllowLTCG</param>
+	/// <param name="pgoProfile">Value of PGOProfile</param>
+	/// <param name="pgoOptimize">Value of PGOOptimize</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Clang, true, false, false)]
+	[DataRow(WindowsCompiler.Clang, false, true, false)]
+	[DataRow(WindowsCompiler.Clang, false, false, true)]
+	[DataRow(WindowsCompiler.EpicClang, true, false, false)]
+	[DataRow(WindowsCompiler.EpicClang, false, true, false)]
+	[DataRow(WindowsCompiler.EpicClang, false, false, true)]
+	[DataRow(WindowsCompiler.ClangCustom, true, false, false)]
+	[DataRow(WindowsCompiler.ClangCustom, false, true, false)]
+	[DataRow(WindowsCompiler.ClangCustom, false, false, true)]
+	[DataRow(WindowsCompiler.Intel, true, false, false)]
+	[DataRow(WindowsCompiler.Intel, false, true, false)]
+	[DataRow(WindowsCompiler.Intel, false, false, true)]
+	public void ClangLtoCompileWithAssemblyWritesNoAssemblyFile(WindowsCompiler compiler, bool allowLtcg, bool pgoProfile, bool pgoOptimize) => Assert.IsFalse(VCToolChain.WritesAssemblyFile(compiler, CreateAssemblyCompileEnvironment(true, allowLtcg, pgoProfile, pgoOptimize), false));
+
+	/// <summary>
+	/// Regression guard: checks that a VisualStudio2022 or VisualStudio2026 compile writes an assembly file with WithAssembly and without static analysis, without and with AllowLTCG, PGOProfile or PGOOptimize
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="allowLtcg">Value of AllowLTCG</param>
+	/// <param name="pgoProfile">Value of PGOProfile</param>
+	/// <param name="pgoOptimize">Value of PGOOptimize</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.VisualStudio2022, false, false, false)]
+	[DataRow(WindowsCompiler.VisualStudio2022, true, false, false)]
+	[DataRow(WindowsCompiler.VisualStudio2022, false, true, false)]
+	[DataRow(WindowsCompiler.VisualStudio2022, false, false, true)]
+	[DataRow(WindowsCompiler.VisualStudio2026, false, false, false)]
+	[DataRow(WindowsCompiler.VisualStudio2026, true, false, false)]
+	[DataRow(WindowsCompiler.VisualStudio2026, false, true, false)]
+	[DataRow(WindowsCompiler.VisualStudio2026, false, false, true)]
+	public void MsvcCompileWithAssemblyWritesAssemblyFile(WindowsCompiler compiler, bool allowLtcg, bool pgoProfile, bool pgoOptimize) => Assert.IsTrue(VCToolChain.WritesAssemblyFile(compiler, CreateAssemblyCompileEnvironment(true, allowLtcg, pgoProfile, pgoOptimize), false));
+
+	/// <summary>
+	/// Checks that a Clang, EpicClang, ClangCustom or Intel compile writes no assembly file with WithAssembly and static analysis
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Clang)]
+	[DataRow(WindowsCompiler.EpicClang)]
+	[DataRow(WindowsCompiler.ClangCustom)]
+	[DataRow(WindowsCompiler.Intel)]
+	public void ClangAnalysisCompileWithAssemblyWritesNoAssemblyFile(WindowsCompiler compiler) => Assert.IsFalse(VCToolChain.WritesAssemblyFile(compiler, CreateAssemblyCompileEnvironment(true, false, false, false), true));
+
+	/// <summary>
+	/// Regression guard: checks that a VisualStudio2022 or VisualStudio2026 compile writes an assembly file with WithAssembly and static analysis
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.VisualStudio2022)]
+	[DataRow(WindowsCompiler.VisualStudio2026)]
+	public void MsvcAnalysisCompileWithAssemblyWritesAssemblyFile(WindowsCompiler compiler) => Assert.IsTrue(VCToolChain.WritesAssemblyFile(compiler, CreateAssemblyCompileEnvironment(true, false, false, false), true));
+
+	/// <summary>
+	/// Regression guard: checks that a compile writes no assembly file for each compiler other than the obsolete VisualStudioUnsupported without WithAssembly, without and with static analysis
+	/// </summary>
+	/// <param name="compiler">Compiler of the target</param>
+	/// <param name="isAnalyzing">Whether the compile runs static analysis</param>
+	[TestMethod]
+	[DataRow(WindowsCompiler.Default, false)]
+	[DataRow(WindowsCompiler.Default, true)]
+	[DataRow(WindowsCompiler.Clang, false)]
+	[DataRow(WindowsCompiler.Clang, true)]
+	[DataRow(WindowsCompiler.EpicClang, false)]
+	[DataRow(WindowsCompiler.EpicClang, true)]
+	[DataRow(WindowsCompiler.ClangCustom, false)]
+	[DataRow(WindowsCompiler.ClangCustom, true)]
+	[DataRow(WindowsCompiler.Intel, false)]
+	[DataRow(WindowsCompiler.Intel, true)]
+	[DataRow(WindowsCompiler.VisualStudio2022, false)]
+	[DataRow(WindowsCompiler.VisualStudio2022, true)]
+	[DataRow(WindowsCompiler.VisualStudio2026, false)]
+	[DataRow(WindowsCompiler.VisualStudio2026, true)]
+	public void NoAssemblyFileWithoutWithAssembly(WindowsCompiler compiler, bool isAnalyzing) => Assert.IsFalse(VCToolChain.WritesAssemblyFile(compiler, CreateAssemblyCompileEnvironment(false, false, false, false), isAnalyzing));
+
+	/// <summary>
 	/// Creates a Win64 x64 Development compile environment with the pdb settings that UEBuildTarget copies from the rules of a target
 	/// </summary>
 	/// <param name="usePdbFiles">Value of UsePDBFiles</param>
@@ -114,4 +207,14 @@ public class VCToolChainTests
 	{
 		return new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), SourceFileMetadataCache.CreateHierarchy(null, new TestLogger())) { UsePDBFiles = usePdbFiles, SupportEditAndContinue = supportEditAndContinue };
 	}
+
+	/// <summary>
+	/// Creates a Win64 x64 Development compile environment with the assembly and link time code generation settings that UEBuildTarget copies from the rules of a target
+	/// </summary>
+	/// <param name="withAssembly">Value of WithAssembly</param>
+	/// <param name="allowLtcg">Value of AllowLTCG</param>
+	/// <param name="pgoProfile">Value of PGOProfile</param>
+	/// <param name="pgoOptimize">Value of PGOOptimize</param>
+	/// <returns>The compile environment</returns>
+	private static CppCompileEnvironment CreateAssemblyCompileEnvironment(bool withAssembly, bool allowLtcg, bool pgoProfile, bool pgoOptimize) => new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), SourceFileMetadataCache.CreateHierarchy(null, new TestLogger())) { WithAssembly = withAssembly, AllowLTCG = allowLtcg, PGOProfile = pgoProfile, PGOOptimize = pgoOptimize };
 }
