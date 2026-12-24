@@ -105,7 +105,7 @@ namespace UE::WidgetExecutor::Private
 				{
 					TGuardValue<bool> RedrawGuard(bIsRedrawing, true);
 					FScopedConditionalWorldSwitcher WorldSwitcher(Context.World());
-					Context.GameViewport->Viewport->Draw();
+					Context.GameViewport->Viewport->DrawAndSubmit();
 				}
 				continue;
 			}

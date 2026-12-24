@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CQTest.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Debug/DebugDrawService.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -32,7 +33,7 @@ using namespace UE::WidgetExecutorTests;
 
 TEST_CLASS_WITH_FLAGS(WidgetExecutorScreenshotPIE, "Editor.WidgetExecutor.ScreenshotPIE", WidgetExecutorTestFlags)
 {
-	FDelegateHandle DebugDrawHandle;
+	FDebugDrawerHandle DebugDrawHandle;
 	TStrongObjectPtr<ULevelEditorPlaySettings> PlaySettings;
 
 	/** True once this test requested its play session, so cleanup never ends one it does not own. */
@@ -163,7 +164,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorScreenshotPIE, "Editor.WidgetExecutor.Screen
 				}
 				{
 					FScopedConditionalWorldSwitcher WorldSwitcher(Context->World());
-					Context->GameViewport->Viewport->Draw();
+					Context->GameViewport->Viewport->DrawAndSubmit();
 				}
 
 				FColor Center;
