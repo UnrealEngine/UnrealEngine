@@ -537,6 +537,39 @@ namespace UnrealBuildTool
 			arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(EnvVars.ClangResourceDir, compileEnvironment.RootPaths)}\"");
 		}
 
+		/// <summary>
+		/// Determines whether a compile writes its debug info to a compile pdb
+		/// </summary>
+		/// <param name="compiler">Compiler of the target</param>
+		/// <param name="compileEnvironment">Compile environment of the compile</param>
+		/// <returns>True if the compile writes a compile pdb</returns>
+		internal static bool UsesCompilePdb(WindowsCompiler compiler, CppCompileEnvironment compileEnvironment)
+		{
+			// @todo clang: PDB files are emited from Clang but do not fully work with Visual Studio yet (breakpoints won't hit due to "symbol read error")
+			// @todo clang (update): as of clang 3.9 breakpoints work with PDBs, and the callstack is correct, so could be used for crash dumps. However debugging is still impossible due to the large amount of unreadable variables and unpredictable breakpoint stepping behaviour
+			return !compiler.IsClang() && (compileEnvironment.UsePDBFiles || compileEnvironment.SupportEditAndContinue);
+		}
+
+		/// <summary>
+		/// Gets the compiler argument that sets the debug info format of a compile
+		/// </summary>
+		/// <param name="compiler">Compiler of the target</param>
+		/// <param name="compileEnvironment">Compile environment of the compile</param>
+		/// <returns>/ZI for a compile pdb with Edit and Continue, /Zi for another compile pdb, else /Z7</returns>
+		internal static string GetDebugInfoArgument(WindowsCompiler compiler, CppCompileEnvironment compileEnvironment)
+		{
+			if (UsesCompilePdb(compiler, compileEnvironment))
+			{
+				if (compileEnvironment.SupportEditAndContinue)
+				{
+					return "/ZI";
+				}
+				return "/Zi";
+			}
+			// Store C7-format debug info in the .obj files, which is faster.
+			return "/Z7";
+		}
+
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		protected virtual void AppendCLArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
@@ -1310,32 +1343,13 @@ namespace UnrealBuildTool
 				}
 				*/
 
-				// Store debug info in .pdb files.
-				// @todo clang: PDB files are emited from Clang but do not fully work with Visual Studio yet (breakpoints won't hit due to "symbol read error")
-				// @todo clang (update): as of clang 3.9 breakpoints work with PDBs, and the callstack is correct, so could be used for crash dumps. However debugging is still impossible due to the large amount of unreadable variables and unpredictable breakpoint stepping behaviour
-				if (compileEnvironment.UsePDBFiles || compileEnvironment.SupportEditAndContinue)
+				arguments.Add(GetDebugInfoArgument(Target.WindowsPlatform.Compiler, compileEnvironment));
+
+				// We need to add this so VS won't lock the PDB file and prevent synchronous updates. This forces serialization through MSPDBSRV.exe.
+				// See http://msdn.microsoft.com/en-us/library/dn502518.aspx for deeper discussion of /FS switch.
+				if (UsesCompilePdb(Target.WindowsPlatform.Compiler, compileEnvironment) && compileEnvironment.UseIncrementalLinking)
 				{
-					// Create debug info suitable for E&C if wanted.
-					if (compileEnvironment.SupportEditAndContinue)
-					{
-						arguments.Add("/ZI");
-					}
-					// Regular PDB debug information.
-					else
-					{
-						arguments.Add("/Zi");
-					}
-					// We need to add this so VS won't lock the PDB file and prevent synchronous updates. This forces serialization through MSPDBSRV.exe.
-					// See http://msdn.microsoft.com/en-us/library/dn502518.aspx for deeper discussion of /FS switch.
-					if (compileEnvironment.UseIncrementalLinking)
-					{
-						arguments.Add("/FS");
-					}
-				}
-				// Store C7-format debug info in the .obj files, which is faster.
-				else
-				{
-					arguments.Add("/Z7");
+					arguments.Add("/FS");
 				}
 
 				if (Target.WindowsPlatform.Compiler.IsClang())
@@ -2483,7 +2497,7 @@ namespace UnrealBuildTool
 				}
 
 				// Create PDB files if we were configured to do that.
-				if (compileEnvironment.UsePDBFiles || compileEnvironment.SupportEditAndContinue)
+				if (UsesCompilePdb(Target.WindowsPlatform.Compiler, compileEnvironment))
 				{
 					FileReference pdbLocation;
 					if (compileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
