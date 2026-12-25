@@ -181,14 +181,20 @@ bool FFBlueprintEditorDefaultSortUICustomization::SortSubobjectData(TArray<FSubo
 		{
 			if (const int32* KnownDepth = Depths.Find(Data))
 			{
+				if (*KnownDepth == INDEX_NONE)
+				{
+					// Revisiting a node on the current path means a cycle. Keep the original order.
+					return true;
+				}
 				Depth = *KnownDepth + 1;
 				break;
 			}
+			Depths.Add(Data, INDEX_NONE);
 			Ancestors.Add(Data);
 		}
 		while (!Ancestors.IsEmpty())
 		{
-			Depths.Add(Ancestors.Pop(EAllowShrinking::No), Depth++);
+			Depths.FindChecked(Ancestors.Pop(EAllowShrinking::No)) = Depth++;
 		}
 	}
 
