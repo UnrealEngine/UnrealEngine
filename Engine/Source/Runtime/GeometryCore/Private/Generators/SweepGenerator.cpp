@@ -680,6 +680,22 @@ FMeshShapeGenerator& FGeneralizedCylinderGenerator::Generate()
 			UE::Geometry::CurveUtil::GetVectorsToPrevNext<double, FVector3d>(Path, PathIdx, ToPrev, ToNext, true, bLoop);
 
 			FVector3d Tangent = Normalized(-ToPrev + ToNext);
+			if (!bHaveExplicitFrames && !bLoop && PathIdx > 0)
+			{
+				// Carry the previous frame along the path by double reflection (Wang et al. 2008, "Computation of Rotation Minimizing Frames").
+				// AlignAxis alone ignores the path between the two points, which makes the cross section twist along non-planar paths.
+				// Loops keep their existing behavior, because nothing spreads the mismatch where they join.
+				const FVector3d Chord = -ToPrev;
+				const FVector3d PrevTangent = CrossSectionFrame.Z();
+				const FVector3d ReflectedTangent = PrevTangent - 2.0 * Chord.Dot(PrevTangent) * Chord;
+				FVector3d Bisector = Tangent - ReflectedTangent;
+				// Skip repeated points and exact reversals of the path, where the reflections are not defined
+				if (!Chord.IsZero() && !Tangent.IsZero() && Normalize(Bisector, FMathd::ZeroTolerance) > 0)
+				{
+					const FVector3d Axis = Chord.Cross(Bisector);
+					CrossSectionFrame.Rotate(FQuaterniond(Axis.X, Axis.Y, Axis.Z, Chord.Dot(Bisector)));
+				}
+			}
 			CrossSectionFrame.AlignAxis(2, Tangent);
 			if (MiterLimit > 1)
 			{
