@@ -55,7 +55,7 @@
 
 
 #if PLATFORM_WINDOWS
-#include "Runtime/Launch/Resources/Windows/Resource.h"
+#include "Runtime/Launch/Resources/Windows/resource.h"
 #include "Windows/WindowsApplication.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <shellapi.h>

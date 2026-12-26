@@ -56,7 +56,7 @@ extern RHI_API ERHIAccess RHIGetDefaultResourceState(EBufferUsageFlags InUsage, 
 // value in FRHICommand::StackFrames to get the pointer to the code (ie paste on a disassembly window)
 #define RHICOMMAND_CALLSTACK		0
 #if RHICOMMAND_CALLSTACK
-#include "HAL/PlatformStackwalk.h"
+#include "HAL/PlatformStackWalk.h"
 #endif
 
 class FApp;

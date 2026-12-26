@@ -10,7 +10,7 @@
 #ifndef __BASEREFCLOCK__
 #define __BASEREFCLOCK__
 
-#include <Schedule.h>
+#include <schedule.h> // UE Change: Match the case of the file name, so that a case-sensitive file system does not find Schedule.h in the Windows SDK
 
 const UINT RESOLUTION = 1;                      /* High resolution timer */
 const INT ADVISE_CACHE = 4;                     /* Default cache size */

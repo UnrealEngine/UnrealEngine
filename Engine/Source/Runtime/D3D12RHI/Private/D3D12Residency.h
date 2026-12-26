@@ -31,7 +31,7 @@ namespace D3DX12Residency
 THIRD_PARTY_INCLUDES_START
 #pragma warning(push)
 #pragma warning(disable: 6031)
-	#include <D3DX12Residency.h>
+	#include <d3dx12residency.h>
 #pragma warning(pop)
 THIRD_PARTY_INCLUDES_END
 
