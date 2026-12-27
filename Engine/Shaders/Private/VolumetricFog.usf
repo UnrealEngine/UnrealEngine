@@ -105,6 +105,9 @@ float4 GlobalAlbedo;
 float4 GlobalEmissive;
 float GlobalExtinctionScale;
 
+// Avoids division by zero in the integration of very thin fog. Per centimeter.
+static const float MinExtinction = .00001f;
+
 #ifndef THREADGROUP_SIZE 
 #define THREADGROUP_SIZE 1
 #endif
@@ -1190,7 +1193,8 @@ void LightScatteringCS(
 	BRANCH
 	if (UseEmissive > 0)
 	{
-		MaterialEmissive = VBufferB[GridCoordinate].xyz;
+		// Emission isn't scaled by density, so fade it out where there is almost no fog.
+		MaterialEmissive = VBufferB[GridCoordinate].xyz * saturate(Extinction / MinExtinction);
 	}
 	float4 PreExposedScatteringAndExtinction = float4(View.PreExposure * (LightScattering * MaterialScatteringAndExtinction.xyz + MaterialEmissive), Extinction);
 
@@ -1263,7 +1267,9 @@ void FinalIntegrationCS(
 		// See "Physically Based and Unified Volumetric Rendering in Frostbite"
 		#define ENERGY_CONSERVING_INTEGRATION 1
 		#if ENERGY_CONSERVING_INTEGRATION
-			float3 ScatteringIntegratedOverSlice = FadeInLerpValue * (PreExposedScatteringAndExtinction.rgb - PreExposedScatteringAndExtinction.rgb * Transmittance) / max(PreExposedScatteringAndExtinction.w, .00001f);
+			// Use the same extinction in both places, otherwise thin fog scatters too little light.
+			float SafeExtinction = max(PreExposedScatteringAndExtinction.w, MinExtinction);
+			float3 ScatteringIntegratedOverSlice = FadeInLerpValue * PreExposedScatteringAndExtinction.rgb * (1.0f - exp(-SafeExtinction * StepLength)) / SafeExtinction;
 			AccumulatedLighting += ScatteringIntegratedOverSlice * AccumulatedTransmittance;
 		#else
 			AccumulatedLighting += FadeInLerpValue * PreExposedScatteringAndExtinction.rgb * AccumulatedTransmittance * StepLength;
