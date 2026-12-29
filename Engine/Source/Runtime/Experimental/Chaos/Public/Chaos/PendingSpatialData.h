@@ -211,7 +211,7 @@ struct FPendingSpatialDataQueue
 		}
 	}
 
-	void Remove(const FUniqueIdx UniqueIdx)
+	void Remove(const FUniqueIdx UniqueIdx, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
 	{
 		if(int32* Existing = ParticleToPendingData.Find(UniqueIdx))
 		{
@@ -222,7 +222,7 @@ struct FPendingSpatialDataQueue
 				ParticleToPendingData.FindChecked(LastElemUniqueIdx) = SlotIdx;	//We're going to swap elements so the last element is now in the position of the element we removed
 			}
 
-			PendingData.RemoveAtSwap(SlotIdx);
+			PendingData.RemoveAtSwap(SlotIdx, AllowShrinking);
 			ParticleToPendingData.RemoveChecked(UniqueIdx);
 		}
 	}
