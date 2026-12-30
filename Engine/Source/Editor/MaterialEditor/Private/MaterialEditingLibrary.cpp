@@ -26,6 +26,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialFunctionInstanceBuildData.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
@@ -1777,7 +1778,7 @@ void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateCont
 			if (Functions.Contains(MaterialFunction))
 			{
 				CancelPendingMaterialCachesForEdit(*FunctionInstance);
-				FunctionInstance->UpdateParameterSet();
+				FunctionInstance->GetPartial<FMaterialFunctionInstanceBuildData>().UpdateParameterSet();
 				FunctionInstance->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
 
 				// ForceRecompileForRendering will update StateId, so need to mark the package as dirty
@@ -2002,7 +2003,7 @@ bool UMaterialEditingLibrary::ClearMaterialInstanceStashedFinalOverrides(UMateri
 
 bool UMaterialEditingLibrary::ClearMaterialFunctionInstanceStashedFinalOverrides(UMaterialFunctionInstance* InFunctionInstance)
 {
-	if (!InFunctionInstance || !InFunctionInstance->ClearStashedStaticPermutationOverrides())
+	if (!InFunctionInstance || !InFunctionInstance->GetPartial<FMaterialFunctionInstanceBuildData>().ClearStashedStaticPermutationOverrides())
 	{
 		return false;
 	}

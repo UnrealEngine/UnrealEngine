@@ -5,13 +5,13 @@
 
 #include "Materials/MaterialFunctionInstance.h"
 
-#include "MaterialFunctionMaterialLayerBlendInstance.generated.h"
+#include "MaterialFunctionMaterialLayerInstance.generated.h"
 
 /**
-* Specialized Material Function Instance that instances a blend
+* Specialized Material Function Instance that instances a layer
 */
-UCLASS(hidecategories = object, MinimalAPI)
-class UMaterialFunctionMaterialLayerBlendInstance : public UMaterialFunctionInstance
+UCLASS(hidecategories = object, MinimalAPI, ScriptPackage=Engine)
+class UMaterialFunctionMaterialLayerInstance : public UMaterialFunctionInstance
 {
 	GENERATED_BODY()
 };

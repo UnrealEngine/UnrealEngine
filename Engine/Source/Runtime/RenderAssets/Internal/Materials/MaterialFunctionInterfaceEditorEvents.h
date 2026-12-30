@@ -12,14 +12,18 @@
 #define UE_API RENDERASSETS_API
 
 class FArchive;
+class FAssetRegistryTagsContext;
+class FDataValidationContext;
 struct FFunctionExpressionInput;
 struct FFunctionExpressionOutput;
 
 #if WITH_EDITORONLY_DATA
 /**
  * The editor steps of a material function that read its expression graph: its load, save and serialize fixups, its inputs and
- * outputs, and the functions it calls. The graph's expression classes live in MaterialBuild, which overrides these in a partial
- * of UMaterialFunction that derives from this one. These defaults behave as a function without expressions.
+ * outputs, and the functions it calls. And those of a function instance: the rule for final instances, its parameter values, asset
+ * registry tags and validation. MaterialBuild, where the expression classes live, overrides these in partials of UMaterialFunction
+ * and UMaterialFunctionInstance that derive from this one. These defaults behave as a function without expressions and an instance
+ * without values.
  */
 UPARTIAL(UMaterialFunctionInterface)
 struct FMaterialFunctionInterfaceEditorEvents
@@ -34,7 +38,10 @@ struct FMaterialFunctionInterfaceEditorEvents
 	/** Drops null function call candidates before the function saves. */
 	virtual void PreSaveEditorOnly() {}
 
-	/** Moves legacy expressions into the editor-only data, post loads them and applies the load fixups. Runs at the end of PostLoad. */
+	/**
+	 * Runs at the end of PostLoad. A function moves its legacy expressions into the editor-only data, post loads them and applies the
+	 * load fixups. A function instance applies the rule for final instances.
+	 */
 	virtual void PostLoadEditorOnly() {}
 
 	/** Gives the inputs of a legacy layer blend their top and bottom roles. Runs after PostLoadEditorOnly. */
@@ -69,6 +76,23 @@ struct FMaterialFunctionInterfaceEditorEvents
 
 	/** Whether most outputs are left of what they connect, the layout of functions saved before the coordinates were flipped. */
 	virtual bool HasFlippedCoordinates() const { return false; }
+
+#if WITH_EDITOR
+	/** Blocks the static parameter overrides of a function instance below a final one, or puts them back when there is none. */
+	virtual void EnforceFinal() {}
+
+	/** Calls EnforceFinal on the loaded function instances below this one. */
+	virtual void EnforceFinalOnDescendants() {}
+
+	/** Finds the value a function instance or the nearest instance above it has for a parameter. Returns false if none has one. */
+	virtual bool GetParameterOverrideValue(EMaterialParameterType Type, const FName& ParameterName, FMaterialParameterMetadata& OutValue, FMFRecursionGuard RecursionGuard) const { return false; }
+
+	/** Adds the asset registry tags of a function instance. */
+	virtual void AddAssetRegistryTags(FAssetRegistryTagsContext& Context) const {}
+
+	/** Reports the blocked static parameter overrides of a function instance. Returns false if it has any. */
+	virtual bool ValidateData(FDataValidationContext& Context) const { return true; }
+#endif // WITH_EDITOR
 };
 #endif // WITH_EDITORONLY_DATA
 

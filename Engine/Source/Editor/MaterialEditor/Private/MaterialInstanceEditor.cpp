@@ -28,6 +28,7 @@
 #include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialFunctionInstanceBuildData.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "MaterialEditorModule.h"
 #include "ToolMenus.h"
@@ -409,7 +410,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 	FunctionInstanceProxy = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transactional);
 	FunctionInstanceProxy->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(FunctionInstanceParent);
 
-	MaterialFunctionInstance->OverrideMaterialInstanceParameterValues(FunctionInstanceProxy);
+	MaterialFunctionInstance->GetPartial<FMaterialFunctionInstanceBuildData>().OverrideMaterialInstanceParameterValues(FunctionInstanceProxy);
 	FunctionInstanceProxy->PreEditChange(NULL);
 	FunctionInstanceProxy->PostEditChange();
 }

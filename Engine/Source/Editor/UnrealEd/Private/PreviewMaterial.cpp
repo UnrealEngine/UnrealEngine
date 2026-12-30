@@ -30,6 +30,7 @@
 #include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialFunctionInstanceBuildData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
@@ -1097,10 +1098,11 @@ void UMaterialEditorInstanceConstant::ApplySourceFunctionChanges()
 		SourceFunction->bFinal = bFinal;
 
 		// The static overrides copied above went past the row locks, such as by pasting parameters
-		SourceFunction->EnforceFinal();
+		FMaterialFunctionInstanceBuildData& FunctionBuildData = SourceFunction->GetPartial<FMaterialFunctionInstanceBuildData>();
+		FunctionBuildData.EnforceFinal();
 		if (bFinalChanged)
 		{
-			SourceFunction->EnforceFinalOnDescendants();
+			FunctionBuildData.EnforceFinalOnDescendants();
 		}
 
 		SourceFunction->MarkPackageDirty();

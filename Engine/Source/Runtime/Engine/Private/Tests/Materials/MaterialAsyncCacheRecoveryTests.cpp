@@ -31,6 +31,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialFunctionInstanceBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -3976,8 +3977,8 @@ bool FMaterialAsyncCacheFunctionApplyTest::RunTest(const FString& Parameters)
 			CancelPendingMaterialCachesForEdit(*Instance);
 			TestFalse(FString::Printf(TEXT("%s: the cancellation before the write ends the material's pending cache"), VariantName), Tracker.IsPending(*Resource));
 			Instance->bFinal = true;
-			Instance->EnforceFinal();
-			Instance->EnforceFinalOnDescendants();
+			Instance->GetPartial<FMaterialFunctionInstanceBuildData>().EnforceFinal();
+			Instance->GetPartial<FMaterialFunctionInstanceBuildData>().EnforceFinalOnDescendants();
 			Updated = Instance.Get();
 			break;
 		}
