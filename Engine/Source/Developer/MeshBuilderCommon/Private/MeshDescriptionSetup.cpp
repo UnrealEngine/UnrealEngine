@@ -3,7 +3,7 @@
 
 #include "MeshDescriptionSetup.h"
 
-#include "Engine/EngineTypes.h"
+#include "Engine/MeshBuildSettings.h"
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "OverlappingCorners.h"

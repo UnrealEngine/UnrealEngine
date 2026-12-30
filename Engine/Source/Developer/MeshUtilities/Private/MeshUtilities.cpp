@@ -264,16 +264,6 @@ void FMeshUtilities::CacheOptimizeIndexBuffer(TArray<uint32>& Indices)
 	BuildOptimizationThirdParty::CacheOptimizeIndexBuffer(Indices);
 }
 
-void FMeshUtilities::BuildSkeletalAdjacencyIndexBuffer(
-	const TArray<FSoftSkinVertex>& VertexBuffer,
-	const uint32 TexCoordCount,
-	const TArray<uint32>& Indices,
-	TArray<uint32>& OutPnAenIndices
-	)
-{
-	BuildOptimizationThirdParty::NvTriStripHelper::BuildSkeletalAdjacencyIndexBuffer(VertexBuffer, TexCoordCount, Indices, OutPnAenIndices);
-}
-
 void CalculateTriangleTangentInternal(const FVector3f& VertexPosA, const FVector2f& VertexUVA
 									  , const FVector3f& VertexPosB, const FVector2f& VertexUVB
 									  , const FVector3f& VertexPosC, const FVector2f& VertexUVC

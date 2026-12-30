@@ -583,6 +583,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				FStaticMeshBuildParameters BuildParameters(Owner, TargetPlatform, LODGroup);
 				BuildParameters.BuildOutputs = &BuildOutputs;
 				BuildParameters.NaniteBuildData = BuildData.NaniteBuildData.Get();
+				BuildParameters.NaniteMeshCacheKey = bUsesNaniteBuild ? &NaniteMeshKey : nullptr;
 				if (!GetEditorMeshBuilderProvider()->BuildMesh(TargetPlatform, RenderData, BuildParameters))
 				{
 					if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())

@@ -15,61 +15,6 @@ namespace BuildOptimizationThirdParty
 	namespace NvTriStripHelper
 	{
 		/**
-		* Provides skeletal mesh render data to the NVIDIA tessellation library.
-		*/
-		class FSkeletalMeshNvRenderBuffer : public nv::RenderBuffer
-		{
-		public:
-
-			/** Construct from static mesh render buffers. */
-			FSkeletalMeshNvRenderBuffer(
-				const TArray<FSoftSkinVertex>& InVertexBuffer,
-				const uint32 InTexCoordCount,
-				const TArray<uint32>& Indices)
-				: VertexBuffer(InVertexBuffer)
-				, TexCoordCount(InTexCoordCount)
-			{
-				mIb = new nv::IndexBuffer((void*)Indices.GetData(), nv::IBT_U32, Indices.Num(), false);
-			}
-
-			/** Retrieve the position and first texture coordinate of the specified index. */
-			virtual nv::Vertex getVertex(unsigned int Index) const override
-			{
-				nv::Vertex Vertex;
-
-				check(Index < (unsigned int)VertexBuffer.Num());
-
-				const FSoftSkinVertex& SrcVertex = VertexBuffer[Index];
-
-				Vertex.pos.x = SrcVertex.Position.X;
-				Vertex.pos.y = SrcVertex.Position.Y;
-				Vertex.pos.z = SrcVertex.Position.Z;
-
-				if (TexCoordCount > 0)
-				{
-					Vertex.uv.x = SrcVertex.UVs[0].X;
-					Vertex.uv.y = SrcVertex.UVs[0].Y;
-				}
-				else
-				{
-					Vertex.uv.x = 0.0f;
-					Vertex.uv.y = 0.0f;
-				}
-
-				return Vertex;
-			}
-
-		private:
-			/** The vertex buffer for the skeletal mesh. */
-			const TArray<FSoftSkinVertex>& VertexBuffer;
-			const uint32 TexCoordCount;
-
-			/** Copying is forbidden. */
-			FSkeletalMeshNvRenderBuffer(const FSkeletalMeshNvRenderBuffer&);
-			FSkeletalMeshNvRenderBuffer& operator=(const FSkeletalMeshNvRenderBuffer&);
-		};
-
-		/**
 		* Provides static mesh render data to the NVIDIA tessellation library.
 		*/
 		class FStaticMeshNvRenderBuffer : public nv::RenderBuffer
@@ -146,33 +91,6 @@ namespace BuildOptimizationThirdParty
 			{
 				FStaticMeshNvRenderBuffer StaticMeshRenderBuffer(PositionVertexBuffer, VertexBuffer, Indices);
 				nv::IndexBuffer* PnAENIndexBuffer = nv::tess::buildTessellationBuffer(&StaticMeshRenderBuffer, nv::DBM_PnAenDominantCorner, true);
-				check(PnAENIndexBuffer);
-				const int32 IndexCount = (int32)PnAENIndexBuffer->getLength();
-				OutPnAenIndices.Empty(IndexCount);
-				OutPnAenIndices.AddUninitialized(IndexCount);
-				for (int32 Index = 0; Index < IndexCount; ++Index)
-				{
-					OutPnAenIndices[Index] = (*PnAENIndexBuffer)[Index];
-				}
-				delete PnAENIndexBuffer;
-			}
-			else
-			{
-				OutPnAenIndices.Empty();
-			}
-		}
-
-		void BuildSkeletalAdjacencyIndexBuffer(
-			const TArray<FSoftSkinVertex>& VertexBuffer,
-			const uint32 TexCoordCount,
-			const TArray<uint32>& Indices,
-			TArray<uint32>& OutPnAenIndices
-		)
-		{
-			if (Indices.Num())
-			{
-				FSkeletalMeshNvRenderBuffer SkeletalMeshRenderBuffer(VertexBuffer, TexCoordCount, Indices);
-				nv::IndexBuffer* PnAENIndexBuffer = nv::tess::buildTessellationBuffer(&SkeletalMeshRenderBuffer, nv::DBM_PnAenDominantCorner, true);
 				check(PnAENIndexBuffer);
 				const int32 IndexCount = (int32)PnAENIndexBuffer->getLength();
 				OutPnAenIndices.Empty(IndexCount);

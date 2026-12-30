@@ -3,18 +3,17 @@
 
 namespace UnrealBuildTool.Rules
 {
-    //MeshBuilder module is a editor module
+	// The render mesh description setup that the static mesh builder and Landscape share. It doesn't link Engine: the static
+	// mesh and its build settings are in RenderAssets.
 	public class MeshBuilderCommon : ModuleRules
 	{
 		public MeshBuilderCommon(ReadOnlyTargetRules Target) : base(Target)
 		{
-            PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Core",
-                    "Engine",
-                }
-			);
+			PublicDependencyModuleNames.AddRange(
+			[
+				"Core",
+				"RenderAssets", // UStaticMesh, FMeshBuildSettings, the vertex buffers in ThirdPartyBuildOptimizationHelper.h
+			]);
 
 			PrivateDependencyModuleNames.AddRange(
 			[
@@ -22,12 +21,12 @@ namespace UnrealBuildTool.Rules
 				"MeshDescription",
 				"StaticMeshDescription",
 				"MeshUtilitiesCommon",
-				"RenderAssets", // LogStaticMesh (RenderAssetsLogs.h)
+				"RenderCore", // RenderUtils.h
 			]);
 
-            AddEngineThirdPartyPrivateStaticDependencies(Target,
-                "nvTessLib"
-                );
-       }
+			AddEngineThirdPartyPrivateStaticDependencies(Target,
+				"nvTessLib"
+				);
+		}
 	}
 }

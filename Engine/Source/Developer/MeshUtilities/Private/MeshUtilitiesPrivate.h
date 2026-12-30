@@ -88,13 +88,6 @@ private:
 	virtual void CacheOptimizeIndexBuffer(TArray<uint32>& Indices) override;
 	void CacheOptimizeVertexAndIndexBuffer(TArray<FStaticMeshBuildVertex>& Vertices, TArray<TArray<uint32> >& PerSectionIndices, TArray<int32>& WedgeMap);
 
-	virtual void BuildSkeletalAdjacencyIndexBuffer(
-		const TArray<FSoftSkinVertex>& VertexBuffer,
-		const uint32 TexCoordCount,
-		const TArray<uint32>& Indices,
-		TArray<uint32>& OutPnAenIndices
-		) override;
-
 	/**
 	 *  Calculate The tangent bi normal and normal for the triangle define by the tree SoftSkinVertex.
 	 *

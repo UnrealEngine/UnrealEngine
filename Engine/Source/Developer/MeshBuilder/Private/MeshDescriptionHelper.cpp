@@ -7,7 +7,7 @@
 #include "BuildStatisticManager.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
-#include "Engine/EngineTypes.h"
+#include "Engine/MeshBuildSettings.h"
 #include "IMeshReduction.h"
 #include "IMeshReductionManagerModule.h"
 #include "Materials/Material.h"

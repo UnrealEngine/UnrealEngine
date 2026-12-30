@@ -3,6 +3,8 @@
 
 #include "SkeletalMeshBuilder.h"
 
+#if WITH_ENGINE // the skeletal mesh render data is in Engine
+
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Animation/AnimSequence.h"
@@ -14,7 +16,7 @@
 #include "Async/ParallelFor.h"
 #include "BonePose.h"
 #include "BoneWeights.h"
-#include "IMeshReductionInterfaces.h"
+#include "IMeshReduction.h"
 #include "IMeshReductionManagerModule.h"
 #include "Misc/MemStack.h"
 #include "Modules/ModuleManager.h"
@@ -4893,3 +4895,5 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // WITH_ENGINE

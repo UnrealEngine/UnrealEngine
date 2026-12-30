@@ -22,6 +22,7 @@ struct FReferenceSkeleton;
 struct FBoneVertInfo;
 struct FRawMesh;
 struct FRawSkinWeight;
+struct FSoftSkinVertex;
 struct FStaticMeshLODResources;
 class FSkeletalMeshUnifiedBoneIndices;
 class FSkeletalMeshLODModel;
@@ -270,14 +271,6 @@ public:
 
 	/** Cache optimize the index buffer. */
 	virtual void CacheOptimizeIndexBuffer(TArray<uint32>& Indices) = 0;
-
-	/** Build adjacency information for the skeletal mesh used for tessellation. */
-	virtual void BuildSkeletalAdjacencyIndexBuffer(
-		const TArray<struct FSoftSkinVertex>& VertexBuffer,
-		const uint32 TexCoordCount,
-		const TArray<uint32>& Indices,
-		TArray<uint32>& OutPnAenIndices
-		) = 0;
 
 	/**
 	 *  Calculate The tangent, bi normal and normal for the triangle define by the tree SoftSkinVertex.

@@ -7,7 +7,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
-#include "Rendering/SkeletalMeshLODModel.h"
+
+#define UE_API MESHBUILDERCOMMON_API
 
 // Index buffer cache optimization (CacheOptimizeIndexBuffer) is in MeshBuild's IndexBufferOptimization.h.
 namespace BuildOptimizationThirdParty
@@ -18,21 +19,14 @@ namespace BuildOptimizationThirdParty
 
 	namespace NvTriStripHelper
 	{
-		/*****************************
-		 * Skeletal mesh helpers
-		 */
-		MESHBUILDERCOMMON_API void BuildStaticAdjacencyIndexBuffer(
+		/** Builds the PN-AEN adjacency index buffer of a static mesh, for tessellation. */
+		UE_API void BuildStaticAdjacencyIndexBuffer(
 			const FPositionVertexBuffer& PositionVertexBuffer,
 			const FStaticMeshVertexBuffer& VertexBuffer,
 			const TArray<uint32>& Indices,
 			TArray<uint32>& OutPnAenIndices
 		);
-
-		MESHBUILDERCOMMON_API void BuildSkeletalAdjacencyIndexBuffer(
-			const TArray<FSoftSkinVertex>& VertexBuffer,
-			const uint32 TexCoordCount,
-			const TArray<uint32>& Indices,
-			TArray<uint32>& OutPnAenIndices
-		);
 	}
 }
+
+#undef UE_API
