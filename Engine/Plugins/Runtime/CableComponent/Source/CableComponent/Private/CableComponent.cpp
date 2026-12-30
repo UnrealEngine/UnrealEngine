@@ -738,6 +738,61 @@ int32 UCableComponent::GetNumMaterials() const
 	return 1;
 }
 
+/**
+ * Finds where the particles of a cable come to rest when it hangs between two fixed points (a catenary), at equal distances along the cable.
+ * @return false if the cable has no such shape: it is taut, nothing pulls on it, or its ends are almost in line with the pull
+ */
+static bool GetHangingPositions(const FVector& Start, const FVector& End, double Length, const FVector& Force, int32 NumSegments, TArray<FVector>& OutPositions)
+{
+	const FVector Delta = End - Start;
+	const FVector Up = -Force.GetSafeNormal();
+	const double Rise = Delta | Up;
+	const FVector Across = Delta - Rise * Up;
+	const double Width = Across.Size();
+	if (Up.IsZero() || !(Length > Delta.Size() * (1.0 + UE_DOUBLE_SMALL_NUMBER)) || Width < UE_DOUBLE_KINDA_SMALL_NUMBER * Length)
+	{
+		return false;
+	}
+
+	// The curve is Scale * cosh((X - Lowest) / Scale). Its width and length give sinh(U) / U = Ratio with U = Width / (2 * Scale).
+	// Newton's method on the logarithms finds U within a few steps.
+	const double LogRatio = FMath::Loge(FMath::Sqrt((Length - Rise) * (Length + Rise)) / Width);
+	double U = LogRatio < 1.0 ? FMath::Sqrt(6.0 * LogRatio) : LogRatio + FMath::Loge(2.0 * (LogRatio + 2.0));
+	for (int32 Iteration = 0; Iteration < 30; ++Iteration)
+	{
+		const bool bUseSeries = U < 1e-3;
+		const double Value = bUseSeries ? U * U / 6.0 : U + FMath::Loge((1.0 - FMath::Exp(-2.0 * U)) / (2.0 * U));
+		const double Slope = bUseSeries ? U / 3.0 : 1.0 / FMath::Tanh(U) - 1.0 / U;
+		const double Step = (Value - LogRatio) / Slope;
+		U = FMath::Max(U - Step, 0.1 * U);
+		if (FMath::Abs(Step) < 1e-12 * U)
+		{
+			break;
+		}
+	}
+	const double Scale = Width / (2.0 * U);
+	const double Lowest = 0.5 * Width - 0.5 * Scale * FMath::Loge((Length + Rise) / (Length - Rise));
+	const double StartHeight = Scale * FMath::Cosh(Lowest / Scale);
+	const double StartArcLength = Scale * FMath::Sinh(Lowest / Scale);
+
+	OutPositions.SetNumUninitialized(NumSegments + 1);
+	OutPositions[0] = Start;
+	OutPositions[NumSegments] = End;
+	for (int32 ParticleIdx = 1; ParticleIdx < NumSegments; ++ParticleIdx)
+	{
+		// Arc length from the lowest point, in units of Scale. X follows from its inverse hyperbolic sine, the height is Scale * sqrt(1 + ArcLength^2).
+		const double ArcLength = (Length * ParticleIdx / NumSegments - StartArcLength) / Scale;
+		const double Cosh = FMath::Sqrt(1.0 + ArcLength * ArcLength);
+		const double X = Lowest + Scale * FMath::Sign(ArcLength) * FMath::Loge(FMath::Abs(ArcLength) + Cosh);
+		OutPositions[ParticleIdx] = Start + (X / Width) * Across + (Scale * Cosh - StartHeight) * Up;
+		if (OutPositions[ParticleIdx].ContainsNaN())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 void UCableComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -752,12 +807,20 @@ void UCableComponent::OnRegister()
 
 	const FVector Delta = CableEnd - CableStart;
 
+	// A cable that is fixed at both ends starts in its hanging shape, so that it doesn't have to fall and swing into it.
+	// With collision, that shape could be inside of or behind other objects, so the cable falls from a straight line.
+	const UWorld* World = GetWorld();
+	const FVector Force = FVector(0, 0, World ? World->GetGravityZ() : 0.0) * CableGravityScale + CableForce;
+	TArray<FVector> HangingPositions;
+	const bool bStartHanging = bAttachStart && bAttachEnd && !bEnableCollision
+		&& GetHangingPositions(CableStart, CableEnd, CableLength, Force, NumSegments, HangingPositions);
+
 	for(int32 ParticleIdx=0; ParticleIdx<NumParticles; ParticleIdx++)
 	{
 		FCableParticle& Particle = Particles[ParticleIdx];
 
 		const float Alpha = (float)ParticleIdx/(float)NumSegments;
-		const FVector InitialPosition = CableStart + (Alpha * Delta);
+		const FVector InitialPosition = bStartHanging ? HangingPositions[ParticleIdx] : CableStart + (Alpha * Delta);
 
 		Particle.Position = InitialPosition;
 		Particle.OldPosition = InitialPosition;
