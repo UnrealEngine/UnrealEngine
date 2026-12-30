@@ -2582,8 +2582,9 @@ void FStaticLightingSystem::UpdateLightingBuild()
 			else
 			{
 				// automatically fail lighting build (discard)
+				// FailLightingBuild destroys all static lighting systems, including this one
 				FStaticLightingManager::Get()->FailLightingBuild();
-				CurrentBuildStage = FStaticLightingSystem::LightingStage::Finished;
+				return;
 			}
 		}
 	}
@@ -2595,6 +2596,11 @@ void FStaticLightingSystem::UpdateLightingBuild()
 			FStaticLightingManager::Get()->SendBuildDoneNotification(bAutoApplyFailed);
 
 			FStaticLightingManager::ProcessLightingData();
+			if (!FStaticLightingManager::Get()->IsLightingBuildCurrentlyRunning())
+			{
+				// The import failed and FailLightingBuild destroyed this system
+				return;
+			}
 			CurrentBuildStage = FStaticLightingSystem::LightingStage::Finished;
 		}
 		else
@@ -2608,6 +2614,11 @@ void FStaticLightingSystem::UpdateLightingBuild()
 	else if (CurrentBuildStage == FStaticLightingSystem::LightingStage::ImportRequested)
 	{
 		FStaticLightingManager::ProcessLightingData();
+		if (!FStaticLightingManager::Get()->IsLightingBuildCurrentlyRunning())
+		{
+			// The import failed and FailLightingBuild destroyed this system
+			return;
+		}
 		CurrentBuildStage = FStaticLightingSystem::LightingStage::Finished;
 	}
 }
