@@ -61,6 +61,34 @@ TEST_CASE_NAMED(FTimespanTest, "System::Core::Time::Timespan", "[Core][Time][Smo
 		CHECK(ts5_1.ToString(TEXT("%D.%h:%m:%s.%n")) == TEXT("+00000001.02:03:04.123456700"));
 	}
 
+	SECTION("ImportTextItem consumes the full exported timespan")
+	{
+		const FTimespan Original(1, 2, 3, 4, 123456700);
+		for (const FTimespan Value : { Original, -Original })
+		{
+			FString Text;
+			REQUIRE(Value.ExportTextItem(Text, FTimespan::Zero(), nullptr, 0, nullptr));
+			Text += TEXT(",Next");
+
+			const TCHAR* Buffer = *Text;
+			FTimespan Imported;
+			REQUIRE(Imported.ImportTextItem(Buffer, 0, nullptr, nullptr));
+			CHECK(Imported == Value);
+			CHECK(*Buffer == TCHAR(','));
+		}
+	}
+
+	SECTION("ImportTextItem preserves delimiters after 27-character timespans")
+	{
+		for (const TCHAR* Buffer : { TEXT("00000001.02:03:04.123456700)"), TEXT("+00000001.02:03:04.12345670)") })
+		{
+			FTimespan Imported;
+			REQUIRE(Imported.ImportTextItem(Buffer, 0, nullptr, nullptr));
+			CHECK(Imported == FTimespan(1, 2, 3, 4, 123456700));
+			CHECK(*Buffer == TCHAR(')'));
+		}
+	}
+
 	SECTION("Parse Valid")
 	{
 		FTimespan ts6_t;
