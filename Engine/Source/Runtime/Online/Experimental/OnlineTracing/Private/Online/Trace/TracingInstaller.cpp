@@ -29,6 +29,7 @@
 #include "Online/Trace/TraceProvider.h"
 #include "Online/Trace/TracingProvider.h"
 #include "Online/Trace/TracingVisibility.h"
+#include "Templates/UniquePtr.h"
 
 #include <atomic>
 #include <type_traits>
@@ -602,30 +603,22 @@ bool FTracingInstaller::Install()
 	ProviderConfig.Boot = BootConfig;
 	ProviderConfig.EnabledScopes = Host.ReadEnabledScopes();
 	ProviderConfig.Registry = &Host.GetRegistry();
-	FTracingProvider* const Made = new FTracingProvider(MoveTemp(ProviderConfig));
+	TUniquePtr<FTracingProvider> Made = MakeUnique<FTracingProvider>(MoveTemp(ProviderConfig));
 	// Before installing, so no span or replay sees the provider without it.
 	PublishFallbackResource(*Made);
 	// Before installing, so a scope is never enabled while the kill switch is off.
 	const bool bTracingEnabled = Host.ReadTracingEnabled();
 	Made->SetTracingEnabled(bTracingEnabled);
 	bAppliedTracingEnabled.store(bTracingEnabled, std::memory_order_relaxed);
-	// An install on another thread between the check above and this call is replaced, then put back below; closing that
-	// window needs an install-only-if-empty call in the interface.
-	ITraceProvider* const Replaced = SetTraceProvider(Made);
-	const bool bMadeInstalled = GetTraceProvider() == Made;
-	if (Replaced != nullptr || !bMadeInstalled)
+	// One installed on another thread since the check above stays.
+	if (!TrySetTraceProvider(Made.Get()))
 	{
-		// Never free this one: a span may have reached it while it was installed.
-		if (bMadeInstalled)
-		{
-			SetTraceProvider(Replaced);
-		}
-		RefusedProvider = Made;
 		UE_ONLINE_TRACE_INSTALLER_LOGFMT_EVENT(Warning, "other_provider_installed");
 		return false;
 	}
-	Provider = Made;
-	ReplayEntry.Provider.store(Made, std::memory_order_release);
+	// Never freed: a handle may reach it at any time from now on.
+	Provider = Made.Release();
+	ReplayEntry.Provider.store(Provider, std::memory_order_release);
 
 	ConfigSectionsChangedHandle = FCoreDelegates::TSOnConfigSectionsChanged().AddRaw(this, &FTracingInstaller::HandleConfigSectionsChanged);
 	// Again, now that it listens, so a change between the first read and the binding is not lost.
@@ -694,9 +687,7 @@ void FTracingInstaller::Shutdown()
 	{
 		return;
 	}
-	// One-way, apart from the kill switch. Waits a bounded time for a running replay, then keeps the busy flag. Past
-	// that wait, a caller that read the provider earlier may replay the ring alone once that replay ends, which the
-	// ring's mutex keeps safe.
+	// One-way, apart from the kill switch. Waits a bounded time for a running replay, and none starts after.
 	ReplayEntry.bShutDown.store(true, std::memory_order_release);
 	ReplayEntry.Provider.store(nullptr, std::memory_order_release);
 	Provider->LatchShutdown();

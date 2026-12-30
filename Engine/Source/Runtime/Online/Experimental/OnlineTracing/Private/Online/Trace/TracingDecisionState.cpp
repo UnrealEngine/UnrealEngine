@@ -59,6 +59,13 @@ FTracingTokenBucket::FTracingTokenBucket(const int32 Rate, const double SecondsP
 
 bool FTracingTokenBucket::TryTake(const uint64 NowCycles)
 {
+	uint64 TakeId = 0;
+	return TryTake(NowCycles, TakeId);
+}
+
+bool FTracingTokenBucket::TryTake(const uint64 NowCycles, uint64& OutTakeId)
+{
+	OutTakeId = 0;
 	if (!bEnabled)
 	{
 		return false;
@@ -85,9 +92,22 @@ bool FTracingTokenBucket::TryTake(const uint64 NowCycles)
 #endif
 		if (NextTokenCycles.compare_exchange_weak(Next, Due + Interval, std::memory_order_relaxed, std::memory_order_relaxed))
 		{
+			OutTakeId = Due + Interval;
 			return true;
 		}
 	}
+}
+
+void FTracingTokenBucket::Return(const uint64 TakeId)
+{
+	if (!bEnabled)
+	{
+		return;
+	}
+	// A take since may have found the bucket full and dropped the token this one held.
+	UE_ONLINE_TRACING_NOTE_SHARED_WRITE(TokenBucket);
+	uint64 Expected = TakeId;
+	NextTokenCycles.compare_exchange_strong(Expected, TakeId - FMath::Min(TakeId, Interval), std::memory_order_relaxed, std::memory_order_relaxed);
 }
 
 FTracingDecisionState::FTracingDecisionState(const FTracingProviderConfig& Config, const double SecondsPerCycle)
@@ -267,25 +287,26 @@ bool FTracingDecisionState::IsFailureWatchScope(const FScopeNameId ScopeId, cons
 	return Known == EFailureWatch::Yes;
 }
 
-bool FTracingDecisionState::RollKept(const uint64 Random, const uint64 NowCycles, bool& bOutRefused)
+bool FTracingDecisionState::RollKept(const uint64 Random, const uint64 NowCycles, bool& bOutRefused, uint64& OutTakeId)
 {
 	bOutRefused = false;
+	OutTakeId = 0;
 	if ((Random >> 1) >= KeepThreshold)
 	{
 		return false;
 	}
-	bOutRefused = !KeptRoots.TryTake(NowCycles);
+	bOutRefused = !KeptRoots.TryTake(NowCycles, OutTakeId);
 	return !bOutRefused;
 }
 
-bool FTracingDecisionState::TryTakeSampledRoot(const uint64 NowCycles)
+bool FTracingDecisionState::TryTakeSampledRoot(const uint64 NowCycles, uint64& OutTakeId)
 {
-	return SampledRoots.TryTake(NowCycles);
+	return SampledRoots.TryTake(NowCycles, OutTakeId);
 }
 
-bool FTracingDecisionState::TryTakeRemoteSampled(const uint64 NowCycles)
+bool FTracingDecisionState::TryTakeRemoteSampled(const uint64 NowCycles, uint64& OutTakeId)
 {
-	return RemoteSampledSpans.TryTake(NowCycles);
+	return RemoteSampledSpans.TryTake(NowCycles, OutTakeId);
 }
 
 } // UE::Online::Trace

@@ -51,15 +51,6 @@ namespace
 		return true;
 	}
 
-	/** A code, not a message: letters, digits and _ . : - only. */
-	bool IsErrorCodeText(const FAnsiStringView Code)
-	{
-		return Algo::AllOf(Code, [](const ANSICHAR Char)
-		{
-			return FChar::IsAlnum(Char) || Char == '_' || Char == '.' || Char == ':' || Char == '-';
-		});
-	}
-
 	constexpr int32 MaxSchemaUrlLength = 256;
 
 	bool IsPrintableText(const FString& Text)
@@ -81,6 +72,14 @@ struct FTracingRedactor::FSchemaState
 	FString SchemaUrl;
 	TArray<FOverride> Overrides;
 };
+
+bool IsErrorCodeText(const FAnsiStringView Code)
+{
+	return Algo::AllOf(Code, [](const ANSICHAR Char)
+	{
+		return FChar::IsAlnum(Char) || Char == '_' || Char == '.' || Char == ':' || Char == '-';
+	});
+}
 
 FTracingRedactor::FTracingRedactor(const FTraceNameRegistry& InRegistry, const bool bInDropPiiFromLog)
 	: Registry(InRegistry)
@@ -386,11 +385,12 @@ void FTracingRedactor::Redact(const ETracingSink Sink, FSpanSnapshot& Snapshot, 
 		Event.NumAttributes = NumKeptForEvent;
 	}
 	ZeroTail(EventAttributes, NumEventKept);
-	if (Snapshot.ErrorCode.IsValid())
+	const bool bNotText = EnumHasAnyFlags(Snapshot.RecordFlags, ESpanRecordFlags::ErrorCodeNotText);
+	if (Snapshot.ErrorCode.IsValid() || bNotText)
 	{
 		ETracingRedactionCause Cause = ETracingRedactionCause::Count;
 		bool bDrops = DecideErrorType(Sink, Cause) == ETracingDisposition::Drop;
-		if (!bDrops && !IsErrorCodeText(Registry.Resolve(Snapshot.ErrorCode)))
+		if (!bDrops && bNotText)
 		{
 			Cause = ETracingRedactionCause::Shape;
 			bDrops = true;

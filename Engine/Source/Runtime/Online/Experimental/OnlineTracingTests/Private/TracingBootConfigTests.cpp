@@ -3,6 +3,8 @@
 
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
+#include "LogTestUtils.h"
+#include "Logging/LogVerbosity.h"
 #include "Math/NumericLimits.h"
 #include "Misc/CString.h"
 #include "Misc/ConfigCacheIni.h"
@@ -238,6 +240,31 @@ TEST_CASE("Boot config - a cap outside its range is clamped with one Warning nam
 			CHECK(IsSameBootConfig(Used, Expected));
 		}
 	}
+}
+
+TEST_CASE("Boot config - a per-span cap clamped to 0 says in its Warning that it does not disable tracing", "[OnlineTracing][BootConfig]")
+{
+	FTracingBootConfig Given;
+	Given.MaxEventsPerSpan = -1;
+	TestUtils::FScopedWarningCapture Warnings;
+	const FTracingBootConfig Used = SanitizeTracingBootConfig(Given);
+	CHECK(Used.MaxEventsPerSpan == 0);
+	REQUIRE(Warnings.GetLines().Num() == 1);
+	CHECK(Warnings.CountLinesWith(TEXT("Key=[OnlineTracing.MaxEventsPerSpan], Given=[-1], Used=[0]")) == 1);
+	CHECK(Warnings.CountLinesWith(TEXT("DisablesTracing=[false]")) == 1);
+}
+
+TEST_CASE("Boot config - a clamp's Warning is captured while the module's log is below Warning, and the capture puts that level back", "[OnlineTracing][BootConfig]")
+{
+	TestUtils::FScopedLogVerbosity Lowered(LogOnlineTracing, ELogVerbosity::Error);
+	{
+		FTracingBootConfig Given;
+		Given.MaxLiveSpans = -1;
+		TestUtils::FScopedWarningCapture Warnings;
+		CHECK(SanitizeTracingBootConfig(Given).MaxLiveSpans == 0);
+		CHECK(Warnings.CountLinesWith(TEXT("Key=[OnlineTracing.MaxLiveSpans]")) == 1);
+	}
+	CHECK(LogOnlineTracing.GetVerbosity() == ELogVerbosity::Error);
 }
 
 TEST_CASE("Boot config - only the module's own boot keys are taken from [ConsoleVariables], ignoring case as console variable names do", "[OnlineTracing][BootConfig]")

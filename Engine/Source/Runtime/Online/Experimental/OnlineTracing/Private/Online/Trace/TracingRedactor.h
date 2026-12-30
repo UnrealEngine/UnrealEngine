@@ -28,7 +28,7 @@ enum class ETracingRedactionCause : uint8
 	Unresolved,
 	/** No schema is registered yet, and the key is not one of OnlineTracing's own Resource keys. */
 	DenyAll,
-	/** The shape's default: a FreeText key with no override that keeps it, or an error code that is not code text. */
+	/** The shape's default: a FreeText key with no override that keeps it, or an error code that was not code text. */
 	Shape,
 	/** A schema override for the key and the sink. */
 	Schema,
@@ -48,7 +48,10 @@ struct FTracingRedactionCounts
 };
 
 /** OnlineTracing's own key for a span's error code, disposed as any other key. */
-inline constexpr TAttributeKey<EAttributeType::String> ErrorTypeKey("error.type", EAttributeSensitivity::None, EAttributeShape::Identifier, 128);
+inline constexpr TAttributeKey<EAttributeType::String> ErrorTypeKey(Private::ReservedErrorTypeKey, EAttributeSensitivity::None, EAttributeShape::Identifier, 128);
+
+/** A code, not a message: letters, digits and _ . : - only. */
+bool IsErrorCodeText(FAnsiStringView Code);
 
 /**
  * The one redaction model: each key's disposition per sink, cached per key id and sink and tagged with the schema

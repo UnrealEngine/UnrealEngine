@@ -507,6 +507,9 @@ TEST_CASE("Stats - the state fingerprint hashes the boot settings, the kill swit
 		TestUtils::FScopedPoolProvider Other(8);
 		CHECK(Other.Get().GetFingerprint() != First);
 	}
+	// A provider's propagation is always off, so only the hash itself can show it.
+	const FTracingBootConfig Boot;
+	CHECK(ComputeTracingFingerprint(Boot, ETracingSwitch::On, ETracingSwitch::On) != ComputeTracingFingerprint(Boot, ETracingSwitch::On, ETracingSwitch::Off));
 }
 
 namespace

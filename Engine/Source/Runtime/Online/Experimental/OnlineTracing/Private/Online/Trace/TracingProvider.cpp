@@ -229,7 +229,7 @@ void FTracingProvider::StopDrainer()
 
 void FTracingProvider::PrepareForFork()
 {
-	check(FPlatformProcess::SupportsMultithreading() || !bReplaying.load(std::memory_order_relaxed));
+	check(FPlatformProcess::SupportsMultithreading() || (ReplayState.load(std::memory_order_relaxed) & ReplayBusy) == 0);
 	PreForkProcessId = FPlatformProcess::GetCurrentProcessId();
 	// Read here, since a child's command line may be replaced before its handler runs.
 	bPreForkSkipsFork = FParse::Param(FCommandLine::Get(), TEXT("WaitAndForkSkipFork"));
@@ -285,43 +285,45 @@ void FTracingProvider::HandleForkedChild(const uint16 ChildIndex)
 void FTracingProvider::HandleForkedChild(const uint16 ChildIndex, const ETracingForkedChild ForkedChild)
 {
 	ForkedChildIndex.store(ChildIndex, std::memory_order_relaxed);
-	if (ForkedChild == ETracingForkedChild::ContinuesParent)
+	const bool bCopyOfParent = ForkedChild == ETracingForkedChild::CopyOfParent;
+	// In one hold, so a drain or a replay on another thread never pairs one process's spans with the other's instance
+	// id.
+	const auto Transition = [this, bCopyOfParent]()
 	{
-		// One process: only the ids and the instance id are the child's.
-		RenewInstanceId();
-		return;
-	}
-	// Bounded: the child copies the drain lock as the parent held it.
-	const auto Transition = [this]()
-	{
-		Pool->BumpProcessEpoch();
+		if (bCopyOfParent)
+		{
+			Pool->BumpProcessEpoch();
 #if UE_ONLINE_TRACING_TEST_SEAMS
-		if (ForkChildHook)
-		{
-			ForkChildHook();
-		}
+			if (ForkChildHook)
+			{
+				ForkChildHook();
+			}
 #endif
-		// The parent's spans are not the child's to replay.
-		if (Ring)
-		{
-			Ring->Clear();
+			// The parent's spans are not the child's to replay.
+			if (Ring)
+			{
+				Ring->Clear();
+			}
 		}
+		RenewInstanceId();
 	};
+	// Bounded: the child copies the drain lock as the parent held it.
 	if (!Pool->TryRunUnderDrainLock(PreForkDrainWaitSeconds, Transition))
 	{
-		// Held past the wait (a sink, or an abandoned drain): both steps must run anyway.
-		UE_ONLINE_TRACE_PROVIDER_LOGFMT(Warning, "child_epoch_without_drain_lock", "WaitSeconds=[{wait_seconds}]",
+		// Held past the wait (a sink, or an abandoned drain): every step must run anyway.
+		UE_ONLINE_TRACE_PROVIDER_LOGFMT(Warning, "child_handler_without_drain_lock", "WaitSeconds=[{wait_seconds}]",
 			PreForkDrainWaitSeconds);
 		Transition();
+	}
+	if (!bCopyOfParent)
+	{
+		return;
 	}
 	Pool->RequestClockResync();
 	Visibility->HandleForkedChild(Pool->GetCounters().Sum());
 	// The parent's starts took no token from the child's caps.
 	DecisionState->HandleForkedChild();
-	// Before its drainer starts.
-	RenewInstanceId();
 }
-
 void FTracingProvider::NoteEnteredBackground()
 {
 	Pool->NoteEnteredBackground();
@@ -386,7 +388,8 @@ FSpanHandle FTracingProvider::StartSpan(const FSpanStartRequest& Request)
 	}
 	// Never changed afterwards.
 	bool bRetained = false;
-	const ESpanDecision Decision = Decide(Request, ScopeId, TraceId, Draws, Counts, bRetained);
+	uint64 TakeId = 0;
+	const ESpanDecision Decision = Decide(Request, ScopeId, TraceId, Draws, Counts, bRetained, TakeId);
 	if (Decision != ESpanDecision::Drop)
 	{
 		const ETraceFlags Flags = Decision == ESpanDecision::RecordAndSample ? ETraceFlags::Sampled : ETraceFlags::None;
@@ -412,6 +415,7 @@ FSpanHandle FTracingProvider::StartSpan(const FSpanStartRequest& Request)
 			}
 			return MakeSpanHandle(Context, *Pool, Id);
 		}
+		ReturnToken(Parent, Decision, bRetained, TakeId);
 		// A parent's sampled bit is kept; a span decided here is unsampled.
 		Counts.Add(ETracingCounter::PoolFull);
 		return MakeSpanHandle(FSpanContext(TraceId, SpanId, IsDecidedHere(Parent) ? ETraceFlags::None : Flags));
@@ -426,7 +430,7 @@ ETraceFlags FTracingProvider::GetInheritedFlags(const FSpanContext& Parent)
 }
 
 FTracingProvider::ESpanDecision FTracingProvider::Decide(const FSpanStartRequest& Request, const FScopeNameId ScopeId, const FTraceId& TraceId, FStartDraws& Draws, FTracingCounterBlock& Counts,
-	bool& bOutRetained)
+	bool& bOutRetained, uint64& OutTakeId)
 {
 	const FSpanContext& Parent = Request.Parent;
 	if (Parent.IsValid() && !Parent.IsRemote())
@@ -443,7 +447,7 @@ FTracingProvider::ESpanDecision FTracingProvider::Decide(const FSpanStartRequest
 	{
 		if (IsTraceSampled(TraceId))
 		{
-			bSampled = DecisionState->TryTakeSampledRoot(Draws.GetCycles());
+			bSampled = DecisionState->TryTakeSampledRoot(Draws.GetCycles(), OutTakeId);
 			bCapRefused = !bSampled;
 			if (bCapRefused)
 			{
@@ -453,7 +457,7 @@ FTracingProvider::ESpanDecision FTracingProvider::Decide(const FSpanStartRequest
 	}
 	else if (Parent.IsSampled())
 	{
-		bSampled = DecisionState->TryTakeRemoteSampled(Draws.GetCycles());
+		bSampled = DecisionState->TryTakeRemoteSampled(Draws.GetCycles(), OutTakeId);
 		bCapRefused = !bSampled;
 		if (bCapRefused)
 		{
@@ -467,7 +471,7 @@ FTracingProvider::ESpanDecision FTracingProvider::Decide(const FSpanStartRequest
 		// A sampled span is not rolled: the backlog spares it anyway, so the limiter's tokens go only to traces nothing
 		// else keeps.
 		bool bRefused = false;
-		bOutRetained = DecisionState->RollKept(Draws.NextBits(), Draws.GetCycles(), bRefused);
+		bOutRetained = DecisionState->RollKept(Draws.NextBits(), Draws.GetCycles(), bRefused, OutTakeId);
 		if (bRefused)
 		{
 			Counts.Add(ETracingCounter::KeepRefused);
@@ -478,6 +482,30 @@ FTracingProvider::ESpanDecision FTracingProvider::Decide(const FSpanStartRequest
 		Counts.Add(ETracingCounter::NotSampled);
 	}
 	return Decision;
+}
+
+void FTracingProvider::ReturnToken(const FSpanContext& Parent, const ESpanDecision Decision, const bool bRetained, const uint64 TakeId)
+{
+	// A local child took none.
+	if (Parent.IsValid() && !Parent.IsRemote())
+	{
+		return;
+	}
+	if (Decision == ESpanDecision::RecordAndSample)
+	{
+		if (IsDecidedHere(Parent))
+		{
+			DecisionState->ReturnSampledRoot(TakeId);
+		}
+		else
+		{
+			DecisionState->ReturnRemoteSampled(TakeId);
+		}
+	}
+	else if (bRetained)
+	{
+		DecisionState->ReturnKept(TakeId);
+	}
 }
 
 bool FTracingProvider::IsFailureWatchScope(const FSpanStartRequest& Request, const FScopeNameId ScopeId)

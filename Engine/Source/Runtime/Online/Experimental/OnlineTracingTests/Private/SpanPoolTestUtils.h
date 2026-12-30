@@ -273,9 +273,13 @@ struct FTracingProviderTestAccess
 	}
 };
 
-/** Reads where the decision state keeps what starts read and what refusals and drains write. */
+/**
+ * Reads where the decision state keeps what starts read and what refusals and drains write, and sets a stored answer.
+ */
 struct FTracingDecisionStateTestAccess
 {
+	using EFailureWatch = FTracingDecisionState::EFailureWatch;
+
 	/** The fields every start that consults the state reads, and only construction writes. */
 	static TArray<const void*> GetReadFields(const FTracingDecisionState& State)
 	{
@@ -292,6 +296,19 @@ struct FTracingDecisionStateTestAccess
 	static TOptional<bool> GetFailureWatch(const FTracingDecisionState& State, const FScopeNameId ScopeId)
 	{
 		return State.GetResolvedFailureWatch(ScopeId);
+	}
+
+	/** Replaces the stored answer, which a start then reads instead of the scope's name. */
+	static void SetFailureWatch(const FTracingDecisionState& State, const FScopeNameId ScopeId, const EFailureWatch Answer)
+	{
+		REQUIRE(State.ScopeStates);
+		REQUIRE(static_cast<int32>(ScopeId.GetValue()) < State.NumScopeStates);
+		State.ScopeStates[ScopeId.GetValue()].FailureWatch.store(Answer);
+	}
+
+	static int32 GetNumQuotas(const FTracingDecisionState& State)
+	{
+		return State.ScopeQuotas.Num();
 	}
 };
 
