@@ -137,7 +137,7 @@ namespace
 		for (int32 First = 0, End = 0; First < Spans.Num(); First = End)
 		{
 			End = FindTraceEnd(Spans, First);
-			const int64 MinBytes = static_cast<int64>(End - First + Spans[First].NumRingEntries) * MinRecordLineBytes;
+			const int64 MinBytes = (static_cast<int64>(End) - First + static_cast<int64>(Spans[First].NumRingEntries)) * MinRecordLineBytes;
 			if (MinBytes > MinBytesLeft)
 			{
 				// Sizes are known only once formatted, outside the lock: a trace refused here stays out even if a chosen one
