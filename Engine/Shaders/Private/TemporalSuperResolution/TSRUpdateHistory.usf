@@ -4,6 +4,7 @@
 #include "TSRKernels.ush"
 #include "TSRSpatialAntiAliasing.ush"
 #include "TSRColorSpace.ush"
+#include "TSRHistoryBlend.ush"
 #include "TSRReprojectionField.ush"
 
 
@@ -1287,11 +1288,10 @@ void UpdateHistoryCS(
 		tsr_half2 PrevHistoryToneWeight = HdrWeightY(Luma4(BlendedPrevHighFrequencyColor));
 		tsr_half2 FilteredInputToneWeight = HdrWeight4(FilteredInputColor);
 
-		// NOTE: weight calculation is intentionally done at full float precision to 
-		// avoid quantization errors in cases of extreme difference.
-			
-		float2 BlendPrevHistory = PrevWeight * PrevHistoryToneWeight;
-		float2 BlendFilteredInput = CurrentWeight * FilteredInputToneWeight;
+		float2 BlendPrevHistory;
+		float2 BlendFilteredInput;
+		ComputeHistoryBlendWeights(PrevWeight, PrevHistoryToneWeight, CurrentWeight, FilteredInputToneWeight,
+			BlendPrevHistory, BlendFilteredInput);
 
 		float2 CommonWeight = SafeRcp(BlendPrevHistory + BlendFilteredInput);
 
