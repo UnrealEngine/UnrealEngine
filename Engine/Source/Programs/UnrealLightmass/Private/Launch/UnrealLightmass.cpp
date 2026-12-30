@@ -64,6 +64,11 @@ void InitCommandLine(int ArgC, ANSICHAR* ArgV[])
 
 int LightmassMain(int argc, ANSICHAR* argv[])
 {
+	// Tag the main thread as the game thread before PreInit, as GuardedMain in
+	// Launch.cpp does. Without it, FEngineLoop::PreInit's EStaticInit scope
+	// trips the check in FTaskTagScope and Lightmass crashes on startup.
+	FTaskTagScope Scope(ETaskTag::EGameThread);
+
 	GStartupTime = FPlatformTime::Seconds();
 
 	// Create lightmass log file
