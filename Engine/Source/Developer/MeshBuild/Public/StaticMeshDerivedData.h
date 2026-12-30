@@ -19,7 +19,9 @@ class FStaticMeshLODGroup;
 class FStaticMeshLODSettings;
 class FStaticMeshRenderData;
 class ITargetPlatform;
+struct FAppendToClassSchemaContext;
 struct FResourceSizeEx;
+namespace UE::Cook { enum class ECookEvent : uint32; class FCookEventContext; }
 
 /**
  * The derived data of a static mesh's render data: caches the owner's render data through the derived data cache, for the
@@ -29,7 +31,7 @@ struct FResourceSizeEx;
  * decisions that saving render data needs, for the cache and for a cook: the section settings, the LOD screen sizes and which LODs
  * are stripped, inlined or streamed.
  *
- * UStaticMesh's cooked platform data functions and IsReadyForFinishDestroy forward here through UE::CoreUObject::Partials. The
+ * UStaticMesh's cooked platform data functions, its cook events and IsReadyForFinishDestroy forward here through UE::CoreUObject::Partials. The
  * Engine work around the render data, its distance field and mesh card builds, is reached through
  * IStaticMeshBuildEditorEvents, and its vertex factories are freed through FStaticMeshRenderResources in RenderScene.
  *
@@ -56,7 +58,7 @@ struct FStaticMeshDerivedData : public IStaticMeshDerivedDataEvents
 	/** Frees the render data that was cached for platforms other than the running one, and drops the Nanite bulk data of the owner's render data. */
 	void ClearAllCachedCookedPlatformData();
 
-	/** Returns whether the owner's render data for the platform is ready to cook: no compile or distance field build is outstanding and the Nanite bulk data is loaded. Rebuilds the render data when the Nanite data can't be recovered from the derived data cache. */
+	/** Returns whether the owner's render data for the platform is ready to cook: no compile or distance field build is outstanding and the Nanite bulk data is loaded. Rebuilds the render data when the Nanite data can't be recovered from the derived data cache. True for an owner without render data: there is nothing to wait for, and its save fails. */
 	bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform);
 
 	/**
@@ -117,7 +119,36 @@ struct FStaticMeshDerivedData : public IStaticMeshDerivedDataEvents
 	/** Gives the min LOD the owner's cooked data for a desktop platform keeps for mobile. Returns false when the cooked data keeps none. */
 	virtual bool GetCookedMobileMinLODIdx(const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx) const override;
 
+	/**
+	 * Makes a loaded mesh ready to cook without a build partial. Updates the owner's LOD group settings when the project does that at
+	 * load, fixes its material slot names, prepares its source data and gives it an empty running render data: only the render data
+	 * of the cook platforms is built. Logs an error when the mesh needs a change that only a build partial's post-load makes: cooked
+	 * without it, the mesh could differ from the one an editor cooks.
+	 */
+	virtual void PrepareLoadedMeshForCook() override;
+
+	/** Brings the settings of a loaded owner up to date before anything builds: its LOD group settings, when the project updates them at load, and its material slot names. */
+	UE_API void PrepareSettingsForBuild();
+
+	/** Returns whether the owner was saved before its extended bounds were stored with it, so they have to be computed from its render data. */
+	UE_API bool NeedsExtendedBounds() const;
+
+	/** Adds the render data version, which invalidates cooked static meshes when it changes, unless the build partial of the class adds it. */
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+
+	/** Records whether the cook platform uses ray tracing, so incremental cooks recook the owner when that changes. */
+	void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext);
+
 private:
+	/**
+	 * Brings the owner's source data into the form the derived data key and the build read: converts legacy source data and caches
+	 * the triangle and vertex counts of its LODs and its Nanite assembly references.
+	 */
+	void PrepareSourceForBuild();
+
+	/** Logs an error when a section of the built render data has no valid material slot in the owner's section info. A build partial fills in the section info after the first build; without one, the section would cook with a wrong material. */
+	void CheckSectionInfoForCook(const FStaticMeshRenderData& RenderData) const;
+
 	/** The build data of a render data the owner holds, for the caching to update; null for any other render data. */
 	FStaticMeshRenderDataBuildData* FindMutableBuildData(const FStaticMeshRenderData& RenderData);
 

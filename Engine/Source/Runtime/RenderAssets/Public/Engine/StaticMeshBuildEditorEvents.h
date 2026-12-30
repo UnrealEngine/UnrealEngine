@@ -69,7 +69,7 @@ public:
 	/** Last step of building the mesh, on the game thread. */
 	virtual void FinishBuild(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds) {}
 
-	/** Records the target platform settings the mesh's cooked data depends on as cook dependencies, while the mesh cooks. */
+	/** Records the target platform's mesh card setting as a cook dependency, while the mesh cooks. The derived data partial records its ray tracing setting. */
 	virtual void RecordPlatformCookDependencies(UE::Cook::FCookEventContext& CookContext) {}
 
 	/** Waits for the mesh's card representation build, if one is running. */

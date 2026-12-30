@@ -76,10 +76,7 @@ struct FStaticMeshBuildEvents : public IStaticMeshBuildEditorEvents
 	/** Last step of building the owner, on the game thread: creates the render resources and updates the components that use it. */
 	virtual void FinishBuild(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds) override;
 
-	/**
-	 * Records whether the cook platform uses ray tracing and keeps mesh cards, which decide what the owner's cooked data
-	 * keeps, so incremental cooks recook it when they change.
-	 */
+	/** Records whether the cook platform keeps mesh cards, so incremental cooks recook the owner when that changes. */
 	virtual void RecordPlatformCookDependencies(UE::Cook::FCookEventContext& CookContext) override;
 
 	/**

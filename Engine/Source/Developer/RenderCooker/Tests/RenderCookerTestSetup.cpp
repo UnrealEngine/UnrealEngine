@@ -56,7 +56,7 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	using namespace UE::Cook::Tests;
 
 	FApp::SetProjectName(TEXT("RenderCookerTests"));
-	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory)) -ini:Editor:[EditorDomain]:CookAttachmentsEnabled=false -Cook.AllowLooseCookedPackageWriter=true -ini:Engine:[/Script/RenderAssets.MaterialInterface]:DefaultMaterialName="));
+	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory)) -ini:Editor:[EditorDomain]:CookAttachmentsEnabled=false -Cook.AllowLooseCookedPackageWriter=true -ini:Engine:[/Script/Engine.Engine]:UseStaticMeshMinLODPerQualityLevels=true -ini:Engine:[/Script/RenderAssets.MaterialInterface]:DefaultMaterialName="));
 	GLoop.Emplace(*GContext);
 	GLoop->Add(GetProcessSteps());
 	GLoop->Add(GetCoreSteps());

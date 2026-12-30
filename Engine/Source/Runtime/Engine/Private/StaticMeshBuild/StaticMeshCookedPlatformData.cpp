@@ -19,43 +19,6 @@
 namespace UE::StaticMesh::Private
 {
 
-constexpr int32 StaticMeshRayTracingSupportForCookVersion = 1;
-
-void HashStaticMeshRayTracingSupportForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
-{
-	FCbFieldViewIterator ArgField(Args);
-	const int32 Version = (ArgField++).AsInt32();
-	if (Version != StaticMeshRayTracingSupportForCookVersion)
-	{
-		Context.LogError(FString::Printf(TEXT("Unsupported version %d."), Version));
-		return;
-	}
-	const FString PlatformName((ArgField++).AsString());
-	const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().FindTargetPlatform(PlatformName);
-	if (!TargetPlatform)
-	{
-		Context.LogError(FString::Printf(TEXT("Target platform %s is not available."), *PlatformName));
-		return;
-	}
-	const bool bUsesRayTracing = UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform);
-	Context.Update(&bUsesRayTracing, sizeof(bUsesRayTracing));
-}
-
-UE_COOK_DEPENDENCY_FUNCTION(HashStaticMeshRayTracingSupportForCook, HashStaticMeshRayTracingSupportForCook);
-
-void RecordStaticMeshRayTracingSupportForCook(UE::Cook::FCookEventContext& CookContext)
-{
-	// Cooked static mesh data keeps or strips its ray tracing data based on the target platform's ray tracing
-	// settings, and the reads of those settings are excluded from automatic config-access tracking (see
-	// UStaticMesh::DoesTargetPlatformUseRayTracing), so record the dependency explicitly for the platform being
-	// cooked.
-	FCbWriter Writer;
-	Writer << StaticMeshRayTracingSupportForCookVersion;
-	Writer << CookContext.GetTargetPlatform()->PlatformName();
-	CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(
-		UE_COOK_DEPENDENCY_FUNCTION_CALL(HashStaticMeshRayTracingSupportForCook), Writer.Save()));
-}
-
 void HashStaticMeshCardRepresentationForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
 {
 	FCbFieldViewIterator ArgField(Args);
@@ -92,7 +55,6 @@ void RecordStaticMeshCardRepresentationForCook(UE::Cook::FCookEventContext& Cook
 
 void FStaticMeshBuildEvents::RecordPlatformCookDependencies(UE::Cook::FCookEventContext& CookContext)
 {
-	UE::StaticMesh::Private::RecordStaticMeshRayTracingSupportForCook(CookContext);
 	UE::StaticMesh::Private::RecordStaticMeshCardRepresentationForCook(CookContext);
 }
 

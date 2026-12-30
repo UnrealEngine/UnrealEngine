@@ -44,6 +44,8 @@ public:
 
 	/** The mesh's render data for the target platform, cached for it when needed. Null asks the caller to use the running render data. */
 	virtual FStaticMeshRenderData* BuildPlatformRenderData(const ITargetPlatform* Platform) { return nullptr; }
+	/** Post-load calls it when the mesh has no build partial (IStaticMeshBuildEditorEvents), which would bring an older mesh up to date and build it. */
+	virtual void PrepareLoadedMeshForCook() {}
 	/** Drops the build data of the running render data and the render data cached for cook platforms. */
 	virtual void ResetRunningRenderDataBuildData() {}
 	/** Adds the size of the render data cached for cook platforms other than the running one. */

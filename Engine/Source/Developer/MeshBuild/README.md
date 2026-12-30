@@ -23,7 +23,11 @@ skinned meshes later. MeshBuilder, which builds the render data, depends on it.
   StaticMeshRenderDataCache.cpp. When the mesh is destroyed it waits for the async build and then drops its build data;
   RenderCooker's Tests/StaticMeshTeardownTests.cpp covers that without Engine. It also resolves the section settings and
   the LOD screen sizes, and decides which LODs a cook strips, inlines or streams. MeshBuilder's
-  Tests/MeshBuilderWithoutEngineTests.cpp covers those, because the key needs a mesh builder.
+  Tests/MeshBuilderWithoutEngineTests.cpp covers those, because the key needs a mesh builder. Without Engine, it also
+  makes a loaded mesh ready to cook (StaticMeshLoadForCook.cpp): only the render data of the cook platforms is built, and
+  a mesh that Engine's post-load would change logs an error, as does a built section without a valid material slot, whose
+  settings the editor would drop. RenderCooker's Tests/StaticMeshCookTests.cpp covers that. Engine's post-load calls the
+  same `PrepareSettingsForBuild` and `NeedsExtendedBounds`.
 - `UE::MeshBuild::SerializeReductionSettingsForDDC`, `SerializeRayTracingProxySettingsForDDC` and
   `SerializeNaniteSettingsForDDC` (StaticMeshBuildDDCKey.h): the reduction, ray tracing proxy and Nanite settings'
   parts of the static mesh derived data key. Tests/StaticMeshBuildDDCKeyTests.cpp pins the bytes of the first two.

@@ -1313,7 +1313,7 @@ bool FStaticMeshBuildDispatchTest::RunTest(const FString& Parameters)
 }
 
 /**
- * A cook's PlatformCookDependencies event on a static mesh records, through its build partial, the two platform settings its
+ * A cook's PlatformCookDependencies event on a static mesh records, through its partials, the two platform settings its
  * cooked data depends on: ray tracing support and card representation, each as a function dependency with its version and
  * the platform name. A save that isn't a cook and the interface's defaults record nothing.
  */

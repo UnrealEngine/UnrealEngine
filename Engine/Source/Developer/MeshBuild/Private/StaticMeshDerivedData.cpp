@@ -483,6 +483,11 @@ FStaticMeshRenderData& FStaticMeshDerivedData::GetPlatformStaticMeshRenderData(c
 		Cached.BuildData.SupportedPlatforms.Add(Platform);
 		PlatformRenderData = Cached.RenderData.Get();
 		CachedPlatformRenderData.Insert(MoveTemp(Cached), 0);
+
+		if (!Cast<IStaticMeshBuildEditorEvents>(Mesh))
+		{
+			CheckSectionInfoForCook(*PlatformRenderData);
+		}
 	}
 	check(PlatformRenderData);
 	return *PlatformRenderData;
@@ -490,7 +495,7 @@ FStaticMeshRenderData& FStaticMeshDerivedData::GetPlatformStaticMeshRenderData(c
 
 void FStaticMeshDerivedData::ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
-	if (!IsRunningCookCommandlet())
+	if (!IsRunningCookCommandlet() && GetOwner().GetRenderData())
 	{
 		// Drop bulk data after serialization as editor streams from DDC and doesn't need it to be resident.
 		// When running the cook commandlet multiple platforms might share the same FStaticMeshRenderData,
@@ -513,7 +518,10 @@ void FStaticMeshDerivedData::ClearAllCachedCookedPlatformData()
 		}
 	}
 	CachedPlatformRenderData.Empty();
-	Nanite::DropBulkData(*Mesh.GetRenderData()->GetNaniteResources());
+	if (FStaticMeshRenderData* RenderData = Mesh.GetRenderData())
+	{
+		Nanite::DropBulkData(*RenderData->GetNaniteResources());
+	}
 	RunningBuildData.NumCacheAttempts = 0;
 }
 
@@ -529,6 +537,11 @@ bool FStaticMeshDerivedData::IsCachedCookedPlatformDataLoaded(const ITargetPlatf
 	if (IStaticMeshBuildEditorEvents::Get(&Mesh).HasOutstandingDistanceFieldOrCardBuilds())
 	{
 		return false;
+	}
+
+	if (!Mesh.GetRenderData())
+	{
+		return true; // The save logs the error; false would make the cooker wait for it forever
 	}
 
 	FStaticMeshRenderData& PlatformRenderData = GetPlatformStaticMeshRenderData(TargetPlatform);
@@ -572,21 +585,15 @@ bool FStaticMeshDerivedData::IsCachedCookedPlatformDataLoaded(const ITargetPlatf
 	return true;
 }
 
-void FStaticMeshDerivedData::CacheDerivedData()
+void FStaticMeshDerivedData::PrepareSourceForBuild()
 {
+#if WITH_EDITORONLY_DATA
 	UStaticMesh& Mesh = GetOwner();
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::CacheDerivedData);
-	LLM_SCOPE_BYNAME(TEXT("AssetCompilation/StaticMesh"));
-
-	const bool bIsInGameThread = IsInGameThread();
-
-#if WITH_EDITORONLY_DATA
-	// Pre-build asset normalization. This block is the only sanctioned place on the build path
-	// that may mutate the asset: it must run before the derived data key is computed below and
-	// must be deterministic. The build itself (FStaticMeshBuilder::Build) must treat the asset
-	// as read-only so that repeated builds from identical source data produce identical keys
-	// and payloads.
+	// Pre-build asset normalization. This function is the only sanctioned place on the build path
+	// that may mutate the asset: it must run before the derived data key is computed and must be
+	// deterministic. The build itself (FStaticMeshBuilder::Build) must treat the asset as read-only
+	// so that repeated builds from identical source data produce identical keys and payloads.
 	FStaticMeshEditorData& EditorData = Mesh.GetPartial<FStaticMeshEditorData>();
 	EditorData.ConvertLegacySourceData();
 
@@ -599,11 +606,34 @@ void FStaticMeshDerivedData::CacheDerivedData()
 	}
 
 	if (!Mesh.HasCachedNaniteAssemblyReferences() &&
-		ensureMsgf(bIsInGameThread, TEXT("Nanite Assembly references were not pre-cached on the game thread. Build will likely fail")))
+		ensureMsgf(IsInGameThread(), TEXT("Nanite Assembly references were not pre-cached on the game thread. Build will likely fail")))
 	{
 		Mesh.RecacheNaniteAssemblyReferences();
 	}
 #endif
+}
+
+void FStaticMeshDerivedData::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	// The build partial adds the version before its own ones, and the order is part of the hash
+	if (!UStaticMesh::StaticClass()->ImplementsInterface(UStaticMeshBuildEditorEvents::StaticClass()))
+	{
+		const FString& Version = GetStaticMeshDerivedDataVersion();
+		Context.Update(*Version, Version.Len() * sizeof(**Version));
+	}
+}
+
+void FStaticMeshDerivedData::CacheDerivedData()
+{
+	UStaticMesh& Mesh = GetOwner();
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::CacheDerivedData);
+	LLM_SCOPE_BYNAME(TEXT("AssetCompilation/StaticMesh"));
+
+	const bool bIsInGameThread = IsInGameThread();
+
+	PrepareSourceForBuild();
+
 	// Cache derived data for the running platform.
 	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
 	ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
