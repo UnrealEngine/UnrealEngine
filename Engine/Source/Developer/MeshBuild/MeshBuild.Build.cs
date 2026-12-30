@@ -14,8 +14,8 @@ using UnrealBuildTool;
 // WITH_EDITORONLY_DATA reach it through Engine, and the target platform settings modules link it when they compile against
 // Engine. It has no target limit of its own: games reach its headers through MeshBuilder's public include path (for example
 // UnrealClient via ChaosDeformableBaseEngine), and its code needs only Core, CoreUObject, RenderAssets, RenderCore, TargetPlatform,
-// the mesh description modules, MeshUtilitiesCommon, RawMesh and the two triangle order libraries (and the derived data cache
-// and RenderScene in editor builds).
+// the mesh description modules, MeshUtilitiesCommon, RawMesh and the two triangle order libraries (and the derived data cache,
+// EngineCore and RenderScene in editor builds).
 // Those have libraries for Win64, Mac and Unix only; Engine links this module only where editor-only data is built.
 public class MeshBuild : ModuleRules
 {
@@ -51,6 +51,8 @@ public class MeshBuild : ModuleRules
 			// Streaming page loads from the cache (StaticMeshNaniteBuildData.cpp), the legacy raw mesh conversion and the mesh
 			// description cache records (StaticMeshSourceData.cpp, StaticMeshDescriptionCache.cpp), all WITH_EDITOR
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
+			// The min LOD of a target platform's quality levels (FPerQualityLevelInt::GetValueForPlatform, StaticMeshDerivedData.cpp), WITH_EDITOR
+			PrivateDependencyModuleNames.Add("EngineCore");
 			// Freeing the vertex factories of render data the cache replaces (FStaticMeshRenderResources::DeleteVertexFactories), WITH_EDITOR
 			PrivateDependencyModuleNames.Add("RenderScene");
 		}

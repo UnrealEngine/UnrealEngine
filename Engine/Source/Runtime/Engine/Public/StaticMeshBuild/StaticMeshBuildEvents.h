@@ -91,10 +91,7 @@ struct FStaticMeshBuildEvents : public IStaticMeshBuildEditorEvents
 
 	/** Rebuilds the owner when it has no render data for its current key; called when a mesh it references as a Nanite assembly part was built. */
 	virtual void OnNaniteAssemblyReferenceBuilt() override;
-	virtual void ResolveSectionInfo(FStaticMeshRenderData& RenderData) override;
 	virtual bool HasNaniteFallbackMesh(const FStaticMeshRenderData& RenderData, EShaderPlatform ShaderPlatform) const override;
-	virtual void GetLODSerializeParams(FArchive& Ar, int32 LODIndex, FStaticMeshLODSerializeParams& InOutParams) override;
-	virtual bool GetCookedMobileMinLODIdx(const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx) const override;
 	virtual void BlockUntilCardRepresentationBuilt() override;
 	virtual void BlockUntilDistanceFieldBuilt() override;
 

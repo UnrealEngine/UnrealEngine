@@ -21,14 +21,12 @@ namespace UE::StaticMesh::Private
 }
 
 #if WITH_EDITOR
-class FArchive;
 class FStaticMeshBuildContext;
 class FStaticMeshPostLoadContext;
 class FStaticMeshRenderData;
 class IStaticMeshComponent;
 class ITargetPlatform;
 enum EShaderPlatform : uint16;
-struct FStaticMeshLODSerializeParams;
 namespace UE::Cook { class FCookEventContext; }
 
 UINTERFACE(MinimalAPI, ScriptPackage=Engine, meta=(CannotImplementInterfaceInBlueprint))
@@ -40,8 +38,8 @@ class UStaticMeshBuildEditorEvents : public UInterface
 /**
  * Editor build steps interleaved with a mesh's own work, implemented by its build partial.
  * The source model and derived data partials can be present independently of the build partial. Without the latter
- * the mesh loads synchronously and keeps its running render data. Caching render data, for any platform, needs the
- * build partial.
+ * the mesh loads synchronously and keeps its running render data, and render data cached for it, for any platform, gets
+ * no distance fields and no mesh cards.
  */
 class IStaticMeshBuildEditorEvents
 {
@@ -57,7 +55,6 @@ public:
 	virtual bool ExecutePostLoad(FStaticMeshPostLoadContext& Context) { return true; }
 	virtual void FinishExecutePostLoad(FStaticMeshPostLoadContext& Context) {}
 	virtual void OnNaniteAssemblyReferenceBuilt() {}
-	virtual void ResolveSectionInfo(FStaticMeshRenderData& RenderData) {}
 	UE_API virtual bool HasNaniteFallbackMesh(const FStaticMeshRenderData& RenderData, EShaderPlatform ShaderPlatform) const;
 
 	/**
@@ -75,13 +72,6 @@ public:
 	/** Records the target platform settings the mesh's cooked data depends on as cook dependencies, while the mesh cooks. */
 	virtual void RecordPlatformCookDependencies(UE::Cook::FCookEventContext& CookContext) {}
 
-	/**
-	 * Fills the per-LOD serialization settings the build partial owns. The defaults keep the caller's values.
-	 * Not const: deciding whether a cooked LOD is inlined can build the target platform's render data.
-	 */
-	virtual void GetLODSerializeParams(FArchive& Ar, int32 LODIndex, FStaticMeshLODSerializeParams& InOutParams) {}
-	/** Gives the minimum LOD the target platform cooks for mobile. Returns false when the mesh has no override. */
-	virtual bool GetCookedMobileMinLODIdx(const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx) const { return false; }
 	/** Waits for the mesh's card representation build, if one is running. */
 	virtual void BlockUntilCardRepresentationBuilt() {}
 	/** Waits for the mesh's distance field build, if one is running. */

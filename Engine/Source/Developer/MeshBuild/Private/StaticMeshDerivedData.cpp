@@ -6,6 +6,9 @@
 #if WITH_EDITOR
 #include "DerivedDataCacheKeyProxy.h"
 #include "Engine/StaticMeshBuildEditorEvents.h"
+#include "Engine/StaticMeshConsoleVariables.h"
+#include "Engine/StaticMeshInternal.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "IO/IoHash.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -16,11 +19,15 @@
 #include "RenderAssetsLogs.h"
 #include "Rendering/NaniteResourceData.h"
 #include "RenderingThread.h"
+#include "RenderMath.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
+#include "StaticMeshBuildGlobals.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshLODGroup.h"
+#include "StaticMeshLODResources.h"
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteData.h"
+#include "StaticMeshPrivateConstants.h"
 #include "StaticMeshRenderData.h"
 #include "StaticMeshRenderSceneResources.h"
 #include "UObject/SoftObjectPath.h"
@@ -147,6 +154,261 @@ bool FStaticMeshDerivedData::IsReadyForFinishDestroy()
 FStaticMeshRenderDataBuildData* FStaticMeshDerivedData::FindMutableBuildData(const FStaticMeshRenderData& RenderData)
 {
 	return const_cast<FStaticMeshRenderDataBuildData*>(FindBuildData(RenderData));
+}
+
+namespace UE::StaticMesh::Private
+{
+static int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform, const UStaticMesh* StaticMesh)
+{
+	check(TargetPlatform && StaticMesh);
+	if (StaticMesh->IsMinLodQualityLevelEnable())
+	{
+		// get all supported quality level from scalability + engine ini files
+		return StaticMesh->GetQualityLevelMinLOD().GetValueForPlatform(TargetPlatform);
+	}
+	else
+	{
+		return StaticMesh->GetMinLOD().GetValueForPlatform(*TargetPlatform->IniPlatformName());
+	}
+}
+
+/** Class data strip flags for one LOD of the mesh, decided by the cook settings. */
+static uint8 GenerateLODClassStripFlags(FArchive& Ar, const UStaticMesh* StaticMesh, int32 LODIndex)
+{
+	const bool bWantToStripLOD = Ar.IsCooking()
+		&& (CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0)
+		&& GetPlatformMinLODIdx(Ar.CookingTarget(), StaticMesh) > LODIndex;
+	const bool bWantToStripRayTracingResources = Ar.IsCooking() && (!UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()) || !StaticMesh->bSupportRayTracing);
+
+	return FStaticMeshLODResources::GenerateClassStripFlags(bWantToStripLOD, bWantToStripRayTracingResources);
+}
+
+static bool IsLODCookedOut(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, bool bIsBelowMinLOD)
+{
+	check(StaticMesh);
+	if (TargetPlatform && ShouldStripNaniteFallbackMesh(TargetPlatform, StaticMesh))
+	{
+		return true;
+	}
+
+	if (!bIsBelowMinLOD)
+	{
+		return false;
+	}
+
+	if (!TargetPlatform)
+	{
+		TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	}
+	check(TargetPlatform);
+
+	return !StaticMesh->GetPartial<FStaticMeshEditorData>().GetEnableLODStreaming(TargetPlatform);
+}
+
+static bool IsLODInlined(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, int32 LODIdx, bool bIsBelowMinLOD)
+{
+	check(StaticMesh);
+	if (!TargetPlatform)
+	{
+		TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	}
+	check(TargetPlatform);
+
+	if (!StaticMesh->GetPartial<FStaticMeshEditorData>().GetEnableLODStreaming(TargetPlatform))
+	{
+		return true;
+	}
+
+	if (bIsBelowMinLOD)
+	{
+		return false;
+	}
+
+	int32 MaxNumStreamedLODs = 0;
+	const int32 NumStreamedLODsOverride = StaticMesh->GetNumStreamedLODs().GetValueForPlatform(*TargetPlatform->IniPlatformName());
+	if (NumStreamedLODsOverride >= 0)
+	{
+		MaxNumStreamedLODs = NumStreamedLODsOverride;
+	}
+	else
+	{
+		const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->GetLODGroup());
+		MaxNumStreamedLODs = LODGroupSettings.GetDefaultMaxNumStreamedLODs();
+	}
+
+	FStaticMeshRenderData& PlatformRenderData = UStaticMesh::GetPlatformStaticMeshRenderData(StaticMesh, TargetPlatform);
+	const int32 NumLODs = PlatformRenderData.LODResources.Num();
+	const int32 NumStreamedLODs = FMath::Min(MaxNumStreamedLODs, NumLODs - 1);
+	const int32 InlinedLODStartIdx = NumStreamedLODs;
+	return LODIdx >= InlinedLODStartIdx;
+}
+
+static int32 GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, const UStaticMesh* StaticMesh)
+{
+	check(TargetPlatform && StaticMesh);
+	const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->GetLODGroup());
+	return LODGroupSettings.GetDefaultMaxNumOptionalLODs();
+}
+
+/**
+ * Calculates the view distance that a mesh should be displayed at.
+ * @param MaxDeviation - The maximum surface-deviation between the reduced geometry and the original. This value should be acquired from Simplygon
+ * @returns The calculated view distance
+ */
+static float CalculateViewDistance(float MaxDeviation, float AllowedPixelError)
+{
+	// We want to solve for the depth in world space given the screen space distance between two pixels
+	//
+	// Assumptions:
+	//   1. There is no scaling in the view matrix.
+	//   2. The horizontal FOV is 90 degrees.
+	//   3. The backbuffer is 1920x1080.
+	//
+	// If we project two points at (X,Y,Z) and (X',Y,Z) from view space, we get their screen
+	// space positions: (X/Z, Y'/Z) and (X'/Z, Y'/Z) where Y' = Y * AspectRatio.
+	//
+	// The distance in screen space is then sqrt( (X'-X)^2/Z^2 + (Y'-Y')^2/Z^2 )
+	// or (X'-X)/Z. This is in clip space, so PixelDist = 1280 * 0.5 * (X'-X)/Z.
+	//
+	// Solving for Z: ViewDist = (X'-X * 640) / PixelDist
+
+	const float ViewDistance = (MaxDeviation * 960.0f) / FMath::Max(AllowedPixelError, UStaticMesh::MinimumAutoLODPixelError);
+	return ViewDistance;
+}
+} // namespace UE::StaticMesh::Private
+
+void FStaticMeshDerivedData::GetLODSerializeParams(FArchive& Ar, int32 LODIndex, FStaticMeshLODSerializeParams& InOutParams)
+{
+	using namespace UE::StaticMesh::Private;
+
+	UStaticMesh* Mesh = &GetOwner();
+	InOutParams.ClassDataStripFlags = GenerateLODClassStripFlags(Ar, Mesh, LODIndex);
+
+	// When saving, a stripped min LOD always means cooking below the min LOD, so this matches the strip flag.
+	// When loading, the archive's cooked-out and inlined values replace the ones computed here.
+	InOutParams.bCookBelowMinLOD = Ar.IsCooking() && LODIndex < GetPlatformMinLODIdx(Ar.CookingTarget(), Mesh);
+	const bool bIsBelowMinLOD = InOutParams.bCookBelowMinLOD;
+	InOutParams.bStripRayTracingGeometry = Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget());
+	InOutParams.bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), Mesh, bIsBelowMinLOD);
+	InOutParams.bInlined = InOutParams.bIsLODCookedOut || IsLODInlined(Ar.CookingTarget(), Mesh, LODIndex, bIsBelowMinLOD);
+
+	// Only the cooked bulk data path of a streamed LOD uses these.
+	if (Ar.IsCooking() && !InOutParams.bInlined)
+	{
+		InOutParams.MaxNumOptionalLODs = GetNumOptionalLODsAllowed(Ar.CookingTarget(), Mesh);
+		InOutParams.OptionalLODIdx = GetPlatformMinLODIdx(Ar.CookingTarget(), Mesh) - LODIndex;
+	}
+}
+
+bool FStaticMeshDerivedData::GetCookedMobileMinLODIdx(const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx) const
+{
+	using namespace UE::StaticMesh::Private;
+
+	if (TargetPlatform->GetPlatformInfo().PlatformGroupName != TEXT("Desktop")
+		|| CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() == 0
+		|| CVarStaticMeshKeepMobileMinLODSettingOnDesktop.GetValueOnAnyThread() == 0)
+	{
+		return false;
+	}
+
+	// Serialize 0 value when per quality level properties are used
+	const UStaticMesh& Mesh = GetOwner();
+	OutMinMobileLODIdx = 0;
+	if (!Mesh.IsMinLodQualityLevelEnable())
+	{
+		OutMinMobileLODIdx = Mesh.GetMinLOD().GetValueForPlatform(TEXT("Mobile")) - GetPlatformMinLODIdx(TargetPlatform, &Mesh);
+		// Will be cast to uint8 when applying LOD bias. Also, make sure it's not < 0,
+		// which can happen if the desktop min LOD is higher than the mobile setting
+		OutMinMobileLODIdx = FMath::Clamp(OutMinMobileLODIdx, 0, 255);
+	}
+	return true;
+}
+
+void FStaticMeshDerivedData::ResolveSectionInfo(FStaticMeshRenderData& RenderData)
+{
+	UStaticMesh& Mesh = GetOwner();
+	int32 LODIndex = 0;
+	int32 MaxLODs = RenderData.LODResources.Num();
+	check(MaxLODs <= MAX_STATIC_MESH_LODS);
+	FStaticMeshEditorData& EditorData = Mesh.GetPartial<FStaticMeshEditorData>();
+	for (; LODIndex < MaxLODs; ++LODIndex)
+	{
+		FStaticMeshLODResources& LOD = RenderData.LODResources[LODIndex];
+
+		// The builder seeds generated-LOD entries in the shared SectionInfoMap only on a DDC miss, so
+		// these flags otherwise depend on cook order / DDC warmth; inherit the base LOD's instead
+		// (dropping any per-generated-LOD override).
+		const bool bIsGeneratedLOD = LODIndex > 0 && (!EditorData.IsMeshDescriptionValid(LODIndex) || EditorData.IsReductionActive(LODIndex));
+
+		for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
+		{
+			FMeshSectionInfo Info = Mesh.GetSectionInfoMap().Get(LODIndex, SectionIndex);
+			FStaticMeshSection& Section = LOD.Sections[SectionIndex];
+			Section.MaterialIndex = Info.MaterialIndex;
+
+			const FMeshSectionInfo FlagInfo = bIsGeneratedLOD ? Mesh.GetSectionInfoMap().Get(0, SectionIndex) : Info;
+			Section.bEnableCollision = FlagInfo.bEnableCollision;
+			Section.bCastShadow = FlagInfo.bCastShadow;
+			Section.bVisibleInRayTracing = FlagInfo.bVisibleInRayTracing;
+			Section.bAffectDistanceFieldLighting = FlagInfo.bAffectDistanceFieldLighting;
+			Section.bForceOpaque = FlagInfo.bForceOpaque;
+		}
+
+		if (Mesh.GetAutoComputeLODScreenSize())
+		{
+			using namespace UE::StaticMesh::Private;
+
+			if (LODIndex == 0)
+			{
+				RenderData.ScreenSize[LODIndex].Default = Constants::LOD0ScreenSize;
+			}
+			else if (LOD.MaxDeviation <= 0.0f)
+			{
+				RenderData.ScreenSize[LODIndex].Default = FMath::Pow(Constants::AutoComputeLODPowerBase, LODIndex);
+			}
+			else
+			{
+				const float PixelError = EditorData.IsSourceModelValid(LODIndex) ? EditorData.GetSourceModel(LODIndex).ReductionSettings.PixelError : UStaticMesh::MinimumAutoLODPixelError;
+				const float ViewDistance = CalculateViewDistance(LOD.MaxDeviation, PixelError);
+
+				// Generate a projection matrix.
+				// ComputeBoundsScreenSize only uses (0, 0) and (1, 1) of this matrix.
+				const float HalfFOV = UE_PI * 0.25f;
+				const float ScreenWidth = 1920.0f;
+				const float ScreenHeight = 1080.0f;
+				const FPerspectiveMatrix ProjMatrix(HalfFOV, ScreenWidth, ScreenHeight, 1.0f);
+
+				// Note we offset ViewDistance by SphereRadius here because the MaxDeviation is known to be somewhere in the bounds of the mesh.
+				// It won't necessarily be at the origin. Before adding this factor for very high poly meshes it would calculate a very small deviation
+				// for LOD1 which translates to a very small ViewDistance and a large (larger than 1) ScreenSize. This meant you could clip the camera
+				// into the mesh but unless you were near its origin it wouldn't switch to LOD0. Adding SphereRadius to ViewDistance makes it so that
+				// the distance is to the bounds which corrects the problem.
+				RenderData.ScreenSize[LODIndex].Default = ComputeBoundsScreenSize(FVector::ZeroVector, RenderData.Bounds.SphereRadius, FVector(0.0f, 0.0f, ViewDistance + RenderData.Bounds.SphereRadius), ProjMatrix);
+			}
+
+			//We must enforce screen size coherence between LOD when we autocompute the LOD screensize
+			//This case can happen if we mix auto generate LOD with custom LOD
+			if (LODIndex > 0 && RenderData.ScreenSize[LODIndex].Default > RenderData.ScreenSize[LODIndex - 1].Default)
+			{
+				RenderData.ScreenSize[LODIndex].Default = RenderData.ScreenSize[LODIndex - 1].Default / 2.0f;
+			}
+		}
+		else if (EditorData.IsSourceModelValid(LODIndex))
+		{
+			RenderData.ScreenSize[LODIndex] = EditorData.GetSourceModel(LODIndex).ScreenSize;
+		}
+		else
+		{
+			// No valid source model and we're not auto-generating. Auto-generate in this case
+			// because we have nothing else to go on.
+			check(LODIndex > 0);
+			RenderData.ScreenSize[LODIndex].Default = UStaticMesh::ComputeLODScreenSize(LODIndex, RenderData.ScreenSize[LODIndex - 1].Default);
+		}
+	}
+	for (; LODIndex < MAX_STATIC_MESH_LODS; ++LODIndex)
+	{
+		RenderData.ScreenSize[LODIndex].Default = 0.0f;
+	}
 }
 
 FStaticMeshRenderData& FStaticMeshDerivedData::GetPlatformStaticMeshRenderData(const ITargetPlatform* Platform)
@@ -439,10 +701,7 @@ void UE::StaticMesh::CacheRenderData(FStaticMeshRenderData& RenderData, FStaticM
 {
 	UE_LOG_CONTEXT("StaticMesh", FSoftObjectPath(Owner));
 
-	// Engine's build partial resolves the section settings, the LOD screen sizes and which LODs are inlined. The key doesn't say
-	// whether that happened, so without the partial the editor would load incomplete render data from the cache.
-	checkf(Cast<IStaticMeshBuildEditorEvents>(Owner), TEXT("%s: caching render data needs the build partial of Engine."), *Owner->GetPathName());
-
+	// The distance fields and mesh cards have their own cache entries, so what is cached here is complete without Engine
 	if (UE::StaticMesh::Private::CacheRenderDataBuild(RenderData, BuildData, TargetPlatform, Owner, LODSettings))
 	{
 		IStaticMeshBuildEditorEvents::Get(Owner).BeginDistanceFieldAndCardBuilds(RenderData, TargetPlatform);

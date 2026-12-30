@@ -6,6 +6,7 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
+#include "DataDrivenShaderPlatformInfo.h"
 #include "DerivedDataCache.h"
 #include "Misc/Optional.h"
 #include "TestRunner.h"
@@ -37,6 +38,9 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	GLoop->Add(GetCoreUObjectSteps());
 	GLoop->Require({ Steps::FileSystem, Steps::Config, Steps::Threads, Steps::ConsoleVariables, Steps::UObjectRegistration });
 	verify(GLoop->Init());
+
+	// What RHIInit reads before the first shader platform query. The derived data key asks what the target platform supports.
+	FGenericDataDrivenShaderPlatformInfo::Initialize();
 
 	// Creates the cache here, where its lines about the missing stores and the memory cache are expected
 	const FExpectedLogScope ExpectedWarnings(TEXT("LogDerivedDataCache"), ELogVerbosity::Warning, TEXT("cache graph 'Default'"), FExpectedLogCount::AnyNumber());

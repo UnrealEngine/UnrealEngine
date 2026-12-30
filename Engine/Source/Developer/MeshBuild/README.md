@@ -21,7 +21,9 @@ skinned meshes later. MeshBuilder, which builds the render data, depends on it.
   mesh's render data through the derived data cache, for the running platform and for the platforms being cooked. The
   key is in Internal/StaticMeshBuild/StaticMeshDerivedDataKey.h and the cache reads, builds and writes are in
   StaticMeshRenderDataCache.cpp. When the mesh is destroyed it waits for the async build and then drops its build data;
-  RenderCooker's Tests/StaticMeshTeardownTests.cpp covers that without Engine.
+  RenderCooker's Tests/StaticMeshTeardownTests.cpp covers that without Engine. It also resolves the section settings and
+  the LOD screen sizes, and decides which LODs a cook strips, inlines or streams. MeshBuilder's
+  Tests/MeshBuilderWithoutEngineTests.cpp covers those, because the key needs a mesh builder.
 - `UE::MeshBuild::SerializeReductionSettingsForDDC`, `SerializeRayTracingProxySettingsForDDC` and
   `SerializeNaniteSettingsForDDC` (StaticMeshBuildDDCKey.h): the reduction, ray tracing proxy and Nanite settings'
   parts of the static mesh derived data key. Tests/StaticMeshBuildDDCKeyTests.cpp pins the bytes of the first two.
@@ -75,16 +77,16 @@ skinned meshes later. MeshBuilder, which builds the render data, depends on it.
 The source model functions that need Engine stay there as UStaticMesh partials: FStaticMeshSourceModelFunctions
 (IStaticMeshEditorExtension) and FStaticMeshEngineData's custom LOD, LOD generation and vertex color functions, which
 use the default material and MeshUtilities.
-The distance field and mesh card builds, and the functions that resolve section settings, LOD screen sizes and which
-LODs are inlined, are in Engine. The render data caching reaches them through IStaticMeshBuildEditorEvents and checks that
-Engine implements it, because the key doesn't say whether that work was done. The static and skeletal mesh builders are in
-MeshBuilder. Without Engine, that module has only the static mesh builder.
+The distance field and mesh card builds are in Engine. The render data caching starts them through
+IStaticMeshBuildEditorEvents. They have their own cache entries, so without Engine the cached render data is the same and
+the mesh has no distance fields and no mesh cards. The static and skeletal mesh builders are in MeshBuilder. Without Engine,
+that module has only the static mesh builder.
 IMeshReduction::ReduceSkeletalMesh still takes a USkeletalMesh and an ITargetPlatform, which it only forward-declares.
 
 ## Dependencies
 Core, CoreUObject, MeshDescription, RenderAssets and StaticMeshDescription (public); MeshUtilitiesCommon, RawMesh,
 RenderCore, TargetPlatform, TraceLog, nvTriStrip and ForsythTriOptimizer (private); DerivedDataCache (public include
-path, private dependency in editor builds); RenderScene (private, in editor builds); DesktopPlatform (private include
+path, private dependency in editor builds); EngineCore and RenderScene (private, in editor builds); DesktopPlatform (private include
 path only). It doesn't depend on Engine or MeshBuilder. Engine depends on it publicly where editor-only data is built; MeshBuilder
 depends on it publicly, so game targets that reach MeshBuilder's include path see its headers too.
 The target platform settings and controls modules that hold an FStaticMeshLODSettings depend on it where they compile

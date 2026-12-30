@@ -9,19 +9,30 @@
 #include "Common/TargetPlatformControlsBase.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshDerivedDataEvents.h"
+#include "Engine/StaticMeshMinLODSettings.h"
 #include "IMeshReduction.h"
 #include "Interfaces/ITargetDevice.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/ScopedCVar.h"
+#include "Misc/ScopeExit.h"
+#include "PerQualityLevelProperties.h"
+#include "Serialization/ArchiveSavePackageData.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshBuildParameters.h"
 #include "StaticMeshBuildVersion.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshDescription.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshLODResources.h"
 #include "StaticMeshLODSettingsRegistration.h"
 #include "StaticMeshRenderData.h"
+#include "UObject/ArchiveCookContext.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "Windows/WindowsPlatformProperties.h"
 
@@ -141,6 +152,201 @@ TEST_CASE("MeshBuilder::WithoutEngine::A mesh with Nanite enabled fails to build
 	FStaticMeshRenderData RenderData;
 	CHECK_FALSE(BuildMesh(StaticMesh, RenderData));
 	CHECK(RenderData.LODResources.Num() == 0);
+}
+
+/** Caches the mesh's running render data for Windows, as a cooker does, and returns it. */
+static FStaticMeshRenderData& CacheRenderData(UStaticMesh* StaticMesh)
+{
+	const ITargetPlatform* TargetPlatform = FindWindowsPlatform();
+	StaticMesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
+	if (TargetPlatform != nullptr)
+	{
+		StaticMesh->GetPartial<FStaticMeshDerivedData>().CacheRunningRenderData(TargetPlatform, TargetPlatform->GetStaticMeshLODSettings());
+	}
+	else
+	{
+		FAIL("The Windows target platform isn't loaded"); // static analysis doesn't see that REQUIRE checks the pointer
+	}
+	// Saving must not build other render data for the platform, which the tests wouldn't look at
+	REQUIRE(&UStaticMesh::GetPlatformStaticMeshRenderData(StaticMesh, TargetPlatform) == StaticMesh->GetRenderData());
+	return *StaticMesh->GetRenderData();
+}
+
+/** Returns the bytes that a cook for Windows saves for the mesh's render data. */
+static TArray<uint8> SaveCookedRenderData(UStaticMesh* StaticMesh)
+{
+	FObjectSaveContextData SaveData;
+	FObjectSavePackageSerializeContext SaveContext(SaveData);
+	FArchiveCookContext CookContext(nullptr, UE::Cook::ECookType::ByTheBook, UE::Cook::ECookingDLC::No, FindWindowsPlatform(), nullptr);
+	FArchiveSavePackageData PackageData(SaveContext, FindWindowsPlatform(), &CookContext);
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes, /*bIsPersistent*/ true);
+	Writer.SetSavePackageData(&PackageData);
+	Writer.SetFilterEditorOnly(true);
+	REQUIRE(Writer.IsCooking());
+	StaticMesh->GetRenderData()->Serialize(Writer, StaticMesh, /*bCooked*/ true);
+	return Bytes;
+}
+
+/** Loads bytes from SaveCookedRenderData, all of whose LODs have to be inlined or cooked out. */
+static void LoadCookedRenderData(UStaticMesh* StaticMesh, const TArray<uint8>& Bytes, FStaticMeshRenderData& OutRenderData)
+{
+	FMemoryReader Reader(Bytes, /*bIsPersistent*/ true);
+	Reader.SetFilterEditorOnly(true);
+	OutRenderData.Serialize(Reader, StaticMesh, /*bCooked*/ true);
+	REQUIRE_FALSE(Reader.IsError());
+	REQUIRE(Reader.AtEnd());
+}
+
+// Catches: render data whose sections ignore the mesh's section settings, or whose LODs have no screen sizes, because the
+// settings are resolved only with Engine. They are resolved on each save, because data from the cache can be older than them.
+TEST_CASE("MeshBuilder::WithoutEngine::Cooked render data has the mesh's section settings and LOD screen sizes", "[MeshBuilder]")
+{
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	REQUIRE(FindWindowsPlatform() != nullptr);
+
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 16, /*NumLODs*/ 2);
+	StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(1).ReductionSettings.PercentTriangles = 0.5f;
+	StaticMesh->SetAutoComputeLODScreenSize(true);
+	FMeshSectionInfo SectionInfo;
+	SectionInfo.bCastShadow = false;
+	SectionInfo.bForceOpaque = true;
+	StaticMesh->GetSectionInfoMap().Set(0, 0, SectionInfo);
+
+	const FStaticMeshRenderData& RenderData = CacheRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources.Num() == 2);
+	SaveCookedRenderData(StaticMesh);
+	for (const FStaticMeshLODResources& LOD : RenderData.LODResources)
+	{
+		REQUIRE(LOD.Sections.Num() == 1);
+		CHECK_FALSE(LOD.Sections[0].bCastShadow);
+		CHECK(LOD.Sections[0].bForceOpaque);
+	}
+	CHECK(RenderData.ScreenSize[1].Default > 0.0f);
+	CHECK(RenderData.ScreenSize[0].Default > RenderData.ScreenSize[1].Default);
+	CHECK(RenderData.ScreenSize[2].Default == 0.0f);
+
+	StaticMesh->SetAutoComputeLODScreenSize(false);
+	StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(0).ScreenSize = FPerPlatformFloat(0.75f);
+	StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(1).ScreenSize = FPerPlatformFloat(0.125f);
+	SaveCookedRenderData(StaticMesh);
+	CHECK(RenderData.ScreenSize[0].Default == 0.75f);
+	CHECK(RenderData.ScreenSize[1].Default == 0.125f);
+}
+
+// Catches: a cooked mesh without its buffers. A LOD that isn't inlined goes to streaming bulk data, which a mesh that doesn't
+// stream never loads.
+TEST_CASE("MeshBuilder::WithoutEngine::A mesh that doesn't stream is cooked with all LODs inlined", "[MeshBuilder]")
+{
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	REQUIRE(FindWindowsPlatform() != nullptr);
+
+	UStaticMesh* StaticMesh = MakeCubeMesh();
+	StaticMesh->NeverStream = true;
+	const FStaticMeshRenderData& RenderData = CacheRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources.Num() == 1);
+	const TArray<uint8> Bytes = SaveCookedRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources[0].bBuffersInlined); // a streamed LOD can't be loaded from the bytes alone
+
+	FStaticMeshRenderData Loaded;
+	LoadCookedRenderData(StaticMesh, Bytes, Loaded);
+	REQUIRE(Loaded.LODResources.Num() == 1);
+	CHECK(Loaded.LODResources[0].bBuffersInlined);
+	CHECK(Loaded.LODResources[0].VertexBuffers.PositionVertexBuffer.GetNumVertices() == 24);
+	CHECK(Loaded.LODResources[0].IndexBuffer.GetNumIndices() == 36);
+	CHECK(Loaded.NumInlinedLODs == 1);
+}
+
+// Catches: a streamed mesh with no LOD in its package, so that nothing can be drawn until a LOD is streamed in, or one that
+// ignores the number of streamed LODs.
+TEST_CASE("MeshBuilder::WithoutEngine::A streamed mesh is cooked with its last LODs inlined", "[MeshBuilder]")
+{
+	const FScopedCVar<int32> MeshStreaming(TEXT("r.MeshStreaming"), 1);
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	REQUIRE(FindWindowsPlatform() != nullptr);
+
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 16, /*NumLODs*/ 3);
+	StaticMesh->NeverStream = false;
+	StaticMesh->SetLODStreaming(EStaticMeshLODStreaming::Enabled);
+	StaticMesh->GetNumStreamedLODs() = FPerPlatformInt(1);
+	const FStaticMeshRenderData& RenderData = CacheRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources.Num() == 3);
+
+	SaveCookedRenderData(StaticMesh);
+	CHECK_FALSE(RenderData.LODResources[0].bBuffersInlined);
+	CHECK(RenderData.LODResources[1].bBuffersInlined);
+	CHECK(RenderData.LODResources[2].bBuffersInlined);
+	CHECK(RenderData.NumInlinedLODs == 2);
+}
+
+// Catches: a cook that keeps the LODs below the platform's min LOD, and cooked data without the mobile min LOD. A game with
+// r.StaticMesh.KeepMobileMinLODSettingOnDesktop reads that value, so without it, it misreads everything after it.
+TEST_CASE("MeshBuilder::WithoutEngine::LODs below the min LOD are cooked out and the mobile min LOD is kept", "[MeshBuilder]")
+{
+	const FScopedCVar<int32> StripMinLOD(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 1);
+	const FScopedCVar<int32> KeepMobileMinLOD(TEXT("r.StaticMesh.KeepMobileMinLODSettingOnDesktop"), 1);
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	REQUIRE(FindWindowsPlatform() != nullptr);
+
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 16, /*NumLODs*/ 3);
+	StaticMesh->NeverStream = true;
+	FPerPlatformInt MinLOD(1);
+	MinLOD.PerPlatform.Add(TEXT("Mobile"), 2);
+	StaticMesh->SetMinLOD(MinLOD);
+	const FStaticMeshRenderData& RenderData = CacheRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources.Num() == 3);
+
+	int32 MobileMinLOD = INDEX_NONE;
+	REQUIRE(IStaticMeshDerivedDataEvents::Get(StaticMesh).GetCookedMobileMinLODIdx(FindWindowsPlatform(), MobileMinLOD));
+	CHECK(MobileMinLOD == 1); // relative to the min LOD of Windows
+
+	const TArray<uint8> Bytes = SaveCookedRenderData(StaticMesh);
+	REQUIRE(RenderData.GetNumNonStreamingLODs() == 3); // a streamed LOD can't be loaded from the bytes alone
+
+	FStaticMeshRenderData Loaded;
+	LoadCookedRenderData(StaticMesh, Bytes, Loaded);
+	REQUIRE(Loaded.LODResources.Num() == 3);
+	CHECK(Loaded.LODResources[0].VertexBuffers.PositionVertexBuffer.GetNumVertices() == 0);
+	CHECK(Loaded.LODResources[1].VertexBuffers.PositionVertexBuffer.GetNumVertices() > 0);
+	CHECK(Loaded.LODResources[2].VertexBuffers.PositionVertexBuffer.GetNumVertices() > 0);
+}
+
+// Catches: a project with min LODs per quality level whose cook uses the mesh's min LODs per platform. Engine's config gives
+// Windows no quality level for static meshes, so the default of the mesh's quality levels is used.
+TEST_CASE("MeshBuilder::WithoutEngine::LODs below the min LOD of the quality levels are cooked out", "[MeshBuilder]")
+{
+	const FScopedCVar<int32> StripMinLOD(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 1);
+	const FScopedCVar<int32> KeepMobileMinLOD(TEXT("r.StaticMesh.KeepMobileMinLODSettingOnDesktop"), 1);
+	const bool bPerQualityLevel = true;
+	UE::StaticMesh::FStaticMeshMinLODSettings::SetPerQualityLevelSetting(&bPerQualityLevel);
+	ON_SCOPE_EXIT { UE::StaticMesh::FStaticMeshMinLODSettings::ClearPerQualityLevelSetting(&bPerQualityLevel); };
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	REQUIRE(FindWindowsPlatform() != nullptr);
+
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 16, /*NumLODs*/ 3);
+	StaticMesh->NeverStream = true;
+	FPerQualityLevelInt QualityLevelMinLOD = StaticMesh->GetQualityLevelMinLOD(); // keeps the names it finds the quality levels with
+	QualityLevelMinLOD.Default = 1;
+	StaticMesh->SetQualityLevelMinLOD(QualityLevelMinLOD);
+	FPerPlatformInt MinLOD(0); // not used
+	MinLOD.PerPlatform.Add(TEXT("Mobile"), 2);
+	StaticMesh->SetMinLOD(MinLOD);
+	const FStaticMeshRenderData& RenderData = CacheRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources.Num() == 3);
+
+	int32 MobileMinLOD = INDEX_NONE;
+	REQUIRE(IStaticMeshDerivedDataEvents::Get(StaticMesh).GetCookedMobileMinLODIdx(FindWindowsPlatform(), MobileMinLOD));
+	CHECK(MobileMinLOD == 0);
+
+	const TArray<uint8> Bytes = SaveCookedRenderData(StaticMesh);
+	REQUIRE(RenderData.GetNumNonStreamingLODs() == 3); // a streamed LOD can't be loaded from the bytes alone
+
+	FStaticMeshRenderData Loaded;
+	LoadCookedRenderData(StaticMesh, Bytes, Loaded);
+	REQUIRE(Loaded.LODResources.Num() == 3);
+	CHECK(Loaded.LODResources[0].VertexBuffers.PositionVertexBuffer.GetNumVertices() == 0);
+	CHECK(Loaded.LODResources[1].VertexBuffers.PositionVertexBuffer.GetNumVertices() > 0);
+	CHECK(Loaded.LODResources[2].VertexBuffers.PositionVertexBuffer.GetNumVertices() > 0);
 }
 
 /** Controls of a platform whose mesh builder module isn't in this program, as for a console whose builder links Engine. */

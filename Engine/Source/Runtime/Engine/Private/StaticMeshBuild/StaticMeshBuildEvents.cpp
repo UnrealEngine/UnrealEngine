@@ -677,7 +677,7 @@ bool FStaticMeshBuildEvents::ComputeDeterministicLightingGuid()
 
 	for (int32 LODIndex = 0; LODIndex < LocalRenderData->LODResources.Num(); ++LODIndex)
 	{
-		// Same generated-LOD rule as FStaticMeshRenderData::ResolveSectionInfo: generated LODs inherit the
+		// Same generated-LOD rule as FStaticMeshDerivedData::ResolveSectionInfo: generated LODs inherit the
 		// base LOD's section flags, so their SectionInfoMap entries (seeded only on a DDC miss) do not apply.
 		const bool bIsGeneratedLOD = LODIndex > 0 && (!Mesh.GetPartial<FStaticMeshEditorData>().IsMeshDescriptionValid(LODIndex) || Mesh.GetPartial<FStaticMeshEditorData>().IsReductionActive(LODIndex));
 		const int32 FlagLODIndex = bIsGeneratedLOD ? 0 : LODIndex;
@@ -694,24 +694,9 @@ bool FStaticMeshBuildEvents::ComputeDeterministicLightingGuid()
 	return true;
 }
 
-void FStaticMeshBuildEvents::ResolveSectionInfo(FStaticMeshRenderData& RenderData)
-{
-	UE::StaticMesh::FRenderDataEngine::ResolveSectionInfo(RenderData, &GetOwner());
-}
-
 bool FStaticMeshBuildEvents::HasNaniteFallbackMesh(const FStaticMeshRenderData& RenderData, EShaderPlatform ShaderPlatform) const
 {
 	return UE::StaticMesh::FRenderDataEngine::HasNaniteFallbackMesh(RenderData, ShaderPlatform, GetOwner().GetPartial<FStaticMeshDerivedData>().FindBuildData(RenderData));
-}
-
-void FStaticMeshBuildEvents::GetLODSerializeParams(FArchive& Ar, int32 LODIndex, FStaticMeshLODSerializeParams& InOutParams)
-{
-	UE::StaticMesh::FRenderDataEngine::GetLODSerializeParams(Ar, &GetOwner(), LODIndex, InOutParams);
-}
-
-bool FStaticMeshBuildEvents::GetCookedMobileMinLODIdx(const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx) const
-{
-	return UE::StaticMesh::FRenderDataEngine::GetCookedMobileMinLODIdx(&GetOwner(), TargetPlatform, OutMinMobileLODIdx);
 }
 
 void FStaticMeshBuildEvents::BlockUntilCardRepresentationBuilt()

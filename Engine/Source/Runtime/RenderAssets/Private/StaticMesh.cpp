@@ -2021,7 +2021,7 @@ void UStaticMesh::FinishPostLoadInternal(FStaticMeshPostLoadContext& Context)
 #if WITH_EDITOR
 		if (GetRenderData())
 		{
-			IStaticMeshBuildEditorEvents::Get(this).ResolveSectionInfo(*GetRenderData());
+			IStaticMeshDerivedDataEvents::Get(this).ResolveSectionInfo(*GetRenderData());
 		}
 #endif
 		ReleaseAsyncProperty(EStaticMeshAsyncProperties::RenderData);

@@ -25,7 +25,9 @@ struct FResourceSizeEx;
  * The derived data of a static mesh's render data: caches the owner's render data through the derived data cache, for the
  * running platform and for cook platforms, and keeps what that produces, the build data of the owner's running render data
  * and the render data cached for cook platforms other than the running one. Both belong to the running render data they were
- * made with: UStaticMesh::SetRenderData drops them before it replaces it, through IStaticMeshDerivedDataEvents.
+ * made with: UStaticMesh::SetRenderData drops them before it replaces it, through IStaticMeshDerivedDataEvents. It also makes the
+ * decisions that saving render data needs, for the cache and for a cook: the section settings, the LOD screen sizes and which LODs
+ * are stripped, inlined or streamed.
  *
  * UStaticMesh's cooked platform data functions and IsReadyForFinishDestroy forward here through UE::CoreUObject::Partials. The
  * Engine work around the render data, its distance field and mesh card builds, is reached through
@@ -103,6 +105,18 @@ struct FStaticMeshDerivedData : public IStaticMeshDerivedDataEvents
 	 */
 	UE_API virtual void ResetRunningRenderDataBuildData() override;
 
+	/** Resolves the per-section settings and the LOD screen sizes of a render data of the owner from the owner's settings and source models. */
+	virtual void ResolveSectionInfo(FStaticMeshRenderData& RenderData) override;
+
+	/**
+	 * Fills the cook decisions for serializing one LOD of the owner's render data: the class strip flags, whether the LOD is cooked out,
+	 * inlined or below the platform's min LOD, the ray tracing strip and the optional LOD count. Leaves the other fields as they are.
+	 */
+	virtual void GetLODSerializeParams(FArchive& Ar, int32 LODIndex, FStaticMeshLODSerializeParams& InOutParams) override;
+
+	/** Gives the min LOD the owner's cooked data for a desktop platform keeps for mobile. Returns false when the cooked data keeps none. */
+	virtual bool GetCookedMobileMinLODIdx(const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx) const override;
+
 private:
 	/** The build data of a render data the owner holds, for the caching to update; null for any other render data. */
 	FStaticMeshRenderDataBuildData* FindMutableBuildData(const FStaticMeshRenderData& RenderData);
@@ -121,8 +135,8 @@ namespace UE::StaticMesh
 	 * when the cache has no usable entry, then starts the owner's distance field and mesh card builds for it.
 	 * RenderData is filled in place and is expected to be empty. Nothing is started when the caching is cancelled
 	 * or fails, or when the owner is a Nanite landscape. To cache the owner's running render data and keep its build
-	 * data on the owner, use FStaticMeshDerivedData::CacheRunningRenderData instead. Needs Engine's build partial of the mesh.
-	 * Exported for tests.
+	 * data on the owner, use FStaticMeshDerivedData::CacheRunningRenderData instead. Without Engine's build partial of the mesh
+	 * the render data gets no distance fields and no mesh cards. Exported for tests.
 	 *
 	 * @param RenderData The render data to fill; it is either the owner's own render data or the render data of a cook platform.
 	 * @param BuildData The build data of RenderData: receives the key it was cached under, the attempt count and the estimated size.
