@@ -4223,6 +4223,7 @@ void USkeletalMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 	// Also let changes to Nanite builder version invalidate cook data, as it can invalidate a subset of meshes
 	static const FString CachedNaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
 	Context.Update(*CachedNaniteVersion, CachedNaniteVersion.Len() * sizeof(**CachedNaniteVersion));
+	Context.Update(Nanite::ExplicitFallbackTangentsVersion, sizeof(Nanite::ExplicitFallbackTangentsVersion));
 }
 
 void USkeletalMesh::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
@@ -6189,6 +6190,12 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 
 		static const FString CachedNaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
 		KeySuffix += *CachedNaniteVersion;
+
+		// Only skeletal mesh assemblies currently build Nanite fallbacks.
+		if (NaniteSettings.bExplicitTangents && IsNaniteAssembly())
+		{
+			KeySuffix += Nanite::ExplicitFallbackTangentsVersion;
+		}
 	}
 	
 	const bool bStoreDuplicatedVertices = GPUSkinCacheStoreDuplicatedVertices();

@@ -4468,6 +4468,8 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		KeySuffix += "_";
 	}
 
+	bool bMayReduceRayTracingProxy = false;
+	bool bHasRayTracingProxyBias = false;
 	if (Mesh->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
 	{
 		KeySuffix += TEXT("RT1");
@@ -4479,7 +4481,12 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		{
 			TempBytes.Reset();
 			FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
-			SerializeRayTracingProxySettingsForDDC(Ar, Mesh->GetRayTracingProxySettings());
+			FMeshRayTracingProxySettings& ProxySettings = Mesh->GetRayTracingProxySettings();
+			SerializeRayTracingProxySettingsForDDC(Ar, ProxySettings);
+
+			// Foliage bias requests a coarse proxy even with a full triangle budget.
+			bHasRayTracingProxyBias = ProxySettings.FoliageOverOcclusionBias > 0.0f;
+			bMayReduceRayTracingProxy = ProxySettings.IsPotentiallyReduced() || bHasRayTracingProxyBias;
 
 			const uint8* SettingsAsBytes = TempBytes.GetData();
 			KeySuffix.Reserve(KeySuffix.Len() + TempBytes.Num() + 1);
@@ -4495,6 +4502,21 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	else
 	{
 		KeySuffix += TEXT("RT0");
+	}
+
+	const FMeshNaniteSettings& NaniteSettings = Mesh->GetNaniteSettings();
+	if (bUsesNaniteBuild && NaniteSettings.bExplicitTangents &&
+		(NaniteSettings.IsFallbackPotentiallyReduced() || bMayReduceRayTracingProxy))
+	{
+		KeySuffix += Nanite::ExplicitFallbackTangentsVersion;
+	}
+	else if (!bUsesNaniteBuild && bHasRayTracingProxyBias)
+	{
+		// A bias-only proxy can reach the fallback builder without a Nanite resource build.
+		// The old key omitted Nanite settings and, on these targets, the high-res source.
+		KeySuffix += Nanite::ExplicitFallbackTangentsVersion;
+		KeySuffix.Appendf(TEXT("RT%d%d%d_"), int32(Mesh->IsNaniteEnabled()),
+			int32(NaniteSettings.bExplicitTangents), int32(bHasHiResSource));
 	}
 
 	KeySuffix.AppendChar(Mesh->bSupportUniformlyDistributedSampling ? TEXT('1') : TEXT('0'));
@@ -8550,6 +8572,7 @@ void UStaticMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 	// Also let changes to Nanite builder version invalidate cook data, as it can invalidate a subset of meshes
 	const FString& CachedNaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
 	Context.Update(*CachedNaniteVersion, CachedNaniteVersion.Len() * sizeof(**CachedNaniteVersion));
+	Context.Update(Nanite::ExplicitFallbackTangentsVersion, sizeof(Nanite::ExplicitFallbackTangentsVersion));
 
 	AppendMeshCardConstantsToClassSchema(Context);
 	AppendDistanceFieldConstantsToClassSchema(Context);

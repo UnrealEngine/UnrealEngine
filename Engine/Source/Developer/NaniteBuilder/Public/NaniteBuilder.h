@@ -19,6 +19,10 @@ namespace Nanite
 
 const int32 MaxSectionArraySize = 64;
 
+// Version only affected fallback data without invalidating all Nanite resources.
+// Also include this in mesh cook schemas so an incremental cook visits old packages.
+inline constexpr TCHAR ExplicitFallbackTangentsVersion[] = TEXT("_NANITE_FBT1_");
+
 struct FResources;
 struct FIntermediateResources;
 using FAssemblyPartResourceRef = TSharedPtr<FIntermediateResources, ESPMode::NotThreadSafe>;
