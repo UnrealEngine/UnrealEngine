@@ -5,6 +5,7 @@
 	FleshAsset.cpp: UFleshAsset methods.
 =============================================================================*/
 #include "ChaosFlesh/FleshAsset.h"
+#include "Animation/ReferenceSkeletonModifier.h"
 #include "ChaosFlesh/FleshCollection.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dataflow/DataflowContent.h"

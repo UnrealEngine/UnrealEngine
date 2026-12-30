@@ -14,6 +14,7 @@
 #include "DNAReader.h"
 #include "DNAUtils.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/ReferenceSkeletonModifier.h"
 #include "Engine/SkeletalMesh.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "Misc/FileHelper.h"

@@ -3,10 +3,11 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "BoneIndices.h"
+#include "CoreMinimal.h"
 
-class USkeleton;
+#define UE_API RENDERASSETS_API
+
 struct FReferenceSkeleton;
 
 // This contains Reference-skeleton related info
@@ -42,7 +43,18 @@ struct FMeshBoneInfo
 	friend FArchive &operator<<(FArchive& Ar, FMeshBoneInfo& F);
 };
 
-// Cached Virtual Bone data from USkeleton
+/**
+ * An extra bone derived from two others: a child of the source bone, placed where the target bone is. The source can be
+ * another derived bone. Once a reference skeleton is built with them, it calls them its virtual bones.
+ */
+struct FDerivedBoneInfo
+{
+	FName Name;
+	FName SourceName;
+	FName TargetName;
+};
+
+// Bone indices of a virtual bone in the reference skeleton it was built into
 struct FVirtualBoneRefData
 {
 	int32 VBRefSkelIndex;
@@ -57,43 +69,40 @@ struct FVirtualBoneRefData
 	}
 };
 
-class USkeleton;
-
-struct FReferenceSkeleton;
-
-// Allow modifications to a reference skeleton while guaranteeing that virtual bones remain valid.
-struct FReferenceSkeletonModifier
+/**
+ * The edits of the raw bones of a reference skeleton. They leave the final bones out of date, so only a derived type
+ * whose destructor rebuilds the reference skeleton can be created.
+ */
+struct FReferenceSkeletonModifierBase
 {
-private:
-	FReferenceSkeleton& RefSkeleton;
-	const USkeleton*	Skeleton;
-public:
-	FReferenceSkeletonModifier(FReferenceSkeleton& InRefSkel, const USkeleton* InSkeleton) : RefSkeleton(InRefSkel), Skeleton(InSkeleton) {}
-	ENGINE_API FReferenceSkeletonModifier(USkeleton* InSkeleton);
-	ENGINE_API ~FReferenceSkeletonModifier();
-
 	// Update the reference pose transform of the specified bone
-	ENGINE_API void UpdateRefPoseTransform(const int32 BoneIndex, const FTransform& BonePose);
+	UE_API void UpdateRefPoseTransform(const int32 BoneIndex, const FTransform& BonePose);
 
 	// Add a new bone. BoneName must not already exist! ParentIndex must be valid.
-	ENGINE_API void Add(const FMeshBoneInfo& BoneInfo, const FTransform& BonePose, const bool bAllowMultipleRoots = false);
+	UE_API void Add(const FMeshBoneInfo& BoneInfo, const FTransform& BonePose, const bool bAllowMultipleRoots = false);
 
 	// Remove a bone. BoneName must be valid.
-	ENGINE_API void Remove(const FName& BoneName, const bool bRemoveChildren);
+	UE_API void Remove(const FName& BoneName, const bool bRemoveChildren);
 
 	// Rename a bone. InOldName must be valid and InNewName not already a bone name.
-	ENGINE_API void Rename(const FName& InOldName, const FName& InNewName);
+	UE_API void Rename(const FName& InOldName, const FName& InNewName);
 
 	// Change bone's parent. InBoneName must be valid and InParentName can be Name_NONE to unparent.
-	ENGINE_API int32 SetParent(const FName& InBoneName, const FName& InParentName, const bool bAllowMultipleRoots = false);
-	
+	UE_API int32 SetParent(const FName& InBoneName, const FName& InParentName, const bool bAllowMultipleRoots = false);
+
 	/** Find Bone Index from BoneName. Precache as much as possible in speed critical sections! */
-	ENGINE_API int32 FindBoneIndex(const FName& BoneName) const;
+	UE_API int32 FindBoneIndex(const FName& BoneName) const;
 
 	/** Accessor to private data. Const so it can't be changed recklessly. */
-	ENGINE_API const TArray<FMeshBoneInfo> & GetRefBoneInfo() const;
+	UE_API const TArray<FMeshBoneInfo> & GetRefBoneInfo() const;
 
 	const FReferenceSkeleton& GetReferenceSkeleton() const { return RefSkeleton; }
+
+protected:
+	explicit FReferenceSkeletonModifierBase(FReferenceSkeleton& InRefSkeleton) : RefSkeleton(InRefSkeleton) {}
+	~FReferenceSkeletonModifierBase() = default;
+
+	FReferenceSkeleton& RefSkeleton;
 };
 
 /** Reference Skeleton **/
@@ -141,6 +150,7 @@ private:
 		CachedEndOfBranchIndicesRaw.Init(BRANCH_CACHE_INVALID_INDEX, RawRefBonePose.Num());
 	}
 
+#if WITH_EDITORONLY_DATA
 	/** Removes the specified bone, so long as it has no children. Returns whether we removed the bone or not */
 	bool RemoveIndividualBone(int32 BoneIndex, TArray<int32>& OutBonesRemoved)
 	{
@@ -176,6 +186,7 @@ private:
 		}
 		return bRemoveThisBone;
 	}
+#endif
 
 	int32 GetParentIndexInternal(const int32 BoneIndex, const TArray<FMeshBoneInfo>& BoneInfo) const
 	{
@@ -231,7 +242,7 @@ private:
 	int32 SetParent(const FName InBoneName, const FName InParentName);
 
 	// Help us translate a virtual bone source into a raw bone source (for evaluating virtual bone transform)
-	int32 GetRawSourceBoneIndex(const USkeleton* Skeleton, const FName& SourceBoneName) const;
+	int32 GetRawSourceBoneIndex(TConstArrayView<FDerivedBoneInfo> DerivedBones, const FName& SourceBoneName) const;
 
 	// very slow search function for all children (raw or final)
 	int32 GetChildrenInternal(int32 InParentBoneIndex, TArray<int32>& OutChildren, const bool bRaw) const;
@@ -240,7 +251,11 @@ private:
 	int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
 	
 public:
-	ENGINE_API void RebuildRefSkeleton(const USkeleton* Skeleton, bool bRebuildNameMap);
+	/**
+	 * Rebuilds the final bones from the raw bones and the derived bones.
+	 * It tells nobody: the owner of a reference skeleton that others cache data from has to notify them itself.
+	 */
+	UE_API void RebuildRefSkeleton(TConstArrayView<FDerivedBoneInfo> DerivedBones, bool bRebuildNameMap);
 
 	/** Returns number of bones in Skeleton. */
 	int32 GetNum() const
@@ -258,13 +273,13 @@ public:
 
 	const TArray<FVirtualBoneRefData>& GetVirtualBoneRefData() const { return UsedVirtualBoneData; }
 
-	/** Accessor to private data. These include the USkeletons virtual bones. Const so it can't be changed recklessly. */
+	/** Accessor to private data. These include the virtual bones. Const so it can't be changed recklessly. */
 	const TArray<FMeshBoneInfo> & GetRefBoneInfo() const
 	{
 		return FinalRefBoneInfo;
 	}
 
-	/** Accessor to private data. These include the USkeletons virtual bones. Const so it can't be changed recklessly. */
+	/** Accessor to private data. These include the virtual bones. Const so it can't be changed recklessly. */
 	const TArray<FTransform> & GetRefBonePose() const
 	{
 		return FinalRefBonePose;
@@ -422,60 +437,54 @@ public:
 		return false;
 	}
 
-	void RemoveDuplicateBones(const UObject* Requester, TArray<FBoneIndexType> & DuplicateBones);
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Removes the raw bones whose name an earlier bone already has. Rebuilds the reference skeleton with the derived
+	 * bones if it removed any, or if the raw bones have no name map yet.
+	 * @param OwnerName			Name of the asset with the reference skeleton, for the warnings
+	 * @param DuplicateBones	Receives the indices of the removed bones
+	 */
+	UE_API void RemoveDuplicateBones(FName OwnerName, TConstArrayView<FDerivedBoneInfo> DerivedBones, TArray<FBoneIndexType> & DuplicateBones);
 
-	/** Removes the supplied bones from the skeleton, unless they have children that aren't also going to be removed */
-	TArray<int32> RemoveBonesByName(USkeleton* Skeleton, const TArray<FName>& BonesToRemove)
-	{
-		TArray<int32> BonesRemoved;
+	/**
+	 * Removes the supplied bones from the skeleton, unless they have children that aren't also going to be removed,
+	 * and rebuilds the reference skeleton with the derived bones. Returns the indices of the removed bones.
+	 */
+	UE_API TArray<int32> RemoveBonesByName(TConstArrayView<FDerivedBoneInfo> DerivedBones, const TArray<FName>& BonesToRemove);
+#endif
 
-		const int32 NumBones = GetRawBoneNum();
-		for(int32 BoneIndex=NumBones-1; BoneIndex>=0; BoneIndex--)
-		{
-			FMeshBoneInfo& Bone = RawRefBoneInfo[BoneIndex];
-
-			if(BonesToRemove.Contains(Bone.Name))
-			{
-				RemoveIndividualBone(BoneIndex, BonesRemoved);
-			}
-		}
-
-		const bool bRebuildNameMap = true;
-		RebuildRefSkeleton(Skeleton, bRebuildNameMap);
-		return BonesRemoved;
-	}
-
-	void RebuildNameToIndexMap();
+	UE_API void RebuildNameToIndexMap();
 
 	/** Ensure parent exists in the given input sorted array. Insert parent to the array. The result should be sorted. */
-	ENGINE_API void EnsureParentsExist(TArray<FBoneIndexType>& InOutBoneSortedArray) const;
+	UE_API void EnsureParentsExist(TArray<FBoneIndexType>& InOutBoneSortedArray) const;
 
 	/** Ensure parent exists in the given input array. Insert parent to the array. The result should be sorted. */
-	ENGINE_API void EnsureParentsExistAndSort(TArray<FBoneIndexType>& InOutBoneUnsortedArray) const;
+	UE_API void EnsureParentsExistAndSort(TArray<FBoneIndexType>& InOutBoneUnsortedArray) const;
 
-	SIZE_T GetDataSize() const;
+	UE_API SIZE_T GetDataSize() const;
 
 	/** Return all the non-virtual bone poses as absolute transforms (i.e. relative to the origin, rather than the parent bone).
 	  * This function will resize the array to store the transforms, with no re-allocation if shrinking */
-	ENGINE_API void GetRawBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const;
+	UE_API void GetRawBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const;
 	
 	/** Return all the bone poses as absolute transforms (i.e. relative to the origin, rather than the parent bone).
 	  * This function will resize the array to store the transforms, with no re-allocation if shrinking */
-	ENGINE_API void GetBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const;
+	UE_API void GetBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const;
 
 	/** Return a single non-virtual bone's pose as absolute transform (i.e. relative to the origin, rather than the parent bone). */
-	ENGINE_API FTransform GetRawBoneAbsoluteTransform(const int32 InRawBoneIndex) const;
+	UE_API FTransform GetRawBoneAbsoluteTransform(const int32 InRawBoneIndex) const;
 	
 	/** Return a single bone's pose as absolute transform (i.e. relative to the origin, rather than the parent bone). */
-	ENGINE_API FTransform GetBoneAbsoluteTransform(const int32 InBoneIndex) const;
+	UE_API FTransform GetBoneAbsoluteTransform(const int32 InBoneIndex) const;
 
-	// lazy-cached for fast access to children and recursive children
-	void GetRawChildrenIndicesCached(const int32 BoneIndex, TArray<int32>& OutChildren) const;
-	void GetRawChildrenIndicesRecursiveCached(const int32 BoneIndex, TArray<int32>& OutChildren) const;
+	// lazy-cached for fast access to recursive children
+	UE_API void GetRawChildrenIndicesRecursiveCached(const int32 BoneIndex, TArray<int32>& OutChildren) const;
 
 	// very slow search function for all children
-	ENGINE_API int32 GetDirectChildBones(int32 ParentBoneIndex, TArray<int32> & Children) const;
-	ENGINE_API int32 GetRawDirectChildBones(int32 ParentBoneIndex, TArray<int32> & Children) const;
-	ENGINE_API friend FArchive & operator<<(FArchive & Ar, FReferenceSkeleton & F);
-	friend FReferenceSkeletonModifier;
+	UE_API int32 GetDirectChildBones(int32 ParentBoneIndex, TArray<int32> & Children) const;
+	UE_API int32 GetRawDirectChildBones(int32 ParentBoneIndex, TArray<int32> & Children) const;
+	UE_API friend FArchive & operator<<(FArchive & Ar, FReferenceSkeleton & F);
+	friend FReferenceSkeletonModifierBase;
 };
+
+#undef UE_API

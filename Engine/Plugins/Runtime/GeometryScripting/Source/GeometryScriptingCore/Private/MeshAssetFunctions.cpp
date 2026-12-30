@@ -7,6 +7,7 @@
 #include "StaticMeshResources.h"
 #include "UDynamicMesh.h"
 
+#include "Animation/ReferenceSkeletonModifier.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkinnedAssetCommon.h"

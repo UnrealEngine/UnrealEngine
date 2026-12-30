@@ -124,8 +124,6 @@
 
 #define LOCTEXT_NAMESPACE "SkeletalMesh"
 
-DEFINE_LOG_CATEGORY(LogSkeletalMesh);
-
 const FGuid FSkeletalMeshCustomVersion::GUID(0xD78A4A00, 0xE8584697, 0xBAA819B5, 0x487D46B4);
 FCustomVersionRegistration GRegisterSkeletalMeshCustomVersion(FSkeletalMeshCustomVersion::GUID, FSkeletalMeshCustomVersion::LatestVersion, TEXT("SkeletalMeshVer"));
 
@@ -1891,7 +1889,7 @@ void USkeletalMesh::PostEditUndo()
 	if (GetSkeleton())
 	{
 		constexpr bool bRebuildNameMap = false;
-		GetRefSkeleton().RebuildRefSkeleton(GetSkeleton(), bRebuildNameMap);
+		USkeleton::RebuildRefSkeleton(GetRefSkeleton(), GetSkeleton(), bRebuildNameMap);
 	}
 
 	Super::PostEditUndo();
@@ -4943,7 +4941,7 @@ void USkeletalMesh::PostLoad()
 		GetSkeleton()->ConditionalPostLoad();
 	
 		constexpr bool bRebuildNameMap = false;
-		GetRefSkeleton().RebuildRefSkeleton(GetSkeleton(), bRebuildNameMap);
+		USkeleton::RebuildRefSkeleton(GetRefSkeleton(), GetSkeleton(), bRebuildNameMap);
 	}
 	
 	Super::PostLoad();
@@ -5288,7 +5286,7 @@ void USkeletalMesh::RebuildRefSkeletonNameToIndexMap()
 {
 	TArray<FBoneIndexType> DuplicateBones;
 	// Make sure we have no duplicate bones. Some content got corrupted somehow. :(
-	GetRefSkeleton().RemoveDuplicateBones(this, DuplicateBones);
+	GetRefSkeleton().RemoveDuplicateBones(GetFName(), USkeleton::GetDerivedBones(GetSkeleton()), DuplicateBones);
 
 	// If we have removed any duplicate bones, we need to fix up any broken LODs as well.
 	// Duplicate bones are given from the highest index to lowest.

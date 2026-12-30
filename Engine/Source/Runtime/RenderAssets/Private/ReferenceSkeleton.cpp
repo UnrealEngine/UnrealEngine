@@ -2,55 +2,43 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ReferenceSkeleton.h"
-#include "Animation/Skeleton.h"
-#include "Animation/SkeletonRemappingRegistry.h"
-#include "EngineLogs.h"
+
 #include "Algo/Count.h"
-#include "Engine/SkeletalMesh.h"
+#include "RenderAssetsLogs.h"
 
-FReferenceSkeletonModifier::FReferenceSkeletonModifier(USkeleton* InSkeleton)
-	: RefSkeleton(InSkeleton->ReferenceSkeleton),
-	Skeleton(InSkeleton)
-{}
-
-FReferenceSkeletonModifier::~FReferenceSkeletonModifier()
-{
-	RefSkeleton.RebuildRefSkeleton(Skeleton, true);
-}
-
-void FReferenceSkeletonModifier::UpdateRefPoseTransform(const int32 BoneIndex, const FTransform& BonePose)
+void FReferenceSkeletonModifierBase::UpdateRefPoseTransform(const int32 BoneIndex, const FTransform& BonePose)
 {
 	RefSkeleton.UpdateRefPoseTransform(BoneIndex, BonePose);
 }
 
-void FReferenceSkeletonModifier::Add(const FMeshBoneInfo& BoneInfo, const FTransform& BonePose, const bool bAllowMultipleRoots)
+void FReferenceSkeletonModifierBase::Add(const FMeshBoneInfo& BoneInfo, const FTransform& BonePose, const bool bAllowMultipleRoots)
 {
 	TGuardValue OperationGuard(RefSkeleton.bOnlyOneRootAllowed, !bAllowMultipleRoots);
 	RefSkeleton.Add(BoneInfo, BonePose);
 }
 
-void FReferenceSkeletonModifier::Remove(const FName& BoneName, const bool bRemoveChildren)
+void FReferenceSkeletonModifierBase::Remove(const FName& BoneName, const bool bRemoveChildren)
 {
 	RefSkeleton.Remove(BoneName, bRemoveChildren);
 }
 
-void FReferenceSkeletonModifier::Rename(const FName& InOldName, const FName& InNewName)
+void FReferenceSkeletonModifierBase::Rename(const FName& InOldName, const FName& InNewName)
 {
 	RefSkeleton.Rename(InOldName, InNewName);
 }
 
-int32 FReferenceSkeletonModifier::SetParent(const FName& InBoneName, const FName& InParentName, const bool bAllowMultipleRoots)
+int32 FReferenceSkeletonModifierBase::SetParent(const FName& InBoneName, const FName& InParentName, const bool bAllowMultipleRoots)
 {
 	TGuardValue OperationGuard(RefSkeleton.bOnlyOneRootAllowed, !bAllowMultipleRoots);
 	return RefSkeleton.SetParent(InBoneName, InParentName);
 }
 
-int32 FReferenceSkeletonModifier::FindBoneIndex(const FName& BoneName) const
+int32 FReferenceSkeletonModifierBase::FindBoneIndex(const FName& BoneName) const
 {
 	return RefSkeleton.FindRawBoneIndex(BoneName);
 }
 
-const TArray<FMeshBoneInfo>& FReferenceSkeletonModifier::GetRefBoneInfo() const
+const TArray<FMeshBoneInfo>& FReferenceSkeletonModifierBase::GetRefBoneInfo() const
 {
 	return RefSkeleton.GetRawRefBoneInfo();
 }
@@ -85,7 +73,7 @@ FArchive &operator<<(FArchive& Ar, FMeshBoneInfo& F)
 
 //////////////////////////////////////////////////////////////////////////
 
-FTransform GetComponentSpaceTransform(TArray<uint8>& ComponentSpaceFlags, TArray<FTransform>& ComponentSpaceTransforms, FReferenceSkeleton& RefSkeleton, int32 TargetIndex)
+static FTransform GetComponentSpaceTransform(TArray<uint8>& ComponentSpaceFlags, TArray<FTransform>& ComponentSpaceTransforms, FReferenceSkeleton& RefSkeleton, int32 TargetIndex)
 {
 	FTransform& This = ComponentSpaceTransforms[TargetIndex];
 
@@ -103,7 +91,7 @@ void FReferenceSkeleton::Remove(const FName InBoneName, const bool bRemoveChildr
 	const int32 RawBoneIndex = FindRawBoneIndex(InBoneName);
 	if (RawBoneIndex == INDEX_NONE)
 	{
-		UE_LOGF(LogAnimation, Error, "Remove: '%ls' not found.", *InBoneName.ToString());
+		UE_LOGF(LogSkeletalMesh, Error, "Remove: '%ls' not found.", *InBoneName.ToString());
 		return;
 	}
 
@@ -117,7 +105,7 @@ void FReferenceSkeleton::Remove(const FName InBoneName, const bool bRemoveChildr
 		const int32 NumRoots = Algo::CountIf(RawRefBoneInfo, [](const FMeshBoneInfo& BoneInfo) { return BoneInfo.ParentIndex == INDEX_NONE; });
 		if (NumRoots == 1)
 		{
-			UE_LOGF(LogAnimation, Error, "Remove: cannot remove root bone as it's the only one in the hierarchy.");
+			UE_LOGF(LogSkeletalMesh, Error, "Remove: cannot remove root bone as it's the only one in the hierarchy.");
 			return;
 		}
 	}
@@ -371,14 +359,14 @@ int32 FReferenceSkeleton::SetParent(const FName InBoneName, const FName InParent
 	const int32 BoneIndex = FindRawBoneIndex(InBoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOGF(LogAnimation, Error, "SetParent: bone '%ls' not found.", *InBoneName.ToString());
+		UE_LOGF(LogSkeletalMesh, Error, "SetParent: bone '%ls' not found.", *InBoneName.ToString());
 		return INDEX_NONE;
 	}
 	
 	const int32 NewParentIndex = FindRawBoneIndex(InParentName);
 	if (NewParentIndex == INDEX_NONE && InParentName != NAME_None)
 	{
-		UE_LOGF(LogAnimation, Error, "SetParent: parent bone '%ls' not found.", *InParentName.ToString());
+		UE_LOGF(LogSkeletalMesh, Error, "SetParent: parent bone '%ls' not found.", *InParentName.ToString());
 		return INDEX_NONE;
 	}
 
@@ -397,7 +385,7 @@ int32 FReferenceSkeleton::SetParent(const FName InBoneName, const FName InParent
 	{
 		if (ParentParentIndex == BoneIndex)
 		{ // we do not allow to reparent to one of bone's children
-			UE_LOGF(LogAnimation, Error, "SetParent: cannot parent '%ls' to one of its children.", *InBoneName.ToString());
+			UE_LOGF(LogSkeletalMesh, Error, "SetParent: cannot parent '%ls' to one of its children.", *InBoneName.ToString());
 			return INDEX_NONE;
 		}
 		ParentParentIndex = GetParentIndex(ParentParentIndex);
@@ -467,22 +455,22 @@ int32 FReferenceSkeleton::SetParent(const FName InBoneName, const FName InParent
 	return *RawNameToIndexMap.Find(InBoneName);
 }
 
-int32 FReferenceSkeleton::GetRawSourceBoneIndex(const USkeleton* Skeleton, const FName& SourceBoneName) const
+int32 FReferenceSkeleton::GetRawSourceBoneIndex(TConstArrayView<FDerivedBoneInfo> DerivedBones, const FName& SourceBoneName) const
 {
-	for (const FVirtualBone& VB : Skeleton->GetVirtualBones())
+	for (const FDerivedBoneInfo& DerivedBone : DerivedBones)
 	{
 		//Is our source another virtual bone
-		if (VB.VirtualBoneName == SourceBoneName)
+		if (DerivedBone.Name == SourceBoneName)
 		{
 			//return our source virtual bones target, it is the same transform
 			//but it exists in the raw bone array
-			return FindBoneIndex(VB.TargetBoneName);
+			return FindBoneIndex(DerivedBone.TargetName);
 		}
 	}
 	return FindBoneIndex(SourceBoneName);
 }
 
-void FReferenceSkeleton::RebuildRefSkeleton(const USkeleton* Skeleton, bool bRebuildNameMap)
+void FReferenceSkeleton::RebuildRefSkeleton(TConstArrayView<FDerivedBoneInfo> DerivedBones, bool bRebuildNameMap)
 {
 	if (bRebuildNameMap)
 	{
@@ -490,7 +478,7 @@ void FReferenceSkeleton::RebuildRefSkeleton(const USkeleton* Skeleton, bool bReb
 		RebuildNameToIndexMap();
 	}
 
-	const int32 NumVirtualBones = Skeleton ? Skeleton->GetVirtualBones().Num() : 0;
+	const int32 NumVirtualBones = DerivedBones.Num();
 	FinalRefBoneInfo = TArray<FMeshBoneInfo>(RawRefBoneInfo, NumVirtualBones); //-V781
 	FinalRefBonePose = TArray<FTransform>(RawRefBonePose, NumVirtualBones);
 	FinalNameToIndexMap = RawNameToIndexMap;
@@ -511,14 +499,14 @@ void FReferenceSkeleton::RebuildRefSkeleton(const USkeleton* Skeleton, bool bReb
 		for (int32 VirtualBoneIdx = 0; VirtualBoneIdx < NumVirtualBones; ++VirtualBoneIdx)
 		{
 			const int32 ActualIndex = VirtualBoneIdx + RawRefBoneInfo.Num();
-			const FVirtualBone& VB = Skeleton->GetVirtualBones()[VirtualBoneIdx];
+			const FDerivedBoneInfo& DerivedBone = DerivedBones[VirtualBoneIdx];
 
-			const int32 SourceIndex = GetRawSourceBoneIndex(Skeleton, VB.SourceBoneName);	//-V595
-			const int32 ParentIndex = FindBoneIndex(VB.SourceBoneName);
-			const int32 TargetIndex = FindBoneIndex(VB.TargetBoneName);
+			const int32 SourceIndex = GetRawSourceBoneIndex(DerivedBones, DerivedBone.SourceName);
+			const int32 ParentIndex = FindBoneIndex(DerivedBone.SourceName);
+			const int32 TargetIndex = FindBoneIndex(DerivedBone.TargetName);
 			if(ParentIndex != INDEX_NONE && TargetIndex != INDEX_NONE)
 			{
-				FinalRefBoneInfo.Add(FMeshBoneInfo(VB.VirtualBoneName, VB.VirtualBoneName.ToString(), ParentIndex));
+				FinalRefBoneInfo.Add(FMeshBoneInfo(DerivedBone.Name, DerivedBone.Name.ToString(), ParentIndex));
 
 				const FTransform TargetCS = GetComponentSpaceTransform(ComponentSpaceFlags, ComponentSpaceTransforms, *this, TargetIndex);
 				const FTransform SourceCS = GetComponentSpaceTransform(ComponentSpaceFlags, ComponentSpaceTransforms, *this, SourceIndex);
@@ -526,26 +514,36 @@ void FReferenceSkeleton::RebuildRefSkeleton(const USkeleton* Skeleton, bool bReb
 				FTransform VBTransform = TargetCS.GetRelativeTransform(SourceCS);
 
 				const int32 NewBoneIndex = FinalRefBonePose.Add(VBTransform);
-				FinalNameToIndexMap.Add(VB.VirtualBoneName) = NewBoneIndex;
+				FinalNameToIndexMap.Add(DerivedBone.Name) = NewBoneIndex;
 				RequiredVirtualBones.Add(NewBoneIndex);
 				UsedVirtualBoneData.Add(FVirtualBoneRefData(NewBoneIndex, SourceIndex, TargetIndex));
 			}
 		}
 	}
-
-	if (Skeleton && (this == &Skeleton->GetReferenceSkeleton()))
-	{
-		// Full rebuild of all compatible with this and with ones we are compatible with.
-		UE::Anim::FSkeletonRemappingRegistry::Get().RefreshMappings(Skeleton);
-
-#if WITH_EDITOR
-		// Notify the skeleton that we changed
-		Skeleton->HandleReferenceSkeletonChange();
-#endif
-	}
 }
 
-void FReferenceSkeleton::RemoveDuplicateBones(const UObject* Requester, TArray<FBoneIndexType> & DuplicateBones)
+#if WITH_EDITORONLY_DATA
+TArray<int32> FReferenceSkeleton::RemoveBonesByName(TConstArrayView<FDerivedBoneInfo> DerivedBones, const TArray<FName>& BonesToRemove)
+{
+	TArray<int32> BonesRemoved;
+
+	const int32 NumBones = GetRawBoneNum();
+	for(int32 BoneIndex=NumBones-1; BoneIndex>=0; BoneIndex--)
+	{
+		FMeshBoneInfo& Bone = RawRefBoneInfo[BoneIndex];
+
+		if(BonesToRemove.Contains(Bone.Name))
+		{
+			RemoveIndividualBone(BoneIndex, BonesRemoved);
+		}
+	}
+
+	const bool bRebuildNameMap = true;
+	RebuildRefSkeleton(DerivedBones, bRebuildNameMap);
+	return BonesRemoved;
+}
+
+void FReferenceSkeleton::RemoveDuplicateBones(FName OwnerName, TConstArrayView<FDerivedBoneInfo> DerivedBones, TArray<FBoneIndexType> & DuplicateBones)
 {
 	//Process raw bone data only
 	const int32 NumBones = RawRefBoneInfo.Num();
@@ -568,8 +566,8 @@ void FReferenceSkeleton::RemoveDuplicateBones(const UObject* Requester, TArray<F
 			const int32 DuplicateBoneIndex = *FoundBoneIndexPtr;
 			DuplicateBones.Add(DuplicateBoneIndex);
 
-			UE_LOGF(LogAnimation, Warning, "RemoveDuplicateBones: duplicate bone name (%ls) detected for (%ls)! Indices: %d and %d. Removing the latter.",
-				*BoneName.ToString(), *GetNameSafe(Requester), DuplicateBoneIndex, BoneIndex);
+			UE_LOGF(LogSkeletalMesh, Warning, "RemoveDuplicateBones: duplicate bone name (%ls) detected for (%ls)! Indices: %d and %d. Removing the latter.",
+				*BoneName.ToString(), *OwnerName.ToString(), DuplicateBoneIndex, BoneIndex);
 
 			// Remove duplicate bone index, which was added later as a mistake.
 			RawRefBonePose.RemoveAt(DuplicateBoneIndex, 1);
@@ -596,19 +594,6 @@ void FReferenceSkeleton::RemoveDuplicateBones(const UObject* Requester, TArray<F
 	// If we've removed bones, we need to rebuild our name table.
 	if (bRemovedBones || (RawNameToIndexMap.Num() == 0))
 	{
-		const USkeleton* Skeleton = Cast<USkeleton>(Requester);
-		if (!Skeleton)
-		{
-			if (const USkeletalMesh* Mesh = Cast<USkeletalMesh>(Requester))
-			{
-				Skeleton = Mesh->GetSkeleton();
-			}
-			else
-			{
-				UE_LOGF(LogAnimation, Warning, "RemoveDuplicateBones: Object supplied as requester (%ls) needs to be either Skeleton or SkeletalMesh", *GetFullNameSafe(Requester));
-			}
-		}
-
 		// Additionally normalize all quaternions to be safe.
 		for (int32 BoneIndex = 0; BoneIndex < GetRawBoneNum(); BoneIndex++)
 		{
@@ -616,12 +601,13 @@ void FReferenceSkeleton::RemoveDuplicateBones(const UObject* Requester, TArray<F
 		}
 
 		const bool bRebuildNameMap = true;
-		RebuildRefSkeleton(Skeleton, bRebuildNameMap);
+		RebuildRefSkeleton(DerivedBones, bRebuildNameMap);
 	}
 
 	// Make sure our arrays are in sync.
 	checkSlow((RawRefBoneInfo.Num() == RawRefBonePose.Num()) && (RawRefBoneInfo.Num() == RawNameToIndexMap.Num()));
 }
+#endif // WITH_EDITORONLY_DATA
 
 void FReferenceSkeleton::RebuildNameToIndexMap()
 {
@@ -639,7 +625,7 @@ void FReferenceSkeleton::RebuildNameToIndexMap()
 		}
 		else
 		{
-			UE_LOGF(LogAnimation, Warning, "RebuildNameToIndexMap: Bone with no name detected for index: %d", BoneIndex);
+			UE_LOGF(LogSkeletalMesh, Warning, "RebuildNameToIndexMap: Bone with no name detected for index: %d", BoneIndex);
 		}
 	}
 
@@ -740,24 +726,6 @@ FTransform FReferenceSkeleton::GetBoneAbsoluteTransform(const int32 InBoneIndex)
 	return FTransform::Identity;
 }
 
-void FReferenceSkeleton::GetRawChildrenIndicesCached(const int32 BoneIndex, TArray<int32>& OutChildren) const
-{
-	const int32 LastBranchIndex = GetCachedEndOfBranchIndex(BoneIndex);
-	if (LastBranchIndex == INDEX_NONE)
-	{
-		// no children (leaf bone)
-		return;
-	}
-	
-	for (int32 ChildBoneIndex = BoneIndex + 1; ChildBoneIndex <= LastBranchIndex; ChildBoneIndex++)
-	{
-		if (GetParentIndex(ChildBoneIndex) == BoneIndex)
-		{
-			OutChildren.Add(ChildBoneIndex);
-		}
-	}
-}
-
 void FReferenceSkeleton::GetRawChildrenIndicesRecursiveCached(const int32 BoneIndex, TArray<int32>& OutChildren) const
 {
 	const int32 LastBranchIndex = GetCachedEndOfBranchIndex(BoneIndex);
@@ -772,11 +740,6 @@ void FReferenceSkeleton::GetRawChildrenIndicesRecursiveCached(const int32 BoneIn
 		OutChildren.Add(ChildBoneIndex);
 	}
 }
-
-struct FEnsureParentsExistScratchArea : public TThreadSingleton<FEnsureParentsExistScratchArea>
-{
-	TArray<bool> BoneExists;
-};
 
 void FReferenceSkeleton::EnsureParentsExist(TArray<FBoneIndexType>& InOutBoneSortedArray) const
 {
@@ -793,7 +756,7 @@ void FReferenceSkeleton::EnsureParentsExist(TArray<FBoneIndexType>& InOutBoneSor
 	{
 		if (bWarn && !InOutBoneSortedArray.IsEmpty())
 		{
-			UE_LOGF(LogAnimation, Log, "FReferenceSkeleton::EnsureParentsExist, RefSkeleton is empty. Removing all bones from InOutBoneSortedArray.");
+			UE_LOGF(LogSkeletalMesh, Verbose, "FReferenceSkeleton::EnsureParentsExist, RefSkeleton is empty. Removing all bones from InOutBoneSortedArray.");
 		}
 		InOutBoneSortedArray.Empty();
 		return;
@@ -805,7 +768,7 @@ void FReferenceSkeleton::EnsureParentsExist(TArray<FBoneIndexType>& InOutBoneSor
 		const bool bRemove = BoneIndex >= NumBones;	
 		if (bWarn && bRemove)
 		{
-			UE_LOGF(LogAnimation, Log,
+			UE_LOGF(LogSkeletalMesh, Verbose,
 				"FReferenceSkeleton::EnsureParentsExist, invalid BoneIndex[%d / %d]. Removing bone from InOutBoneSortedArray.",
 				BoneIndex, NumBones);	
 		}
@@ -818,9 +781,8 @@ void FReferenceSkeleton::EnsureParentsExist(TArray<FBoneIndexType>& InOutBoneSor
 	}
 	
 	// Iterate through existing array.
-	TArray<bool>& BoneExists = FEnsureParentsExistScratchArea::Get().BoneExists;
-	BoneExists.Reset();
-	BoneExists.Init(false, NumBones);
+	// The pose code calls this at runtime: 1024 bones fit without an allocation.
+	TBitArray<TInlineAllocator<1024 / NumBitsPerDWORD>> BoneExists(false, NumBones);
 
 	int32 i = 0;
 	while (i < InOutBoneSortedArray.Num())

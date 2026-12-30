@@ -211,7 +211,7 @@ void FDataflowGuidesToJointsNode::ClearSkeleton(USkeleton* InOutSkeleton) const
 	// to fully clear a skeleton we need to const cast the reference skeleton 
 	FReferenceSkeleton& RefSkeleton = const_cast<FReferenceSkeleton&>(InOutSkeleton->GetReferenceSkeleton());
 	RefSkeleton.Empty();
-	RefSkeleton.RebuildRefSkeleton(InOutSkeleton, true);
+	USkeleton::RebuildRefSkeleton(RefSkeleton, InOutSkeleton, true);
 }
 
 namespace DataflowGuidesToJointsNode::Private

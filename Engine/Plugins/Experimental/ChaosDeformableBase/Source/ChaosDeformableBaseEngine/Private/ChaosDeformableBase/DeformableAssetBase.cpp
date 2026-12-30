@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosDeformableBase/DeformableAssetBase.h"
+#include "Animation/ReferenceSkeletonModifier.h"
 #include "ChaosDeformableBase/DeformableComponentBase.h"
 #include "ChaosDeformableBase/DeformableRenderDataMerge.h"
 #include "ChaosDeformableBase/DeformableSimulationModelBase.h"

@@ -7,6 +7,7 @@
 
 #include "ImportUtils/SkeletalMeshImportUtils.h"
 
+#include "Animation/ReferenceSkeletonModifier.h"
 #include "ClothingAssetBase.h"
 #include "CoreMinimal.h"
 #include "EditorFramework/ThumbnailInfo.h"

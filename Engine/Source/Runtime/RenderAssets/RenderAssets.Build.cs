@@ -21,6 +21,7 @@ public class RenderAssets : ModuleRules
 		bForceIncludeTestsFolder = false;
 
 		PublicDependencyModuleNames.AddRange([
+			"AnimationCore", // FBoneIndexType (ReferenceSkeleton.h)
 			"Core",
 			"CoreUObject",
 			"Curves",

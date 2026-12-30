@@ -1173,7 +1173,7 @@ TArray<FString> USkeletalMeshEditorSubsystem::AssignSkeleton(USkeletalMesh* Skel
 		// The reference skeleton of the mesh holds the virtual bones of its skeleton, which the setter does not update
 		// (only loading and undo do), before the post edit change builds the mesh
 		constexpr bool bRebuildNameMap = true;
-		SkeletalMesh->GetRefSkeleton().RebuildRefSkeleton(Skeleton, bRebuildNameMap);
+		USkeleton::RebuildRefSkeleton(SkeletalMesh->GetRefSkeleton(), Skeleton, bRebuildNameMap);
 	}
 	return MissingBoneNames;
 }

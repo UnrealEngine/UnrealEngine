@@ -126,6 +126,43 @@ namespace VirtualBoneNameHelpers
 	}
 }
 
+TArray<FDerivedBoneInfo, TInlineAllocator<8>> USkeleton::GetDerivedBones(const USkeleton* Skeleton)
+{
+	TArray<FDerivedBoneInfo, TInlineAllocator<8>> DerivedBones;
+	if (Skeleton)
+	{
+		DerivedBones.Reserve(Skeleton->VirtualBones.Num());
+		for (const FVirtualBone& VirtualBone : Skeleton->VirtualBones)
+		{
+			DerivedBones.Add({
+				.Name = VirtualBone.VirtualBoneName,
+				.SourceName = VirtualBone.SourceBoneName,
+				.TargetName = VirtualBone.TargetBoneName });
+		}
+	}
+	return DerivedBones;
+}
+
+void USkeleton::RebuildRefSkeleton(FReferenceSkeleton& RefSkeleton, const USkeleton* Skeleton, bool bRebuildNameMap)
+{
+	RefSkeleton.RebuildRefSkeleton(GetDerivedBones(Skeleton), bRebuildNameMap);
+
+	if (Skeleton && (&RefSkeleton == &Skeleton->ReferenceSkeleton))
+	{
+		Skeleton->HandleReferenceSkeletonRebuilt();
+	}
+}
+
+void USkeleton::HandleReferenceSkeletonRebuilt() const
+{
+	// Full rebuild of all compatible with this and with ones we are compatible with.
+	UE::Anim::FSkeletonRemappingRegistry::Get().RefreshMappings(this);
+
+#if WITH_EDITOR
+	HandleReferenceSkeletonChange();
+#endif
+}
+
 #if WITH_EDITORONLY_DATA
 bool USkeleton::IsCompatibleForRuntime(const USkeleton* InSkeleton) const
 {
@@ -544,7 +581,7 @@ void USkeleton::Serialize( FArchive& Ar )
 	if (Ar.IsLoading())
 	{
 		const bool bRebuildNameMap = false;
-		ReferenceSkeleton.RebuildRefSkeleton(this, bRebuildNameMap);
+		RebuildRefSkeleton(ReferenceSkeleton, this, bRebuildNameMap);
 	}
 }
 
@@ -1477,7 +1514,8 @@ int32 USkeleton::ValidatePreviewAttachedObjects()
 
 void USkeleton::RemoveBonesFromSkeleton( const TArray<FName>& BonesToRemove, bool bRemoveChildBones )
 {
-	TArray<int32> BonesRemoved = ReferenceSkeleton.RemoveBonesByName(this, BonesToRemove);
+	TArray<int32> BonesRemoved = ReferenceSkeleton.RemoveBonesByName(GetDerivedBones(this), BonesToRemove);
+	HandleReferenceSkeletonRebuilt();
 	if(BonesRemoved.Num() > 0)
 	{
 		BonesRemoved.Sort();
@@ -2072,7 +2110,7 @@ void USkeleton::RenameVirtualBone(const FName OriginalBoneName, const FName NewB
 void USkeleton::HandleVirtualBoneChanges()
 {
 	constexpr bool bRebuildNameMap = false;
-	ReferenceSkeleton.RebuildRefSkeleton(this, bRebuildNameMap);
+	RebuildRefSkeleton(ReferenceSkeleton, this, bRebuildNameMap);
 
 	// store skeletal meshes that are also transacting to avoid re-registering the component here
 	// as it will be done later in USkeletalMesh::PostEditUndo()
@@ -2084,7 +2122,7 @@ void USkeleton::HandleVirtualBoneChanges()
 		if (SkelMesh->GetSkeleton() == this)
 		{
 			// also have to update retarget base pose
-			SkelMesh->GetRefSkeleton().RebuildRefSkeleton(this, bRebuildNameMap);
+			RebuildRefSkeleton(SkelMesh->GetRefSkeleton(), this, bRebuildNameMap);
 			RebuildLinkup(SkelMesh);
 
 #if WITH_EDITOR
