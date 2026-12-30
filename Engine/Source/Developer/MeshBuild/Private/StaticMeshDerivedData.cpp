@@ -14,6 +14,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
+#include "MeshLODCookDecisions.h"
 #include "NaniteHelper.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderAssetsLogs.h"
@@ -161,93 +162,25 @@ namespace UE::StaticMesh::Private
 static int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform, const UStaticMesh* StaticMesh)
 {
 	check(TargetPlatform && StaticMesh);
-	if (StaticMesh->IsMinLodQualityLevelEnable())
-	{
-		// get all supported quality level from scalability + engine ini files
-		return StaticMesh->GetQualityLevelMinLOD().GetValueForPlatform(TargetPlatform);
-	}
-	else
-	{
-		return StaticMesh->GetMinLOD().GetValueForPlatform(*TargetPlatform->IniPlatformName());
-	}
+	return UE::MeshBuild::GetPlatformMinLODIdx(*TargetPlatform, StaticMesh->GetMinLOD(), StaticMesh->GetQualityLevelMinLOD(), StaticMesh->IsMinLodQualityLevelEnable());
 }
 
-/** Class data strip flags for one LOD of the mesh, decided by the cook settings. */
-static uint8 GenerateLODClassStripFlags(FArchive& Ar, const UStaticMesh* StaticMesh, int32 LODIndex)
+/** Reads the settings that decide how the mesh's LODs are serialized. TargetPlatform is CookingTarget, or the running platform when that is null because nothing cooks. */
+static UE::MeshBuild::FMeshLODCookSettings GetLODCookSettings(bool bIsCooking, const ITargetPlatform* CookingTarget, const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh)
 {
-	const bool bWantToStripLOD = Ar.IsCooking()
-		&& (CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0)
-		&& GetPlatformMinLODIdx(Ar.CookingTarget(), StaticMesh) > LODIndex;
-	const bool bWantToStripRayTracingResources = Ar.IsCooking() && (!UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()) || !StaticMesh->bSupportRayTracing);
-
-	return FStaticMeshLODResources::GenerateClassStripFlags(bWantToStripLOD, bWantToStripRayTracingResources);
-}
-
-static bool IsLODCookedOut(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, bool bIsBelowMinLOD)
-{
-	check(StaticMesh);
-	if (TargetPlatform && ShouldStripNaniteFallbackMesh(TargetPlatform, StaticMesh))
-	{
-		return true;
-	}
-
-	if (!bIsBelowMinLOD)
-	{
-		return false;
-	}
-
-	if (!TargetPlatform)
-	{
-		TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	}
-	check(TargetPlatform);
-
-	return !StaticMesh->GetPartial<FStaticMeshEditorData>().GetEnableLODStreaming(TargetPlatform);
-}
-
-static bool IsLODInlined(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, int32 LODIdx, bool bIsBelowMinLOD)
-{
-	check(StaticMesh);
-	if (!TargetPlatform)
-	{
-		TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	}
-	check(TargetPlatform);
-
-	if (!StaticMesh->GetPartial<FStaticMeshEditorData>().GetEnableLODStreaming(TargetPlatform))
-	{
-		return true;
-	}
-
-	if (bIsBelowMinLOD)
-	{
-		return false;
-	}
-
-	int32 MaxNumStreamedLODs = 0;
-	const int32 NumStreamedLODsOverride = StaticMesh->GetNumStreamedLODs().GetValueForPlatform(*TargetPlatform->IniPlatformName());
-	if (NumStreamedLODsOverride >= 0)
-	{
-		MaxNumStreamedLODs = NumStreamedLODsOverride;
-	}
-	else
+	UE::MeshBuild::FMeshLODCookSettings Settings;
+	Settings.bIsCooking = bIsCooking;
+	Settings.MinLODIdx = bIsCooking ? GetPlatformMinLODIdx(CookingTarget, StaticMesh) : 0;
+	Settings.bEnableLODStreaming = StaticMesh->GetPartial<FStaticMeshEditorData>().GetEnableLODStreaming(TargetPlatform);
+	Settings.bAlwaysCookOut = CookingTarget && ShouldStripNaniteFallbackMesh(CookingTarget, StaticMesh);
+	if (Settings.bEnableLODStreaming)
 	{
 		const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->GetLODGroup());
-		MaxNumStreamedLODs = LODGroupSettings.GetDefaultMaxNumStreamedLODs();
+		const int32 NumStreamedLODsOverride = StaticMesh->GetNumStreamedLODs().GetValueForPlatform(*TargetPlatform->IniPlatformName());
+		Settings.MaxNumStreamedLODs = NumStreamedLODsOverride >= 0 ? NumStreamedLODsOverride : LODGroupSettings.GetDefaultMaxNumStreamedLODs();
+		Settings.MaxNumOptionalLODs = LODGroupSettings.GetDefaultMaxNumOptionalLODs();
 	}
-
-	FStaticMeshRenderData& PlatformRenderData = UStaticMesh::GetPlatformStaticMeshRenderData(StaticMesh, TargetPlatform);
-	const int32 NumLODs = PlatformRenderData.LODResources.Num();
-	const int32 NumStreamedLODs = FMath::Min(MaxNumStreamedLODs, NumLODs - 1);
-	const int32 InlinedLODStartIdx = NumStreamedLODs;
-	return LODIdx >= InlinedLODStartIdx;
-}
-
-static int32 GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, const UStaticMesh* StaticMesh)
-{
-	check(TargetPlatform && StaticMesh);
-	const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->GetLODGroup());
-	return LODGroupSettings.GetDefaultMaxNumOptionalLODs();
+	return Settings;
 }
 
 /**
@@ -282,31 +215,28 @@ void FStaticMeshDerivedData::GetLODSerializeParams(FArchive& Ar, int32 LODIndex,
 	using namespace UE::StaticMesh::Private;
 
 	UStaticMesh* Mesh = &GetOwner();
-	InOutParams.ClassDataStripFlags = GenerateLODClassStripFlags(Ar, Mesh, LODIndex);
+	const ITargetPlatform* CookingTarget = Ar.CookingTarget();
+	const ITargetPlatform* TargetPlatform = CookingTarget ? CookingTarget : GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	check(TargetPlatform);
 
-	// When saving, a stripped min LOD always means cooking below the min LOD, so this matches the strip flag.
 	// When loading, the archive's cooked-out and inlined values replace the ones computed here.
-	InOutParams.bCookBelowMinLOD = Ar.IsCooking() && LODIndex < GetPlatformMinLODIdx(Ar.CookingTarget(), Mesh);
-	const bool bIsBelowMinLOD = InOutParams.bCookBelowMinLOD;
-	InOutParams.bStripRayTracingGeometry = Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget());
-	InOutParams.bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), Mesh, bIsBelowMinLOD);
-	InOutParams.bInlined = InOutParams.bIsLODCookedOut || IsLODInlined(Ar.CookingTarget(), Mesh, LODIndex, bIsBelowMinLOD);
+	UE::MeshBuild::DecideLODSerializeParams(LODIndex, GetLODCookSettings(Ar.IsCooking(), CookingTarget, TargetPlatform, Mesh),
+		[Mesh, TargetPlatform] { return UStaticMesh::GetPlatformStaticMeshRenderData(Mesh, TargetPlatform).LODResources.Num(); }, InOutParams);
 
-	// Only the cooked bulk data path of a streamed LOD uses these.
-	if (Ar.IsCooking() && !InOutParams.bInlined)
-	{
-		InOutParams.MaxNumOptionalLODs = GetNumOptionalLODsAllowed(Ar.CookingTarget(), Mesh);
-		InOutParams.OptionalLODIdx = GetPlatformMinLODIdx(Ar.CookingTarget(), Mesh) - LODIndex;
-	}
+	const bool bPlatformUsesRayTracing = Ar.IsCooking() && UStaticMesh::DoesTargetPlatformUseRayTracing(CookingTarget);
+	InOutParams.bStripRayTracingGeometry = Ar.IsCooking() && !bPlatformUsesRayTracing;
+	InOutParams.ClassDataStripFlags = FStaticMeshLODResources::GenerateClassStripFlags(
+		InOutParams.bCookBelowMinLOD && CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0,
+		Ar.IsCooking() && (!bPlatformUsesRayTracing || !Mesh->bSupportRayTracing));
 }
 
 bool FStaticMeshDerivedData::GetCookedMobileMinLODIdx(const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx) const
 {
 	using namespace UE::StaticMesh::Private;
 
-	if (TargetPlatform->GetPlatformInfo().PlatformGroupName != TEXT("Desktop")
-		|| CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() == 0
-		|| CVarStaticMeshKeepMobileMinLODSettingOnDesktop.GetValueOnAnyThread() == 0)
+	if (!UE::MeshBuild::ShouldCookMobileMinLOD(TargetPlatform->GetPlatformInfo().PlatformGroupName,
+		CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0,
+		CVarStaticMeshKeepMobileMinLODSettingOnDesktop.GetValueOnAnyThread() != 0))
 	{
 		return false;
 	}
@@ -316,10 +246,7 @@ bool FStaticMeshDerivedData::GetCookedMobileMinLODIdx(const ITargetPlatform* Tar
 	OutMinMobileLODIdx = 0;
 	if (!Mesh.IsMinLodQualityLevelEnable())
 	{
-		OutMinMobileLODIdx = Mesh.GetMinLOD().GetValueForPlatform(TEXT("Mobile")) - GetPlatformMinLODIdx(TargetPlatform, &Mesh);
-		// Will be cast to uint8 when applying LOD bias. Also, make sure it's not < 0,
-		// which can happen if the desktop min LOD is higher than the mobile setting
-		OutMinMobileLODIdx = FMath::Clamp(OutMinMobileLODIdx, 0, 255);
+		OutMinMobileLODIdx = UE::MeshBuild::GetRelativeMobileMinLODIdx(Mesh.GetMinLOD().GetValueForPlatform(TEXT("Mobile")), GetPlatformMinLODIdx(TargetPlatform, &Mesh));
 	}
 	return true;
 }

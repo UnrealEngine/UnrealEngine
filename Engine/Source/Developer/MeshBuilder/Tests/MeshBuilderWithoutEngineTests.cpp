@@ -7,6 +7,7 @@
 
 #include "Common/TargetPlatformBase.h"
 #include "Common/TargetPlatformControlsBase.h"
+#include "Common/TargetPlatformSettingsBase.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshDerivedDataEvents.h"
@@ -15,9 +16,11 @@
 #include "Interfaces/ITargetDevice.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
 #include "PerQualityLevelProperties.h"
+#include "Rendering/NaniteResourceData.h"
 #include "Serialization/ArchiveSavePackageData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -30,6 +33,7 @@
 #include "StaticMeshLODGroup.h"
 #include "StaticMeshLODResources.h"
 #include "StaticMeshLODSettingsRegistration.h"
+#include "StaticMeshNaniteData.h"
 #include "StaticMeshRenderData.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/ObjectSaveContext.h"
@@ -401,6 +405,104 @@ TEST_CASE("MeshBuilder::WithoutEngine::A platform without its mesh builder modul
 	FString Key(TEXT("Prefix_"));
 	Provider->AppendToDDCKey(&TargetPlatform, Key, EMeshBuilderDDCKeyFlags::None);
 	CHECK(Key == TEXT("Prefix_NoMeshBuilder"));
+}
+
+/** Settings of a Windows platform that supports Nanite, with the switches that decide what a cook strips from a LOD. */
+class FStrippingPlatformSettings final : public TTargetPlatformSettingsBase<FWindowsPlatformProperties<false, false, false>>
+{
+public:
+	FStrippingPlatformSettings()
+		: TTargetPlatformSettingsBase(nullptr, TEXT("Windows"))
+	{
+	}
+
+	bool bUsesRayTracing = true;
+	bool bStripsNaniteFallback = false;
+
+	virtual FConfigCacheIni* GetConfigSystem() const override { return GConfig; }
+	virtual void GetAllPossibleShaderFormats(TArray<FName>& OutFormats) const override { OutFormats.Add(TEXT("PCD3D_SM6")); }
+	virtual void GetAllTargetedShaderFormats(TArray<FName>& OutFormats) const override { OutFormats.Add(TEXT("PCD3D_SM6")); }
+	virtual bool UsesRayTracing() const override { return bUsesRayTracing; }
+	virtual bool ShouldStripNaniteFallbackMeshes() const override { return bStripsNaniteFallback; }
+};
+
+/** Returns what a cook for the platform decides for one LOD of the mesh. */
+static FStaticMeshLODSerializeParams GetCookParams(UStaticMesh* StaticMesh, int32 LODIndex, const ITargetPlatform& TargetPlatform)
+{
+	FObjectSaveContextData SaveData;
+	FObjectSavePackageSerializeContext SaveContext(SaveData);
+	FArchiveCookContext CookContext(nullptr, UE::Cook::ECookType::ByTheBook, UE::Cook::ECookingDLC::No, &TargetPlatform, nullptr);
+	FArchiveSavePackageData PackageData(SaveContext, &TargetPlatform, &CookContext);
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes, /*bIsPersistent*/ true);
+	Writer.SetSavePackageData(&PackageData);
+	FStaticMeshLODSerializeParams Params;
+	IStaticMeshDerivedDataEvents::Get(StaticMesh).GetLODSerializeParams(Writer, LODIndex, Params);
+	return Params;
+}
+
+// Catches: ray tracing data cooked for a platform or a mesh that doesn't use it, a Nanite fallback mesh kept on a platform that
+// strips it, and optional LODs dropped because the LOD group's limit doesn't reach the cook.
+TEST_CASE("MeshBuilder::WithoutEngine::What a cook strips from a LOD follows the platform and the mesh", "[MeshBuilder]")
+{
+	const FScopedCVar<int32> StripMinLOD(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 1);
+	const FScopedCVar<int32> MeshStreaming(TEXT("r.MeshStreaming"), 1);
+	const ITargetPlatform* WindowsPlatform = FindWindowsPlatform();
+	REQUIRE(WindowsPlatform != nullptr);
+	FStrippingPlatformSettings PlatformSettings;
+	FMissingMeshBuilderControls Controls(*WindowsPlatform); // nothing here builds
+	FTargetPlatformMerged TargetPlatform(&PlatformSettings, &Controls);
+
+	TArray<TPair<FName, FString>> LODGroups;
+	LODGroups.Emplace(FName(TEXT("OptionalLODs")), TEXT("(NumLODs=3,MaxNumStreamedLODs=2,MaxNumOptionalLODs=1,bSupportLODStreaming=1)"));
+	FStaticMeshLODSettings LODSettings;
+	LODSettings.Initialize(LODGroups);
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(TargetPlatform, MoveTemp(LODSettings));
+	const FStaticMeshLODSettingsRegistration RunningPlatformRegistration(GetTargetPlatformManagerRef()); // to create the mesh
+
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 1, /*NumLODs*/ 3);
+	StaticMesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
+	StaticMesh->NeverStream = true;
+
+	SECTION("Ray tracing data")
+	{
+		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).ClassDataStripFlags == 0);
+
+		StaticMesh->bSupportRayTracing = false;
+		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).ClassDataStripFlags == FStaticMeshLODResources::GenerateClassStripFlags(false, true));
+		CHECK_FALSE(GetCookParams(StaticMesh, 0, TargetPlatform).bStripRayTracingGeometry);
+
+		StaticMesh->bSupportRayTracing = true;
+		PlatformSettings.bUsesRayTracing = false;
+		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).ClassDataStripFlags == FStaticMeshLODResources::GenerateClassStripFlags(false, true));
+		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).bStripRayTracingGeometry);
+	}
+
+	SECTION("The Nanite fallback mesh")
+	{
+		PlatformSettings.bStripsNaniteFallback = true;
+		CHECK_FALSE(GetCookParams(StaticMesh, 0, TargetPlatform).bIsLODCookedOut); // not a Nanite mesh
+
+		StaticMesh->GetRenderData()->NaniteData->Resources.PageStreamingStates.AddDefaulted();
+		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).bIsLODCookedOut);
+		PlatformSettings.bStripsNaniteFallback = false;
+		CHECK_FALSE(GetCookParams(StaticMesh, 0, TargetPlatform).bIsLODCookedOut);
+	}
+
+	SECTION("Optional LODs")
+	{
+		StaticMesh->NeverStream = false;
+		StaticMesh->SetLODStreaming(EStaticMeshLODStreaming::Default);
+		StaticMesh->SetLODGroup_Unsafe(TEXT("OptionalLODs")); // the running platform doesn't have the group
+		StaticMesh->SetMinLOD(FPerPlatformInt(2));
+
+		const FStaticMeshLODSerializeParams Params = GetCookParams(StaticMesh, 0, TargetPlatform);
+		CHECK_FALSE(Params.bIsLODCookedOut);
+		CHECK_FALSE(Params.bInlined);
+		CHECK(Params.MaxNumOptionalLODs == 1);
+		CHECK(Params.OptionalLODIdx == 2);
+		CHECK(Params.ClassDataStripFlags == FStaticMeshLODResources::GenerateClassStripFlags(true, false));
+	}
 }
 
 // Catches: a skeletal mesh build without Engine that reports success, or fails without saying why.
