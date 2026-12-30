@@ -49,7 +49,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			// The builder of Nanite meshes, loaded when this module starts. It links RenderCooker, whose classes must be registered
+			// before the CoreUObject module starts, so a program without Engine must list RenderCooker in its target.
 			PrivateIncludePathModuleNames.Add("NaniteBuilder");
+			DynamicallyLoadedModuleNames.Add("NaniteBuilder");
 
 			// The skeletal mesh builder and the modules that link Engine. Without them, the module reports an error for what it can't build.
 			if (Target.bCompileAgainstEngine)
@@ -67,14 +70,13 @@ namespace UnrealBuildTool.Rules
 						"SkeletalMeshUtilitiesCommon",
 					}
 				);
-				DynamicallyLoadedModuleNames.Add("NaniteBuilder");
 			}
 		}
 
 		// The tests build for the Windows target platform, in the process Tests/MeshBuilderTestSetup.cpp starts
 		public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
 		{
-			TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "MainLoop", "WindowsTargetPlatform"]);
+			TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "MainLoop", "RenderCooker", "WindowsTargetPlatform"]);
 		}
 	}
 }

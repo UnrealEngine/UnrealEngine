@@ -19,6 +19,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
+#include "NaniteBuilder.h"
 #include "PerQualityLevelProperties.h"
 #include "Rendering/NaniteResourceData.h"
 #include "Serialization/ArchiveSavePackageData.h"
@@ -140,8 +141,9 @@ TEST_CASE("MeshBuilder::WithoutEngine::A generated LOD is reduced", "[MeshBuilde
 	CHECK(RenderData.LODResources[1].GetNumTriangles() <= 96);
 }
 
-// Catches: a mesh with Nanite enabled that crashes on the missing NaniteBuilder module, or is built without its Nanite data.
-TEST_CASE("MeshBuilder::WithoutEngine::A mesh with Nanite enabled fails to build", "[MeshBuilder]")
+// Catches: a program without Engine that can't build a mesh with Nanite enabled, or builds it without its Nanite data or without
+// the fallback mesh, which goes in LOD 0.
+TEST_CASE("MeshBuilder::WithoutEngine::A mesh with Nanite enabled gets Nanite data", "[MeshBuilder][Nanite]")
 {
 	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
 	REQUIRE(FindWindowsPlatform() != nullptr);
@@ -152,10 +154,17 @@ TEST_CASE("MeshBuilder::WithoutEngine::A mesh with Nanite enabled fails to build
 	StaticMesh->SetNaniteSettings(NaniteSettings);
 	REQUIRE(StaticMesh->IsNaniteEnabled());
 
-	EXPECT_LOG(LogStaticMeshBuilder, Error, TEXT("it has Nanite enabled, and a program without Engine doesn't have the NaniteBuilder module."));
 	FStaticMeshRenderData RenderData;
-	CHECK_FALSE(BuildMesh(StaticMesh, RenderData));
-	CHECK(RenderData.LODResources.Num() == 0);
+	REQUIRE(BuildMesh(StaticMesh, RenderData));
+
+	const Nanite::FResources& NaniteResources = *RenderData.GetNaniteResources();
+	CHECK(NaniteResources.NumInputTriangles == 12);
+	CHECK(NaniteResources.NumClusters > 0);
+	CHECK(NaniteResources.RootData.Num() > 0);
+
+	REQUIRE(RenderData.LODResources.Num() == 1);
+	CHECK(RenderData.LODResources[0].GetNumTriangles() == 12);
+	CHECK(RenderData.Bounds.BoxExtent.Equals(FVector(50.0), 0.1));
 }
 
 /** Caches the mesh's running render data for Windows, as a cooker does, and returns it. */
@@ -523,7 +532,7 @@ TEST_CASE("MeshBuilder::WithoutEngine::Skeletal meshes fail to build", "[MeshBui
 	CHECK_FALSE(Provider->BuildSkeletalMeshLODs(TargetPlatform, RenderData, nullptr));
 }
 
-// Catches: a static mesh key without the build version, or a Nanite key that could match one of a real Nanite build.
+// Catches: a static mesh key or a Nanite key without its build version.
 TEST_CASE("MeshBuilder::WithoutEngine::The build versions in derived data keys", "[MeshBuilder][DDCKey]")
 {
 	IEditorMeshBuilderProvider* Provider = GetEditorMeshBuilderProvider();
@@ -534,10 +543,11 @@ TEST_CASE("MeshBuilder::WithoutEngine::The build versions in derived data keys",
 	Provider->AppendToDDCKey(nullptr, StaticMeshKey, EMeshBuilderDDCKeyFlags::StaticMeshBuildVersion);
 	CHECK(StaticMeshKey == TEXT("Prefix_") + UE::MeshBuild::GetBuildVersionString(Reduction->GetVersionString()));
 
-	EXPECT_LOG(LogMeshBuilderModule, Error, TEXT("Cannot get the Nanite build version"));
+	const FString& NaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
+	CHECK_FALSE(NaniteVersion.IsEmpty());
 	FString NaniteKey(TEXT("Prefix_"));
 	Provider->AppendToDDCKey(nullptr, NaniteKey, EMeshBuilderDDCKeyFlags::NaniteBuildVersion);
-	CHECK(NaniteKey == TEXT("Prefix_NoNaniteBuilder"));
+	CHECK(NaniteKey == TEXT("Prefix_") + NaniteVersion);
 }
 
 } // namespace UE::MeshBuilder::Tests

@@ -32,17 +32,6 @@ static void AppendStaticMeshBuildVersion(FString& DDCKey)
 #endif
 }
 
-static void AppendNaniteBuildVersion(FString& DDCKey)
-{
-#if WITH_ENGINE
-	DDCKey += Nanite::IBuilderModule::Get().GetVersionString();
-#else
-	// NaniteBuilder links Engine. The text keeps this key apart from every key of a real Nanite build.
-	UE_LOGF(LogMeshBuilderModule, Error, "Cannot get the Nanite build version: a program without Engine doesn't have the NaniteBuilder module.");
-	DDCKey += TEXT("NoNaniteBuilder");
-#endif
-}
-
 // Engine-facing provider: dispatches each operation through IMeshBuilderModule::GetForPlatform so
 // per-platform builder module selection (XSXMeshBuilder etc.) keeps working.
 class FEditorMeshBuilderProvider final : public IEditorMeshBuilderProvider
@@ -63,7 +52,7 @@ public:
 		}
 		if (EnumHasAnyFlags(Flags, EMeshBuilderDDCKeyFlags::NaniteBuildVersion))
 		{
-			AppendNaniteBuildVersion(DDCKey);
+			DDCKey += Nanite::IBuilderModule::Get().GetVersionString();
 			return;
 		}
 		if (IMeshBuilderModule* Module = Find(TargetPlatform))
@@ -147,6 +136,9 @@ public:
 	virtual void StartupModule() override
 	{
 		SetEditorMeshBuilderProvider(&GEditorMeshBuilderProviderImpl);
+
+		// Meshes build on worker threads, which must not load modules.
+		FModuleManager::Get().LoadModuleChecked(TEXT("NaniteBuilder"));
 
 #if WITH_ENGINE
 		// Suppress warnings from LogSkeletalMeshBuilder on build machines (default remains Log elsewhere).

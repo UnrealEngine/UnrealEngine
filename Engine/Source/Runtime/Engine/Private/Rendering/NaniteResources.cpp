@@ -120,30 +120,6 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowSkinnedMeshes(
 	TEXT("Whether to enable support for Nanite skinned meshes"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
-static TAutoConsoleVariable<int32> CVarNaniteFoliageEnabled(
-	TEXT("r.Nanite.Foliage"),
-	0,
-	TEXT("Whether to enable support for Nanite Foliage"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
-static TAutoConsoleVariable<int32> CVarNaniteAllowAssemblies(
-	TEXT("r.Nanite.AllowAssemblies"),
-	0,
-	TEXT("Whether to enable support for Nanite Assemblies"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
-static TAutoConsoleVariable<int32> CVarNaniteAllowVoxels(
-	TEXT("r.Nanite.AllowVoxels"),
-	0,
-	TEXT("Whether to enable support for Nanite voxel rasterization"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
-static TAutoConsoleVariable<int32> CVarNaniteAllowCurves(
-	TEXT("r.Nanite.AllowCurves"),
-	0,
-	TEXT("Whether to enable support for Nanite curve rasterization"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
 int32 GNaniteAllowMaskedMaterials = 1;
 FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
 	TEXT("r.Nanite.AllowMaskedMaterials"),

@@ -1282,15 +1282,6 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		return false;
 	}
 
-#if !WITH_ENGINE
-	// NaniteBuilder links Engine. Fail instead of building without Nanite, which would give render data that doesn't match the asset.
-	if (StaticMesh->IsNaniteEnabled())
-	{
-		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh [%ls]: it has Nanite enabled, and a program without Engine doesn't have the NaniteBuilder module.", *StaticMesh->GetFullName());
-		return false;
-	}
-#endif
-
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::Build);
 
 	const int32 NumSourceModels = StaticMesh->GetPartial<FStaticMeshEditorData>().GetNumSourceModels();

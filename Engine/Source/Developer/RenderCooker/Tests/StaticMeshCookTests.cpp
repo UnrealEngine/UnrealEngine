@@ -33,6 +33,7 @@
 #include "RenderAssetsLogs.h"
 #include "RenderCooker/StaticMeshCookStepIds.h"
 #include "RenderCookerTestShaders.h"
+#include "Rendering/NaniteResourceData.h"
 #include "Serialization/CustomVersion.h"
 #include "SpeedTreeWind.h"
 #include "StaticMeshBuildGlobals.h"
@@ -40,6 +41,7 @@
 #include "StaticMeshDescription.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshLODResources.h"
+#include "StaticMeshOperations.h"
 #include "StaticMeshRenderData.h"
 #include "Templates/UnrealTemplate.h"
 #include "TestHarness.h"
@@ -444,6 +446,96 @@ TEST_CASE("RenderCooker::StaticMeshCook::A mesh package cooks with its vertices"
 		NumFound += FMemory::Memcmp(&Exports[Index], Positions.GetData(), Positions.Num()) == 0;
 	}
 	CHECK(NumFound == 1);
+}
+
+// Catches: a cook that fails on a mesh with Nanite enabled, saves it without its Nanite data, or loses the streaming pages when the
+// data comes from the cache. The mesh has enough triangles that not all of them fit in the root page.
+TEST_CASE("RenderCooker::StaticMeshCook::A mesh with Nanite enabled cooks with its Nanite data", "[RenderCooker][StaticMesh][Nanite]")
+{
+	const FString CookedDir = MakeTestOutputDirectory();
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*CookedDir, false, true); };
+
+	constexpr int32 NumRows = 40;
+	constexpr int32 NumCubesPerRow = 50;
+	constexpr int32 NumCubes = NumRows * NumCubesPerRow;
+	FMaterialCookFixture Fixture;
+	FErrorLines Errors;
+	UStaticMesh* Mesh = LoadCube(Fixture, TEXT("SM_Nanite"), [](UStaticMesh& NewMesh)
+	{
+		// CreateCube computes the normals of the whole description each time, so only one row is made with it
+		UStaticMeshDescription* Row = UStaticMesh::CreateStaticMeshDescription();
+		const FPolygonGroupID Group = Row->CreatePolygonGroup();
+		for (int32 Index = 0; Index < NumCubesPerRow; ++Index)
+		{
+			FPolygonID Faces[6];
+			Row->CreateCube(FVector(200.0 * Index, 0.0, 0.0), FVector(50.0), Group, Faces[0], Faces[1], Faces[2], Faces[3], Faces[4], Faces[5]);
+		}
+		FMeshDescription Description = Row->GetMeshDescription();
+		for (int32 Index = 1; Index < NumRows; ++Index)
+		{
+			FStaticMeshOperations::FAppendSettings Settings;
+			Settings.MeshTransform = FTransform(FVector(0.0, 200.0 * Index, 0.0));
+			FStaticMeshOperations::AppendMeshDescription(Row->GetMeshDescription(), Description, Settings);
+		}
+		FStaticMeshEditorData& EditorData = NewMesh.GetPartial<FStaticMeshEditorData>();
+		*EditorData.CreateMeshDescription(0) = MoveTemp(Description);
+		EditorData.CommitMeshDescription(0);
+
+		FMeshNaniteSettings Settings = NewMesh.GetNaniteSettings();
+		Settings.bEnabled = true;
+		NewMesh.SetNaniteSettings(Settings);
+	});
+	REQUIRE(Mesh);
+	REQUIRE(Mesh->IsNaniteEnabled());
+
+	const auto GetPages = [](const Nanite::FResources& Resources)
+	{
+		TArray<uint8> Pages;
+		Pages.Append(static_cast<const uint8*>(Resources.StreamablePages.LockReadOnly()), Resources.StreamablePages.GetBulkDataSize());
+		Resources.StreamablePages.Unlock();
+		return Pages;
+	};
+
+	TArray<uint8> RootData;
+	TArray<uint8> StreamablePages;
+	{
+		const Nanite::FResources& Built = *CacheForCook(*Mesh, GetTestTargetPlatform()).GetNaniteResources();
+		CHECK(Built.NumInputTriangles == uint32(NumCubes * 12));
+		RootData = Built.RootData;
+		StreamablePages = GetPages(Built);
+		REQUIRE(RootData.Num() > 0);
+		REQUIRE(StreamablePages.Num() > 0);
+		Mesh->ClearAllCachedCookedPlatformData();
+	}
+	{
+		// From the cache this time
+		const Nanite::FResources& Reloaded = *CacheForCook(*Mesh, GetTestTargetPlatform()).GetNaniteResources();
+		CHECK(Reloaded.RootData == RootData);
+		CHECK(GetPages(Reloaded) == StreamablePages);
+		Mesh->ClearAllCachedCookedPlatformData();
+	}
+
+	CookMeshPackage(*Mesh, CookedDir);
+	CHECK(Errors.NumContaining(TEXT("SM_Nanite")) == 0);
+
+	TArray<FString> Files;
+	IFileManager::Get().FindFilesRecursive(Files, *CookedDir, TEXT("SM_Nanite.*"), true, false);
+	const auto CountInCookedFiles = [&Files](const TArray<uint8>& Bytes)
+	{
+		int32 Num = 0;
+		for (const FString& File : Files)
+		{
+			TArray<uint8> Contents;
+			REQUIRE(FFileHelper::LoadFileToArray(Contents, *File));
+			for (int32 Index = 0; Index + Bytes.Num() <= Contents.Num(); ++Index)
+			{
+				Num += FMemory::Memcmp(&Contents[Index], Bytes.GetData(), Bytes.Num()) == 0;
+			}
+		}
+		return Num;
+	};
+	CHECK(CountInCookedFiles(RootData) == 1);
+	CHECK(CountInCookedFiles(StreamablePages) == 1);
 }
 
 // Sets the version of FReleaseObjectVersion in the custom versions of the saved package summary: each key followed by its version.
