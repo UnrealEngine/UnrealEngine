@@ -7,7 +7,10 @@
 #include "HeadlessChaos.h"
 #include "Chaos/Box.h"
 #include "Chaos/BoundingVolume.h"
+#include "Chaos/HandleArray.h"
 #include "Chaos/ParticleHandle.h"
+#include "Chaos/PBDRigidsEvolution.h"
+#include "Chaos/PendingSpatialData.h"
 #include "Chaos/PBDRigidsSOAs.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/AABBTree.h"
@@ -1295,6 +1298,93 @@ namespace ChaosTest
 
 			UE_LOGF(LogHeadlessChaos, Error, "Overlap Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)", DirtyNum, Queries, AvgMicroseconds, Milliseconds);
 		}
+	}
+
+	GTEST_TEST(SpatialAccelerationTests, ExternalQueueExpiration)
+	{
+		// Keep the external particles alive until both the queue and the spatial structure are gone.
+		TArray<TUniquePtr<FGeometryParticle>> Particles;
+		FParticleUniqueIndicesMultithreaded UniqueIndices;
+		FPBDRigidsSOAs SOAs(UniqueIndices);
+		THandleArray<FChaosPhysicsMaterial> Materials;
+		FPBDRigidsEvolutionBase Evolution(SOAs, Materials, true);
+		FPendingSpatialDataQueue Queue;
+		FPBDRigidsEvolutionBase::FAccelerationStructure* Acceleration = nullptr;
+		Evolution.UpdateExternalAccelerationStructure_External(Acceleration, Queue);
+		ASSERT_NE(Acceleration, nullptr);
+
+		constexpr int32 Count = 512;
+		constexpr int32 Timestamp = 10;
+		const FSpatialAccelerationIdx SpatialIdx(0, 0);
+		const FImplicitObjectPtr Box = MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(-1), FVec3(1));
+		auto Enqueue = [&](int32 Index, int32 Stamp, EPendingSpatialDataOperation Operation)
+		{
+			FPendingSpatialData& Entry = Queue.FindOrAdd(FUniqueIdx(Index));
+			Entry.AccelerationHandle = FAccelerationStructureHandle(Particles[Index].Get(), false);
+			Entry.SpatialIdx = SpatialIdx;
+			Entry.SyncTimestamp = Stamp;
+			Entry.Operation = Operation;
+		};
+
+		Queue.PendingData.Reserve(Count);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Particles.Add(FGeometryParticle::CreateParticle());
+			Particles.Last()->SetUniqueIdx(FUniqueIdx(Index), false);
+			Particles.Last()->SetGeometry(Box);
+			Enqueue(Index, Timestamp - 1, EPendingSpatialDataOperation::Add);
+		}
+
+		// Keep three interleaved entries, including a deletion that must move when earlier slots expire.
+		Enqueue(0, Timestamp, EPendingSpatialDataOperation::Add);
+		Enqueue(Count / 2, Timestamp + 1, EPendingSpatialDataOperation::Update);
+		Enqueue(Count - 1, Timestamp, EPendingSpatialDataOperation::Delete);
+		Acceleration->UpdateElementIn(Queue.PendingData.Last().AccelerationHandle, Box->BoundingBox(), true, SpatialIdx);
+
+		// Compare against one bulk removal without assuming a particular allocator or shrink threshold.
+		TArray<FPendingSpatialData> Batch = Queue.PendingData;
+		ASSERT_EQ(Batch.Max(), Queue.PendingData.Max());
+		Batch.RemoveAt(3, Count - 3);
+		Acceleration->SetSyncTimestamp(Timestamp);
+		Evolution.FlushExternalAccelerationQueue(*Acceleration, Queue);
+		ASSERT_EQ(Queue.Num(), 3);
+		EXPECT_EQ(Queue.PendingData.Max(), Batch.Max());
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const int32* Slot = Queue.ParticleToPendingData.Find(FUniqueIdx(Index));
+			if (Index == 0 || Index == Count / 2 || Index == Count - 1)
+			{
+				ASSERT_NE(Slot, nullptr);
+				ASSERT_TRUE(Queue.PendingData.IsValidIndex(*Slot));
+				const FPendingSpatialData& Entry = Queue.PendingData[*Slot];
+				EXPECT_EQ(Entry.UniqueIdx().Idx, Index);
+				EXPECT_EQ(Acceleration->RemoveElementFrom(Entry.AccelerationHandle, SpatialIdx), Index != Count - 1);
+			}
+			else
+			{
+				EXPECT_EQ(Slot, nullptr);
+			}
+		}
+
+		// A small removal should keep the usual slack for reusing this ID.
+		Enqueue(1, Timestamp - 1, EPendingSpatialDataOperation::Add);
+		const int32 SmallCapacity = Queue.PendingData.Max();
+		Evolution.FlushExternalAccelerationQueue(*Acceleration, Queue);
+		EXPECT_EQ(Queue.Num(), 3);
+		EXPECT_EQ(Queue.ParticleToPendingData.Find(FUniqueIdx(1)), nullptr);
+		EXPECT_EQ(Queue.PendingData.Max(), SmallCapacity);
+
+		// A replay with no removals should retain reserved space.
+		Enqueue(1, Timestamp, EPendingSpatialDataOperation::Add);
+		Queue.PendingData.Reserve(Count);
+		const int32 Reserved = Queue.PendingData.Max();
+		Evolution.FlushExternalAccelerationQueue(*Acceleration, Queue);
+		EXPECT_EQ(Queue.Num(), 4);
+		EXPECT_EQ(Queue.PendingData.Max(), Reserved);
+		Acceleration->SetSyncTimestamp(Timestamp + 2);
+		Evolution.FlushExternalAccelerationQueue(*Acceleration, Queue);
+		EXPECT_EQ(Queue.Num(), 0);
+		EXPECT_EQ(Queue.PendingData.Max(), 0);
 	}
 
 }

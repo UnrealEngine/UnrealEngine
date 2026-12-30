@@ -729,6 +729,9 @@ namespace Chaos
 	{
 		//update structure with any pending operations. Note that we must keep those operations around in case next structure still hasn't consumed them (async mode)
 		const int32 SyncTimestamp = Acceleration.GetSyncTimestamp();
+		// Only the final removal should consider shrinking the array. In a reverse traversal
+		// the deferred slot and its swap partner are always above the current index.
+		FUniqueIdx DeferredRemoval;
 		for (int32 Idx = ExternalQueue.PendingData.Num() - 1; Idx >=0; --Idx)
 		{
 			const FPendingSpatialData& SpatialData = ExternalQueue.PendingData[Idx];
@@ -764,10 +767,18 @@ namespace Chaos
 			}
 			else
 			{
-				//operation was already considered by sim, so remove it
-				//going in reverse order so PendingData will stay valid
-				ExternalQueue.Remove(SpatialData.UniqueIdx());
+				const FUniqueIdx Expired = SpatialData.UniqueIdx();
+				if (DeferredRemoval.IsValid())
+				{
+					ExternalQueue.Remove(DeferredRemoval, EAllowShrinking::No);
+				}
+				DeferredRemoval = Expired;
 			}
+		}
+
+		if (DeferredRemoval.IsValid())
+		{
+			ExternalQueue.Remove(DeferredRemoval);
 		}
 	}
 
