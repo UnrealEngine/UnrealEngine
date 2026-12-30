@@ -3238,9 +3238,10 @@ bool SubEval( FString* pStr, float* pResult, int32 Prec )
 	}
 	else if( c == TEXT("("))									// Opening parenthesis
 	{
-		if( !SubEval(pStr, &V, 0) )
+		// SubEval leaves the closing parenthesis for the caller. Consume it before reading the next operator.
+		if (!SubEval(pStr, &V, 0) || GrabChar(pStr) != TEXT(")"))
 		{
-			return 0;
+			return false;
 		}
 		c = GrabChar(pStr);
 	}

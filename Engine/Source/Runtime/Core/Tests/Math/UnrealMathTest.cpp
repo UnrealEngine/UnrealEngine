@@ -4751,6 +4751,21 @@ TEST_CASE_NAMED(FBitCastTest, "System::Core::Math::Bitcast", "[ApplicationContex
 	CHECK_MESSAGE(TEXT("CastIntToFloat64_N1"), FPlatformMath::AsFloat(static_cast<uint64>(0xbff0000000000000ULL)) == -1.0);
 }
 
+TEST_CASE_NAMED(FMathEvalTest, "System::Core::Math::Eval", "[ApplicationContextMask][SmokeFilter]")
+{
+	float Result = 0.0f;
+	REQUIRE(FMath::Eval(TEXT("(2+3)*4"), Result));
+	CHECK(Result == 20.0f);
+
+	REQUIRE(FMath::Eval(TEXT("((1.0 - 0.2) * 10.0)"), Result));
+	CHECK(FMath::IsNearlyEqual(Result, 8.0f, UE_KINDA_SMALL_NUMBER));
+
+	REQUIRE(FMath::Eval(TEXT("2*(3+4)+5"), Result));
+	CHECK(Result == 19.0f);
+
+	CHECK_FALSE(FMath::Eval(TEXT("(1+2)+"), Result));
+}
+
 TEST_CASE_NAMED(FMathWrapTest, "System::Core::Math::Wrap", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Floats (with integral values)
