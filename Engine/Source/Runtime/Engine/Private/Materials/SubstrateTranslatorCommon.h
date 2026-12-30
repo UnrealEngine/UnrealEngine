@@ -9,6 +9,7 @@
 #include "SubstrateMaterial.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
+#include "Materials/Translation/SubstrateMaterialComplexity.h"
 #include "Containers/Array.h"
 
 

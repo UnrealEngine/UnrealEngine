@@ -18,10 +18,14 @@
 #include "Materials/MaterialExpressionBentNormalCustomOutput.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
+#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
+#include "Materials/MaterialFunctionInterface.h"
 #endif
 
 FMaterialAttributeDefinition::FMaterialAttributeDefinition(
@@ -231,6 +235,43 @@ bool FMaterialAttributeDefinitions::IsAttributeInBitmask(uint64 Bitmask, const F
 	const uint64 AttributeMask = GetBitmask(AttributeID);
 	return (AttributeMask & Bitmask) != 0;
 }
+
+#if WITH_EDITOR
+uint64 FMaterialAttributeDefinitions::GetConnectedMaterialAttributesBitmask(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions)
+{
+	return GetConnectedMaterialAttributesBitmask_Internal(Expressions);
+}
+
+uint64 FMaterialAttributeDefinitions::GetConnectedMaterialAttributesBitmask(TConstArrayView<UMaterialExpression*> Expressions)
+{
+	return GetConnectedMaterialAttributesBitmask_Internal(Expressions);
+}
+
+template<typename ExpressionsArrayType>
+uint64 FMaterialAttributeDefinitions::GetConnectedMaterialAttributesBitmask_Internal(const ExpressionsArrayType& Expressions)
+{
+	uint64 Out = 0ull;
+	for (const UMaterialExpression* Expression : Expressions)
+	{
+		if (const UMaterialExpressionSetMaterialAttributes* SetAttributes = Cast<UMaterialExpressionSetMaterialAttributes>(Expression))
+		{
+			Out |= SetAttributes->GetConnectedInputs();
+		}
+		else if (const UMaterialExpressionMakeMaterialAttributes* MakeAttributes = Cast<UMaterialExpressionMakeMaterialAttributes>(Expression))
+		{
+			Out |= MakeAttributes->GetConnectedInputs();
+		}
+		else if (const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+		{
+			if (FunctionCall->MaterialFunction)
+			{
+				Out |= GetConnectedMaterialAttributesBitmask(FunctionCall->MaterialFunction->GetExpressions());
+			}
+		}
+	}
+	return Out;
+}
+#endif
 
 FGuid FMaterialAttributeDefinitions::GetID(EMaterialProperty Property)
 {

@@ -97,13 +97,16 @@ struct FTranslation
 };
 
 // Translates the material for SM6 at high quality through MaterialTranslation::TranslateMaterialToHLSL, without the
-// translation DDC, with the MIR translator. A translation that generated no Material.ush counts as failed.
-inline FTranslation Translate(UMaterial& Material)
+// translation DDC, with the MIR translator. A translation that generated no Material.ush counts as failed. Instance is an
+// optional instance of the material to translate, Usage what the translation is for, such as a material bake (but not
+// MaterialExportCustomOutput, which also needs the name of the output), and PreviewExpression the expression to preview, if any.
+inline FTranslation Translate(UMaterial& Material, UMaterialInstance* Instance = nullptr, EMaterialShaderMapUsage::Type Usage = EMaterialShaderMapUsage::Default,
+	UMaterialExpression* PreviewExpression = nullptr)
 {
 	Material.UpdateCachedExpressionData();
 
 	FMaterialResource Resource;
-	Resource.SetMaterial(&Material, nullptr, SP_PCD3D_SM6, EMaterialQualityLevel::High);
+	Resource.SetMaterial(&Material, Instance, SP_PCD3D_SM6, EMaterialQualityLevel::High);
 
 	FStaticParameterSet StaticParameters;
 	Resource.GetStaticParameterSet(StaticParameters);
@@ -111,6 +114,7 @@ inline FTranslation Translate(UMaterial& Material)
 	FMaterialShaderMapId ShaderMapId;
 	Resource.BuildShaderMapId(ShaderMapId, nullptr);
 	ShaderMapId.bUsingNewHLSLGenerator = true;
+	ShaderMapId.Usage = Usage;
 
 	FTranslation Result;
 	FTranslateMaterialParams Params;
@@ -121,6 +125,7 @@ inline FTranslation Translate(UMaterial& Material)
 	Params.ShaderMapId = &ShaderMapId;
 	Params.OutCompileErrors = &Result.Errors;
 	Params.bForceDisableTranslationDDC = true;
+	Params.PreviewExpression = PreviewExpression;
 
 	FMaterialCompilationOutput CompilationOutput;
 	TRefCountPtr<FSharedShaderCompilerEnvironment> MaterialEnvironment;

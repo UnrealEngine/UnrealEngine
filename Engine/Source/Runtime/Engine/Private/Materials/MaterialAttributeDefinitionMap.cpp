@@ -9,12 +9,8 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionShadingModel.h"
-#include "Materials/MaterialFunctionInterface.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/ScopeRWLock.h"
 #include "RenderUtils.h"
@@ -129,47 +125,6 @@ int32 FMaterialAttributeDefinitionMap::CompileDefaultExpression(FMaterialCompile
 
 	FMaterialAttributeDefinition* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
 	return CompileDefaultValue(*Attribute, Compiler);
-}
-
-uint64 FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions)
-{
-	return GetConnectedMaterialAttributesBitmask_Internal(Expressions);
-}
-
-uint64 FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(TConstArrayView<UMaterialExpression*> Expressions)
-{
-	return GetConnectedMaterialAttributesBitmask_Internal(Expressions);
-}
-
-template<typename ExpressionsArrayType>
-inline uint64 FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask_Internal(const ExpressionsArrayType& Expressions)
-{
-	uint64 Out = 0ull;
-	for (const UMaterialExpression* Expression : Expressions)
-	{
-		if (Expression)
-		{
-			if (Expression->IsA(UMaterialExpressionSetMaterialAttributes::StaticClass()))
-			{
-				const UMaterialExpressionSetMaterialAttributes* Attr = Cast<UMaterialExpressionSetMaterialAttributes>(Expression);
-				Out |= Attr->GetConnectedInputs();
-			}
-			else if (Expression->IsA(UMaterialExpressionMakeMaterialAttributes::StaticClass()))
-			{
-				const UMaterialExpressionMakeMaterialAttributes* Attr = Cast<UMaterialExpressionMakeMaterialAttributes>(Expression);
-				Out |= Attr->GetConnectedInputs();
-			}
-			else if (Expression->IsA(UMaterialExpressionMaterialFunctionCall::StaticClass()))
-			{
-				const UMaterialExpressionMaterialFunctionCall* Attr = Cast<UMaterialExpressionMaterialFunctionCall>(Expression);
-				if (Attr->MaterialFunction)
-				{
-					Out |= GetConnectedMaterialAttributesBitmask(Attr->MaterialFunction->GetExpressions());
-				}
-			}
-		}
-	}
-	return Out;
 }
 
 uint64 FMaterialAttributeDefinitionMap::GetCustomOutputNodesBitmask(TConstArrayView<UMaterialExpressionCustomOutput*> Expressions)

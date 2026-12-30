@@ -16,7 +16,6 @@
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
 #include "Materials/MaterialExpressionSubstrate.h"
-#include "Materials/MaterialExpressionSubstrateEngineTypes.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "MaterialDomain.h"
 #include "Engine/EngineTypes.h"

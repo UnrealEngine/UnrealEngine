@@ -280,7 +280,6 @@
 #include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionSpeedTree.h"
-#include "Materials/MaterialExpressionSubstrateEngineTypes.h"
 #include "Materials/SubstrateExpressionTranslation.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
 #if WITH_EDITOR
@@ -424,14 +423,7 @@ int32 CompileShadingModelBlendFunction(FMaterialCompiler* Compiler, const int32 
 
 	return Compiler->If(Alpha, MidPoint, B, INDEX_NONE, A, INDEX_NONE);
 }
-#endif // WITH_EDITOR
 
-int32 CompileSubstrateBlendFunction(FMaterialCompiler* Compiler, const int32 A, const int32 B, const int32 Alpha)
-{
-	return INDEX_NONE;
-}
-
-#if WITH_EDITOR
 
 // A non public function to know if a material is a preview material that needs to be unlit.
 // This is required for instance when previewing a material function using the UI domain. It needs unlit to fetch the right data and Substrate also uses unlit behind the scene to display that domain.

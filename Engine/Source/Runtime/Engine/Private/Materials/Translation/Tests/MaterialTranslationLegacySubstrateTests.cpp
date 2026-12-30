@@ -12,7 +12,6 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionSubstrate.h"
-#include "Materials/MaterialExpressionSubstrateEngineTypes.h"
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "MaterialShared.h"

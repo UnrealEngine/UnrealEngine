@@ -13,7 +13,6 @@
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEngineData.h"
 #include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
-#include "Materials/MaterialExpressionSubstrateEngineTypes.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceEngineData.h"
