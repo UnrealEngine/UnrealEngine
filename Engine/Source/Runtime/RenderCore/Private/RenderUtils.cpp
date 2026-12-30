@@ -52,6 +52,14 @@ FAutoConsoleVariableRef CVarAllowTranslucencyShadowsInProject(
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarRayTracing(
+	TEXT("r.RayTracing"),
+	0,
+	TEXT("0 to disable ray tracing.\n")
+	TEXT(" 0: off\n")
+	TEXT(" 1: on"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 static bool GRayTracingProxiesProjectEnabled = false;
 static FAutoConsoleVariableRef CVarRayTracingProxiesProjectEnabled(
 	TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"),
@@ -1099,7 +1107,7 @@ RENDERCORE_API void RenderUtilsInit()
 	static IConsoleVariable* DistanceFieldsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFields")); 
 	GDistanceFieldsPlatformMask.Fill(DistanceFieldsCVar && DistanceFieldsCVar->GetInt());
 
-	static IConsoleVariable* RayTracingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing"));
+	const bool bRayTracingProjectEnabled = CVarRayTracing.GetValueOnAnyThread() != 0;
 
 	GSimpleSkyDiffusePlatformMask.Fill(false);
 	GVelocityEncodeDepthPlatformMask.Fill(false);
@@ -1200,7 +1208,7 @@ RENDERCORE_API void RenderUtilsInit()
 
 	// Static platform capability is applied by RHISupportsRayTracing*(ShaderPlatform) in the accessors in IsRayTracingEnabledForProject(...)
 	// and ShouldCompileRayTracingShadersForProject(...).
-	if (RayTracingCVar && RayTracingCVar->GetInt())
+	if (bRayTracingProjectEnabled)
 	{
 		// This can be overridden below based on project platform settings.
 		GRayTracingPlatformMask.Fill(true);
@@ -1310,7 +1318,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return TEXT("disabled");
 	};
 
-	const ERayTracingMode DesiredRayTracingMode = RayTracingCVar && RayTracingCVar->GetInt() ? ERayTracingMode::Enabled : ERayTracingMode::Disabled;
+	const ERayTracingMode DesiredRayTracingMode = bRayTracingProjectEnabled ? ERayTracingMode::Enabled : ERayTracingMode::Disabled;
 
 	if (DesiredRayTracingMode >= ERayTracingMode::Enabled)
 	{
