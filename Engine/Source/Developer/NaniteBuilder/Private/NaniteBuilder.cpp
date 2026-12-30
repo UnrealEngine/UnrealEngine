@@ -476,9 +476,22 @@ static float BuildCoarseRepresentation(
 	for( uint32 Iter = 0, Num = CoarseRepresentation.Verts.Num(); Iter < Num; ++Iter )
 	{
 		Verts.Position.Emplace( CoarseRepresentation.Verts.GetPosition(Iter) );
-		Verts.TangentX.Emplace( FVector3f::ZeroVector );
-		Verts.TangentY.Emplace( FVector3f::ZeroVector );
-		Verts.TangentZ.Emplace( CoarseRepresentation.Verts.GetNormal(Iter) );
+		const FVector3f& TangentZ = CoarseRepresentation.Verts.GetNormal(Iter);
+		Verts.TangentZ.Emplace( TangentZ );
+
+		if( CoarseRepresentation.Verts.Format.bHasTangents )
+		{
+			const FVector3f& TangentX = CoarseRepresentation.Verts.GetTangentX(Iter);
+			const float TangentYSign = CoarseRepresentation.Verts.GetTangentYSign(Iter);
+			Verts.TangentX.Emplace( TangentX );
+			Verts.TangentY.Emplace( FVector3f::CrossProduct( TangentZ, TangentX ) * TangentYSign );
+		}
+		else
+		{
+			// The implicit path generates tangents from UVs after simplification.
+			Verts.TangentX.Emplace( FVector3f::ZeroVector );
+			Verts.TangentY.Emplace( FVector3f::ZeroVector );
+		}
 
 		if( CoarseRepresentation.Verts.Format.bHasCurveRadius )
 		{
