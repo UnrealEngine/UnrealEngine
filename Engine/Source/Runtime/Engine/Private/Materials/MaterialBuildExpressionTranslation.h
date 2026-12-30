@@ -40,6 +40,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionConstantBiasScale.h"
+#include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
@@ -2147,6 +2148,14 @@ struct FMaterialExpressionChannelMaskParameterTranslation : public FMaterialExpr
 
 UPARTIAL(UMaterialExpressionColorRamp)
 struct FMaterialExpressionColorRampTranslation : public FMaterialExpressionTranslation
+{
+	GENERATED_BODY()
+
+	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
+};
+
+UPARTIAL(UMaterialExpressionConvert)
+struct FMaterialExpressionConvertTranslation : public FMaterialExpressionTranslation
 {
 	GENERATED_BODY()
 

@@ -12,7 +12,7 @@
 #endif
 #include "MaterialExpressionOperator.generated.h"
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum class EMaterialExpressionOperatorKind
 {
 	// Unary
@@ -98,7 +98,7 @@ enum class EMaterialExpressionOperatorKind
 };
 
 #if WITH_EDITOR
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FMaterialExpressionOperatorInput
 {
 	GENERATED_USTRUCT_BODY()
@@ -115,7 +115,7 @@ struct FMaterialExpressionOperatorInput
 	}
 };
  
-UCLASS(MinimalAPI, meta=(NewMaterialTranslator))
+UCLASS(MinimalAPI, ScriptPackage=Engine, meta=(NewMaterialTranslator))
 class UMaterialExpressionOperator : public UMaterialExpression
 {
 	GENERATED_BODY()
@@ -139,8 +139,8 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 	virtual void AddInputPin();	
-	virtual bool CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const override;
-	virtual void DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) override;	
+	virtual bool CanDeletePin(bool bInputPin, int32 PinIndex) const override;
+	virtual void DeletePin(bool bInputPin, int32 PinIndex) override;
 
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual FName GetInputName(int32 InputIndex) const override;

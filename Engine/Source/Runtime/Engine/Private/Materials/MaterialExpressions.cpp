@@ -5,9 +5,7 @@
 	MaterialExpressions.cpp - Material expressions implementation.
 =============================================================================*/
 
-#include "Algo/Compare.h"
 #include "Algo/Count.h"
-#include "Algo/Find.h"
 #include "Field/FieldSystemTypes.h"
 #include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Misc/MessageDialog.h"
@@ -75,7 +73,6 @@
 #include "ShaderPlatformConfig.h"
 #if WITH_EDITOR
 #include "Materials/MaterialAttributeDefinitionMap.h"
-#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialBuildExpressionTranslation.h"
 #include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionActorPositionWS.h"
@@ -277,7 +274,6 @@
 #endif
 
 #include "Materials/MaterialExpressionComposite.h"
-#include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionDistanceFieldsRenderingSwitch.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
 #include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
@@ -287,8 +283,6 @@
 #include "Materials/MaterialExpressionSubstrateEngineTypes.h"
 #include "Materials/SubstrateExpressionTranslation.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
-#include "Materials/MaterialExpressionOperator.h"
-#include "Materials/MaterialExpressionAggregate.h"
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Misc/DataValidation.h"
@@ -304,7 +298,6 @@
 #include "Editor/IEditorMiscProvider.h"
 #include "Editor/IEditorMaterialGraphProvider.h"
 #include "MaterialCachedData.h"
-#include "Materials/IMaterialBuildEngineHost.h"
 #include "Materials/IMaterialCachedExpressionAnalysis.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterfaceUtils.h"
@@ -437,22 +430,6 @@ int32 CompileSubstrateBlendFunction(FMaterialCompiler* Compiler, const int32 A, 
 {
 	return INDEX_NONE;
 }
-
-#if WITH_EDITOR
-/**
- * Makes Outputs hold NewOutputs. An array that already holds them is not written at all, so a getter that derives its
- * outputs on every call does not disturb other readers of an expression whose outputs are current.
- */
-static void SetExpressionOutputs(TArray<FExpressionOutput>& Outputs, TConstArrayView<FExpressionOutput> NewOutputs)
-{
-	if (!Algo::Compare(Outputs, NewOutputs, &UE::Materials::IsSameExpressionOutput))
-	{
-		Outputs.Reset(NewOutputs.Num());
-		Outputs.Append(NewOutputs);
-	}
-}
-
-#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 
@@ -4768,7 +4745,7 @@ TArray<FExpressionOutput>& UMaterialExpressionComposite::GetOutputs()
 	{
 		OutputPins = OutputExpressions->ReroutePins;
 	}
-	SetExpressionOutputs(Outputs, GetReroutePinOutputs(OutputPins));
+	UE::Materials::SetExpressionOutputs(Outputs, GetReroutePinOutputs(OutputPins));
 	return Outputs;
 }
 
@@ -5002,7 +4979,7 @@ TArray<FExpressionOutput>& UMaterialExpressionPinBase::GetOutputs()
 	// Re-compute output expressions, since we can and do change via code.
 	if (PinDirection == EGPD_Output)
 	{
-		SetExpressionOutputs(Outputs, GetReroutePinOutputs(ReroutePins));
+		UE::Materials::SetExpressionOutputs(Outputs, GetReroutePinOutputs(ReroutePins));
 	}
 	return Outputs;
 }
@@ -7836,7 +7813,7 @@ void UMaterialExpressionMaterialCache::ConstructOutputs()
 		NewOutputs.Add(FExpressionOutput(TEXT("Geometric Normal (WS)"), 1, 1, 1, 1, 0));
 	}
 
-	SetExpressionOutputs(Outputs, NewOutputs);
+	UE::Materials::SetExpressionOutputs(Outputs, NewOutputs);
 }
 
 bool UMaterialExpressionMaterialCache::HasGeometricNormalOutput() const
@@ -10064,66 +10041,14 @@ int32 FMaterialExpressionFirstPersonOutputTranslation::Compile(class FMaterialCo
 ///////////////////////////////////////////////////////////////////////////////
 
 #if WITH_EDITOR
-UMaterialExpressionConvert::UMaterialExpressionConvert(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
+int32 FMaterialExpressionConvertTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-#if WITH_EDITORONLY_DATA
-	bHidePreviewWindow = true;
-	MenuCategories.Add(LOCTEXT("Convert", "Convert"));
-#endif
-}
-
-void UMaterialExpressionConvert::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	const bool bNeedsNodeUpdate = 
-			PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertInputs)
-		|| 	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertMappings)
-		|| 	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertOutputs)
-		||	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, NodeName);
-
-	if (bNeedsNodeUpdate)
-	{
-		RecreateOutputs();
-		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UMaterialExpressionConvert::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
-{
-	static FProperty* ConvertInputsProperty = UMaterialExpressionConvert::StaticClass()->FindPropertyByName(
-		GET_MEMBER_NAME_CHECKED(ThisClass, ConvertInputs)
-	);
-
-	static FProperty* ConvertOutputsProperty = UMaterialExpressionConvert::StaticClass()->FindPropertyByName(
-		GET_MEMBER_NAME_CHECKED(ThisClass, ConvertOutputs)
-	);
-
-	const bool bNeedsNodeUpdate = 
-			PropertyChangedEvent.PropertyChain.Contains(ConvertInputsProperty)
-		||	PropertyChangedEvent.PropertyChain.Contains(ConvertOutputsProperty);
-
-	if (bNeedsNodeUpdate)
-	{
-		RecreateOutputs();
-		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeChainProperty(PropertyChangedEvent);
-}
-
-int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
+	UMaterialExpressionConvert& Convert = GetOwner();
+	TArray<FMaterialExpressionConvertInput>& ConvertInputs = Convert.ConvertInputs;
+	const TArray<FMaterialExpressionConvertOutput>& ConvertOutputs = Convert.ConvertOutputs;
 	if (!ConvertOutputs.IsValidIndex(OutputIndex))
 	{
-		return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Output Index"));
+		return UE::Materials::CompilerError(Convert, Compiler, TEXT("Invalid Output Index"));
 	}
 
 	const FMaterialExpressionConvertOutput& ConvertOutput = ConvertOutputs[OutputIndex];
@@ -10136,7 +10061,7 @@ int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int
 	CachedCompiledInputs.Init(INDEX_NONE, ConvertInputs.Num());
 
 	// Determine value of any connected outputs
-	for (const FMaterialExpressionConvertMapping& ConvertMapping : ConvertMappings)
+	for (const FMaterialExpressionConvertMapping& ConvertMapping : Convert.ConvertMappings)
 	{
 		const int32 CurrentOutputIndex = ConvertMapping.OutputIndex;
 
@@ -10147,22 +10072,22 @@ int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int
 		}
 
 		const int32 OutputComponentIndex = ConvertMapping.OutputComponentIndex;
-		if (!IsValidComponentIndex(OutputComponentIndex, OutputType))
+		if (!MaterialExpressionConvertType::IsValidComponentIndex(OutputComponentIndex, OutputType))
 		{
-			return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Mapping Output Component Index"));
+			return UE::Materials::CompilerError(Convert, Compiler, TEXT("Invalid Mapping Output Component Index"));
 		}
 
 		const int32 InputIndex = ConvertMapping.InputIndex;
 		if (!ConvertInputs.IsValidIndex(InputIndex))
 		{
-			return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Mapping Input Index"));
+			return UE::Materials::CompilerError(Convert, Compiler, TEXT("Invalid Mapping Input Index"));
 		}
 
 		FMaterialExpressionConvertInput& ConvertInput = ConvertInputs[InputIndex];
 		const int32 InputComponentIndex = ConvertMapping.InputComponentIndex;
-		if (!IsValidComponentIndex(InputComponentIndex, ConvertInput.Type))
+		if (!MaterialExpressionConvertType::IsValidComponentIndex(InputComponentIndex, ConvertInput.Type))
 		{
-			return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Mapping Input Component Index"));
+			return UE::Materials::CompilerError(Convert, Compiler, TEXT("Invalid Mapping Input Component Index"));
 		}
 
 		// Search CachedCompiledInputs for previously compiled value. If it isn't found, compile that expression input now
@@ -10210,248 +10135,6 @@ int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int
 	return FinalCompileResult;
 }
 
-void UMaterialExpressionConvert::GetCaption(TArray<FString>& OutCaptions) const 
-{
-	OutCaptions.Add(NodeName);
-}
-
-void UMaterialExpressionConvert::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
-{
-	if (ConvertInputs.IsValidIndex(InputIndex))
-	{
-		OutToolTip.Add(MaterialExpressionConvertType::ToText(ConvertInputs[InputIndex].Type).ToString());
-	}
-	else if (ConvertOutputs.IsValidIndex(OutputIndex))
-	{
-		OutToolTip.Add(MaterialExpressionConvertType::ToText(ConvertOutputs[OutputIndex].Type).ToString());
-	}
-}
-
-int32 UMaterialExpressionConvert::CountInputs() const
-{
-	return ConvertInputs.Num();
-}
-
-EMaterialValueType UMaterialExpressionConvert::GetInputValueType(int32 InputIndex)
-{
-	if (ConvertInputs.IsValidIndex(InputIndex))
-	{
-		return MaterialExpressionConvertType::ToMaterialValueType(ConvertInputs[InputIndex].Type);
-	}
-
-	checkNoEntry();
-	return MCT_Float;
-}
-
-FExpressionInput* UMaterialExpressionConvert::GetInput(int32 InputIndex)
-{
-	if (ConvertInputs.IsValidIndex(InputIndex))
-	{
-		return &ConvertInputs[InputIndex].ExpressionInput;
-	}
-
-	return nullptr;
-}
-
-EMaterialValueType UMaterialExpressionConvert::GetOutputValueType(int32 OutputIndex)
-{
-	if (ConvertOutputs.IsValidIndex(OutputIndex))
-	{
-		return MaterialExpressionConvertType::ToMaterialValueType(ConvertOutputs[OutputIndex].Type);
-	}
-
-	checkNoEntry();
-	return MCT_Float;
-}
-
-TArray<FExpressionOutput>& UMaterialExpressionConvert::GetOutputs()
-{
-	RecreateOutputs();
-	return Outputs;
-}
-
-bool UMaterialExpressionConvert::CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const
-{
-	return true;
-}
-
-void UMaterialExpressionConvert::DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex)
-{
-	switch (PinDirection)
-	{
-		case EEdGraphPinDirection::EGPD_Input:
-		{
-			if (ConvertInputs.IsValidIndex(PinIndex))
-			{
-				ConvertInputs.RemoveAt(PinIndex);
-			}
-			break;
-		}
-		case EEdGraphPinDirection::EGPD_Output:
-		{
-			if (ConvertOutputs.IsValidIndex(PinIndex))
-			{
-				ConvertOutputs.RemoveAt(PinIndex);
-				RecreateOutputs();
-			}
-			break;
-		}
-		default: break;
-	}
-
-	// Clean up any stale ConvertMappings
-	for (auto ConvertMappingIter = ConvertMappings.CreateIterator(); ConvertMappingIter; ++ConvertMappingIter)
-	{
-		if (!ConvertInputs.IsValidIndex(ConvertMappingIter->InputIndex) ||
-			!ConvertOutputs.IsValidIndex(ConvertMappingIter->OutputIndex))
-		{
-			ConvertMappingIter.RemoveCurrent();
-			continue;
-		}
-	}
-
-	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-	{
-		GraphNode->ReconstructNode();
-	}
-}
-
-
-void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName)
-{
-	UEdGraphPin const* FromPin = ActionMenuBuilder.FromPin;
-	const EMaterialValueType FromPinType = FromPin ? GEditorMaterialGraphProvider->GetMaterialPinValueType(FromPin) : EMaterialValueType{};
-
-	// Mirrors FMaterialEditorUtilities::HasCompatibleConnection for a preset with a single input type and a single output type
-	auto CanConnectToFromPin = [FromPin, FromPinType](EMaterialValueType InputType, EMaterialValueType OutputType)
-	{
-		if (!FromPin)
-		{
-			return true;
-		}
-		if (FromPinType == 0)
-		{
-			return false;
-		}
-		return FromPin->Direction == EGPD_Output
-			? CanConnectMaterialValueTypes(InputType, FromPinType)
-			: CanConnectMaterialValueTypes(FromPinType, OutputType);
-	};
-
-	// Helper Lambda to Create a Make Node of a specified ConvertType
-	auto CreateMakeNode = [this, &ActionMenuBuilder, &CategoryName, &CanConnectToFromPin](EMaterialExpressionConvertType ConvertType)
-	{
-		if (!CanConnectToFromPin(MCT_Float1, MaterialExpressionConvertType::ToMaterialValueType(ConvertType)))
-		{
-			return;
-		}
-
-		const int32 NumComponents = MaterialExpressionConvertType::GetComponentCount(ConvertType);
-		const FText ActionName = FText::Format(LOCTEXT("Convert_MakeNode_Name", "Make Vector{0}"), NumComponents);
-		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_MakeNode_Tooltip", "Adds a Make Vector{0} Node"), NumComponents);
-
-		IEditorMaterialGraphProvider* MaterialGraphProvider = GEditorMaterialGraphProvider;
-
-		TDelegate<void(UMaterialExpression*)> PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
-			[ConvertType, NumComponents, ActionName](UMaterialExpression* NewExpression)
-			{
-				UMaterialExpressionConvert* NewConvertExpression = CastChecked<UMaterialExpressionConvert>(NewExpression);
-				NewConvertExpression->NodeName = ActionName.ToString();
-
-				// Initialize NumComponents Float1 Inputs
-				FMaterialExpressionConvertInput Float1Input;
-				Float1Input.Type = EMaterialExpressionConvertType::Scalar;
-				NewConvertExpression->ConvertInputs.Init(Float1Input, NumComponents);
-
-				// Add a single Output of our desired Convert Type
-				FMaterialExpressionConvertOutput ConvertOutput;
-				ConvertOutput.Type = ConvertType;
-				NewConvertExpression->ConvertOutputs = { ConvertOutput };
-
-				// Create the relevant mappings
-				for (int32 MappingIndex = 0; MappingIndex < NumComponents; ++MappingIndex)
-				{
-					FMaterialExpressionConvertMapping NewMapping(MappingIndex, 0, 0, MappingIndex);
-					NewConvertExpression->ConvertMappings.Add(NewMapping);
-				}
-
-				if (UEdGraphNode* GraphNode = NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
-				{
-					GraphNode->ReconstructNode();
-				}
-			}
-		);
-		MaterialGraphProvider->AddMaterialNewNodeAction(ActionMenuBuilder, CategoryName, ActionName, ActionTooltip, GetKeywords(), GetClass(), MoveTemp(PostCreationDelegate));
-	};
-
-	CreateMakeNode(EMaterialExpressionConvertType::Vector2);
-	CreateMakeNode(EMaterialExpressionConvertType::Vector3);
-	CreateMakeNode(EMaterialExpressionConvertType::Vector4);
-
-	// Helper Lambda to Create a Break Node of a specified ConvertType
-	auto CreateBreakNode = [this, &ActionMenuBuilder, &CategoryName, &CanConnectToFromPin](EMaterialExpressionConvertType ConvertType)
-	{
-		if (!CanConnectToFromPin(MaterialExpressionConvertType::ToMaterialValueType(ConvertType), MCT_Float1))
-		{
-			return;
-		}
-
-		const int32 NumComponents = MaterialExpressionConvertType::GetComponentCount(ConvertType);
-		const FText ActionName = FText::Format(LOCTEXT("Convert_BreakNode_Name", "Break Float{0}"), NumComponents);
-		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_BreakNode_Tooltip", "Adds a Break Float{0} Node"), NumComponents);
-
-		IEditorMaterialGraphProvider* MaterialGraphProvider = GEditorMaterialGraphProvider;
-
-		TDelegate<void(UMaterialExpression*)> PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
-			[ConvertType, NumComponents, ActionName](UMaterialExpression* NewExpression)
-			{
-				UMaterialExpressionConvert* NewConvertExpression = CastChecked<UMaterialExpressionConvert>(NewExpression);
-				NewConvertExpression->NodeName = ActionName.ToString();
-
-				// Add a single Input of our desired Convert Type
-				FMaterialExpressionConvertInput ConvertInput;
-				ConvertInput.Type = ConvertType;
-				NewConvertExpression->ConvertInputs = { ConvertInput };
-
-				// Initialize NumComponents Float1 Outputs
-				FMaterialExpressionConvertOutput ScalarOutput;
-				ScalarOutput.Type = EMaterialExpressionConvertType::Scalar;
-				NewConvertExpression->ConvertOutputs.Init(ScalarOutput, NumComponents);
-
-				// Create the relevant mappings
-				for (int32 MappingIndex = 0; MappingIndex < NumComponents; ++MappingIndex)
-				{
-					FMaterialExpressionConvertMapping NewMapping(0, MappingIndex, MappingIndex, 0);
-					NewConvertExpression->ConvertMappings.Add(NewMapping);
-				}
-
-				if (UEdGraphNode* GraphNode = NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
-				{
-					GraphNode->ReconstructNode();
-				}
-			}
-		);
-		MaterialGraphProvider->AddMaterialNewNodeAction(ActionMenuBuilder, CategoryName, ActionName, ActionTooltip, GetKeywords(), GetClass(), MoveTemp(PostCreationDelegate));
-	};
-
-	CreateBreakNode(EMaterialExpressionConvertType::Vector2);
-	CreateBreakNode(EMaterialExpressionConvertType::Vector3);
-	CreateBreakNode(EMaterialExpressionConvertType::Vector4);
-}
-
-void UMaterialExpressionConvert::RecreateOutputs()
-{
-	TArray<FExpressionOutput, TInlineAllocator<8>> NewOutputs;
-	NewOutputs.AddDefaulted(ConvertOutputs.Num());
-	SetExpressionOutputs(Outputs, NewOutputs);
-}
-
-bool UMaterialExpressionConvert::IsValidComponentIndex(int32 InComponentIndex, EMaterialExpressionConvertType InType) const
-{
-	return InComponentIndex < MaterialExpressionConvertType::GetComponentCount(InType);
-}
-
-
 int32 FMaterialExpressionRecordTextureStreamingInfoTranslation::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	UMaterialExpressionRecordTextureStreamingInfo& Record = GetOwner();
@@ -10489,396 +10172,6 @@ int32 FMaterialExpressionRecordTextureStreamingInfoTranslation::Compile(FMateria
 	Compiler->TextureStreamingInfo(TextureReferenceIndex, TextureCodeIndex, CoordinatesCodeIndex);
 
 	return TextureCodeIndex;
-}
-#endif // WITH_EDITOR
-
-///////////////////////////////////////////////////////////////////////////////
-// MaterialExpressionOperator
-///////////////////////////////////////////////////////////////////////////////
-
-// defined in MaterialExpressionsIR.cpp
-uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperatorKind Operator);
-
-/** Array of Operators that allow adding inputs */
-static const EMaterialExpressionOperatorKind VariableInputsExpressionOperators[] = {
-	EMaterialExpressionOperatorKind::Add,
-	EMaterialExpressionOperatorKind::Multiply
-};
-
-#if WITH_EDITOR
-UMaterialExpressionOperator::UMaterialExpressionOperator(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	// Initialize default inputs
-	for (uint32 i = 0; i < Arity; i++)
-	{
-		DynamicInputs.Add(FMaterialExpressionOperatorInput());
-	}
-}
-
-static bool OperatorSupportsVariablePinCount(EMaterialExpressionOperatorKind InOperator)
-{
-	return Algo::Find(VariableInputsExpressionOperators, InOperator) != nullptr;
-}
-
-void UMaterialExpressionOperator::AddInputPin()
-{
-	DynamicInputs.Add(FMaterialExpressionOperatorInput());
-	PreEditChange(nullptr);
-	PostEditChange();
-}
-
-bool UMaterialExpressionOperator::CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const
-{
-	return (uint32(DynamicInputs.Num()) > Arity);
-}
-
-void UMaterialExpressionOperator::DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex)
-{
-	if (DynamicInputs.IsValidIndex(PinIndex))
-	{
-		DynamicInputs.RemoveAt(PinIndex);
-	}
-	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-	{
-		GraphNode->ReconstructNode();
-		GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
-	}
-}
-
-int32 UMaterialExpressionOperator::CountInputs() const
-{
-	return DynamicInputs.Num();
-}
-
-FExpressionInput* UMaterialExpressionOperator::GetInput(int32 InputIndex) 
-{
-	return (DynamicInputs.IsValidIndex(InputIndex)) ? &DynamicInputs[InputIndex].ExpressionInput : nullptr;
-}
-
-FName UMaterialExpressionOperator::GetInputName(int32 InputIndex) const
-{
-	// if InputIndex is 0-25, return name: A-Z
-	if (InputIndex < 26)
-	{
-		TCHAR Letter = TCHAR('A' + InputIndex);
-		return FName(*FString::Printf(TEXT("%c"), Letter));
-	}
-	// return name: Input N
-	return FName(*FString::Printf(TEXT("Input %d"), InputIndex + 1));
-}
-
-void UMaterialExpressionOperator::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(UEnum::GetDisplayValueAsText(Operator).ToString());
-}
-
-FText UMaterialExpressionOperator::GetKeywords() const
-{
-	return FText::FromString(TEXT("operator"));
-}
-
-FText UMaterialExpressionOperator::GetCreationName() const
-{
-	return FText::FromString(TEXT("Operator"));
-}
-
-void UMaterialExpressionOperator::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	UMaterialExpression::PostEditChangeProperty(PropertyChangedEvent);
-
-	bool bNeedsUpdate = false;
-
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DynamicInputs))
-	{
-		bNeedsUpdate = true;
-	}	
-	
-	if (PropertyChangedEvent.GetPropertyName() == TEXT("Operator"))
-	{
-		const uint32 ArityNew = GetMaterialExpressionOperatorArity(Operator);
-		const bool bAllowAddPinNew = OperatorSupportsVariablePinCount(Operator);
-
-		// Resize if switching between fixed and flexible operators, OR if the arity change
-		if (Arity != ArityNew || bAllowAddPin != bAllowAddPinNew)
-		{
-			// If the operator remains flexible before and after, and DynamicInputs don't need to be updated according to Arity
-			// Otherwise, resize
-			if (!bAllowAddPinNew || !bAllowAddPin)
-			{
-				DynamicInputs.SetNum(ArityNew, EAllowShrinking::Yes);
-			}
-			Arity = ArityNew;
-			bAllowAddPin = bAllowAddPinNew;
-			bNeedsUpdate = true;
-		}
-	}
-
-	if (bNeedsUpdate)
-	{
-		GetPartial<FMaterialExpressionGraphData>().GraphNode->ReconstructNode();
-	}
-}
-
-void UMaterialExpressionOperator::PostLoad()
-{
-	Arity = GetMaterialExpressionOperatorArity(Operator);
-	UMaterialExpression::PostLoad();
-}
-
-#endif // WITH_EDITOR
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialExpressionAggregate
-///////////////////////////////////////////////////////////////////////////////
-
-#if WITH_EDITOR
-UMaterialExpressionAggregate::UMaterialExpressionAggregate(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
-{
-	Outputs.Empty();
-	Outputs.Emplace();
-}
-
-
-const UMaterialAggregate* UMaterialExpressionAggregate::GetAggregate() const
-{
-	switch (Kind)
-	{
-		case EMaterialExpressionMakeAggregateKind::MaterialAttributes: return MaterialAttributesAggregate::Get();
-		case EMaterialExpressionMakeAggregateKind::UserDefined: return UserAggregate;
-		default: checkNoEntry(); return nullptr;
-	}
-}
-
-const FMaterialAggregateAttribute* UMaterialExpressionAggregate::GetAggregateAttribute(int32 Index) const
-{
-	check(Index >= 0);
-	if (const UMaterialAggregate* Aggregate = GetAggregate())
-	{
-		if (Index < Aggregate->Attributes.Num())
-		{
-			return &Aggregate->Attributes[Index];
-		}
-	}
-	return nullptr;
-}
-
-static bool IsAggregateAttributeEnabled(const UMaterial* Material, const UMaterialAggregate* Aggregate, int AttributeIndex, const TArray<FName>& UsedAttributeNames)
-{
-	// Expressions in material functions have no material, and edits made without a graph node can reach here
-	if (Aggregate == MaterialAttributesAggregate::Get() && Material)
-	{
-		EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex);
-		if (Property <= MP_CustomizedUVs7 && Property >= MP_CustomizedUVs0 + Material->NumCustomizedUVs)
-		{
-			return false;
-		}
-	}
-	if (UsedAttributeNames.Contains(Aggregate->Attributes[AttributeIndex].Name))
-	{
-		return false;
-	}
-	return true;
-}
-
-TArray<FString> UMaterialExpressionAggregate::GetPossibleAttributeNames() const
-{
-	TArray<FString> Values;
-	if (const UMaterialAggregate* Aggregate = GetAggregate())
-	{
-		for (int32 i = 0; i < Aggregate->Attributes.Num(); ++i)
-		{
-			if (IsAggregateAttributeEnabled(Material, Aggregate, i, AttributeNames))
-			{
-				Values.Add(Aggregate->Attributes[i].Name.ToString());
-			}
-		}
-	}
-	return Values;
-}
-
-void UMaterialExpressionAggregate::GetCaption(TArray<FString>& OutCaptions) const
-{
-	const UMaterialAggregate* Aggregate = GetAggregate();
-	if (Aggregate)
-	{
-		OutCaptions.Add(*Aggregate->GetName());
-	}
-	else
-	{
-		OutCaptions.Add(TEXT("Aggregate")); 
-	}
-}
-
-FExpressionInput* UMaterialExpressionAggregate::GetInput(int32 InputIndex)
-{
-	check(InputIndex >= 0);
-	if (InputIndex == 0)
-	{
-		return &PrototypeInput;
-	}
-
-	InputIndex -= 1;
-	return InputIndex < Entries.Num() ? &Entries[InputIndex].Input : nullptr;
-}
-
-FName UMaterialExpressionAggregate::GetInputName(int32 InputIndex) const
-{
-	check(InputIndex >= 0);
-	if (InputIndex == 0)
-	{
-		if (const UMaterialAggregate* Aggregate = GetAggregate())
-		{
-			return *GetAggregate()->GetName();
-		}
-		return NAME_None;
-	}
-
-	InputIndex -= 1;
-	return InputIndex < AttributeNames.Num() ? AttributeNames[InputIndex] : NAME_None;
-}
-
-static EMaterialValueType GetPinValueType(const UMaterialExpressionAggregate* Expr, int32 PinIndex)
-{
-	check(PinIndex >= 0);
-	if (PinIndex == 0)
-	{
-		return Expr->GetAggregate() == MaterialAttributesAggregate::Get() ? MCT_MaterialAttributes : MCT_Unknown;
-	}
-
-	const int32 EntryIndex = PinIndex - 1;
-	if (!Expr->Entries.IsValidIndex(EntryIndex))
-	{
-		return MCT_Unknown;
-	}
-
-	// Pins follow the selected attributes, not the aggregate's attribute order. The index is negative when the name is no longer in the aggregate.
-	const int32 AttributeIndex = Expr->Entries[EntryIndex].AttributeIndex;
-	if (AttributeIndex < 0)
-	{
-		return MCT_Unknown;
-	}
-
-	if (const FMaterialAggregateAttribute* Attribute = Expr->GetAggregateAttribute(AttributeIndex))
-	{
-		return UE::MaterialAggregate::ToMaterialValueType(*Attribute);
-	}
-	return MCT_Unknown;
-}
-
-EMaterialValueType UMaterialExpressionAggregate::GetInputValueType(int32 InputIndex)
-{
-	return GetPinValueType(this, InputIndex);
-}
-
-EMaterialValueType UMaterialExpressionAggregate::GetOutputValueType(int32 OutputIndex)
-{
-	return GetPinValueType(this, OutputIndex);
-}
-
-bool UMaterialExpressionAggregate::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return GetOutputValueType(OutputIndex) == MCT_MaterialAttributes;
-}
-
-void UMaterialExpressionAggregate::PreEditChange(FProperty* PropertyAboutToChange)
-{
-	PreEditData.Aggregate = GetAggregate();
-	PreEditData.AttributeNames = AttributeNames;
-	PreEditData.Entries = Entries;
-
-	// Records this node for undo, along with the expressions reading it that PostEditChangeProperty updates
-	Super::PreEditChange(PropertyAboutToChange);
-}
-
-static FName PickAvailableAttribute(const UMaterial* Material, const UMaterialAggregate* Aggregate, const TArray<FName>& AttributeNames)
-{
-	if (Aggregate)
-	{
-		for (int i = 0; i < Aggregate->Attributes.Num(); ++i)
-		{
-			if (IsAggregateAttributeEnabled(Material, Aggregate, i, AttributeNames))
-			{
-				return Aggregate->Attributes[i].Name;
-			}
-		}
-	}
-	return {};
-}
-void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-    // Entries and outputs must stay in sync with AttributeNames even without a graph node, e.g. when a script edits a material that isn't open in the material editor
-    const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
-    if (MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, Kind) &&
-        MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, UserAggregate) &&
-        MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, AttributeNames))
-    {
-        Super::PostEditChangeProperty(PropertyChangedEvent);
-        return;
-    }
-
-    // Assets saved after script edits made without a graph node can have entries and outputs out of sync
-    if (Entries.Num() != PreEditData.AttributeNames.Num() || Outputs.Num() != PreEditData.AttributeNames.Num() + 1)
-    {
-        Entries.SetNum(PreEditData.AttributeNames.Num());
-        Outputs.SetNum(PreEditData.AttributeNames.Num() + 1);
-        if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-        {
-            GraphNode->ReconstructNode();
-        }
-    }
-
-    const UMaterialAggregate* Aggregate = GetAggregate();
-
-    // If the underlying aggregate asset changed, reset all attribute selections
-    if (PreEditData.Aggregate != Aggregate)
-    {
-        AttributeNames.Empty();
-    }
-
-    // Entries added from the details panel are empty, so pick an attribute for them. Drop attributes the aggregate doesn't have, e.g. set by a script.
-    for (int32 i = 0; i < AttributeNames.Num(); )
-    {
-        if (AttributeNames[i] == NAME_None)
-        {
-            AttributeNames[i] = PickAvailableAttribute(Material, Aggregate, AttributeNames);
-        }
-        if (!Aggregate || UE::MaterialAggregate::FindAttributeIndexByName(*Aggregate, AttributeNames[i]) == INDEX_NONE)
-        {
-            AttributeNames.RemoveAt(i);
-            continue;
-        }
-        ++i;
-    }
-    UE::MaterialBuild::RemoveAddedRepeatedAttributes(this, AttributeNames, PreEditData.AttributeNames);
-
-    // Pins follow their attribute, so connections stay on the same attribute when scripts add, remove or reorder several attributes at once
-    if (PreEditData.Aggregate != Aggregate || AttributeNames != PreEditData.AttributeNames)
-    {
-        const int32 EditedAttributeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
-        TArray<int32> NewToOldPin;
-        TArray<int32> OldToNewPin;
-        UE::MaterialBuild::MatchAttributePins(AttributeNames, PreEditData.AttributeNames, EditedAttributeIndex, NewToOldPin, OldToNewPin);
-
-        UE::MaterialBuild::RemapPinItems(Entries, NewToOldPin, 1);
-        UE::MaterialBuild::RemapPinItems(Outputs, NewToOldPin, 0);
-        UE::MaterialBuild::RemapInputsReadingOutputs(this, OldToNewPin);
-
-        UE::MaterialBuild::GetEngineHost().RemapExpressionGraphPins(*this, OldToNewPin, /*bInputPins*/ true, /*bOutputPins*/ true);
-    }
-
-    // Update each entry’s index to match the aggregate’s attribute ordering. Without an aggregate, AttributeNames is empty.
-    if (Aggregate)
-    {
-        for (int i = 0; i < AttributeNames.Num(); ++i)
-        {
-            Entries[i].AttributeIndex = UE::MaterialAggregate::FindAttributeIndexByName(*Aggregate, AttributeNames[i]);
-        }
-    }
-
-    Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -317,7 +317,10 @@ public:
 
 	virtual void RefreshExpressionGraphNode(UMaterialExpression& Expression) override
 	{
-		Expression.GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode(/*bUpdatePreview*/ true);
+		if (Expression.GetPartial<FMaterialExpressionGraphData>().GraphNode)
+		{
+			Expression.GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode(/*bUpdatePreview*/ true);
+		}
 	}
 
 	virtual void ForcePropertyWindowRebuild(UObject& Object) override

@@ -28,6 +28,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
@@ -1775,6 +1776,46 @@ bool FMaterialTranslationLegacyParameterAttributeTest::RunTest(const FString& Pa
 		TestEqual(TEXT("CurveAtlasRowParameter takes the row of its curve"), Row->DefaultValue, 1.0f);
 	}
 
+	return true;
+}
+
+// The convert node compiles with the legacy translator: its mappings pick the components, a component without one gets the default,
+// and a mapping of something that isn't there is reported, negative indices too.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationLegacyConvertTest,
+	"System.Engine.Materials.Translation.Legacy.Convert",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialTranslationLegacyConvertTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialTranslationLegacyBatch3Tests;
+
+	const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+	UMaterialExpressionConstant3Vector* Color = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
+	Color->Constant = FLinearColor(0.421875f, 0.328125f, 0.234375f);
+	UMaterialExpressionConvert* Convert = AddExpression<UMaterialExpressionConvert>(*Material);
+	Convert->ConvertInputs.SetNum(1);
+	Convert->ConvertInputs[0].Type = EMaterialExpressionConvertType::Vector3;
+	Convert->ConvertInputs[0].ExpressionInput.Connect(0, Color);
+	Convert->ConvertOutputs.SetNum(1);
+	Convert->ConvertOutputs[0].Type = EMaterialExpressionConvertType::Vector2;
+	Convert->ConvertOutputs[0].DefaultValue = FLinearColor(0.140625f, 0.0f, 0.0f);
+	Convert->ConvertMappings = { { 0, 2, 0, 1 } };
+	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Convert);
+
+	const FString Source = TranslateLegacy(*this, *Material);
+	TestTrue(TEXT("The default of the first component and the mapped second one are appended"), Source.Contains(TEXT("MaterialFloat2(0.14062500f,MaterialFloat3(0.42187500f,0.32812500f,0.23437500f).rgb.b)")));
+
+	const auto GetErrors = [this, &Material, Convert](const FMaterialExpressionConvertMapping& Mapping)
+	{
+		Convert->ConvertMappings = { Mapping };
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		return Errors;
+	};
+	TestTrue(TEXT("Too large an output component is reported"), Reports(GetErrors({ 0, 0, 0, 2 }), TEXT("Invalid Mapping Output Component Index")));
+	TestTrue(TEXT("A negative output component is reported"), Reports(GetErrors({ 0, 0, 0, -1 }), TEXT("Invalid Mapping Output Component Index")));
+	TestTrue(TEXT("An input that isn't there is reported"), Reports(GetErrors({ 1, 0, 0, 0 }), TEXT("Invalid Mapping Input Index")));
+	TestTrue(TEXT("Too large an input component is reported"), Reports(GetErrors({ 0, 3, 0, 0 }), TEXT("Invalid Mapping Input Component Index")));
+	TestTrue(TEXT("A negative input component is reported"), Reports(GetErrors({ 0, -1, 0, 0 }), TEXT("Invalid Mapping Input Component Index")));
 	return true;
 }
 

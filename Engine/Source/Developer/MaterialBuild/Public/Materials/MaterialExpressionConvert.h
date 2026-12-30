@@ -14,13 +14,11 @@
 #endif
 #include "MaterialExpressionConvert.generated.h"
 
-#define UE_API ENGINE_API
-
-class UEdGraphPin;
+#define UE_API MATERIALBUILD_API
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionConvert"
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum class EMaterialExpressionConvertType : uint8
 {
 	Scalar,
@@ -41,6 +39,11 @@ namespace MaterialExpressionConvertType
 			case EMaterialExpressionConvertType::Vector4: return 4;
 			default: checkNoEntry(); return INDEX_NONE;
 		}
+	}
+
+	static inline bool IsValidComponentIndex(const int32 InComponentIndex, const EMaterialExpressionConvertType InConvertType)
+	{
+		return InComponentIndex >= 0 && InComponentIndex < GetComponentCount(InConvertType);
 	}
 
 	static inline EMaterialValueType ToMaterialValueType(const EMaterialExpressionConvertType InConvertType)
@@ -69,7 +72,7 @@ namespace MaterialExpressionConvertType
 }
 
 #if WITH_EDITOR
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FMaterialExpressionConvertInput
 {
 	GENERATED_BODY()
@@ -85,7 +88,7 @@ struct FMaterialExpressionConvertInput
 	FLinearColor DefaultValue = FLinearColor::Black;
 };
 
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FMaterialExpressionConvertOutput
 {
 	GENERATED_BODY()
@@ -98,7 +101,7 @@ struct FMaterialExpressionConvertOutput
 	FLinearColor DefaultValue = FLinearColor::Black;
 };
 
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FMaterialExpressionConvertMapping
 {
 	GENERATED_BODY()
@@ -128,7 +131,7 @@ struct FMaterialExpressionConvertMapping
 	int32 OutputComponentIndex = 0;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionConvert : public UMaterialExpression
 {
 	GENERATED_BODY()
@@ -155,7 +158,6 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
 
@@ -166,13 +168,11 @@ public:
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual TArray<FExpressionOutput>& GetOutputs() override;
 
-	virtual bool CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const override;
-	virtual void DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) override;
-	virtual void RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName) override;
+	virtual bool CanDeletePin(bool bInputPin, int32 PinIndex) const override;
+	virtual void DeletePin(bool bInputPin, int32 PinIndex) override;
 	//~ End UMaterialExpression Interface
 private:
 	void RecreateOutputs();
-	bool IsValidComponentIndex(int32 InComponentIndex, EMaterialExpressionConvertType InType) const;
 };
 #endif // WITH_EDITOR
 

@@ -12,7 +12,7 @@
 #endif
 #include "MaterialExpressionAggregate.generated.h"
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum class EMaterialExpressionMakeAggregateKind
 {
 	MaterialAttributes,
@@ -20,7 +20,7 @@ enum class EMaterialExpressionMakeAggregateKind
 };
 
 #if WITH_EDITOR
-USTRUCT(MinimalAPI)
+USTRUCT(MinimalAPI, ScriptPackage=Engine)
 struct FMaterialExpressionAggregateEntry
 {
 	GENERATED_BODY()
@@ -32,7 +32,7 @@ struct FMaterialExpressionAggregateEntry
 	FExpressionInput Input;
 };
 
-UCLASS(MinimalAPI, meta=(NewMaterialTranslator))
+UCLASS(MinimalAPI, ScriptPackage=Engine, meta=(NewMaterialTranslator))
 class UMaterialExpressionAggregate : public UMaterialExpression
 {
 	GENERATED_BODY()
