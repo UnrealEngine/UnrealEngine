@@ -111,6 +111,8 @@ public:
 	{
 		Inner.RemapExpressionGraphPins(Expression, OldToNewPin, bInputPins, bOutputPins);
 	}
+	virtual void RenameCompositeGraph(UMaterialExpression& Expression, const FString& Name) override { Inner.RenameCompositeGraph(Expression, Name); }
+	virtual void EditExpressionGraphNodes(UMaterial& Material, TConstArrayView<UMaterialExpression*> Expressions, TFunctionRef<void()> Edit) override { Inner.EditExpressionGraphNodes(Material, Expressions, Edit); }
 	virtual void RefreshExpressionPropertyPin(UMaterialExpression& Expression, FName PropertyName) override { Inner.RefreshExpressionPropertyPin(Expression, PropertyName); }
 	virtual void RefreshExpressionGraphNode(UMaterialExpression& Expression) override { Inner.RefreshExpressionGraphNode(Expression); }
 	virtual void ForcePropertyWindowRebuild(UObject& Object) override { Inner.ForcePropertyWindowRebuild(Object); }
@@ -118,7 +120,6 @@ public:
 	{
 		return Inner.IsMaterialCacheExpressionNonUVDerived(Expression, UVChannelsUsedMask);
 	}
-	virtual bool IsMaterialFunctionBoundary(const UMaterialExpression& Expression) const override { return Inner.IsMaterialFunctionBoundary(Expression); }
 	virtual UTexture* GetDefaultTexture() const override { return Inner.GetDefaultTexture(); }
 	virtual UTexture* GetMaterialExpressionDefaultTexture(EMaterialExpressionDefaultTexture Kind) override { return Inner.GetMaterialExpressionDefaultTexture(Kind); }
 	virtual void LoadMaterialExpressionDefaultTextures() override { Inner.LoadMaterialExpressionDefaultTextures(); }

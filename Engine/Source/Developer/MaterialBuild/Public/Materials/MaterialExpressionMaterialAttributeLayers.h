@@ -12,7 +12,7 @@
 #endif
 #include "MaterialExpressionMaterialAttributeLayers.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 class FMaterialCompiler;
 class UMaterialAggregate;
@@ -37,7 +37,7 @@ constexpr int8 AcceptableNumBlendMAInputs = 2;
 constexpr int8 AcceptableNumLayerBlendMAOutputs = 1;
 
 #if WITH_EDITOR
-UCLASS(hidecategories=Object, MinimalAPI)
+UCLASS(hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -61,7 +61,7 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 
 	UE_API UE::MaterialLayers::FLayerSignature GetSignature() const;
 	/** True when the ReadOnly pin is declared and connected. A connection left on a pin whose aggregate was cleared does not count. */
-	bool IsReadOnlyInputActive() const;
+	UE_API bool IsReadOnlyInputActive() const;
 	/**
 	 * The first layers node among the top-level expressions of InMaterial's base material, or null. Material functions are not searched.
 	 * Callers treat null as "no constraint" on the layer and blend functions.
@@ -128,13 +128,14 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 
 	UE_API void OverrideLayerGraph(const FMaterialLayersFunctions* OverrideLayers);
 
-	void RebuildLayerGraph(bool bReportErrors);
+	// Exported for tests that build a stack without loading or editing the expression.
+	UE_API void RebuildLayerGraph(bool bReportErrors);
 
-	static void LogError(FMaterialCompiler* Compiler, const TCHAR* Format, ...);
-	bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
+	UE_API static void LogError(FMaterialCompiler* Compiler, const TCHAR* Format, ...);
+	UE_API bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
 	// Structural validation against an explicit layers stack, without consulting the cached ParamLayers/DefaultLayers.
 	// When OutErrors is set it also receives each error message, whatever bReportErrors is.
-	bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors, TArray<FString>* OutErrors = nullptr) const;
+	UE_API bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors, TArray<FString>* OutErrors = nullptr) const;
 
 	struct FBlendCallerMAInputs
 	{
@@ -143,18 +144,16 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	};
 
 	// Resolve the payload slots (MaterialAttributes or aggregate, never the read-only input) in a blend caller's FunctionInputs that should receive the Bottom and Top expressions.
-	static FBlendCallerMAInputs ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend);
+	// Exported for tests.
+	UE_API static FBlendCallerMAInputs ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend);
 
 	// Same, for the function inputs of a blend function (UMaterialFunctionInterface::GetInputsAndOutputs).
 	static FBlendCallerMAInputs ResolveBlendCallerMAInputs(TArrayView<FFunctionExpressionInput> BlendFunctionInputs);
 
-	bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const;
+	UE_API bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const;
 	void GetDependentFunctions(TArray<UMaterialFunctionInterface*>& DependentFunctions) const;
 
-	UMaterialFunctionInterface* GetParameterAssociatedFunction(const FHashedMaterialParameterInfo& ParameterInfo) const;
-
 	//~ Begin UMaterialExpression Interface
-	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void Build(FMaterialEmitter& Em) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void AnalyzeCachedData(IMaterialCachedExpressionAnalysis& Analysis) override;
@@ -177,7 +176,7 @@ protected:
 };
 
 /** An extra input pin of the removed Layer Stack expression. Kept so saved graphs still load with their connections. */
-USTRUCT(Experimental)
+USTRUCT(Experimental, ScriptPackage=Engine)
 struct FMaterialLayerInput : public FExpressionInput
 {
 	GENERATED_BODY()
@@ -195,7 +194,7 @@ struct FMaterialLayerInput : public FExpressionInput
  * load with their layers, filter sets and connections intact, and fail translation with an error asking for a
  * Material Attribute Layers node instead.
  */
-UCLASS(hidecategories = Object, MinimalAPI, Experimental, meta = (Private))
+UCLASS(hidecategories = Object, MinimalAPI, Experimental, ScriptPackage = Engine, meta = (Private))
 class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttributeLayers
 {
 	GENERATED_BODY()

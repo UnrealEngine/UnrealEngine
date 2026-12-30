@@ -30,8 +30,6 @@
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionGraphData.h"
-#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
@@ -290,6 +288,39 @@ public:
 		GraphNode->ReconstructNode();
 	}
 
+	virtual void RenameCompositeGraph(UMaterialExpression& Expression, const FString& Name) override
+	{
+		if (UEdGraphNode* GraphNode = Expression.GetPartial<FMaterialExpressionGraphData>().GraphNode)
+		{
+			GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, Name);
+		}
+	}
+
+	virtual void EditExpressionGraphNodes(UMaterial& Material, TConstArrayView<UMaterialExpression*> Expressions, TFunctionRef<void()> Edit) override
+	{
+		TArray<UEdGraphNode*, TInlineAllocator<2>> GraphNodes;
+		for (UMaterialExpression* Expression : Expressions)
+		{
+			UEdGraphNode* GraphNode = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode;
+			if (!GraphNode)
+			{
+				return;
+			}
+			GraphNodes.Add(GraphNode);
+		}
+
+		Edit();
+
+		for (UEdGraphNode* GraphNode : GraphNodes)
+		{
+			GraphNode->Modify();
+			GraphNode->BreakAllNodeLinks();
+			GraphNode->ReconstructNode();
+		}
+
+		GEditorMaterialGraphProvider->RelinkMaterialGraphForMaterial(&Material);
+	}
+
 	virtual void RefreshExpressionPropertyPin(UMaterialExpression& Expression, FName PropertyName) override
 	{
 		UEdGraphNode* GraphNode = Expression.GetPartial<FMaterialExpressionGraphData>().GraphNode;
@@ -331,11 +362,6 @@ public:
 	virtual bool IsMaterialCacheExpressionNonUVDerived(const UMaterialExpression& Expression, uint64& UVChannelsUsedMask) const override
 	{
 		return MaterialCacheIsExpressionNonUVDerived(&Expression, UVChannelsUsedMask);
-	}
-
-	virtual bool IsMaterialFunctionBoundary(const UMaterialExpression& Expression) const override
-	{
-		return Expression.IsA<UMaterialExpressionMaterialFunctionCall>() || Expression.IsA<UMaterialExpressionMaterialAttributeLayers>();
 	}
 
 	virtual UTexture* GetDefaultTexture() const override

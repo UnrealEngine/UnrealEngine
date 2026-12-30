@@ -16,7 +16,6 @@
 #include "Engine/VolumeTexture.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialAttributeDefinitions.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/Translation/MaterialTranslator.h"
@@ -53,13 +52,12 @@ public:
 	virtual void ReconstructExpressionGraphNode(UMaterialExpression&) override {}
 	virtual void RecreateExpressionGraphNode(UMaterialExpression&) override {}
 	virtual void RemapExpressionGraphPins(UMaterialExpression&, TConstArrayView<int32>, bool, bool) override {}
+	virtual void RenameCompositeGraph(UMaterialExpression&, const FString&) override {}
+	virtual void EditExpressionGraphNodes(UMaterial&, TConstArrayView<UMaterialExpression*>, TFunctionRef<void()>) override {}
 	virtual void RefreshExpressionPropertyPin(UMaterialExpression&, FName) override {}
 	virtual void RefreshExpressionGraphNode(UMaterialExpression&) override {}
 	virtual void ForcePropertyWindowRebuild(UObject&) override {}
 	virtual bool IsMaterialCacheExpressionNonUVDerived(const UMaterialExpression&, uint64&) const override { return false; }
-
-	// Without Engine there are no attribute layer expressions, so only function calls are boundaries.
-	virtual bool IsMaterialFunctionBoundary(const UMaterialExpression& Expression) const override { return Expression.IsA<UMaterialExpressionMaterialFunctionCall>(); }
 
 	virtual UTexture* GetDefaultTexture() const override { return nullptr; }
 

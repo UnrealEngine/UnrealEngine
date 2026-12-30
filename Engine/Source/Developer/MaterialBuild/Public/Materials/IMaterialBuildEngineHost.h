@@ -5,8 +5,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 #include "Misc/Optional.h"
 #include "RHIShaderPlatform.h"
+#include "Templates/FunctionFwd.h"
 #include "Templates/RefCounting.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
@@ -131,6 +133,16 @@ public:
 	 */
 	virtual void RemapExpressionGraphPins(UMaterialExpression& Expression, TConstArrayView<int32> OldToNewPin, bool bInputPins, bool bOutputPins) = 0;
 
+	/** Renames the subgraph a material editor shows for the composite Expression, if it has one, to Name. */
+	virtual void RenameCompositeGraph(UMaterialExpression& Expression, const FString& Name) = 0;
+
+	/**
+	 * Calls Edit, which adds or removes pins of Expressions, rebuilds the graph nodes a material editor shows for them, in order,
+	 * and then links the nodes of Material's graph again from the inputs of its expressions. Does nothing, and doesn't call Edit,
+	 * unless all of Expressions have a node.
+	 */
+	virtual void EditExpressionGraphNodes(UMaterial& Material, TConstArrayView<UMaterialExpression*> Expressions, TFunctionRef<void()> Edit) = 0;
+
 	/** Shows the current value of the property PropertyName on its pin of the graph node a material editor shows for Expression, if it has both. */
 	virtual void RefreshExpressionPropertyPin(UMaterialExpression& Expression, FName PropertyName) = 0;
 
@@ -145,9 +157,6 @@ public:
 	 * whether Expression reads vertex data other than UVs.
 	 */
 	virtual bool IsMaterialCacheExpressionNonUVDerived(const UMaterialExpression& Expression, uint64& UVChannelsUsedMask) const = 0;
-
-	/** Whether Expression calls into a material function or layer stack, whose inputs are strongly typed, so input loop checks don't walk into it. */
-	virtual bool IsMaterialFunctionBoundary(const UMaterialExpression& Expression) const = 0;
 
 	/** The texture that stands in for one that can't be used, such as a font page with no texture. Null without Engine. */
 	virtual UTexture* GetDefaultTexture() const = 0;

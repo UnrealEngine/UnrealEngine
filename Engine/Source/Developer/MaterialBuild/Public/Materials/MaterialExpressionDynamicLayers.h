@@ -28,7 +28,7 @@ namespace UE::MaterialLayers { struct FLayerSignature; }
  * Each layer of the stack is bounded by the loop iteration budget on its own, so the cost of the node is bounded by the
  * number of slots times that budget.
  */
-UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (NewMaterialTranslator, DevelopmentStatus = "Experimental"))
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, ScriptPackage = Engine, meta = (NewMaterialTranslator, DevelopmentStatus = "Experimental"))
 class UMaterialExpressionDynamicLayers : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -50,7 +50,7 @@ class UMaterialExpressionDynamicLayers : public UMaterialExpression
 	FExpressionInput ReadOnly;
 
 	/** Returns what the node passes to its layers and blends: the payload aggregate and the read-only aggregate. */
-	ENGINE_API UE::MaterialLayers::FLayerSignature GetSignature() const;
+	UE::MaterialLayers::FLayerSignature GetSignature() const;
 
 	//~ Begin UObject Interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

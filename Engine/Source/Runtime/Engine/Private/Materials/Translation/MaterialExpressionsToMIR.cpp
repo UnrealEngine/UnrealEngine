@@ -24,7 +24,6 @@
 #include "Materials/Translation/SparseVolumeTextureTranslation.h"
 #include "Materials/Translation/MaterialSubstrateTranslation.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
-#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialBuildUtils.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionAbs.h"
@@ -52,7 +51,6 @@
 #include "Materials/MaterialExpressionConstantBiasScale.h"
 #include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
-#include "Materials/MaterialExpressionDynamicLayers.h"
 #include "Materials/MaterialExpressionDDX.h"
 #include "Materials/MaterialExpressionDDY.h"
 #include "Materials/MaterialExpressionDeltaTime.h"
@@ -81,7 +79,6 @@
 #include "Materials/MaterialExpressionLength.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionLocalPosition.h"
-#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
 #include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -139,15 +136,12 @@
 #include "Materials/MaterialExpressionFloatToUInt.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "Materials/MaterialLayerSignature.h"
-#include "StaticParameterSet.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/Translation/VirtualTextureTranslation.h"
 #include "Materials/Translation/MaterialEmitter.h"
-#include "Materials/Translation/MaterialLayerTranslation.h"
 #include "MaterialShared.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRExtern.h"
@@ -170,316 +164,6 @@ using MaterialTranslation::GetMaterialExpressionParameterMetadata;
 /* Material builtin values emission */
 
 /* Helper functions to emit inline HLSL instructions */
-
-// Present in the build user data once the layers expression of the material has been built, as only one is allowed.
-struct FMaterialLayersTranslationState
-{
-};
-
-// The scope an active layer or blend of a layer stack builds in.
-struct FMaterialLayerScope
-{
-	// The inputs and outputs of the layer or blend function, as a call of it would list them.
-	TArray<FFunctionExpressionInput> FunctionInputs;
-	TArray<FFunctionExpressionOutput> FunctionOutputs;
-
-	// What Declaration views. Inputs is parallel to FunctionInputs.
-	TArray<FMaterialSubgraphInput> Inputs;
-	TArray<FMaterialSubgraphOutputMapping> Outputs;
-
-	FMaterialSubgraphDeclaration Declaration;
-};
-
-// Fills the scope of a layer or blend function: one input per function input, read by its function input expression and
-// fed by nothing yet, and one output per function output.
-static void InitializeMaterialLayerScope(FMaterialLayerScope& OutScope, UMaterialFunctionInterface* InFunction, EMaterialParameterAssociation InAssociation, int32 InIndex)
-{
-	InFunction->GetInputsAndOutputs(OutScope.FunctionInputs, OutScope.FunctionOutputs);
-
-	OutScope.Inputs.SetNum(OutScope.FunctionInputs.Num());
-	for (int32 InputIndex = 0; InputIndex < OutScope.FunctionInputs.Num(); ++InputIndex)
-	{
-		OutScope.Inputs[InputIndex].Reader = OutScope.FunctionInputs[InputIndex].ExpressionInput.Get();
-	}
-
-	OutScope.Outputs.Reserve(OutScope.FunctionOutputs.Num());
-	for (const FFunctionExpressionOutput& FunctionOutput : OutScope.FunctionOutputs)
-	{
-		// A function output expression has a single bypass output.
-		OutScope.Outputs.Add({ FunctionOutput.ExpressionOutput.Get(), 0 });
-	}
-
-	// The parameter owner scopes the material parameters inside the function with {Name, LayerParameter/BlendParameter, Index}.
-	OutScope.Declaration.Name = InFunction->GetFName();
-	OutScope.Declaration.ParameterOwner.Association = InAssociation;
-	OutScope.Declaration.ParameterOwner.Index = InIndex;
-	OutScope.Declaration.Function = InFunction;
-}
-
-// Returns the input of InOutScope that feeds InFunctionInput, one of its function inputs.
-static FMaterialSubgraphInput& GetMaterialLayerScopeInput(FMaterialLayerScope& InOutScope, const FFunctionExpressionInput* InFunctionInput)
-{
-	return InOutScope.Inputs[UE_PTRDIFF_TO_INT32(InFunctionInput - InOutScope.FunctionInputs.GetData())];
-}
-
-// Passes the ReadOnly pin to the read-only input of InOutScope, if it has one. Returns the error when it has one and the pin is not active, else null.
-static MIR::FValueRef ConnectMaterialLayerReadOnlyInput(UMaterialExpressionMaterialAttributeLayers const& InSelf, FMaterialLayerScope& InOutScope, MIR::FEmitter& InOutEm)
-{
-	FFunctionExpressionInput* ReadOnlyInput = UE::MaterialLayers::FindReadOnlyInput(InOutScope.FunctionInputs);
-	if (!ReadOnlyInput)
-	{
-		return {};
-	}
-	if (!InSelf.IsReadOnlyInputActive())
-	{
-		return InOutEm.Errorf(TEXT("MaterialAttributeLayers: %s declares a ReadOnly input, but the ReadOnly pin of the layers node is not connected."), *InOutScope.Declaration.Function->GetName());
-	}
-	GetMaterialLayerScopeInput(InOutScope, ReadOnlyInput).Connection = &InSelf.ReadOnly;
-	return {};
-}
-
-// Feeds the Bottom and Top payload inputs of the blend scope InBlendScope from the first output of the scopes InBottomScope and InTopScope.
-static void ConnectMaterialLayerBlendInputs(TArrayView<FMaterialLayerScope> InOutScopes, int32 InBlendScope, int32 InBottomScope, int32 InTopScope)
-{
-	FMaterialLayerScope& BlendScope = InOutScopes[InBlendScope];
-	UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(MakeArrayView(BlendScope.FunctionInputs));
-	if (Slots.Bottom)
-	{
-		GetMaterialLayerScopeInput(BlendScope, Slots.Bottom).NestedScope = InBottomScope;
-	}
-	if (Slots.Top)
-	{
-		GetMaterialLayerScopeInput(BlendScope, Slots.Top).NestedScope = InTopScope;
-	}
-}
-
-void UMaterialExpressionMaterialAttributeLayers::Build(FMaterialEmitter& Em)
-{
-	// The layer stack belongs to the material: inside a material function, the Input and ReadOnly pins would not read
-	// what the function is called with.
-	if (Em.GetSubgraphExpression() || Em.GetSubgraphFunction())
-	{
-		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: Layer expressions cannot be used within a material function."));
-	}
-
-	// Only one MaterialAttributeLayers expression is supported per material.
-	if (Em.BuildUserData().Get<FMaterialLayersTranslationState>())
-	{
-		UE_MIR_ERROR(Em, TEXT("Material has more than one MaterialAttributeLayers expression. Only one is allowed."));
-	}
-
-	Em.BuildUserData().SetNew<FMaterialLayersTranslationState>();
-
-	// Resolve effective layer stack: instance override from the static parameter set, else the expression's defaults.
-	// When an override is present, also stash a copy keyed by FMaterialLayersFunctions for later feedback to FMaterialResource.
-	const FStaticParameterSet* StaticParameters = Em.GetStaticParameterSet();
-	const FMaterialLayersFunctions* EffectiveLayers = &DefaultLayers;
-	{
-		FMaterialLayersFunctions OverrideLayers;
-		if (StaticParameters && StaticParameters->GetMaterialLayers(OverrideLayers))
-		{
-			EffectiveLayers = Em.BuildUserData().SetNew<FMaterialLayersFunctions>(MoveTemp(OverrideLayers));
-		}
-	}
-	const TArray<bool>& LayerStates = EffectiveLayers->EditorOnly.LayerStates;
-
-	TArray<FString> ValidationErrors;
-	if (!ValidateLayerConfiguration(*EffectiveLayers, /*Compiler*/ nullptr, /*bReportErrors*/ true, &ValidationErrors))
-	{
-		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: %s"), ValidationErrors.IsEmpty() ? TEXT("invalid layer configuration.") : *ValidationErrors[0]);
-	}
-
-	// The scopes of the active layers and blends, nested in the scope of this expression.
-	TArray<FMaterialLayerScope> Scopes;
-	Scopes.Reserve(EffectiveLayers->Layers.Num() + EffectiveLayers->Blends.Num());
-
-	// The scope of each active layer, as an index in Scopes.
-	TArray<int32, TInlineAllocator<8>> LayerScopes;
-	for (int32 LayerIndex = 0; LayerIndex < EffectiveLayers->Layers.Num(); ++LayerIndex)
-	{
-		if (!MaterialTranslation::IsMaterialLayerActive(EffectiveLayers->Layers, LayerStates, LayerIndex))
-		{
-			continue;
-		}
-
-		LayerScopes.Add(Scopes.Num());
-		FMaterialLayerScope& Scope = Scopes.AddDefaulted_GetRef();
-		InitializeMaterialLayerScope(Scope, EffectiveLayers->Layers[LayerIndex], EMaterialParameterAssociation::LayerParameter, LayerIndex);
-
-		// Pass the layers expression Input pin to the layer's payload input (base material attributes).
-		FFunctionExpressionInput* PayloadInput = UE::MaterialLayers::FindLayerPayloadInput(Scope.FunctionInputs);
-		if (PayloadInput && Input.GetTracedInput().Expression)
-		{
-			GetMaterialLayerScopeInput(Scope, PayloadInput).Connection = &Input;
-		}
-		UE_MIR_CHECK(Em, ConnectMaterialLayerReadOnlyInput(*this, Scope, Em));
-	}
-
-	// The scope of the blend of each active layer above the first, INDEX_NONE for a null blend function (an opaque layer).
-	TArray<int32, TInlineAllocator<8>> BlendScopes;
-	for (int32 BlendIndex = 0; BlendIndex < EffectiveLayers->Blends.Num(); ++BlendIndex)
-	{
-		if (!MaterialTranslation::IsMaterialLayerActive(EffectiveLayers->Layers, LayerStates, BlendIndex + 1))
-		{
-			continue;
-		}
-
-		if (!EffectiveLayers->Blends[BlendIndex])
-		{
-			BlendScopes.Add(INDEX_NONE);
-			continue;
-		}
-
-		BlendScopes.Add(Scopes.Num());
-		FMaterialLayerScope& Scope = Scopes.AddDefaulted_GetRef();
-		InitializeMaterialLayerScope(Scope, EffectiveLayers->Blends[BlendIndex], EMaterialParameterAssociation::BlendParameter, BlendIndex);
-		UE_MIR_CHECK(Em, ConnectMaterialLayerReadOnlyInput(*this, Scope, Em));
-	}
-
-	// Connect blend inputs so each blend mixes (previous result, current layer).
-	if (LayerScopes.Num() >= 2 && BlendScopes.Num() >= 1)
-	{
-		if (BlendScopes[0] != INDEX_NONE)
-		{
-			ConnectMaterialLayerBlendInputs(Scopes, BlendScopes[0], LayerScopes[0], LayerScopes[1]);
-		}
-
-		for (int32 LayerIndex = 2; LayerIndex < LayerScopes.Num(); ++LayerIndex)
-		{
-			const int32 CurrentBlend = BlendScopes[LayerIndex - 1];
-			if (CurrentBlend == INDEX_NONE)
-			{
-				continue;
-			}
-
-			// Active blend input is previous blend, or the direct layer if previous was opaque.
-			const int32 PrevBlend = BlendScopes[LayerIndex - 2];
-			const int32 BlendInput = PrevBlend != INDEX_NONE ? PrevBlend : LayerScopes[LayerIndex - 1];
-			ConnectMaterialLayerBlendInputs(Scopes, CurrentBlend, BlendInput, LayerScopes[LayerIndex]);
-		}
-	}
-
-	// The top active layer decides the final material attributes: its blend when it has one,
-	// else the layer itself, which is then opaque and hides every layer below it.
-	int32 TerminalScope = INDEX_NONE;
-	if (!BlendScopes.IsEmpty() && BlendScopes.Last() != INDEX_NONE)
-	{
-		TerminalScope = BlendScopes.Last();
-	}
-	else if (!LayerScopes.IsEmpty())
-	{
-		TerminalScope = LayerScopes.Last();
-	}
-
-	if (TerminalScope == INDEX_NONE)
-	{
-		// No active layers: pass through the Input pin.
-		FValueRef InputValue = Em.TryInput(&Input);
-		UE_MIR_CHECK(Em, InputValue);
-		if (!PayloadAggregate)
-		{
-			Em.Output(0, InputValue ? InputValue : Em.DefaultMaterialAttributes());
-			return;
-		}
-
-		FValueRef Error;
-		MIR::FAggregate const* MIRPayloadAggregate = Em.DeclareMaterialAggregate(PayloadAggregate, Error);
-		UE_MIR_CHECK(Em, Error);
-		FValueRef OutputValue = InputValue ? Em.CheckIsAggregate(InputValue, MIRPayloadAggregate) : Em.Aggregate(MIRPayloadAggregate);
-		UE_MIR_CHECK(Em, OutputValue);
-		Em.Output(0, OutputValue);
-		return;
-	}
-
-	if (Scopes[TerminalScope].Outputs.IsEmpty())
-	{
-		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: %s has no outputs."), *Scopes[TerminalScope].Declaration.Function->GetName());
-	}
-
-	TArray<FMaterialSubgraphDeclaration, TInlineAllocator<16>> NestedDeclarations;
-	NestedDeclarations.Reserve(Scopes.Num());
-	for (FMaterialLayerScope& Scope : Scopes)
-	{
-		Scope.Declaration.Inputs = Scope.Inputs;
-		Scope.Declaration.Outputs = Scope.Outputs;
-		NestedDeclarations.Add(Scope.Declaration);
-	}
-
-	// Declare this expression as a subgraph with the layer and blend scopes nested in it. It has no inputs, as the layer
-	// scopes read the Input and ReadOnly pins themselves, and its single output is the first output of the terminal scope.
-	FMaterialSubgraphDeclaration Declaration;
-	Declaration.Outputs = MakeArrayView(&Scopes[TerminalScope].Outputs[0], 1);
-	Declaration.OutputNestedScopes = MakeArrayView(&TerminalScope, 1);
-	Declaration.NestedScopes = NestedDeclarations;
-	Em.Subgraph(Declaration);
-}
-
-void UMaterialExpressionDynamicLayers::Build(FMaterialEmitter& Em)
-{
-	// The stack belongs to the material: inside a material function, the pins would not read what the function is
-	// called with, and a layer cannot stack layers.
-	if (Em.GetSubgraphExpression() || Em.GetSubgraphFunction())
-	{
-		UE_MIR_ERROR(Em, TEXT("Dynamic Layers: the expression cannot be used within a material function."));
-	}
-
-	// Record the expression before checking compatibility mode or reading inputs, so the post-build palette check knows
-	// the material has a Dynamic Layers expression even if this build reports an error or defers.
-	if (!MaterialTranslation::RegisterDynamicLayersExpression(Em, *this))
-	{
-		UE_MIR_ERROR(Em, TEXT("The material has more than one Dynamic Layers expression. Only one is allowed."));
-	}
-
-	// A layer is translated on its own with the Standard profile, and its body here must read its uniforms the same way.
-	if (Em.IsCompatibilityMode())
-	{
-		UE_MIR_ERROR(Em, TEXT("Materials with a Dynamic Layers expression require the Standard translator profile."));
-	}
-
-	MIR::FAggregate const* MIRPayloadAggregate = Em.GetMaterialAttributesAggregate();
-	const bool bIsMaterialAttributesPayload = !PayloadAggregate || PayloadAggregate == MaterialAttributesAggregate::Get();
-	if (!bIsMaterialAttributesPayload)
-	{
-		MIR::FValueRef Error;
-		MIRPayloadAggregate = Em.DeclareMaterialAggregate(PayloadAggregate, Error);
-		UE_MIR_CHECK(Em, Error);
-	}
-
-	MIR::FValueRef InputValue = Em.TryInput(&Input);
-	UE_MIR_CHECK(Em, InputValue);
-	if (InputValue)
-	{
-		InputValue = Em.CheckIsAggregate(InputValue, MIRPayloadAggregate);
-	}
-	else
-	{
-		InputValue = bIsMaterialAttributesPayload ? Em.DefaultMaterialAttributes() : Em.Aggregate(MIRPayloadAggregate);
-	}
-	UE_MIR_CHECK(Em, InputValue);
-
-	MIR::FAggregate const* MIRReadOnlyAggregate = nullptr;
-	MIR::FValueRef ReadOnlyValue;
-	if (ReadOnlyAggregate)
-	{
-		MIR::FValueRef Error;
-		MIRReadOnlyAggregate = Em.DeclareMaterialAggregate(ReadOnlyAggregate, Error);
-		UE_MIR_CHECK(Em, Error);
-
-		ReadOnlyValue = Em.TryInput(&ReadOnly);
-		UE_MIR_CHECK(Em, ReadOnlyValue);
-		ReadOnlyValue = ReadOnlyValue ? Em.CheckIsAggregate(ReadOnlyValue, MIRReadOnlyAggregate) : Em.Aggregate(MIRReadOnlyAggregate);
-		UE_MIR_CHECK(Em, ReadOnlyValue);
-	}
-
-	const MIR::FValueRef Stacked = MaterialTranslation::EmitMaterialLayerDispatch(Em, GetSignature(), MIRPayloadAggregate, InputValue, ReadOnlyValue, MIRReadOnlyAggregate);
-	UE_MIR_CHECK(Em, Stacked);
-	Em.Output(0, Stacked ? Stacked : InputValue);
-}
-
-void UMaterialExpressionLayerStack::Build(FMaterialEmitter& Em)
-{
-	Em.Output(0, Em.Error(RemovedError));
-}
 
 void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(FMaterialEmitter& Em)
 {

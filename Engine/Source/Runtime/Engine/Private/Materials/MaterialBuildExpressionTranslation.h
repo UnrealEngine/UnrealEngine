@@ -93,6 +93,7 @@
 #include "Materials/MaterialExpressionLogarithm2.h"
 #include "Materials/MaterialExpressionLoop.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
+#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMaterialProxyReplace.h"
 #include "Materials/MaterialExpressionMax.h"
@@ -2188,6 +2189,14 @@ struct FMaterialExpressionDynamicParameterTranslation : public FMaterialExpressi
 
 UPARTIAL(UMaterialExpressionGetMaterialAttributes)
 struct FMaterialExpressionGetMaterialAttributesTranslation : public FMaterialExpressionTranslation
+{
+	GENERATED_BODY()
+
+	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
+};
+
+UPARTIAL(UMaterialExpressionMaterialAttributeLayers)
+struct FMaterialExpressionMaterialAttributeLayersTranslation : public FMaterialExpressionTranslation
 {
 	GENERATED_BODY()
 

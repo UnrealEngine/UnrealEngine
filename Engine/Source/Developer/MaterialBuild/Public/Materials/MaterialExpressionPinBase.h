@@ -4,19 +4,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EdGraph/EdGraphPinDirection.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpressionPinBase.h"
+
 #if WITH_EDITOR
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionReroute.h"
 #endif
-#include "MaterialExpressionComposite.generated.h"
+#include "MaterialExpressionPinBase.generated.h"
 
 /**
- * Composite (subgraph) expression. Exists purely for organzational purposes.
- * Under the hood uses reroute expressions for graph compilation. See below
- * to understand how a particular reroute's input / output correlates to
- * the inputs / outputs of composites and their pin bases.
+ * Collection of pins used for tunneling between graphs.
+ * Utilizes reroute expressions to ensure zero overhead in the compiled material.
  * 
  *      _________________          _________________
  *     |   INPUT BASE    |        |   OUTPUT BASE   |
@@ -30,51 +29,56 @@
  *     | NODE IN:  NONE  |        | NODE IN:  PINS  |
  *     | NODE OUT: PINS  |        | NODE OUT: NONE  |
  *     |_________________|        |_________________|
- *   
- *                   ^                |                       
- *                   |                v                                        
- *              ____________________________         
- *             |         COMPOSITE          |
- *             +---------+--------+---------+
- *         ->  |    (>)  |        |  (>)    |  ->
- *             |    (>)  |        |  (>)    |
- *             |    (>)  |        |  (>)    |
- *             |    (>)  |        |  (>)    |
- *             |         |        |         |
- *             +---------+--------+---------+
- *             | NODE IN:  TO INPUT BASE    |
- *             | NODE OUT: FROM OUTPUT BASE |
- *             |____________________________|
  *
  */
 
 #if WITH_EDITOR
-UCLASS(MinimalAPI)
-class UMaterialExpressionComposite : public UMaterialExpression
+USTRUCT(ScriptPackage=Engine)
+struct FCompositeReroute
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category=CustomInput, meta = (NoResetToDefault))
+	FName Name;
+
+	UPROPERTY(meta = (NoResetToDefault))
+	TObjectPtr<UMaterialExpressionReroute> Expression;
+
+	FCompositeReroute()
+		: Name(NAME_None)
+		, Expression(nullptr)
+	{
+	}
+
+	FCompositeReroute(FName InName, UMaterialExpressionReroute* InExpression)
+		: Name(InName)
+		, Expression(InExpression)
+	{
+	}
+};
+
+UCLASS(MinimalAPI, ScriptPackage=Engine)
+class UMaterialExpressionPinBase : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 	
-	UPROPERTY(EditAnywhere, Category= MaterialExpressionComposite)
-	FString SubgraphName;
+	/** Underlying reroute pins used to compile material. Must call Modify after editing to update output expressions. */
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionPinBase, meta = (NoResetToDefault, TitleProperty = Name))
+	TArray<FCompositeReroute> ReroutePins;
 
+	/** Direction of the pins for this base. */
 	UPROPERTY()
-	TObjectPtr<UMaterialExpressionPinBase> InputExpressions;
+	TEnumAsByte<EEdGraphPinDirection> PinDirection;
 
-	UPROPERTY()
-	TObjectPtr<UMaterialExpressionPinBase> OutputExpressions;
-
-	/** Get all reroute expressions used by this composite & its pin bases */
-	virtual TArray<UMaterialExpressionReroute*> GetCurrentReroutes() const;
+	/** Helper function to clear all reroutes. */
+	virtual void DeleteReroutePins();
 
 	//~ Begin UObject Interface.
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface.
 
 	//~ Begin UMaterialExpression Interface
-	virtual bool CanRenameNode() const override { return true; }
-	virtual FString GetEditableName() const override;
-	virtual void SetEditableName(const FString& NewName) override;
-
 	virtual TArray<FExpressionOutput>& GetOutputs() override;
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	virtual TArrayView<FExpressionInput*> GetInputsView() override;
@@ -86,13 +90,19 @@ class UMaterialExpressionComposite : public UMaterialExpression
 	virtual void ConnectExpression(FExpressionInput* Input, int32 OutputIndex) override;
 
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+
+	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override { return false; }
 	//~ End UMaterialExpression Interface
 
 	//~ Begin UObject Interface.
 	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	//~ End UObject Interface.
 
-	bool ModifyCompositeOnly(bool bAlwaysMarkDirty = true);
+	bool ModifyAsSubObject(bool bAlwaysMarkDirty = true);
+private:
+	/** Used to remove reroute expressions from the material after we remove them. */
+	TArray<UMaterialExpressionReroute*> PreEditRereouteExpresions;
+
 };
 #endif // WITH_EDITOR
 
