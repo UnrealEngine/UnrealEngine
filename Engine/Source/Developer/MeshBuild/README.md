@@ -17,15 +17,20 @@ skinned meshes later. MeshBuilder, which builds the render data, depends on it.
 - `IEditorMeshBuilderProvider` (Public/Editor): the interface Engine calls to build mesh render data. MeshBuilder
   implements it and registers it when it starts; `GetEditorMeshBuilderProvider` loads MeshBuilder by name if no
   provider is set.
-- `UE::MeshBuild::SerializeReductionSettingsForDDC` and `SerializeRayTracingProxySettingsForDDC`
-  (StaticMeshBuildDDCKey.h): the reduction and ray tracing proxy settings' parts of the static mesh derived data key.
-  Tests/StaticMeshBuildDDCKeyTests.cpp pins their bytes.
+- `FStaticMeshDerivedData` (StaticMeshDerivedData.h, editor-only data): the UStaticMesh partial that caches a static
+  mesh's render data through the derived data cache, for the running platform and for the platforms being cooked. The
+  key is in Internal/StaticMeshBuild/StaticMeshDerivedDataKey.h and the cache reads, builds and writes are in
+  StaticMeshRenderDataCache.cpp. When the mesh is destroyed it waits for the async build and then drops its build data;
+  RenderCooker's Tests/StaticMeshTeardownTests.cpp covers that without Engine.
+- `UE::MeshBuild::SerializeReductionSettingsForDDC`, `SerializeRayTracingProxySettingsForDDC` and
+  `SerializeNaniteSettingsForDDC` (StaticMeshBuildDDCKey.h): the reduction, ray tracing proxy and Nanite settings'
+  parts of the static mesh derived data key. Tests/StaticMeshBuildDDCKeyTests.cpp pins the bytes of the first two.
 - The console variables and cook stats the static mesh build and its key read, and
   `UE::MeshBuild::FNaniteBuildSettings` (StaticMeshBuildGlobals.h). Only builds with editor-only data link this
   module, so only they register these console variables. Tests/StaticMeshBuildHelpersTests.cpp covers
   `FNaniteBuildSettings`.
-- The static mesh cache record layout: the Nanite record's bucket and value ids (StaticMeshNaniteCacheIds.h; Engine's
-  StaticMeshNaniteDataCache.h makes its key), and the per-LOD render buffer record (StaticMeshLODCache.h).
+- The static mesh cache record layout: the Nanite record's bucket and value ids (StaticMeshNaniteCacheIds.h) and its key
+  (StaticMeshNaniteDataCache.h), and the per-LOD render buffer record (StaticMeshLODCache.h).
 - `UE::MeshBuild::FMaterialSlotNames` (MaterialSlotNames.h): unique, non-empty material slot names, for static
   and skeletal mesh material slots. Tests/StaticMeshBuildHelpersTests.cpp pins them.
 - `UE::MeshBuild::GetBuildVersionString` (StaticMeshBuildVersion.h): the static mesh build version in every static
@@ -44,6 +49,8 @@ skinned meshes later. MeshBuilder, which builds the render data, depends on it.
   static and skeletal mesh builds use, after the fallback target is resolved and assembly parts inherit their parent's.
   Tests/NaniteHelperTests.cpp pins the inherited settings. `CorrectFallbackSettings` needs the r.Nanite.Builder.*
   console variables, which NaniteBuilder registers when it loads.
+- `Nanite::DropBulkData` (NaniteHelper.h, editor only): frees the streaming pages of Nanite resources that can fetch
+  them again from the derived data cache. Engine's NaniteResourcesTests.cpp covers it.
 - `FStaticMeshLODSettings` and `FStaticMeshLODGroup` (StaticMeshLODGroup.h): the per-group LOD defaults each target
   platform reads from [StaticMeshLODSettings] in its engine config. `ITargetPlatformSettings::GetStaticMeshLODSettings`
   returns a platform's settings. With Engine the platform owns them. Tests/StaticMeshLODGroupTests.cpp pins how entries
@@ -68,16 +75,17 @@ skinned meshes later. MeshBuilder, which builds the render data, depends on it.
 The source model functions that need Engine stay there as UStaticMesh partials: FStaticMeshSourceModelFunctions
 (IStaticMeshEditorExtension) and FStaticMeshEngineData's custom LOD, LOD generation and vertex color functions, which
 use the default material and MeshUtilities.
-The derived data key and the render data cache still take UStaticMesh and FStaticMeshRenderData, which are in Engine.
-They move here after those types move to RenderAssets. SerializeNaniteSettingsForDDC (Engine's EngineTypes.h) reads
-the displacement textures' source ids, which are in RenderCooker. The static and skeletal mesh builders are in
+The distance field and mesh card builds, and the functions that resolve section settings, LOD screen sizes and which
+LODs are inlined, are in Engine. The render data caching reaches them through IStaticMeshBuildEditorEvents and checks that
+Engine implements it, because the key doesn't say whether that work was done. The static and skeletal mesh builders are in
 MeshBuilder. Without Engine, that module has only the static mesh builder.
 IMeshReduction::ReduceSkeletalMesh still takes a USkeletalMesh and an ITargetPlatform, which it only forward-declares.
 
 ## Dependencies
-Core, CoreUObject, MeshDescription, RenderAssets and StaticMeshDescription (public); RawMesh, TargetPlatform, nvTriStrip
-and ForsythTriOptimizer (private); DerivedDataCache (public include path, private dependency in editor builds). It
-doesn't depend on Engine or MeshBuilder. Engine depends on it publicly where editor-only data is built; MeshBuilder
+Core, CoreUObject, MeshDescription, RenderAssets and StaticMeshDescription (public); MeshUtilitiesCommon, RawMesh,
+RenderCore, TargetPlatform, TraceLog, nvTriStrip and ForsythTriOptimizer (private); DerivedDataCache (public include
+path, private dependency in editor builds); RenderScene (private, in editor builds); DesktopPlatform (private include
+path only). It doesn't depend on Engine or MeshBuilder. Engine depends on it publicly where editor-only data is built; MeshBuilder
 depends on it publicly, so game targets that reach MeshBuilder's include path see its headers too.
 The target platform settings and controls modules that hold an FStaticMeshLODSettings depend on it where they compile
 against Engine.

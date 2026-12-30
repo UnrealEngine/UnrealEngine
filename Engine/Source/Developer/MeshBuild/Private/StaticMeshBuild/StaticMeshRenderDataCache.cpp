@@ -3,21 +3,17 @@
 
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
 
-#include "DistanceFieldAtlas.h"
 #include "Engine/StaticMesh.h"
 #include "Logging/StructuredLog.h"
-#include "MeshCardBuild.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
-#include "Rendering/NaniteResources.h"
+#include "Rendering/NaniteResourceData.h"
 #include "RenderUtils.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "StaticMeshDescription.h"
-#include "StaticMeshEngineRenderData.h"
 #include "StaticMeshNaniteData.h"
-#include "StaticMeshRenderSceneResources.h"
-#include "StaticMeshResources.h"
+#include "StaticMeshRenderData.h"
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
@@ -27,8 +23,10 @@
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "NaniteHelper.h"
 #include "Serialization/CompactBinary.h"
 #include "StaticMeshBuild/IStaticMeshBuildHost.h"
+#include "StaticMeshBuildGlobals.h"
 #include "StaticMeshBuildParameters.h"
 #include "StaticMeshDescriptionCache.h"
 #include "StaticMeshEditorData.h"
@@ -37,12 +35,14 @@
 #include "StaticMeshNaniteBuildData.h"
 #include "StaticMeshNaniteCacheIds.h"
 #include "StaticMeshRenderDataBuildData.h"
+#include "StaticMeshRenderSceneResources.h"
 #include "Streaming/UVChannelDensity.h"
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
 
-void UE::StaticMesh::FRenderDataEngine::ComputeUVDensities(FStaticMeshRenderData& RenderData, UStaticMesh* Mesh)
+/** Computes the UV densities and weights of every section of the render data's LODs, from the source mesh where the Nanite settings ask for it. */
+static void ComputeUVDensities(FStaticMeshRenderData& RenderData, UStaticMesh* Mesh)
 {
 #if WITH_EDITORONLY_DATA
 	FStaticMeshEditorData& EditorData = Mesh->GetPartial<FStaticMeshEditorData>();
@@ -387,7 +387,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 			// Replaces the object the NaniteResources reference was bound to; the rebuild path
 			// below must use NaniteData->Resources rather than that now-stale reference. The build
 			// output goes with it, so the discarded record's estimates and cache state do not survive.
-			UE::StaticMesh::FRenderDataEngine::ResetNaniteData(RenderData, BuildData);
+			BuildData.ResetNaniteData(RenderData);
 			BuildData.NaniteBuildData->bForceGenerateNaniteFallbackMesh = bForceGenerateNaniteFallbackMesh;
 		};
 		bool bDiscardedEmptyLOD0 = false;
@@ -601,7 +601,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				// section info map, and any subsequent key computation must see the same state.
 				ApplyBuildOutputs(*Owner, BuildOutputs);
 
-				UE::StaticMesh::FRenderDataEngine::ComputeUVDensities(RenderData, Owner);
+				ComputeUVDensities(RenderData, Owner);
 
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 				{
@@ -657,6 +657,8 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 			const bool bRejectEmptyLOD0 = IsEmptyLOD0Rejected();
 			const bool bPerLODRecords = UE::StaticMesh::Private::CVarStaticMeshPerLODCacheRecords.GetValueOnAnyThread();
 			const bool bSuppressLODRecordPut = (GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid()) || bRejectEmptyLOD0;
+			// The cached LOD buffers are uncooked: nothing is stripped from them.
+			const uint8 UncookedLODClassStripFlags = FStaticMeshLODResources::GenerateClassStripFlags(/*bStripMinLodData=*/ false, /*bStripRayTracingResources=*/ false);
 			FRequestOwner LODRecordPutOwner(EPriority::Normal);
 			for (int32 LODIdx = 0; LODIdx < RenderData.LODResources.Num(); ++LODIdx)
 			{
@@ -671,7 +673,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				if (bPerLODRecords)
 				{
 					FLargeMemoryWriter LODAr(0, /*bIsPersistent=*/ true);
-					const uint8 LODStripFlags = UE::StaticMesh::Private::GenerateLODClassStripFlags(LODAr, Owner, LODIdx);
+					const uint8 LODStripFlags = UncookedLODClassStripFlags;
 					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
 					LODResource.SerializeBuffers(LODAr, Owner->bAllowCPUAccess, Owner->GetFName(), LODStripFlags, LODBuffersSize);
 					LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
@@ -687,7 +689,7 @@ bool UE::StaticMesh::Private::CacheRenderDataBuild(FStaticMeshRenderData& Render
 				else
 				{
 					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
-					const uint8 LODStripFlags = UE::StaticMesh::Private::GenerateLODClassStripFlags(Ar, Owner, LODIdx);
+					const uint8 LODStripFlags = UncookedLODClassStripFlags;
 					LODResource.SerializeBuffers(Ar, Owner->bAllowCPUAccess, Owner->GetFName(), LODStripFlags, LODBuffersSize);
 					Ar << LODBuffersSize;
 				}

@@ -4,20 +4,21 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EngineLogs.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshConsoleVariables.h"
 #include "Engine/StaticMeshInternal.h"
 #include "Misc/ScopedSlowTask.h"
+#include "RenderAssetsLogs.h"
 #include "UObject/UObjectAnnotation.h"
 
 #if WITH_EDITORONLY_DATA
 #include "StaticMeshBuildGlobals.h"
 #endif
 
+#define UE_API MESHBUILD_API
+
 namespace UE::DerivedData { struct FCacheKey; }
 
-class FArchive;
 class FStaticMeshLODGroup;
 class FStaticMeshLODSettings;
 class ITargetPlatform;
@@ -26,7 +27,7 @@ struct FStaticMeshRenderDataBuildData;
 #if WITH_EDITOR
 
 /** Returns the version string that every static mesh derived data key starts with. */
-const FString& GetStaticMeshDerivedDataVersion();
+UE_API const FString& GetStaticMeshDerivedDataVersion();
 
 namespace StaticMeshDerivedDataTimings
 {
@@ -39,9 +40,6 @@ namespace StaticMeshDerivedDataTimings
 
 namespace UE::StaticMesh::Private
 {
-
-/** Returns the class data strip flags for one LOD of the mesh, decided by the cook settings. */
-uint8 GenerateLODClassStripFlags(FArchive& Ar, UStaticMesh* OwnerStaticMesh, int32 Index);
 
 /** Returns the derived data cache key of the static mesh render data for a key suffix from BuildStaticMeshDerivedDataKeySuffix. */
 FString BuildStaticMeshDerivedDataKey(const FString& KeySuffix);
@@ -82,3 +80,5 @@ public:
 } // namespace UE::StaticMesh::Private
 
 #endif // WITH_EDITOR
+
+#undef UE_API

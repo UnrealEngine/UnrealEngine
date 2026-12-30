@@ -3537,9 +3537,3 @@ enum class EPackageAutoSaveType : uint8
 	Any = Transient | Persistent,
 };
 ENUM_CLASS_FLAGS(EPackageAutoSaveType);
-
-#if WITH_EDITOR
-
-ENGINE_API void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSettings, bool bIsNaniteForceEnabled);
-
-#endif

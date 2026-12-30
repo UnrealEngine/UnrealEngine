@@ -9,6 +9,8 @@
 
 #include "DerivedDataCacheKey.h"
 
+#define UE_API MESHBUILD_API
+
 class ITargetPlatform;
 class UStaticMesh;
 
@@ -28,10 +30,12 @@ namespace UE::StaticMesh
  * every referenced part (parts are rebuilt from part source data). Requires Nanite assembly
  * references to be cached (UStaticMesh::HasCachedNaniteAssemblyReferences) and must only be
  * called once key inputs are frozen, i.e. after the pre-build normalization block in
- * UStaticMesh::CacheDerivedData.
+ * FStaticMeshDerivedData::CacheDerivedData. Exported for tests.
  */
-ENGINE_API bool TryMakeNaniteMeshCacheKey(const ITargetPlatform* TargetPlatform, const UStaticMesh* Mesh, DerivedData::FCacheKey& OutKey);
+UE_API bool TryMakeNaniteMeshCacheKey(const ITargetPlatform* TargetPlatform, const UStaticMesh* Mesh, DerivedData::FCacheKey& OutKey);
 
 } // namespace UE::StaticMesh
+
+#undef UE_API
 
 #endif // WITH_EDITOR

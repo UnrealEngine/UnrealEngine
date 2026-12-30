@@ -31,9 +31,6 @@ namespace UE::StaticMesh
 		/** Resolve all per-section settings. */
 		static UE_API void ResolveSectionInfo(FStaticMeshRenderData& RenderData, UStaticMesh* Owner);
 
-		/** Update LOD-SECTION uv densities. */
-		static void ComputeUVDensities(FStaticMeshRenderData& RenderData, UStaticMesh* Mesh);
-
 		/**
 		 * Fills the cook decisions for serializing one LOD of the mesh's render data: the class strip flags, whether the LOD is cooked out,
 		 * inlined or below the platform's min LOD, the ray tracing strip and the optional LOD count. Leaves the other fields as they are.
@@ -42,12 +39,6 @@ namespace UE::StaticMesh
 
 		/** Gives the min LOD the mesh's cooked data for a desktop platform keeps for mobile. Returns false when the cooked data keeps none. */
 		static bool GetCookedMobileMinLODIdx(const UStaticMesh* Owner, const ITargetPlatform* TargetPlatform, int32& OutMinMobileLODIdx);
-
-		/**
-		 * Replaces the render data's Nanite data and the Nanite build data in BuildData, the build data of this render data, with empty
-		 * ones, the state a fresh build starts from, so nothing of a discarded cache record survives. References into the old ones go stale.
-		 */
-		static UE_API void ResetNaniteData(FStaticMeshRenderData& RenderData, FStaticMeshRenderDataBuildData& BuildData);
 
 		/**
 		 * Fallback meshes are always available in the editor, so this emulates the value for the platform: true when the

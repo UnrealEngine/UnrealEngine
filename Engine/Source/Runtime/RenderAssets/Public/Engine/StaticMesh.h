@@ -1449,6 +1449,7 @@ protected:
 	friend class FStaticMeshCompilingManager;
 	friend class FStaticMeshAsyncBuildWorker;
 	friend struct FStaticMeshBuildEvents;
+	friend struct FStaticMeshDerivedData;
 	friend struct FStaticMeshEditorData;
 	friend struct FStaticMeshEngineData;
 	friend struct FStaticMeshUpdateContext;

@@ -26,6 +26,7 @@
 #include "RawMesh.h"
 #include "RHI.h"
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
+#include "StaticMeshDerivedData.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshEngineData.h"
 #include "StaticMeshResources.h"
@@ -451,7 +452,7 @@ bool FStaticMeshBuildEvents::ExecutePostLoad(FStaticMeshPostLoadContext& Context
 	if (!Context.bIsCookedForEditor)
 	{
 		// Generate and cache render data
-		CacheDerivedData();
+		Mesh.GetPartial<FStaticMeshDerivedData>().CacheDerivedData();
 		if (Mesh.IsNaniteAssembly())
 		{
 			Mesh.CalculateExtendedBounds(); // in case of changes due to references
@@ -722,7 +723,7 @@ void FStaticMeshBuildEvents::FinishExecutePostLoad(FStaticMeshPostLoadContext& C
 	// the one the cooker will generate during save.
 	if (!Context.bIsCookedForEditor)
 	{
-		PrepareDerivedDataForActiveTargetPlatforms();
+		Mesh.GetPartial<FStaticMeshDerivedData>().PrepareDerivedDataForActiveTargetPlatforms();
 	}
 
 	Mesh.ReleaseAsyncProperty(EStaticMeshAsyncProperties::SectionInfoMap);

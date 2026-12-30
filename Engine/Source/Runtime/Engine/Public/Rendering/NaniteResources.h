@@ -156,9 +156,6 @@ UE_API void SerializeResources(FArchive& Ar, FResources& Resources, UObject* Own
 #if WITH_EDITOR
 /** Whether cooked Nanite data for the target platform puts its streamable pages in the optional payload (a renderer setting). */
 UE_API bool ShouldCookStreamablePagesAsOptional(const ITargetPlatform* TargetPlatform);
-
-/** Frees the streaming pages of resources that can fetch them again from the derived data cache. */
-UE_API void DropBulkData(FResources& Resources);
 #endif
 
 } // namespace Nanite

@@ -97,11 +97,14 @@
 #include "SkinnedAssetCompiler.h"
 #include "MeshUtilities.h"
 #include "NaniteBuilder.h"
+#include "NaniteHelper.h"
 #include "Engine/SkeletalMeshEditorData.h"
 #include "Engine/RendererSettings.h"
 #include "Misc/DataValidation.h"
 #include "Hash/xxhash.h"
 #include "ScopedTransaction.h"
+#include "StaticMeshBuildDDCKey.h"
+#include "Streaming/MeshStreamingConsoleVariables.h"
 #else
 #include "Interfaces/ITargetPlatform.h"
 #endif // #if WITH_EDITOR
@@ -7097,7 +7100,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	{
 		TempBytes.Reset();
 		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
-		SerializeNaniteSettingsForDDC(Ar, NaniteSettings, false /* Is force enabled */);
+		UE::MeshBuild::SerializeNaniteSettingsForDDC(Ar, NaniteSettings, false /* Is force enabled */);
 
 		if (IsNaniteAssembly() && NaniteAssembliesSupported())
 		{
@@ -8110,11 +8113,9 @@ bool USkeletalMesh::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform)
 		return false;
 	}
 
-	static auto* VarMeshStreaming = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MeshStreaming"));
-	if (VarMeshStreaming && VarMeshStreaming->GetInt() == 0)
+	if (UE::MeshStreaming::Private::CVarMeshStreaming.GetValueOnAnyThread() == 0)
 	{
 		return false;
-
 	}
 
 	check(TargetPlatform);

@@ -1368,12 +1368,12 @@ void UStaticMesh::RegisterMeshAttributes(FMeshDescription& MeshDescription)
 #if WITH_EDITOR
 FStaticMeshRenderData& UStaticMesh::GetPlatformStaticMeshRenderData(UStaticMesh* Mesh, const ITargetPlatform* Platform)
 {
-	if (FStaticMeshRenderData* Data = IStaticMeshBuildEditorEvents::Get(Mesh).BuildPlatformRenderData(Platform))
+	if (FStaticMeshRenderData* Data = IStaticMeshDerivedDataEvents::Get(Mesh).BuildPlatformRenderData(Platform))
 	{
 		return *Data;
 	}
 	FStaticMeshRenderData* RunningData = Mesh->GetRenderData();
-	checkf(RunningData, TEXT("%s has no render data and no editor build partial to build it."), *Mesh->GetPathName());
+	checkf(RunningData, TEXT("%s has no render data and no derived data partial to build it."), *Mesh->GetPathName());
 	return *RunningData;
 }
 
@@ -2408,7 +2408,7 @@ bool UStaticMesh::BuildFromMeshDescriptions(const TArray<const FMeshDescription*
 			IStaticMeshBuildHost::Get().FinishCompilation(*this);
 		}
 
-		IStaticMeshBuildEditorEvents::Get(this).BeginBuildFromMeshDescriptions();
+		IStaticMeshBuildEditorEvents::Get(this).CancelDistanceFieldAndCardBuilds();
 	}
 #endif
 

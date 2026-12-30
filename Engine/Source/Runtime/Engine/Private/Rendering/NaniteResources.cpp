@@ -366,21 +366,6 @@ void SerializeResources(FArchive& Ar, FResources& Resources, UObject* Owner, boo
 	Resources.Serialize(Ar, Owner, bCooked, bCookStreamablePagesAsOptional);
 }
 
-#if WITH_EDITOR
-void DropBulkData(FResources& Resources)
-{
-	if (!Resources.HasStreamingData())
-	{
-		return;
-	}
-
-	if (Resources.ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC)
-	{
-		Resources.StreamablePages.RemoveBulkData();
-	}
-}
-#endif
-
 void FSceneProxyBase::FMaterialSection::ResetToDefaultMaterial(bool bShading, bool bRaster)
 {
 	UMaterialInterface* ShadingMaterial = bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface);

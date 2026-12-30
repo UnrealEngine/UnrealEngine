@@ -4,12 +4,12 @@
 #include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
 
 #include "Engine/StaticMesh.h"
-#include "EngineLogs.h"
 #include "MeshDescription.h"
 #include "Modules/ModuleManager.h"
+#include "RenderAssetsLogs.h"
 #include "RenderUtils.h"
-#include "StaticMeshBuild/StaticMeshBuildEvents.h"
-#include "StaticMeshResources.h"
+#include "StaticMeshDerivedData.h"
+#include "StaticMeshRenderData.h"
 #include "UObject/DevObjectVersion.h"
 
 #if WITH_EDITOR
@@ -17,6 +17,8 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheKeyBuilder.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
+#include "Engine/StaticMeshConsoleVariables.h"
+#include "Engine/StaticMeshInternal.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "IndexBufferOptimization.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -25,6 +27,7 @@
 #include "RawMesh.h"
 #include "Serialization/MemoryWriter.h"
 #include "StaticMeshBuildDDCKey.h"
+#include "StaticMeshBuildGlobals.h"
 #include "StaticMeshDescriptionCache.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshLODGroup.h"
@@ -193,7 +196,7 @@ static void AppendNaniteMeshKeyInputs(UE::DerivedData::FCacheKeyBuilder& Key, co
 
 	// Uncorrected settings, to a single source of truth with the build (CorrectFallbackSettings
 	// is deterministic from keyed inputs). Includes the NaniteAssemblyData structural hash.
-	SerializeNaniteSettingsForDDC(Key, MutableMesh->GetNaniteSettings(), Mesh->IsNaniteForceEnabled());
+	UE::MeshBuild::SerializeNaniteSettingsForDDC(Key, MutableMesh->GetNaniteSettings(), Mesh->IsNaniteForceEnabled());
 
 	if (Mesh->IsNaniteAssembly() && NaniteAssembliesSupported())
 	{

@@ -39,8 +39,9 @@ class UStaticMeshBuildEditorEvents : public UInterface
 
 /**
  * Editor build steps interleaved with a mesh's own work, implemented by its build partial.
- * The source model partial can be present independently of the build partial. Without the latter
- * the mesh loads synchronously, keeps its running render data and has no cached platform data.
+ * The source model and derived data partials can be present independently of the build partial. Without the latter
+ * the mesh loads synchronously and keeps its running render data. Caching render data, for any platform, needs the
+ * build partial.
  */
 class IStaticMeshBuildEditorEvents
 {
@@ -55,9 +56,6 @@ public:
 	/** A canceled build returns false to stop the rest of the post load. */
 	virtual bool ExecutePostLoad(FStaticMeshPostLoadContext& Context) { return true; }
 	virtual void FinishExecutePostLoad(FStaticMeshPostLoadContext& Context) {}
-	virtual void BeginBuildFromMeshDescriptions() {}
-	/** Null asks the caller to use the running render data. */
-	virtual FStaticMeshRenderData* BuildPlatformRenderData(const ITargetPlatform* Platform) { return nullptr; }
 	virtual void OnNaniteAssemblyReferenceBuilt() {}
 	virtual void ResolveSectionInfo(FStaticMeshRenderData& RenderData) {}
 	UE_API virtual bool HasNaniteFallbackMesh(const FStaticMeshRenderData& RenderData, EShaderPlatform ShaderPlatform) const;
@@ -88,6 +86,16 @@ public:
 	virtual void BlockUntilCardRepresentationBuilt() {}
 	/** Waits for the mesh's distance field build, if one is running. */
 	virtual void BlockUntilDistanceFieldBuilt() {}
+
+	/**
+	 * Starts the mesh's distance field and mesh card builds for render data that was just cached for the target platform:
+	 * the mesh's own render data, or the render data of a cook platform. The defaults start nothing.
+	 */
+	virtual void BeginDistanceFieldAndCardBuilds(FStaticMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform) {}
+	/** Cancels the mesh's distance field and mesh card builds, which read the render data, before that render data is replaced. */
+	virtual void CancelDistanceFieldAndCardBuilds() {}
+	/** Whether a distance field or mesh card build of the mesh is still outstanding. */
+	virtual bool HasOutstandingDistanceFieldOrCardBuilds() const { return false; }
 };
 #endif
 

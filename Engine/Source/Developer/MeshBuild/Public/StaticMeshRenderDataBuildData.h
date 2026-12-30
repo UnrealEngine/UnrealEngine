@@ -52,6 +52,13 @@ struct FStaticMeshRenderDataBuildData
 	UE_API void CopyCacheRetryData(const FStaticMeshRenderDataBuildData& Other);
 
 	/**
+	 * Replaces this Nanite build data and the Nanite data of RenderData, the render data this build data belongs to, with empty
+	 * ones, the state a fresh build starts from, so nothing of a discarded cache record survives. References into the old ones go stale.
+	 * Exported for tests.
+	 */
+	UE_API void ResetNaniteData(FStaticMeshRenderData& RenderData);
+
+	/**
 	 * Returns whether the editor reports a fallback mesh for a platform that doesn't build fallback meshes: the mesh's fallback
 	 * setting when the render data was cached through the derived data cache, otherwise bDerivedDataHasFallbackMesh, the
 	 * render data's own flag (a render data cooked for the editor has no setting to emulate from).

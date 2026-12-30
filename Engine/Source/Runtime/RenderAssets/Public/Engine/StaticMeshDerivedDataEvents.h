@@ -13,6 +13,7 @@
 
 #if WITH_EDITOR
 class FStaticMeshRenderData;
+class ITargetPlatform;
 class UStaticMesh;
 struct FIoHash;
 struct FResourceSizeEx;
@@ -39,6 +40,8 @@ public:
 	static UE_API IStaticMeshDerivedDataEvents& Get(UStaticMesh* Mesh);
 	static UE_API const IStaticMeshDerivedDataEvents& Get(const UStaticMesh* Mesh);
 
+	/** The mesh's render data for the target platform, cached for it when needed. Null asks the caller to use the running render data. */
+	virtual FStaticMeshRenderData* BuildPlatformRenderData(const ITargetPlatform* Platform) { return nullptr; }
 	/** Drops the build data of the running render data and the render data cached for cook platforms. */
 	virtual void ResetRunningRenderDataBuildData() {}
 	/** Adds the size of the render data cached for cook platforms other than the running one. */

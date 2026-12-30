@@ -4,12 +4,12 @@
 #include "StaticMeshEngineRenderData.h"
 
 #include "Engine/StaticMesh.h"
-#include "StaticMeshBuild/StaticMeshDerivedDataKey.h"
 #include "StaticMeshResources.h"
 
 #if WITH_EDITOR
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/StaticMeshConsoleVariables.h"
+#include "Engine/StaticMeshInternal.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -46,7 +46,7 @@ static int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform, const U
 #endif
 
 /** Class data strip flags for one LOD of the mesh, decided by the cook settings. */
-uint8 GenerateLODClassStripFlags(FArchive& Ar, UStaticMesh* OwnerStaticMesh, int32 Index)
+static uint8 GenerateLODClassStripFlags(FArchive& Ar, UStaticMesh* OwnerStaticMesh, int32 Index)
 {
 #if WITH_EDITOR
 	const bool bWantToStripLOD = Ar.IsCooking()
@@ -184,14 +184,6 @@ bool UE::StaticMesh::FRenderDataEngine::GetCookedMobileMinLODIdx(const UStaticMe
 ------------------------------------------------------------------------------*/
 
 #if WITH_EDITOR
-void UE::StaticMesh::FRenderDataEngine::ResetNaniteData(FStaticMeshRenderData& RenderData, FStaticMeshRenderDataBuildData& BuildData)
-{
-	// The build data first: destroying it waits for a pending load of the streaming pages, which writes into the
-	// resources of the old NaniteData.
-	BuildData.NaniteBuildData = MakeUnique<FStaticMeshNaniteBuildData>();
-	RenderData.NaniteData = MakeUnique<FStaticMeshNaniteData>();
-}
-
 bool UE::StaticMesh::FRenderDataEngine::HasNaniteFallbackMesh(const FStaticMeshRenderData& RenderData, EShaderPlatform ShaderPlatform, const FStaticMeshRenderDataBuildData* BuildData)
 {
 	checkf(RenderData.NaniteData->HasValidNaniteData(), TEXT("Should only call HasNaniteFallbackMesh(...) if HasValidNaniteData() returns true."));
