@@ -16,6 +16,7 @@
 #include "SkeletalSimplifier.h"
 #include "SkeletalMeshDescriptionReduction.h"
 #include "SkeletalMeshReductionSkinnedMesh.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "ClothingAsset.h"
 #include "LODUtilities.h"
 #include "Animation/AnimSequence.h"

@@ -8,6 +8,7 @@
 #include "MeshPaintHelpers.h"
 #include "MeshPaintTypes.h"
 #include "ComponentReregisterContext.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"

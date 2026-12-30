@@ -12,7 +12,6 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Animation/DebugSkelMeshComponent.h"
-#include "SkeletalMeshTypes.h"
 
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
@@ -20,7 +19,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "LODUtilities.h"
 #include "ComponentReregisterContext.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightProfileHelpers.h"
 #include "SkinWeightProfileDetailsEditLock.h"
 #include "ScopedTransaction.h"

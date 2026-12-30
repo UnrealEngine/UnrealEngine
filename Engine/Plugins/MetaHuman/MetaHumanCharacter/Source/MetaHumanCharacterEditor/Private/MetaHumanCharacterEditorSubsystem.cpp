@@ -48,6 +48,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
 #include "TextureCompiler.h"
+#include "ComponentReregisterContext.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GroomComponent.h"
 #include "Materials/MaterialInstance.h"

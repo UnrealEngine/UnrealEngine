@@ -19,7 +19,7 @@
 #include "ReferencePoseAutomationTestUtils.h"
 #include "RemapPoseData.h"
 #include "RemapPoseDataPool.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"

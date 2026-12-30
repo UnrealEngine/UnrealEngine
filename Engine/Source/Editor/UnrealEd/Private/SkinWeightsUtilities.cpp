@@ -12,6 +12,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "EditorFramework/AssetImportData.h"
 #include "MeshUtilities.h"
+#include "SkinnedMeshComponentScopes.h"
 
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"

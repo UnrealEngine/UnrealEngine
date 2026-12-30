@@ -36,6 +36,7 @@
 #include "Systems/MovieSceneAnimMixerSystem.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
+#include "UObject/UObjectIterator.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

@@ -36,6 +36,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Misc/ScopedSlowTask.h"
 
 #include "ImportUtils/SkeletalMeshImportUtils.h"

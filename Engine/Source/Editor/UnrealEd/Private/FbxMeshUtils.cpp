@@ -34,6 +34,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightsUtilities.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshEngineData.h"

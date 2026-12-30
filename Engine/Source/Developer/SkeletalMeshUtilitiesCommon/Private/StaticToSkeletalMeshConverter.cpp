@@ -22,6 +22,7 @@
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshEngineData.h"
 

@@ -51,7 +51,7 @@
 #include "SCopyVertexColorSettingsPanel.h"
 #include "SPositiveActionButton.h"
 #include "ScopedTransaction.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SlotBase.h"
 #include "Styling/AppStyle.h"
 #include "Styling/ISlateStyle.h"

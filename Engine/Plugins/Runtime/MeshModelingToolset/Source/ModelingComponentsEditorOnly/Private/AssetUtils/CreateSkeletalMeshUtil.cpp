@@ -11,6 +11,7 @@
 #include "StaticToSkeletalMeshConverter.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectIterator.h"
 #include "SkeletalMeshAttributes.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Components/SkeletalMeshComponent.h"

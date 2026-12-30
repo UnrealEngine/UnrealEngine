@@ -5,22 +5,19 @@
 
 #include "CoreMinimal.h"
 #include "Materials/MaterialInterface.h"
-#include "ComponentReregisterContext.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 #include "GPUSkinPublicDefs.h"
 
-class ISkinnedMeshComponent;
+#define UE_API ENGINE_API
+
 class FMaterialRenderProxy;
 class FMeshElementCollector;
 class FPrimitiveDrawInterface;
 class FRawStaticIndexBuffer16or32Interface;
 class UPrimitiveComponent;
 class USkinnedMeshComponent;
-class USkeletalMesh;
 class FSkeletalMeshRenderData;
 class FSkeletalMeshLODRenderData;
-class USkinnedAsset;
 
 /** Flags used when building vertex buffers. */
 enum class ESkeletalMeshVertexFlags : uint8
@@ -73,10 +70,10 @@ struct FSoftSkinVertex
 	uint16			InfluenceWeights[MAX_TOTAL_INFLUENCES];
 
 	/** If this vert is rigidly weighted to a bone, return true and the bone index. Otherwise return false. */
-	ENGINE_API bool GetRigidWeightBone(uint16& OutBoneIndex) const;
+	bool GetRigidWeightBone(uint16& OutBoneIndex) const;
 
 	/** Returns the maximum weight of any bone that influences this vertex. */
-	ENGINE_API uint16 GetMaximumWeight() const;
+	UE_API uint16 GetMaximumWeight() const;
 
 	/**
 	* Serializer
@@ -115,7 +112,7 @@ struct FMeshToMeshVertData
 	// Dummy for alignment
 	uint32	 Padding = 0;
 
-	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FMeshToMeshVertData& V);
+	friend UE_API FArchive& operator<<(FArchive& Ar, FMeshToMeshVertData& V);
 	
 	bool operator==(const FMeshToMeshVertData& Other) const
 	{
@@ -178,7 +175,7 @@ public:
 		return UnifiedToSkeletonIndex;
 	}
 
-	ENGINE_API void RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const;
+	UE_API void RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const;
 
 private:
 	TConstArrayView<uint16> UnifiedToSkeletonIndex;
@@ -202,7 +199,7 @@ struct FClothBufferIndexMapping
 	/** Stride to the next LOD mapping if any. */
 	uint32 LODBiasStride;
 
-	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FClothBufferIndexMapping& V);
+	friend UE_API FArchive& operator<<(FArchive& Ar, FClothBufferIndexMapping& V);
 };
 
 struct FClothingSectionData
@@ -232,84 +229,4 @@ struct FClothingSectionData
 	}
 };
 
-
-/** Used to recreate all skinned mesh components for a given skinned asset. */
-class FSkinnedMeshComponentRecreateRenderStateContext
-{
-public:
-
-	/** Initialization constructor. */
-	ENGINE_API FSkinnedMeshComponentRecreateRenderStateContext(USkinnedAsset* InSkinnedAsset, bool InRefreshBounds = false);
-
-	/** Constructor for a batch of skinned assets. */
-	ENGINE_API FSkinnedMeshComponentRecreateRenderStateContext(TArrayView<USkinnedAsset*> InSkinnedAssets, bool InRefreshBounds = false);
-
-	/** Destructor: recreates render state for all components that had their render states destroyed in the constructor. */
-	ENGINE_API ~FSkinnedMeshComponentRecreateRenderStateContext();
-	
-	/** Gets the number of components gathered from the constructor. */
-	int32 NumComponents() const { return SkinnedMeshComponents.Num(); }
-
-private:
-
-	/** List of components to reset */
-	TArray<TPair<TWeakObjectPtr<>, ISkinnedMeshComponent*>> SkinnedMeshComponents;
-
-	/** Whether we'll refresh the component bounds as we reset */
-	bool bRefreshBounds;
-};
-
-#if WITH_EDITOR
-
-//Helper to scope skeletal mesh post edit change.
-class FScopedSkeletalMeshPostEditChange
-{
-public:
-	/*
-	 * This constructor increment the skeletal mesh PostEditChangeStackCounter. If the stack counter is zero before the increment
-	 * the skeletal mesh component will be unregister from the world. The component will also release there rendering resources.
-	 * Parameters:
-	 * @param InbCallPostEditChange - if we are the first scope PostEditChange will be called.
-	 * @param InbReregisterComponents - if we are the first scope we will re register component from world and also component render data.
-	 */
-	ENGINE_API FScopedSkeletalMeshPostEditChange(USkeletalMesh* InSkeletalMesh, bool InbCallPostEditChange = true, bool InbReregisterComponents = true);
-
-	/*
-	 * This destructor decrement the skeletal mesh PostEditChangeStackCounter. If the stack counter is zero after the decrement,
-	 * the skeletal mesh PostEditChange will be call. The component will also be register to the world and there render data resources will be rebuild.
-	 */
-	ENGINE_API ~FScopedSkeletalMeshPostEditChange();
-
-	ENGINE_API void SetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
-
-private:
-	USkeletalMesh* SkeletalMesh;
-	bool bReregisterComponents;
-	bool bCallPostEditChange;
-	TUniquePtr<FSkinnedMeshComponentRecreateRenderStateContext> RecreateExistingRenderStateContext;
-	TIndirectArray<FComponentReregisterContext> ComponentReregisterContexts;
-};
-
-//Helper to scope the component register context.
-class FScopedSkeletalMeshReregisterContexts
-{
-public:
-	/*
-	 * This constructor will enregister all skeletal mesh component from the world. The component will also release there rendering resources.
-	 * Parameters:
-	 */
-	ENGINE_API FScopedSkeletalMeshReregisterContexts(USkeletalMesh* InSkeletalMesh);
-
-	/*
-	 * This destructor will Reregister all unregistered component to the world and there render data resources will be rebuild.
-	 */
-	ENGINE_API ~FScopedSkeletalMeshReregisterContexts();
-
-
-private:
-	USkeletalMesh* SkeletalMesh;
-	TUniquePtr<FSkinnedMeshComponentRecreateRenderStateContext> RecreateExistingRenderStateContext;
-	TIndirectArray<FComponentReregisterContext> ComponentReregisterContexts;
-};
-
-#endif
+#undef UE_API

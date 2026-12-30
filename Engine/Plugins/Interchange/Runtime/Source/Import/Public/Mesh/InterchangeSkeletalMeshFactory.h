@@ -10,7 +10,7 @@
 #include "InterchangeMeshNode.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 

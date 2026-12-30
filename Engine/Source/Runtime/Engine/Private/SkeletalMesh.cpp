@@ -42,6 +42,7 @@
 #include "EditorSupportDelegates.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/AssetUserData.h"

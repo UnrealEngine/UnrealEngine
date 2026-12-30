@@ -7,10 +7,12 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
+#include "ComponentReregisterContext.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Utils/ClothingMeshUtils.h"
 #include "ClothingAsset.h"
 #include "Framework/Notifications/NotificationManager.h"

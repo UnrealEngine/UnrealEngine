@@ -35,6 +35,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Templates/Casts.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"

@@ -7,7 +7,7 @@
 #include "ImageCore.h"
 #include "IntVectorTypes.h"
 #include "SkeletalMeshAttributes.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshEditorData.h"
 #include "Animation/Skeleton.h"

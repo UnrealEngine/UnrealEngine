@@ -22,6 +22,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "MetaHumanGeometryRemoval"

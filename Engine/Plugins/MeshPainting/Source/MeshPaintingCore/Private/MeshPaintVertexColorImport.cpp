@@ -16,6 +16,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 

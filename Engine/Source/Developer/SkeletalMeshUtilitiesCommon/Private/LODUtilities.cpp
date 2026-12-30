@@ -42,6 +42,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Tasks/Task.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectIterator.h"

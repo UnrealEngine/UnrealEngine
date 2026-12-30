@@ -16,7 +16,7 @@
 #include "Modules/ModuleManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
 #include "CoreGlobals.h"

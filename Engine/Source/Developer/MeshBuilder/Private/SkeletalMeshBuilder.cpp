@@ -48,6 +48,7 @@
 #include "OverlappingCorners.h"
 #include "NaniteHelper.h"
 #include "SkeletalMeshOperations.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshOperations.h"
 #include "Tasks/Task.h"
 #include "IndexBufferOptimization.h"

@@ -9,6 +9,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "RHIResourceReplace.h"
 #include "RHI.h"
+#include "RHICommandList.h"
 
 /**
 * Constructor

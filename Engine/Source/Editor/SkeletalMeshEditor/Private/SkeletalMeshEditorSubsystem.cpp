@@ -30,6 +30,7 @@
 #include "EditorScriptingHelpers.h"
 #include "SkeletalMeshClothingSystemUtilities.h"
 #include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/ImportSubsystem.h"
 

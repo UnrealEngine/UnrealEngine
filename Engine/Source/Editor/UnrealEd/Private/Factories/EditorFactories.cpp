@@ -265,6 +265,7 @@
 #include "Curves/CurveAtlasEditorData.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkinnedMeshComponentScopes.h"
 
 #include "Misc/App.h"
 #include "Subsystems/ImportSubsystem.h"

@@ -23,6 +23,7 @@
 #include "ClothingSimulationFactory.h"
 #include "ClothingSimulationInteractor.h"
 #include "ComponentReregisterContext.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/PhysicsObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"

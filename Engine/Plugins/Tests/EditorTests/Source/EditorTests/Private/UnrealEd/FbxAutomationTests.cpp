@@ -36,6 +36,7 @@
 #include "Modules/ModuleManager.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightsUtilities.h"
 #include "StaticMeshEngineData.h"
 #include "StaticMeshResources.h"

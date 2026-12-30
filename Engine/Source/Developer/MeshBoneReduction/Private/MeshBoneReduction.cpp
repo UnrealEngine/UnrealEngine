@@ -13,6 +13,7 @@
 #include "Templates/UniquePtr.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "AnimationBlueprintLibrary.h"
 #include "BoneWeights.h"
 #include "Async/ParallelFor.h"

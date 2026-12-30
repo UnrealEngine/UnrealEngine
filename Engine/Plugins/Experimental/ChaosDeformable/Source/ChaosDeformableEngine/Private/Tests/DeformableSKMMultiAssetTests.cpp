@@ -24,6 +24,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkinnedAssetCompiler.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Tests/DeformableEngineTestUtils.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"

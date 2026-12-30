@@ -31,6 +31,7 @@
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshReductionSettings.h"
 #include "SkinnedAssetCompiler.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "Templates/Tuple.h"

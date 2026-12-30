@@ -42,7 +42,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Framework/Application/SlateApplication.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "TextureSourceDataUtils.h"
 #include "TextureImportSettings.h"

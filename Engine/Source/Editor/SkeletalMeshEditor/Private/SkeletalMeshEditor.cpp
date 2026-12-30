@@ -48,6 +48,7 @@
 #include "SCreateClothingSettingsPanel.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "SkeletalMeshToolMenuContext.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "ToolMenus.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/SkeletalMeshSocket.h"

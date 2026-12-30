@@ -40,6 +40,7 @@
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshResources.h"
 #include "UObject/UnrealType.h"

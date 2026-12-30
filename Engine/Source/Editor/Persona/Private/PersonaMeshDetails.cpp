@@ -65,6 +65,7 @@
 #include "PropertyEditorDelegates.h"
 #include "IEditableSkeleton.h"
 #include "IMeshReductionManagerModule.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightProfileHelpers.h"
 #include "SkinWeightProfileDetailsEditLock.h"
 #include "Factories/FbxSkeletalMeshImportData.h"

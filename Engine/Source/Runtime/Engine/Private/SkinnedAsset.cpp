@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "PSOPrecache.h"
 #include "SkinnedAssetCompiler.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "Animation/AnimStats.h"
 #include "Materials/MaterialInterface.h"
 #include "SkeletalRenderGPUSkin.h"

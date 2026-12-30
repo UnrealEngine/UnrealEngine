@@ -21,6 +21,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/Texture2D.h"
 #include "SceneView.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshResources.h"

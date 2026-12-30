@@ -50,6 +50,7 @@
 #include "ScopedTransaction.h"
 #include "SkeletalMeshNotifier.h"
 #include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightProfileHelpers.h"
 #include "SkinWeightsUtilities.h"
 #include "Subsystems/AssetEditorSubsystem.h"

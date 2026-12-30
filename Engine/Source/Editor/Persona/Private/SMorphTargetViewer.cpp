@@ -23,6 +23,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedAssetCompiler.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SRenameMorphTargetDialog.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Input/SButton.h"

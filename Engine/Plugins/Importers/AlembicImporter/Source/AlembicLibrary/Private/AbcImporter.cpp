@@ -39,6 +39,7 @@
 #include "PackageTools.h"
 #include "RenderMath.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshEngineData.h"

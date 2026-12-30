@@ -21,6 +21,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "SkinnedMeshComponentScopes.h"
 #if WITH_EDITORONLY_DATA
 #include "MeshUtilities.h"
 #include "LODUtilities.h"

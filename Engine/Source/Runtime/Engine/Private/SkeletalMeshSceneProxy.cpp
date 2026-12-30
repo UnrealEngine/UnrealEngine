@@ -30,6 +30,7 @@
 #include "SkinningCacheRayTracingInstances.h"
 #include "SkeletalDebugRendering.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "UnrealEngine.h"
 #include "MeshCardRepresentation.h"

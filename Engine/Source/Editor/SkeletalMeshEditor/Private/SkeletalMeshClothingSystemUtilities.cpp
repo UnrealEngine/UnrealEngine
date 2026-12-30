@@ -9,6 +9,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
+#include "SkinnedMeshComponentScopes.h"
 
 #define LOCTEXT_NAMESPACE "FSkeletalMeshClothingSystemUtilities"
 

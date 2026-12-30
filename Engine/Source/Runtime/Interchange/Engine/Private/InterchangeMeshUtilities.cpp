@@ -26,6 +26,7 @@
 #include "MeshDescription.h"
 #include "Misc/ScopedSlowTask.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshEngineData.h"
 #include "StructUtils/InstancedStruct.h"

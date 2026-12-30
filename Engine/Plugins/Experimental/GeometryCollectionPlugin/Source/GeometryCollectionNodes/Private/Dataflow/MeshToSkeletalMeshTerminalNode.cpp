@@ -18,7 +18,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkinnedAssetCommon.h"
-#include "SkeletalMeshTypes.h"
+#include "SkinnedMeshComponentScopes.h"
 
 #include "Dataflow/DataflowMesh.h"
 
