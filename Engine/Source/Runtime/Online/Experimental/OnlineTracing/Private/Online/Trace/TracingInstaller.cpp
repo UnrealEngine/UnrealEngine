@@ -81,7 +81,7 @@ namespace
 		{
 			FTracingBootConfig Candidate = Config;
 			Candidate.MaxLiveSpans = MaxLiveSpans;
-			return FTracingProvider::GetFixedBytes(Candidate, bLogExport) + RegistryBytes <= MaxBytes;
+			return FTracingProvider::GetCappedBytes(Candidate, bLogExport) + RegistryBytes <= MaxBytes;
 		};
 		const int32 Given = Config.MaxLiveSpans;
 		if (Fits(Given))
@@ -430,7 +430,7 @@ void FTracingInstaller::WriteStatus(FOutputDevice& Out) const
 
 	Line.Reset();
 	Line.Appendf(TEXT("OnlineTracing memory: PoolBytes=[%llu], FixedBytes=[%llu], RingBytes=[%llu], LogExporterBytes=[%llu], DrainerStackBytes=[%u], CounterBytes=[%llu], StatsBytes=[%llu], RedactorBytes=[%llu]"),
-		static_cast<uint64>(Provider->GetPoolBytes()), static_cast<uint64>(Provider->GetFixedBytes()), static_cast<uint64>(Provider->GetRingBytes()),
+		static_cast<uint64>(Provider->GetPoolBytes()), static_cast<uint64>(Provider->GetCappedBytes()), static_cast<uint64>(Provider->GetRingBytes()),
 		static_cast<uint64>(Provider->GetLogExporterBytes()), Host.GetDrainerStackBytes(), static_cast<uint64>(Provider->GetCounterBytes()),
 		static_cast<uint64>(Provider->GetStatsBytes()), static_cast<uint64>(Provider->GetRedactorBytes()));
 	Out.Log(Line.ToString());
@@ -644,7 +644,7 @@ bool FTracingInstaller::Install()
 #endif
 	// Reported outside the fixed bytes and their cap.
 	UE_ONLINE_TRACE_INSTALLER_LOGFMT(Log, "installed", "MaxLiveSpans=[{max_live_spans}], PoolBytes=[{pool_bytes}], FixedBytes=[{fixed_bytes}], RingBytes=[{ring_bytes}], LogExporterBytes=[{log_exporter_bytes}], DrainerStackBytes=[{drainer_stack_bytes}], CounterBytes=[{counter_bytes}], StatsBytes=[{stats_bytes}], RedactorBytes=[{redactor_bytes}], TracingEnabled=[{tracing_enabled}], EnabledScopes=[{enabled_scopes}], RegistryCapsApplied=[{registry_caps_applied}]",
-		BootConfig.MaxLiveSpans, static_cast<uint64>(Provider->GetPoolBytes()), static_cast<uint64>(Provider->GetFixedBytes()), static_cast<uint64>(Provider->GetRingBytes()),
+		BootConfig.MaxLiveSpans, static_cast<uint64>(Provider->GetPoolBytes()), static_cast<uint64>(Provider->GetCappedBytes()), static_cast<uint64>(Provider->GetRingBytes()),
 		static_cast<uint64>(Provider->GetLogExporterBytes()), Host.GetDrainerStackBytes(),
 		static_cast<uint64>(Provider->GetCounterBytes()), static_cast<uint64>(Provider->GetStatsBytes()), static_cast<uint64>(Provider->GetRedactorBytes()), Provider->IsTracingEnabled(), Provider->GetNumEnabledScopeNames(), bRegistryCapsApplied);
 	return true;
@@ -715,7 +715,7 @@ void FTracingInstaller::Shutdown()
 	// Summed once here: nothing is added to any start or write for it.
 	const FTracingCounterTotals Totals = Provider->GetCounterTotals();
 	TStringBuilder<1024> Others;
-	AppendUnwarnedTracingCounters(Others, Totals);
+	AppendTracingCountersWithoutOwnFields(Others, Totals);
 	UE_ONLINE_TRACE_INSTALLER_LOGFMT(Log, "shut_down", "PoolFull=[{pool_full}], SampledRootsCap=[{sampled_roots_cap}], RemoteSampledCap=[{remote_sampled_cap}], Quota=[{quota}], Reserve=[{reserve}], SpanRoomCut=[{span_room_cut}], ByteCapCut=[{byte_cap_cut}], BacklogFreed=[{backlog_freed}], DroppedAttributes=[{dropped_attributes}], DroppedEvents=[{dropped_events}], {counters}, LiveSpans=[{live_spans}], PendingSpans=[{pending_spans}], SkippedShutdownDrains=[{skipped_shutdown_drains}]",
 		Totals.Get(ETracingCounter::PoolFull), Totals.Get(ETracingCounter::SampledRootsCap), Totals.Get(ETracingCounter::RemoteSampledCap), Totals.Get(ETracingCounter::Quota),
 		Totals.Get(ETracingCounter::Reserve), Totals.Get(ETracingCounter::SpanRoomCut), Totals.Get(ETracingCounter::ByteCapCut), Totals.Get(ETracingDrainCounter::BacklogFreed),

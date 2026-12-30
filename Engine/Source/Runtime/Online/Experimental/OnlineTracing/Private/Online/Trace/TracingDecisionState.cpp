@@ -209,14 +209,14 @@ FTracingDecisionState::EQuotaRefusal FTracingDecisionState::GetQuotaRefusal(cons
 	{
 		return EQuotaRefusal::Quota;
 	}
-	if (!bReserveOnly.load(std::memory_order_relaxed) || ParentWatch == EParentWatch::WatchedLocalParent)
+	if (!bReserveOnlyAtLastDrain.load(std::memory_order_relaxed) || ParentWatch == EParentWatch::WatchedLocalParent)
 	{
 		return EQuotaRefusal::None;
 	}
 	return IsFailureWatchScope(ScopeId, Scope) ? EQuotaRefusal::None : EQuotaRefusal::Reserve;
 }
 
-void FTracingDecisionState::PublishQuotaFlags(const FSpanPool& Pool, const FTraceNameRegistry& Registry)
+void FTracingDecisionState::PublishDrainQuotaFlags(const FSpanPool& Pool, const FTraceNameRegistry& Registry)
 {
 	if (!bHasQuotas)
 	{
@@ -259,9 +259,9 @@ void FTracingDecisionState::PublishQuotaFlags(const FSpanPool& Pool, const FTrac
 		}
 	}
 	const bool bReserveNow = Reserve > 0 && NumFree <= static_cast<uint32>(Reserve);
-	if (bReserveOnly.load(std::memory_order_relaxed) != bReserveNow)
+	if (bReserveOnlyAtLastDrain.load(std::memory_order_relaxed) != bReserveNow)
 	{
-		bReserveOnly.store(bReserveNow, std::memory_order_relaxed);
+		bReserveOnlyAtLastDrain.store(bReserveNow, std::memory_order_relaxed);
 	}
 }
 

@@ -438,6 +438,9 @@ TEST_CASE("Replay - a trace with more open spans than it can copy is left out wh
 	{
 		Child = StartSpan(OnlineTracingOtherTestScope, "Replay.OpenNewerChild", { .Parent = Newer });
 	}
+	// The newer trace's part in the ring, which replay must not write alone.
+	StartSpan(OnlineTracingOtherTestScope, "Replay.EndedNewerChild", { .Parent = Newer }).End();
+	Provider.Pump();
 	TestUtils::FScopedLogLines Lines(RecordPrefix);
 	// Room for fewer open-span copies than the newer trace's five, and for the older trace's one record.
 	const FTracingReplayResult Result = Provider.Get().FlushFailureReplay(FTracingReplayFilter(), 2 * 256 + 1120);
@@ -446,7 +449,7 @@ TEST_CASE("Replay - a trace with more open spans than it can copy is left out wh
 	CHECK(CountTrace(Records, Older.GetContext().GetTraceId()) == 1);
 	CHECK(Result.NumSpans == 1);
 	CHECK(Result.NumOpenSpans == 1);
-	CHECK(Result.NumLeftOut == 5);
+	CHECK(Result.NumLeftOut == 6);
 	for (FOwnedSpan& Child : NewerChildren)
 	{
 		Child.End();
@@ -614,6 +617,99 @@ TEST_CASE("Replay - a span that ended in the ring counts toward its open trace's
 	Root.End();
 	Provider.Pump();
 }
+
+TEST_CASE("Replay - an open trace ranks by its span started last, so replay copies its oldest span too", "[OnlineTracing][Replay]")
+{
+	TestUtils::FScopedLogVerbosity Level(LogOnlineTracing, ELogVerbosity::Log);
+	TestUtils::FFixedSampler Always(true);
+	TestUtils::FSettableClock Clock;
+	TestUtils::FScopedPoolProvider Provider([&Always, &Clock](FTracingProviderConfig& Config)
+	{
+		WithReplay(Config, Always);
+		Config.Clock = &Clock;
+	});
+	FOwnedSpan Root = StartSpan(OnlineTracingTestScope, "Replay.OldestRoot", { .Parent = FSpanParent::Root() });
+	const FTraceId RootTrace = Root.GetContext().GetTraceId();
+	constexpr int32 NumOthers = 12;
+	FOwnedSpan Others[NumOthers];
+	for (FOwnedSpan& Other : Others)
+	{
+		Clock.AdvanceSeconds(1.0);
+		Other = StartSpan(OnlineTracingTestScope, "Replay.OpenBetween", { .Parent = FSpanParent::Root() });
+	}
+	Clock.AdvanceSeconds(1.0);
+	FOwnedSpan Newest = StartSpan(OnlineTracingOtherTestScope, "Replay.NewestChild", { .Parent = Root });
+	FTracingReplayFilter OnlyRoot;
+	OnlyRoot.TraceIds = { RootTrace };
+	const FTracingReplayResult Alone = Provider.Get().FlushFailureReplay(OnlyRoot, 64 * 1024);
+	CHECK(Alone.NumOpenSpans == 2);
+	TestUtils::FScopedLogLines Lines(RecordPrefix);
+	const FTracingReplayResult Result = Provider.Get().FlushFailureReplay(FTracingReplayFilter(), static_cast<int32>(Alone.NumBytes));
+	CHECK(CountTrace(ParseRecords(Lines.CopyLines()), RootTrace) == 2);
+	CHECK(Result.NumSpans == 2);
+	CHECK(Result.NumLeftOut == NumOthers);
+	Newest.End();
+	for (FOwnedSpan& Other : Others)
+	{
+		Other.End();
+	}
+	Root.End();
+	Provider.Pump();
+}
+
+TEST_CASE("Replay - a span still in its slot was last active when it started, or when it ended if it ended as replay drained", "[OnlineTracing][Replay]")
+{
+	struct FEndingSink final : ISpanSnapshotSink
+	{
+		virtual ETracingSink GetSink() const override
+		{
+			return ETracingSink::Otlp;
+		}
+
+		virtual void ReceiveSnapshots(const TConstArrayView<FSpanSnapshot> Snapshots) override
+		{
+			Clock->AdvanceSeconds(1.0);
+			ToEnd->End();
+		}
+
+		TestUtils::FSettableClock* Clock = nullptr;
+		FOwnedSpan* ToEnd = nullptr;
+	};
+	TestUtils::FFixedSampler Always(true);
+	TestUtils::FSettableClock Clock;
+	FEndingSink Sink;
+	TestUtils::FScopedPoolProvider Provider([&Always, &Clock](FTracingProviderConfig& Config)
+	{
+		WithReplay(Config, Always);
+		Config.Clock = &Clock;
+	});
+	TestUtils::FScopedSnapshotSink SinkRegistration(Provider.GetPool(), Sink);
+	FOwnedSpan Ends = StartSpan(OnlineTracingTestScope, "Replay.EndsInDrain", { .Parent = FSpanParent::Root() });
+	Clock.AdvanceSeconds(1.0);
+	FOwnedSpan Open = StartSpan(OnlineTracingTestScope, "Replay.StaysOpen", { .Parent = FSpanParent::Root() });
+	Clock.AdvanceSeconds(1.0);
+	Sink.Clock = &Clock;
+	Sink.ToEnd = &Ends;
+	EndFailedTrace(1);
+	const FTraceId EndsTrace = Ends.GetContext().GetTraceId();
+	int64 EndsLastActive = 0;
+	int64 OpenLastActive = 0;
+	TArray<FSpanPool::FReplaySpan> Spans;
+	REQUIRE(Provider.GetPool().ReplayView(1.0, Spans, [&EndsTrace, &EndsLastActive, &OpenLastActive](TArray<FSpanPool::FReplaySpan>& InSlots)
+	{
+		for (const FSpanPool::FReplaySpan& Span : InSlots)
+		{
+			(Span.TraceId == EndsTrace ? EndsLastActive : OpenLastActive) = Span.LastActiveUnixNanoseconds;
+		}
+		InSlots.Reset();
+	},
+	[](const FSpanSnapshot& Snapshot, const bool bOpen) {}));
+	REQUIRE(OpenLastActive != 0);
+	CHECK(EndsLastActive - OpenLastActive == 2000000000ll);
+	Open.End();
+	CHECK(Provider.Pump() == 2);
+}
+
 TEST_CASE("Replay - before schema-ready it writes names, ids, times and status and no value, open or drained; after it, what Log keeps", "[OnlineTracing][Replay][Redaction]")
 {
 	TestUtils::FScopedLogVerbosity Level(LogOnlineTracing, ELogVerbosity::Log);

@@ -563,7 +563,7 @@ TEST_CASE("Pump - a pool freed with a live or pending span fails an ensure and l
 	FTraceNameRegistryHolder Registry;
 	FTracingBootConfig Boot;
 	Boot.MaxLiveSpans = 2;
-	const FTracingRedactor Redactor(Registry.Get(), /*bInDropPiiFromLog*/ false);
+	const FTracingRedactor Redactor(Registry.Get(), ELogPii::Keep);
 	TUniquePtr<FSpanPool> Pool = MakeUnique<FSpanPool>(Boot, Registry.Get(), Redactor);
 	// The name is built first: a consteval constructor inside an aggregate that also takes a run-time value does not
 	// compile on every supported toolchain.

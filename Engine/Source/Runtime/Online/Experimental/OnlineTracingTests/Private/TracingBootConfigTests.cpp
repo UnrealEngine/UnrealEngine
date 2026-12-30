@@ -176,6 +176,28 @@ TEST_CASE("Boot config - every key is a console variable saved for the next boot
 	CHECK(IConsoleManager::Get().FindConsoleVariable(TEXT("OnlineTracing.bEnabled")) == nullptr);
 }
 
+TEST_CASE("Boot config - every key's help ends by saying it is read once at boot, and a cap's names its range", "[OnlineTracing][BootConfig]")
+{
+	int32 NumKeys = 0;
+	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(FConsoleObjectVisitor::CreateLambda([&NumKeys](const TCHAR* const Name, IConsoleObject* const Object)
+	{
+		if (IsTracingBootKey(Name))
+		{
+			++NumKeys;
+			CAPTURE(Name);
+			CHECK(FString(Object->GetHelp()).EndsWith(TEXT(". Read once at boot."), ESearchCase::CaseSensitive));
+		}
+	}), TEXT("OnlineTracing."));
+	CHECK(NumKeys == 25);
+	for (const FBootCap& Cap : BootCaps)
+	{
+		CAPTURE(Cap.Key);
+		const IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(Cap.Key);
+		REQUIRE(Variable != nullptr);
+		CHECK(FString(Variable->GetHelp()).Contains(FString(WriteToString<64>(TEXT(", from "), Cap.Range.Min, TEXT(" to "), Cap.Range.Max))));
+	}
+}
+
 TEST_CASE("Boot config - reads each console variable, which hold their defaults while nothing sets them", "[OnlineTracing][BootConfig]")
 {
 	if (!GetKeysSetOutside().IsEmpty())

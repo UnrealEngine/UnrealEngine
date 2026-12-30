@@ -215,6 +215,7 @@ TEST_CASE("Caps - a token bucket takes back only a take that is still its last c
 	Closed.Return(None);
 	CHECK_FALSE(Closed.TryTake(Now));
 }
+
 TEST_CASE("Failures - a failure-watch scope's root is recorded unsampled when the sampler says no, and its children follow it", "[OnlineTracing][Failures][Decision]")
 {
 	FAlwaysSampler Never(false);
@@ -226,7 +227,7 @@ TEST_CASE("Failures - a failure-watch scope's root is recorded unsampled when th
 	const FOwnedSpan Root = StartRoot("Failures.WatchedRoot");
 	CHECK(Root.IsRecording());
 	CHECK_FALSE(Root.IsSampled());
-	CHECK(Root.GetContext().IsRecorded());
+	CHECK(Root.GetContext().HasRecordedFlag());
 	const FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "Failures.WatchedChild", { .Parent = Root });
 	CHECK(Child.IsRecording());
 	CHECK_FALSE(Child.IsSampled());
@@ -485,6 +486,31 @@ TEST_CASE("Caps - a local child the full pool refuses returns no token, since it
 		CHECK(Provider.Get().GetNumKeepRefusals() == (bSampled ? 0 : 1));
 	}
 }
+
+TEST_CASE("Caps - a root the keep cap refused and then the full pool returns no token, since it took none", "[OnlineTracing][Caps][Decision]")
+{
+	FStoppedClock Clock;
+	FAlwaysSampler Never(false);
+	TestUtils::FScopedPoolProvider Provider([&Clock, &Never](FTracingProviderConfig& Config)
+	{
+		Config.Clock = &Clock;
+		Config.Sampler = &Never;
+		Config.FailureWatchScopes = { TEXT("OnlineTracing.Test") };
+		Config.Boot.MaxLiveSpans = 1;
+		Config.Boot.ErrorKeepRate = 1.0f;
+		Config.Boot.MaxKeptRootsPerSecond = 1;
+	});
+	FOwnedSpan Held = StartRoot("Caps.TookTheToken");
+	REQUIRE(Held.GetContext().IsKept());
+	REQUIRE_FALSE(StartRoot("Caps.RefusedTwice").IsRecording());
+	Held.End();
+	REQUIRE(Provider.Pump() == 1);
+	const FOwnedSpan Next = StartRoot("Caps.AfterRefused");
+	REQUIRE(Next.IsRecording());
+	CHECK_FALSE(Next.GetContext().IsKept());
+	CHECK(Provider.Get().GetNumKeepRefusals() == 2);
+}
+
 TEST_CASE("Quotas - a scope its last drain found at its quota drops its spans, counted, until a drain finds room; other scopes record", "[OnlineTracing][Quotas]")
 {
 	TestUtils::FScopedPoolProvider Provider([](FTracingProviderConfig& Config)

@@ -940,12 +940,12 @@ TEST_CASE("LogExport - the installer fits the exporter's bytes when the config i
 {
 	const FTracingBootConfig Boot;
 	const SIZE_T ExporterBytes = FTracingLogExporter::GetBytes(Boot, Boot.Registry.ScopeNames.MaxEntries + 1);
-	CHECK(FTracingProvider::GetFixedBytes(Boot, true) == FTracingProvider::GetFixedBytes(Boot, false) + ExporterBytes);
+	CHECK(FTracingProvider::GetCappedBytes(Boot, true) == FTracingProvider::GetCappedBytes(Boot, false) + ExporterBytes);
 	for (const bool bLogExport : { false, true })
 	{
 		CAPTURE(bLogExport);
 		TestUtils::FScopedPoolProvider Provider([bLogExport](FTracingProviderConfig& Config) { Config.bLogExport = bLogExport; });
-		CHECK(Provider.Get().GetFixedBytes() == FTracingProvider::GetFixedBytes(Provider.Get().GetBootConfig(), bLogExport));
+		CHECK(Provider.Get().GetCappedBytes() == FTracingProvider::GetCappedBytes(Provider.Get().GetBootConfig(), bLogExport));
 	}
 }
 

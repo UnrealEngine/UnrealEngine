@@ -279,7 +279,7 @@ TEST_CASE("Redaction - every class and shape on both sinks, before and after the
 	for (const bool bShippingRule : { false, true })
 	{
 		FTraceNameRegistryHolder Holder;
-		FTracingRedactor Redactor(Holder.Get(), bShippingRule);
+		FTracingRedactor Redactor(Holder.Get(), bShippingRule ? ELogPii::Drop : ELogPii::Keep);
 		for (const bool bSchema : { false, true })
 		{
 			if (bSchema)
@@ -319,7 +319,7 @@ TEST_CASE("Redaction - every class and shape on both sinks, before and after the
 TEST_CASE("Redaction - before the schema a project key named service.x drops with cause DenyAll on both sinks", "[OnlineTracing][Redaction]")
 {
 	FTraceNameRegistryHolder Holder;
-	FTracingRedactor Redactor(Holder.Get(), /*bInDropPiiFromLog*/ false);
+	FTracingRedactor Redactor(Holder.Get(), ELogPii::Keep);
 	const FAnsiStringView Names[] = { ANSITEXTVIEW("service.player_id"), ANSITEXTVIEW("service.version"), ANSITEXTVIEW("telemetry.sdk.extra"), ANSITEXTVIEW("service.name") };
 	for (const FAnsiStringView Name : Names)
 	{
@@ -346,7 +346,7 @@ TEST_CASE("Redaction - schema overrides are checked as registered: a bad key, a 
 {
 	TestUtils::FScopedWarningCapture Warnings;
 	FTraceNameRegistryHolder Holder;
-	FTracingRedactor Redactor(Holder.Get(), /*bInDropPiiFromLog*/ true);
+	FTracingRedactor Redactor(Holder.Get(), ELogPii::Drop);
 	FTracingSchema Schema;
 	Schema.Overrides = {
 		{ TEXT("redaction.id"), ETracingSink::Otlp, ETracingDisposition::Drop },
@@ -388,7 +388,7 @@ TEST_CASE("Redaction - a refused override key is logged by its index and length,
 {
 	TestUtils::FScopedWarningCapture Warnings;
 	FTraceNameRegistryHolder Holder;
-	FTracingRedactor Redactor(Holder.Get(), /*bInDropPiiFromLog*/ true);
+	FTracingRedactor Redactor(Holder.Get(), ELogPii::Drop);
 	FTracingSchema Schema;
 	Schema.Overrides = {
 		{ TEXT("redaction.id"), ETracingSink::Otlp, ETracingDisposition::Drop },
@@ -408,7 +408,7 @@ TEST_CASE("Redaction - a schema URL that is not printable text within its cap is
 	{
 		TestUtils::FScopedWarningCapture Warnings;
 		FTraceNameRegistryHolder Holder;
-		FTracingRedactor Redactor(Holder.Get(), /*bInDropPiiFromLog*/ true);
+		FTracingRedactor Redactor(Holder.Get(), ELogPii::Drop);
 		FTracingSchema Schema;
 		Schema.SchemaUrl = Url;
 		REQUIRE(Redactor.PublishSchema(Schema));
@@ -419,7 +419,7 @@ TEST_CASE("Redaction - a schema URL that is not printable text within its cap is
 		CHECK(Warnings.CountLinesWith(TEXT("Forged")) == 0);
 	}
 	FTraceNameRegistryHolder Holder;
-	FTracingRedactor Redactor(Holder.Get(), /*bInDropPiiFromLog*/ true);
+	FTracingRedactor Redactor(Holder.Get(), ELogPii::Drop);
 	FTracingSchema Schema;
 	Schema.SchemaUrl = AtCap;
 	REQUIRE(Redactor.PublishSchema(Schema));
@@ -484,7 +484,7 @@ TEST_CASE("Redaction - a schema override drops a key or keeps a free-text key on
 	{
 		CAPTURE(bShippingRule);
 		FTraceNameRegistryHolder Holder;
-		FTracingRedactor Redactor(Holder.Get(), bShippingRule);
+		FTracingRedactor Redactor(Holder.Get(), bShippingRule ? ELogPii::Drop : ELogPii::Keep);
 		REQUIRE(Redactor.PublishSchema(MakeTestSchema()));
 		CHECK(Redactor.GetSchemaUrl() == TEXT("https://schemas.example.invalid/onlinetracing/1.0.0"));
 		CHECK_FALSE(Redactor.PublishSchema(FTracingSchema()));

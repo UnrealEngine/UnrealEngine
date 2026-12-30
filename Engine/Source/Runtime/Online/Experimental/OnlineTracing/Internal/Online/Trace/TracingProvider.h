@@ -335,10 +335,10 @@ public:
 	 * The pool's, ring's and log exporter's bytes: what counts in the installer's cap. The counters, stats and redactor
 	 * tables are reported beside it.
 	 */
-	ONLINETRACING_API SIZE_T GetFixedBytes() const;
+	ONLINETRACING_API SIZE_T GetCappedBytes() const;
 
-	/** As GetFixedBytes, before a provider is made: what the installer fits within its cap. */
-	ONLINETRACING_API static SIZE_T GetFixedBytes(const FTracingBootConfig& Boot, bool bLogExport);
+	/** As GetCappedBytes, before a provider is made. */
+	ONLINETRACING_API static SIZE_T GetCappedBytes(const FTracingBootConfig& Boot, bool bLogExport);
 
 	/** 0 without a ring. */
 	ONLINETRACING_API SIZE_T GetRingBytes() const;

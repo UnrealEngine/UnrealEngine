@@ -155,6 +155,7 @@ namespace
 		Spans.SetNum(NumChosen, EAllowShrinking::No);
 		return NumRefused;
 	}
+
 	const ANSICHAR* GetDrainText(const bool bNoDrain, const bool bSkipped)
 	{
 		return bNoDrain ? "SkippedShutDown" : bSkipped ? "SkippedBusy" : "Ran";

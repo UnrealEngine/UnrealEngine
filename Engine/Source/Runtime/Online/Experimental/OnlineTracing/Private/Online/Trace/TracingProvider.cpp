@@ -164,7 +164,7 @@ private:
 
 FTracingProvider::FTracingProvider(FTracingProviderConfig&& InConfig)
 	: Config(MakeSanitizedConfig(MoveTemp(InConfig)))
-	, Redactor(MakeUnique<FTracingRedactor>(*Config.Registry, Config.bDropPiiFromLog))
+	, Redactor(MakeUnique<FTracingRedactor>(*Config.Registry, Config.bDropPiiFromLog ? ELogPii::Drop : ELogPii::Keep))
 	, Pool(MakeUnique<FSpanPool>(Config.Boot, *Config.Registry, *Redactor, Config.Clock))
 	, DecisionState(MakeUnique<FTracingDecisionState>(Config, Config.Clock ? Config.Clock->GetSecondsPerCycle() : FPlatformTime::GetSecondsPerCycle64()))
 	, Ring(FTracingReplayRing::GetNumEntries(Config.Boot) > 0
@@ -193,7 +193,7 @@ FTracingProvider::FTracingProvider(FTracingProviderConfig&& InConfig)
 	{
 		if (DecisionState->HasQuotas())
 		{
-			DecisionState->PublishQuotaFlags(*Pool, *Config.Registry);
+			DecisionState->PublishDrainQuotaFlags(*Pool, *Config.Registry);
 		}
 		const bool bPublished = Visibility->AfterDrain();
 		if (LogExporter)
@@ -324,6 +324,7 @@ void FTracingProvider::HandleForkedChild(const uint16 ChildIndex, const ETracing
 	// The parent's starts took no token from the child's caps.
 	DecisionState->HandleForkedChild();
 }
+
 void FTracingProvider::NoteEnteredBackground()
 {
 	Pool->NoteEnteredBackground();
@@ -368,7 +369,7 @@ FSpanHandle FTracingProvider::StartSpan(const FSpanStartRequest& Request)
 		return MakeSpanHandle(FSpanContext(TraceId, SpanId, GetInheritedFlags(Parent)));
 	}
 	const bool bLocalParent = Parent.IsValid() && !Parent.IsRemote();
-	if (bLocalParent && !Parent.IsRecorded())
+	if (bLocalParent && !Parent.HasRecordedFlag())
 	{
 		Counts.Add(ETracingCounter::ParentNotRecording);
 		return MakeSpanHandle(FSpanContext(TraceId, SpanId, GetInheritedFlags(Parent)));
@@ -935,12 +936,12 @@ SIZE_T FTracingProvider::GetPoolBytes() const
 	return Pool->GetAllocatedBytes();
 }
 
-SIZE_T FTracingProvider::GetFixedBytes() const
+SIZE_T FTracingProvider::GetCappedBytes() const
 {
 	return Pool->GetFixedBytes() + GetRingBytes() + GetLogExporterBytes();
 }
 
-SIZE_T FTracingProvider::GetFixedBytes(const FTracingBootConfig& Boot, const bool bLogExport)
+SIZE_T FTracingProvider::GetCappedBytes(const FTracingBootConfig& Boot, const bool bLogExport)
 {
 	// The no-id value included.
 	const int32 NumScopeIds = Boot.Registry.ScopeNames.MaxEntries + 1;

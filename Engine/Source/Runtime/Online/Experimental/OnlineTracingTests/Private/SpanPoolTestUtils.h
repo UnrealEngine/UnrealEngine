@@ -289,7 +289,7 @@ struct FTracingDecisionStateTestAccess
 	/** The fields drains write. */
 	static TArray<const void*> GetWrittenFields(const FTracingDecisionState& State)
 	{
-		return { &State.bReserveOnly };
+		return { &State.bReserveOnlyAtLastDrain };
 	}
 
 	/** Whether the scope with ScopeId is on the failure watch, as its scope state has it: unset while unresolved. */
@@ -383,6 +383,12 @@ struct FTracingDrainerTestAccess
 /** Reads the span pool's lists, which only tests do, while no other thread changes them. */
 struct FSpanPoolTestAccess
 {
+	/** Whether a suspend ended that no drain has taken. */
+	static bool HasEndedSuspendToTake(const FSpanPool& Pool)
+	{
+		return Pool.bReturnedToForeground.load();
+	}
+
 	/** Whether some thread holds the suspend hand-off lock: a TryLock, released at once when it succeeds. */
 	static bool IsSuspendHandOffLockHeld(FSpanPool& Pool)
 	{

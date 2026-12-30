@@ -1039,7 +1039,7 @@ TEST_CASE("Status - the install host registers OnlineTracing.Status, its text ho
 		CHECK(Text.Contains(FString::Printf(TEXT("Fingerprint=[%016llx]"), Provider.GetFingerprint())));
 		CHECK(Text.Contains(TEXT("Schema=[none], SchemaReady=[false]")));
 		CHECK(Text.Contains(TEXT("Mode=[Ticked], State=[Running]")));
-		CHECK(Text.Contains(FString::Printf(TEXT("FixedBytes=[%llu]"), static_cast<uint64>(Provider.GetFixedBytes()))));
+		CHECK(Text.Contains(FString::Printf(TEXT("FixedBytes=[%llu]"), static_cast<uint64>(Provider.GetCappedBytes()))));
 		CHECK(Text.Contains(TEXT("DrainerStackBytes=[4096]")));
 		CHECK(Text.Contains(FString::Printf(TEXT("CounterBytes=[%llu]"), static_cast<uint64>(Provider.GetCounterBytes()))));
 		CHECK(Text.Contains(FString::Printf(TEXT("StatsBytes=[%llu], RedactorBytes=[%llu]"), static_cast<uint64>(Provider.GetStatsBytes()), static_cast<uint64>(Provider.GetRedactorBytes()))));

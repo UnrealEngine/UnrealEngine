@@ -1407,6 +1407,7 @@ bool FSpanPool::ReplayView(const double MaxWaitSeconds, TArray<FReplaySpan>& Spa
 	}
 	return true;
 }
+
 bool FSpanPool::IsRecording(const FSpanRecordId Id) const
 {
 	return Id.Index < NumSlots && HoldsBuilding(GetRecord(Id.Index), Id);

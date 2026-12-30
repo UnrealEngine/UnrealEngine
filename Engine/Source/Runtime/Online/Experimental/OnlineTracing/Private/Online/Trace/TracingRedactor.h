@@ -36,6 +36,13 @@ enum class ETracingRedactionCause : uint8
 	Count
 };
 
+/** Whether a Pii value may reach the Log sink; the Shipping rule drops it. */
+enum class ELogPii : uint8
+{
+	Keep,
+	Drop,
+};
+
 /** What one redaction dropped, by cause. */
 struct FTracingRedactionCounts
 {
@@ -60,8 +67,7 @@ bool IsErrorCodeText(FAnsiStringView Code);
 class FTracingRedactor
 {
 public:
-	/** bInDropPiiFromLog: Pii is dropped from the Log sink (the Shipping rule). */
-	FTracingRedactor(const FTraceNameRegistry& InRegistry, bool bInDropPiiFromLog);
+	FTracingRedactor(const FTraceNameRegistry& InRegistry, ELogPii InLogPii);
 	~FTracingRedactor();
 
 	FTracingRedactor(const FTracingRedactor&) = delete;
@@ -138,7 +144,7 @@ private:
 	static bool FindOverride(const FSchemaState& State, FAnsiStringView Name, ETracingSink Sink, ETracingDisposition& OutDisposition);
 
 	const FTraceNameRegistry& Registry;
-	const bool bDropPiiFromLog;
+	const ELogPii LogPii;
 	/** Null until a schema is published; never freed in production. */
 	std::atomic<FSchemaState*> Schema = nullptr;
 	/**

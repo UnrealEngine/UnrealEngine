@@ -127,7 +127,7 @@ public:
 	EQuotaRefusal GetQuotaRefusal(FScopeNameId ScopeId, const FTraceScope& Scope, EParentWatch ParentWatch);
 
 	/** At the end of each drain, under its lock; stores only the flags that changed. Allocates nothing. */
-	void PublishQuotaFlags(const FSpanPool& Pool, const FTraceNameRegistry& Registry);
+	void PublishDrainQuotaFlags(const FSpanPool& Pool, const FTraceNameRegistry& Registry);
 
 	/** Resolved from the name once per scope id, then one relaxed load; racing first starts store the same answer. */
 	bool IsFailureWatchScope(FScopeNameId ScopeId, const FTraceScope& Scope);
@@ -216,8 +216,8 @@ private:
 	FTracingTokenBucket RemoteSampledSpans;
 	FTracingTokenBucket KeptRoots;
 
-	/** As of the last drain; stored only when it changes. */
-	alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<bool> bReserveOnly = false;
+	/** Stored only when it changes. */
+	alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<bool> bReserveOnlyAtLastDrain = false;
 };
 
 } // UE::Online::Trace

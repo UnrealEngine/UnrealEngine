@@ -81,9 +81,9 @@ bool IsErrorCodeText(const FAnsiStringView Code)
 	});
 }
 
-FTracingRedactor::FTracingRedactor(const FTraceNameRegistry& InRegistry, const bool bInDropPiiFromLog)
+FTracingRedactor::FTracingRedactor(const FTraceNameRegistry& InRegistry, const ELogPii InLogPii)
 	: Registry(InRegistry)
-	, bDropPiiFromLog(bInDropPiiFromLog)
+	, LogPii(InLogPii)
 	// Made once, so a sink's lookups allocate nothing.
 	, NumTableKeys(InRegistry.GetMaxEntries(ETraceNamePartition::AttributeKey) + 1)
 {
@@ -248,7 +248,7 @@ ETracingDisposition FTracingRedactor::DecideFor(const EValueKind Kind, const FSc
 	}
 	// A ceiling nothing raises.
 	if (Sensitivity == EAttributeSensitivity::Unclassified || Sensitivity == EAttributeSensitivity::Sensitive
-		|| (Sensitivity == EAttributeSensitivity::Pii && Sink == ETracingSink::Log && bDropPiiFromLog))
+		|| (Sensitivity == EAttributeSensitivity::Pii && Sink == ETracingSink::Log && LogPii == ELogPii::Drop))
 	{
 		OutCause = ETracingRedactionCause::Class;
 		return ETracingDisposition::Drop;
