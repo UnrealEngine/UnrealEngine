@@ -45,7 +45,7 @@ enum class ESkinnedAssetAsyncPropertyLockType
 };
 ENUM_CLASS_FLAGS(ESkinnedAssetAsyncPropertyLockType);
 
-UCLASS(hidecategories = Object, config = Engine, editinlinenew, abstract, MinimalAPI)
+UCLASS(Partial, hidecategories = Object, config = Engine, editinlinenew, abstract, MinimalAPI)
 class USkinnedAsset : public UStreamableRenderAsset, public IInterface_AsyncCompilation
 {
 	GENERATED_BODY()

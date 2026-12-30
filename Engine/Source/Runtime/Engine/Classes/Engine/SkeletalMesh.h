@@ -502,8 +502,8 @@ private:
  *
  * @see https://docs.unrealengine.com/latest/INT/Engine/Content/Types/SkeletalMeshes/
  */
-UCLASS(hidecategories=Object, BlueprintType, MinimalAPI)
-class USkeletalMesh : public USkinnedAsset, public IInterface_CollisionDataProvider, public IInterface_AssetUserData, public INodeMappingProviderInterface
+UCLASS(Partial, hidecategories=Object, BlueprintType, MinimalAPI)
+class USkeletalMesh : public USkinnedAsset, public IInterface_AssetUserData
 {
 	GENERATED_UCLASS_BODY()
 
@@ -777,45 +777,21 @@ public:
 	/** Get the data to use for rendering. USkinnedAsset interface. */
 	ENGINE_API virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
 
-	/** Skeleton of this skeletal mesh **/
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetSkeleton() or USkeletalMesh::SetSkeleton().")
-	UPROPERTY(Category=Mesh, AssetRegistrySearchable, VisibleAnywhere, BlueprintGetter = GetSkeleton, BlueprintSetter = SetSkeleton)
-	TObjectPtr<USkeleton> Skeleton;
+	// The functions of the skeleton, sockets, physics assets, per poly collision, clothing assets, post process animation blueprint, node
+	// mappings, mesh deformers, animating rig, import data, thumbnail and preview attachments forward to FSkeletalMeshEngineData
+	// (SkeletalMeshEngineData.h), which has the data. New code uses Mesh->GetPartial<FSkeletalMeshEngineData>().
 
-	static FName GetSkeletonMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, Skeleton);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetSkeletonMemberName();
 
 	/** USkinnedAsset interface. */
-	virtual USkeleton* GetSkeleton() override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::Skeleton);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Skeleton;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API virtual USkeleton* GetSkeleton() override;
 
 	/** USkinnedAsset interface. */
 	UFUNCTION(BlueprintGetter)
-	virtual const USkeleton* GetSkeleton() const override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::Skeleton, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Skeleton;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API virtual const USkeleton* GetSkeleton() const override;
 
 	UFUNCTION(BlueprintSetter)
-	void SetSkeleton(USkeleton* InSkeleton) override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::Skeleton);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Skeleton = InSkeleton;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API virtual void SetSkeleton(USkeleton* InSkeleton) override;
 
 protected:
 #if WITH_EDITORONLY_DATA
@@ -1093,22 +1069,6 @@ private:
 #if WITH_EDITOR
 	FSimpleMulticastDelegate OnVertexAttributesArrayChanged;
 #endif
-	
-#if !WITH_EDITOR
-	/** Acceleration struct used for faster socket lookups */
-	struct FSocketInfo
-	{
-		FSocketInfo(const USkeletalMesh* InSkeletalMesh, USkeletalMeshSocket* InSocket, int32 InSocketIndex);
-
-		FTransform SocketLocalTransform;
-		USkeletalMeshSocket* Socket;
-		int32 SocketIndex;
-		int32 SocketBoneIndex;
-	};
-
-	/** Map used for faster lookups of sockets/indices */
-	TMap<FName, FSocketInfo> SocketMap;
-#endif
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
@@ -1347,17 +1307,8 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** The Default Control Rig To Animate with when used in Sequnecer. */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetDefaultAnimatingRig() or USkeletalMesh::SetDefaultAnimatingRig().")
-	UPROPERTY(EditAnywhere, Category = AnimationRig, BlueprintGetter = GetDefaultAnimatingRig, BlueprintSetter = SetDefaultAnimatingRig, meta = (AllowedClasses = "/Script/ControlRigDeveloper.ControlRigEditorAssetInterface,/Script/ControlRig.ControlRigRuntimeAssetInterface"))
-	TSoftObjectPtr<UObject> DefaultAnimatingRig;
-	static FName GetDefaultAnimatingRigMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, DefaultAnimatingRig);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
+	UE_API static FName GetDefaultAnimatingRigMemberName();
+
 #endif // WITH_EDITORONLY_DATA
 
 	USkeletalMeshLODSettings* GetLODSettings()
@@ -1494,55 +1445,13 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Uses skinned data for collision data. Per poly collision cannot be used for simulation, in most cases you are better off using the physics asset */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetEnablePerPolyCollision() or USkeletalMesh::SetEnablePerPolyCollision().")
-	UPROPERTY(EditAnywhere, Category = Physics)
-	uint8 bEnablePerPolyCollision : 1;
+	UE_API bool GetAlwaysAnimateHiddenBones() const;
+	UE_API void SetAlwaysAnimateHiddenBones(bool bInAlwaysAnimateHiddenBones);
 
-private:
-	
-	/** When true, hidden bones are always animated (see USkinnedMeshComponent::HideBone). Does not unhide bones
-	*  on the render time. Does not support live-edit during PIE. */
-	UPROPERTY(EditAnywhere, Category = Animation)
-	uint8 bAlwaysAnimateHiddenBones : 1;
+	UE_API static FName GetEnablePerPolyCollisionMemberName();
+	UE_API bool GetEnablePerPolyCollision() const;
+	UE_API void SetEnablePerPolyCollision(bool bInEnablePerPolyCollision);
 
-public:
-
-	bool GetAlwaysAnimateHiddenBones() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AlwaysAnimateHiddenBones, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		return bAlwaysAnimateHiddenBones != 0;
-	}
-
-	void SetAlwaysAnimateHiddenBones(bool bInAlwaysAnimateHiddenBones)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AlwaysAnimateHiddenBones);
-		bAlwaysAnimateHiddenBones = bInAlwaysAnimateHiddenBones;
-	}
-
-	static FName GetEnablePerPolyCollisionMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, bEnablePerPolyCollision);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	bool GetEnablePerPolyCollision() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::EnablePerPolyCollision, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return bEnablePerPolyCollision != 0;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	void SetEnablePerPolyCollision(bool bInEnablePerPolyCollision)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::EnablePerPolyCollision);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bEnablePerPolyCollision = bInEnablePerPolyCollision;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
 #if WITH_EDITORONLY_DATA
 	/** The guid to compute the ddc key, it must be dirty when we change the vertex color. */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetVertexColorGuid() or USkeletalMesh::SetVertexColorGuid().")
@@ -1574,167 +1483,43 @@ public:
 
 #endif
 
-	// Physics data for the per poly collision case. In 99% of cases you will not need this and are better off using simple ragdoll collision (physics asset)
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetBodySetup() or USkeletalMesh::SetBodySetup().")
-	UPROPERTY(transient)
-	TObjectPtr<class UBodySetup> BodySetup;
-	static FName GetBodySetupMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, BodySetup);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetBodySetupMemberName();
+	UE_API class UBodySetup* GetBodySetup() const;
+	UE_API void SetBodySetup(class UBodySetup* InBodySetup);
 
-	class UBodySetup* GetBodySetup() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::BodySetup);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return BodySetup;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	void SetBodySetup(class UBodySetup* InBodySetup)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::BodySetup);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		BodySetup = InBodySetup;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	/**
-	 *	Physics and collision information used for this USkeletalMesh, set up in Physics Asset Editor.
-	 *	This is used for per-bone hit detection, accurate bounding box calculation and ragdoll physics for example.
-	 */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetPhysicsAsset() or USkeletalMesh::SetPhysicsAsset().")
-	UPROPERTY(EditAnywhere, AssetRegistrySearchable, BlueprintGetter = GetPhysicsAsset, Category=Physics)
-	TObjectPtr<class UPhysicsAsset> PhysicsAsset;
-	
-	static FName GetPhysicsAssetMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, PhysicsAsset);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetPhysicsAssetMemberName();
 
 	/** USkinnedAsset interface. */
 	UFUNCTION(BlueprintGetter)
-	virtual class UPhysicsAsset* GetPhysicsAsset() const override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PhysicsAsset);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return PhysicsAsset;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API virtual class UPhysicsAsset* GetPhysicsAsset() const override;
 
-	void SetPhysicsAsset(class UPhysicsAsset* InPhysicsAsset)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PhysicsAsset);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PhysicsAsset = InPhysicsAsset;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API void SetPhysicsAsset(class UPhysicsAsset* InPhysicsAsset);
 
-	/**
-	 * Physics asset whose shapes will be used for shadowing when components have bCastCharacterCapsuleDirectShadow or bCastCharacterCapsuleIndirectShadow enabled.
-	 * Only spheres and sphyl shapes in the physics asset can be supported.  The more shapes used, the higher the cost of the capsule shadows will be.
-	 */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetShadowPhysicsAsset() or USkeletalMesh::SetShadowPhysicsAsset().")
-	UPROPERTY(EditAnywhere, AssetRegistrySearchable, BlueprintGetter = GetShadowPhysicsAsset, Category=Lighting)
-	TObjectPtr<class UPhysicsAsset> ShadowPhysicsAsset;
-
-	static FName GetShadowPhysicsAssetMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, ShadowPhysicsAsset);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetShadowPhysicsAssetMemberName();
 
 	/** USkinnedAsset interface. */
 	UFUNCTION(BlueprintGetter)
-	virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::ShadowPhysicsAsset);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ShadowPhysicsAsset;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override;
 
-	void SetShadowPhysicsAsset(class UPhysicsAsset* InShadowPhysicsAsset)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::ShadowPhysicsAsset);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ShadowPhysicsAsset = InShadowPhysicsAsset;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API void SetShadowPhysicsAsset(class UPhysicsAsset* InShadowPhysicsAsset);
 
-	/** Mapping data that is saved */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetNodeMappingData() or USkeletalMesh::SetNodeMappingData().")
-	UPROPERTY(EditAnywhere, editfixedsize, BlueprintGetter = GetNodeMappingData, Category=Animation)
-	TArray<TObjectPtr<class UNodeMappingContainer>> NodeMappingData;
-	static FName GetNodeMappingDataMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, NodeMappingData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetNodeMappingDataMemberName();
 
-	TArray<TObjectPtr<class UNodeMappingContainer>>& GetNodeMappingData()
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::NodeMappingData);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return NodeMappingData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API TArray<TObjectPtr<class UNodeMappingContainer>>& GetNodeMappingData();
 
 	UFUNCTION(BlueprintGetter)
-	const TArray<class UNodeMappingContainer*>& GetNodeMappingData() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::NodeMappingData, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return NodeMappingData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API const TArray<class UNodeMappingContainer*>& GetNodeMappingData() const;
 
-	void SetNodeMappingData(const TArray<class UNodeMappingContainer*>& InNodeMappingData)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::NodeMappingData);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		NodeMappingData = InNodeMappingData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API void SetNodeMappingData(const TArray<class UNodeMappingContainer*>& InNodeMappingData);
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
 	ENGINE_API class UNodeMappingContainer* GetNodeMappingContainer(class UBlueprint* SourceAsset) const;
 
 #if WITH_EDITORONLY_DATA
 
-	/** Importing data and options used for this mesh */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetAssetImportData() or USkeletalMesh::SetAssetImportData().")
-	UPROPERTY(EditAnywhere, Instanced, Category=ImportSettings)
-	TObjectPtr<class UAssetImportData> AssetImportData;
-
-	static FName GetAssetImportDataMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, AssetImportData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	class UAssetImportData* GetAssetImportData() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AssetImportData);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return AssetImportData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	void SetAssetImportData(class UAssetImportData* InAssetImportData)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AssetImportData);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		AssetImportData = InAssetImportData;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetAssetImportDataMemberName();
+	UE_API class UAssetImportData* GetAssetImportData() const;
+	UE_API void SetAssetImportData(class UAssetImportData* InAssetImportData);
 
 	static ENGINE_API FText GetSourceFileLabelFromIndex(int32 SourceFileIndex);
 
@@ -1746,33 +1531,9 @@ public:
 	UPROPERTY()
 	FString SourceFileTimestamp_DEPRECATED;
 
-	/** Information for thumbnail rendering */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetThumbnailInfo() or USkeletalMesh::SetThumbnailInfo().")
-	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Getter=GetThumbnailInfo, Setter=SetThumbnailInfo, Category = Thumbnail)
-	TObjectPtr<UThumbnailInfo> ThumbnailInfo;
-	
-	static FName GetThumbnailInfoMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, ThumbnailInfo);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
-	UThumbnailInfo* GetThumbnailInfo() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::ThumbnailInfo);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ThumbnailInfo;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
-	void SetThumbnailInfo(UThumbnailInfo* InThumbnailInfo)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::ThumbnailInfo);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ThumbnailInfo = InThumbnailInfo;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetThumbnailInfoMemberName();
+	UE_API UThumbnailInfo* GetThumbnailInfo() const;
+	UE_API void SetThumbnailInfo(UThumbnailInfo* InThumbnailInfo);
 
 	/** Should we use a custom camera transform when viewing this mesh in the tools */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetHasCustomDefaultEditorCamera() or USkeletalMesh::SetHasCustomDefaultEditorCamera().")
@@ -1915,34 +1676,9 @@ public:
 	}
 
  
-	/* Attached assets component for this mesh */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetPreviewAttachedAssetContainer() or USkeletalMesh::SetPreviewAttachedAssetContainer().")
-	UPROPERTY()
-	FPreviewAssetAttachContainer PreviewAttachedAssetContainer;
-
-	FPreviewAssetAttachContainer& GetPreviewAttachedAssetContainer()
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PreviewAttachedAssetContainer);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return PreviewAttachedAssetContainer;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	const FPreviewAssetAttachContainer& GetPreviewAttachedAssetContainer() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PreviewAttachedAssetContainer, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return PreviewAttachedAssetContainer;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	void SetPreviewAttachedAssetContainer(const FPreviewAssetAttachContainer& InPreviewAttachedAssetContainer)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PreviewAttachedAssetContainer);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PreviewAttachedAssetContainer = InPreviewAttachedAssetContainer;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API FPreviewAssetAttachContainer& GetPreviewAttachedAssetContainer();
+	UE_API const FPreviewAssetAttachContainer& GetPreviewAttachedAssetContainer() const;
+	UE_API void SetPreviewAttachedAssetContainer(const FPreviewAssetAttachContainer& InPreviewAttachedAssetContainer);
 
 	/**
 	 * If true on post load we need to calculate resolution independent Display Factors from the
@@ -2215,18 +1951,8 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Legacy clothing asset data, will be converted to new assets after loading */
-	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use USkeletalMesh::GetClothingAssets_DEPRECATED().")
-	UPROPERTY()
-	TArray<FClothingAssetData_Legacy>		ClothingAssets_DEPRECATED;
+	UE_API TArray<FClothingAssetData_Legacy>& GetClothingAssets_DEPRECATED();
 
-	TArray<FClothingAssetData_Legacy>& GetClothingAssets_DEPRECATED()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ClothingAssets_DEPRECATED;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
 	// The visual size of the bones in the viewport (saved between sessions). This is set from the viewport Character>Bones menu
 	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use USkeletalMesh::GetBoneDrawSize() or USkeletalMesh::SetBoneDrawSize().")
 	UPROPERTY()
@@ -2247,24 +1973,6 @@ public:
 	}
 #endif
 
-	/** Animation Blueprint class to run as a post process for this mesh.
-	 *  This blueprint will be ran before physics, but after the main
-	 *  anim instance for any skeletal mesh component using this mesh.
-	 */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetPostProcessAnimBlueprint() or USkeletalMesh::SetPostProcessAnimBlueprint().")
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation)
-	TSubclassOf<UAnimInstance> PostProcessAnimBlueprint;
-
-private:
-	/*
-	 * Max LOD level that post-process anim graphs are evaluated.
-	 * For example if you have the threshold set to 2, it will evaluate until including LOD 2 (based on 0 index). In case the LOD level gets set to 3, it will stop evaluating the post-process anim graph.
-	 * Setting it to -1 will always evaluate it and disable LODing.
-	 */
-	UPROPERTY(EditAnywhere, Category = Animation, meta = (DisplayName = "Post-Process LOD Threshold"))
-	int32 PostProcessAnimBPLODThreshold = INDEX_NONE;
-
-public:
 	UE_DEPRECATED(5.6, "Use GetPostProcessAnimGraphLODThreshold() instead.")
 	int32 GetPostProcessAnimBPLODThreshold() const { return GetPostProcessAnimGraphLODThreshold(); }
 	UE_DEPRECATED(5.6, "Use SetPostProcessAnimGraphLODThreshold() instead.")
@@ -2276,28 +1984,9 @@ public:
 	ENGINE_API void SetPostProcessAnimGraphLODThreshold(int32 LODThreshold);
 	ENGINE_API bool ShouldEvaluatePostProcessAnimGraph(int32 LODLevel) const;
 
-	static FName GetPostProcessAnimBlueprintMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, PostProcessAnimBlueprint);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	TSubclassOf<UAnimInstance> GetPostProcessAnimBlueprint() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PostProcessAnimBlueprint, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return PostProcessAnimBlueprint;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	void SetPostProcessAnimBlueprint(TSubclassOf<UAnimInstance> InPostProcessAnimBlueprint)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PostProcessAnimBlueprint);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PostProcessAnimBlueprint = InPostProcessAnimBlueprint;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API static FName GetPostProcessAnimBlueprintMemberName();
+	UE_API TSubclassOf<UAnimInstance> GetPostProcessAnimBlueprint() const;
+	UE_API void SetPostProcessAnimBlueprint(TSubclassOf<UAnimInstance> InPostProcessAnimBlueprint);
 
 #if WITH_EDITOR
 	/** If the given section of the specified LOD has a clothing asset, unbind it and remove it from the asset array if it is no longer used. */
@@ -2328,48 +2017,15 @@ public:
 	ENGINE_API UClothingAssetBase* GetSectionClothingAsset(int32 InLodIndex, int32 InSectionIndex);
 	ENGINE_API const UClothingAssetBase* GetSectionClothingAsset(int32 InLodIndex, int32 InSectionIndex) const;
 
-	/**
-	 * Clothing assets imported to this mesh. May or may not be in use currently on the mesh.
-	 * Ordering not guaranteed, use the provided getters to access elements in this array
-	 * whenever possible
-	 */
-	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetMeshClothingAssets() or USkeletalMesh::SetMeshClothingAssets().")
-	UPROPERTY(VisibleAnywhere, BlueprintGetter = GetMeshClothingAssets, BlueprintSetter = SetMeshClothingAssets, Category = Clothing)
-	TArray<TObjectPtr<UClothingAssetBase>> MeshClothingAssets;
+	UE_API static FName GetMeshClothingAssetsMemberName();
 
-	static FName GetMeshClothingAssetsMemberName()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GET_MEMBER_NAME_CHECKED(USkeletalMesh, MeshClothingAssets);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	TArray<TObjectPtr<UClothingAssetBase>>& GetMeshClothingAssets()
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MeshClothingAssets);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return MeshClothingAssets;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API TArray<TObjectPtr<UClothingAssetBase>>& GetMeshClothingAssets();
 
 	UFUNCTION(BlueprintGetter)
-	const TArray<UClothingAssetBase*>& GetMeshClothingAssets() const
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MeshClothingAssets, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return MeshClothingAssets;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API const TArray<UClothingAssetBase*>& GetMeshClothingAssets() const;
 
 	UFUNCTION(BlueprintSetter)
-	void SetMeshClothingAssets(const TArray<UClothingAssetBase*>& InMeshClothingAssets)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MeshClothingAssets);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MeshClothingAssets = InMeshClothingAssets;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
+	UE_API void SetMeshClothingAssets(const TArray<UClothingAssetBase*>& InMeshClothingAssets);
 
 
 	/** Get a clothing asset from its associated GUID (returns nullptr if no match is found) */
@@ -2479,15 +2135,9 @@ protected:
 
 	friend struct FSkeletalMeshUpdateContext;
 	friend class FSkeletalMeshUpdate;
+	friend struct FSkeletalMeshEngineData;
 
 private:
-	/** 
-	 *	Array of named socket locations, set up in editor and used as a shortcut instead of specifying 
-	 *	everything explicitly to AttachComponent in the SkeletalMeshComponent. 
-	 */
-	UPROPERTY()
-	TArray<TObjectPtr<class USkeletalMeshSocket>> Sockets;
-
 	/** Cached matrices from GetComposedRefPoseMatrix */
 	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
 	TArray<FMatrix> CachedComposedRefPoseMatrices;
@@ -2853,17 +2503,6 @@ public:
 #endif
 	
 
-	//~ Begin Interface_CollisionDataProvider Interface
-	ENGINE_API virtual bool GetPhysicsTriMeshData(struct FTriMeshCollisionData* CollisionData, bool InUseAllTriData) override;
-	ENGINE_API virtual bool GetTriMeshSizeEstimates(struct FTriMeshCollisionDataEstimates& OutTriMeshEstimates, bool bInUseAllTriData) const override;
-	ENGINE_API virtual bool ContainsPhysicsTriMeshData(bool InUseAllTriData) const override;
-	virtual bool WantsNegXTriMesh() override
-	{
-		return true;
-	}
-	virtual void GetMeshId(FString& OutMeshId) override { OutMeshId = TEXT("659304F7CF5D4F31BCC54A9FBB0B49E0"); }
-	//~ End Interface_CollisionDataProvider Interface
-
 	//~ Begin IInterface_AssetUserData Interface
 	ENGINE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
 	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
@@ -2956,9 +2595,6 @@ private:
 
 #endif
 
-	/** Utility function to help with building the combined socket list */
-	ENGINE_API bool IsSocketOnMesh( const FName& InSocketName ) const;
-
 	/**
 	* Create a new GUID for the source Model data, regenerate derived data and re-create any render state based on that.
 	*/
@@ -2999,13 +2635,7 @@ public:
 	ENGINE_API void UnregisterOnClothingChange(const FDelegateHandle& InHandle);
 
 private:
-
-	/** Called to notify a change to the clothing object array */
-	FSimpleMulticastDelegate OnClothingChange;
 #endif // WITH_EDITOR
-	// INodeMappingProviderInterface
-	ENGINE_API virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutTransforms) const override;
-	ENGINE_API virtual TArray<FName> GetMappableNodeNames() const override;
 
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
@@ -3183,16 +2813,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = SkinWeights, EditFixedSize, Meta=(NoResetToDefault))
 	TArray<FSkinWeightProfileInfo> SkinWeightProfiles;
 
-	/** Default mesh deformer to use with this mesh. */
-	UE_DEPRECATED(5.1, "This must be protected for async build, always use the accessors even internally.")
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", BlueprintGetter=GetDefaultMeshDeformer)
-	TObjectPtr<UMeshDeformer> DefaultMeshDeformer;
-	
-	/** Additional deformers that will be applied to this mesh at runtime. Skeletal Mesh needs this collection of deformers to make sure it cooks any extra data required by these deformers */
-	UE_DEPRECATED(5.8, "This must be protected for async build, always use the accessors even internally.")
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", BlueprintGetter=GetTargetMeshDeformers)
-	TObjectPtr<UMeshDeformerCollection> TargetMeshDeformers;
-
 	/** Default translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material */
 	UE_DEPRECATED(5.3, "This must be protected for async build, always use the accessors even internally.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Rendering)
@@ -3214,42 +2834,18 @@ protected:
 public:
 	/** Set the default mesh deformer used by this mesh. A mesh deformer is used to deform the skeletal mesh at runtime.
 	 *  The default deformer can be overridden by the USkinnedMeshComponent object. */
-	void SetDefaultMeshDeformer(UMeshDeformer* InMeshDeformer)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::DefaultMeshDeformer, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		DefaultMeshDeformer = InMeshDeformer;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS		
-	}
-	
+	UE_API void SetDefaultMeshDeformer(UMeshDeformer* InMeshDeformer);
+
 	/** Get the default mesh deformer used by this mesh. A mesh deformer is used to deform the skeletal mesh at runtime */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Deformer")
-	virtual UMeshDeformer* GetDefaultMeshDeformer() const override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::DefaultMeshDeformer, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return DefaultMeshDeformer;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
+	UE_API virtual UMeshDeformer* GetDefaultMeshDeformer() const override;
+
 	/** Set the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked */
-	void SetTargetMeshDeformers(UMeshDeformerCollection* InMeshDeformerCollection)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::TargetMeshDeformers, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TargetMeshDeformers = InMeshDeformerCollection;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS	
-	}
-	
+	UE_API void SetTargetMeshDeformers(UMeshDeformerCollection* InMeshDeformerCollection);
+
 	/** Get the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked*/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Deformer")
-	virtual UMeshDeformerCollection* GetTargetMeshDeformers() const override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::TargetMeshDeformers, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return TargetMeshDeformers;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API virtual UMeshDeformerCollection* GetTargetMeshDeformers() const override;
 
 	/** True if this mesh LOD builds the half edge buffer. USkinnedAsset interface.	*/
 	ENGINE_API virtual bool HasHalfEdgeBuffer(int32 LODIndex)const override;
@@ -3358,9 +2954,6 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshEditorData> MeshEditorDataObject_DEPRECATED;
-
-	UPROPERTY()
-	TArray<TObjectPtr<UMorphTarget>> MorphTargets_DEPRECATED;
 
 #endif //WITH_EDITORONLY_DATA
 	

@@ -47,7 +47,7 @@ ENUM_CLASS_FLAGS(EChaosDeformableAssetBaseAsyncProperties);
  * Shared skinned-asset base for the Chaos cloth and deformable asset families.
  * Hosts the render-data lifecycle, async-build property machinery, and DDC/cook pipeline.
  */
-UCLASS(MinimalAPI, Abstract, BlueprintType)
+UCLASS(Partial, MinimalAPI, Abstract, BlueprintType)
 class UChaosDeformableAssetBase
 	: public USkinnedAsset
 	, public IDataflowContentOwner
