@@ -13,7 +13,6 @@
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "Field/FieldSystemTypes.h"
-#include "Materials/MaterialExpressionCustom.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/HLSLMaterialDerivativeAutogen.h"
@@ -49,6 +48,7 @@
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/Translation/MaterialCompatibility.h"
+#include "Materials/Translation/MaterialSceneTextureTranslation.h"
 #include "Materials/Translation/MaterialTextureKindTranslation.h"
 #include "Materials/Translation/MaterialTranslationQueries.h"
 #endif
@@ -793,7 +793,7 @@ void FHLSLMaterialTranslator::GatherCustomVertexInterpolators(const ExpressionsA
 
 			// Compile node and store those successfully translated
 			LastCustomOutputCode.Reset();
-			int32 Ret = Interpolator->CompileInput(this, NextVertexInterpolatorIndex);
+			int32 Ret = Interpolator->GetPartial<FMaterialExpressionVertexInterpolatorTranslation>().CompileInput(this, NextVertexInterpolatorIndex);
 			NextSymbolIndex = FMath::Max(SavedSymbolIndex, NextSymbolIndex);
 			if (Ret != INDEX_NONE)
 			{

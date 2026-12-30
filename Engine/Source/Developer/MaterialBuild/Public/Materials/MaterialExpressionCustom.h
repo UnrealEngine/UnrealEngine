@@ -13,11 +13,11 @@
 #endif
 #include "MaterialExpressionCustom.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 struct FPropertyChangedEvent;
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ECustomMaterialOutputType : int
 {
 	CMOT_Float1,
@@ -29,7 +29,7 @@ enum ECustomMaterialOutputType : int
 };
 
 #if WITH_EDITOR
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FCustomInput
 {
 	GENERATED_USTRUCT_BODY()
@@ -41,7 +41,7 @@ struct FCustomInput
 	FExpressionInput Input;
 };
 
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FCustomOutput
 {
 	GENERATED_USTRUCT_BODY()
@@ -53,7 +53,7 @@ struct FCustomOutput
 	TEnumAsByte<enum ECustomMaterialOutputType> OutputType = ECustomMaterialOutputType::CMOT_Float1;
 };
 
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FCustomDefine
 {
 	GENERATED_USTRUCT_BODY()
@@ -65,7 +65,7 @@ struct FCustomDefine
 	FString DefineValue;
 };
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ECustomMaterialClipInstruction : int
 {
 	/** Search the Code string for clip() or discard at compile time to determine whether pixel discarding is possible. */
@@ -76,7 +76,7 @@ enum ECustomMaterialClipInstruction : int
 	CMCI_No		UMETA(DisplayName="No"),
 };
 
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionCustom : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -131,8 +131,6 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void AnalyzeCachedData(IMaterialCachedExpressionAnalysis& Analysis) override;
 	virtual FText GetCreationName() const override { return FText::FromString(TEXT("Custom")); }

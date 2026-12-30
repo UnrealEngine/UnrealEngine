@@ -37,7 +37,6 @@ class FTransactionObjectEvent;
 class UClass;
 class UMaterial;
 class UMaterialExpression;
-class UMaterialExpressionCustomOutput;
 class UMaterialFunction;
 class UMaterialFunctionInterface;
 class UMaterialFunctionInterfaceEditorOnlyData;
@@ -85,7 +84,6 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	virtual void FMaterialResource_GatherCustomOutputExpressions(const FMaterialResource& Resource, TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) = 0;
 	virtual void FMaterialResource_GatherExpressionsForCustomInterpolators(const FMaterialResource& Resource, TArray<UMaterialExpression*>& OutExpressions) = 0;
 
 	// UMaterialFunction hooks that need Engine: the preview material, the editor's graph and the legacy compile. MaterialBuild's

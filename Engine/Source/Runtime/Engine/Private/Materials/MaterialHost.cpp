@@ -83,7 +83,6 @@ extern void MaterialInstance_SerializeLegacyOverrideFlagImpl(UMaterialInstance& 
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-extern void FMaterialResource_GatherCustomOutputExpressionsImpl(const FMaterialResource& Resource, TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs);
 extern void FMaterialResource_GatherExpressionsForCustomInterpolatorsImpl(const FMaterialResource& Resource, TArray<UMaterialExpression*>& OutExpressions);
 
 extern bool FMaterial_GetMaterialExpressionSourceImpl(FMaterial& Material, FString& OutSource);
@@ -439,11 +438,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 	}
 #endif
 #if WITH_EDITOR
-	virtual void FMaterialResource_GatherCustomOutputExpressions(const FMaterialResource& Resource, TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) override
-	{
-		FMaterialResource_GatherCustomOutputExpressionsImpl(Resource, OutCustomOutputs);
-	}
-
 	virtual void FMaterialResource_GatherExpressionsForCustomInterpolators(const FMaterialResource& Resource, TArray<UMaterialExpression*>& OutExpressions) override
 	{
 		FMaterialResource_GatherExpressionsForCustomInterpolatorsImpl(Resource, OutExpressions);

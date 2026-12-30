@@ -167,7 +167,7 @@ int32 FMaterialResource::CompileCustomAttribute(const FGuid& AttributeID, FMater
 
 void FMaterialResource::GatherCustomOutputExpressions(TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
 {
-	UE::Materials::GetMaterialBuildHost().FMaterialResource_GatherCustomOutputExpressions(*this, OutCustomOutputs);
+	UE::Materials::GetMaterialEditorOnlyDataHost().GatherCustomOutputExpressions(*Material, OutCustomOutputs);
 }
 
 void FMaterialResource::GatherExpressionsForCustomInterpolators(TArray<UMaterialExpression*>& OutExpressions) const

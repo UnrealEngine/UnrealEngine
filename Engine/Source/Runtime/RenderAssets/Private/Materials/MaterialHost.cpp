@@ -121,7 +121,6 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	virtual void FMaterialResource_GatherCustomOutputExpressions(const FMaterialResource&, TArray<UMaterialExpressionCustomOutput*>&) override {}
 	virtual void FMaterialResource_GatherExpressionsForCustomInterpolators(const FMaterialResource&, TArray<UMaterialExpression*>&) override {}
 
 	virtual void MaterialFunction_PostEditChangeProperty(UMaterialFunction&, FPropertyChangedEvent&) override {}
@@ -226,6 +225,7 @@ static struct FDefaultMaterialEditorOnlyDataHost final : IMaterialEditorOnlyData
 	virtual FStaticParameterSetEditorOnlyData* GetMaterialInstanceStaticParameters(const UMaterialInstance&) override { return nullptr; }
 	virtual void SetCachedExpressionData(UMaterialInterface&, const TSharedPtr<FMaterialCachedExpressionEditorOnlyData>&) override {}
 	virtual TConstArrayView<TObjectPtr<UMaterialExpression>> GetMaterialFunctionExpressions(const UMaterialFunctionEditorOnlyData&) override { return {}; }
+	virtual void GatherCustomOutputExpressions(const UMaterial&, TArray<UMaterialExpressionCustomOutput*>&) override {}
 } GDefaultMaterialEditorOnlyDataHost;
 
 static IMaterialEditorOnlyDataHost* GMaterialEditorOnlyDataHost = &GDefaultMaterialEditorOnlyDataHost;

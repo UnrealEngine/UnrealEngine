@@ -25,6 +25,7 @@ enum class EMaterialTranslateValidationFlags : uint32;
 enum EShaderPlatform : uint16;
 class UMaterialExpression;
 class UMaterialExpressionComment;
+class UMaterialExpressionCustomOutput;
 class UObject;
 class UTexture;
 struct FMaterialExpressionCollection;
@@ -109,6 +110,9 @@ struct FMaterialBuildData
 	}
 
 #if WITH_EDITOR
+	/** Adds the custom output expressions of the material's own graph, not those in the functions it calls. */
+	UE_API void GetAllCustomOutputExpressions(TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) const;
+
 	UE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
 	UE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
 	UE_API FMaterialExpressionCollection& GetExpressionCollection();

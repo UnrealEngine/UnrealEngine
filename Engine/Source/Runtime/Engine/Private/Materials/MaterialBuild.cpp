@@ -25,10 +25,10 @@
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
 #endif
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionSubstrateEngineTypes.h"
-#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
@@ -792,18 +792,6 @@ void FMaterialBuildEngineData::GetAllFunctionOutputExpressions(TArray<class UMat
 	}
 }
 
-void FMaterialBuildEngineData::GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
-{
-	for (UMaterialExpression* Expression : GetBuildData().GetExpressions())
-	{
-		UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(Expression);
-		if (CustomOutput)
-		{
-			OutCustomOutputs.Add(CustomOutput);
-		}
-	}
-}
-
 void FMaterialBuildEngineData::GetAllExpressionsForCustomInterpolators(TArray<class UMaterialExpression*>& OutExpressions) const
 {
 	for (UMaterialExpression* Expression : GetBuildData().GetExpressions())
@@ -888,7 +876,7 @@ bool FMaterialBuildEngineData::GetAllReferencedExpressions(TArray<UMaterialExpre
 		if (bMobileUseVirtualTexturing || (InMobileCustomOutputExpressionTypesToQuery && InMobileCustomOutputExpressionTypesToQuery->Num() > 0))
 		{
 			TArray<class UMaterialExpressionCustomOutput*> CustomOutputExpressions;
-			GetAllCustomOutputExpressions(CustomOutputExpressions);
+			GetBuildData().GetAllCustomOutputExpressions(CustomOutputExpressions);
 			for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
 			{
 				if ((bMobileUseVirtualTexturing && Expression->IsA<UMaterialExpressionRuntimeVirtualTextureOutput>()) ||
@@ -916,7 +904,7 @@ bool FMaterialBuildEngineData::GetAllReferencedExpressions(TArray<UMaterialExpre
 	    }
     
 	    TArray<class UMaterialExpressionCustomOutput*> CustomOutputExpressions;
-	    GetAllCustomOutputExpressions(CustomOutputExpressions);
+	    GetBuildData().GetAllCustomOutputExpressions(CustomOutputExpressions);
 	    for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
 	    {
 			TSet<FExpressionInput*> ProcessedInputs;
@@ -1310,11 +1298,6 @@ namespace UE::Materials::Private
 struct FMaterialBuildAccess
 {
 #if WITH_EDITOR
-	static void GatherCustomOutputExpressions(const FMaterialResource& Resource, TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs)
-	{
-		Resource.Material->GetPartial<FMaterialBuildEngineData>().GetAllCustomOutputExpressions(OutCustomOutputs);
-	}
-
 	static void GatherExpressionsForCustomInterpolators(const FMaterialResource& Resource, TArray<UMaterialExpression*>& OutExpressions)
 	{
 		Resource.Material->GetPartial<FMaterialBuildEngineData>().GetAllExpressionsForCustomInterpolators(OutExpressions);
@@ -1647,11 +1630,6 @@ void FMaterialBuildEngineFixups::ApplyPostPropagateFixups(UMaterial& Material)
 
 #if WITH_EDITORONLY_DATA
 #if WITH_EDITOR
-void FMaterialResource_GatherCustomOutputExpressionsImpl(const FMaterialResource& Resource, TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs)
-{
-	FMaterialBuildAccess::GatherCustomOutputExpressions(Resource, OutCustomOutputs);
-}
-
 void FMaterialResource_GatherExpressionsForCustomInterpolatorsImpl(const FMaterialResource& Resource, TArray<UMaterialExpression*>& OutExpressions)
 {
 	FMaterialBuildAccess::GatherExpressionsForCustomInterpolators(Resource, OutExpressions);

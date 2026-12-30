@@ -416,7 +416,7 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 	}
 
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
-	Material->GetPartial<FMaterialBuildEngineData>().GetAllCustomOutputExpressions(CustomOutputExpressions);
+	Material->GetPartial<FMaterialBuildData>().GetAllCustomOutputExpressions(CustomOutputExpressions);
 	for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
 	{
 		// A vertex interpolator only contributes if its output is consumed by the pixel graph

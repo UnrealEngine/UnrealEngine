@@ -15,9 +15,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#include "UObject/UE5MainStreamObjectVersion.h"
 #include "Internationalization/LocKeyFuncs.h"
-#include "UObject/NaniteResearchStreamObjectVersion.h"
 #include "Materials/MaterialExpressionChannelMaskParameterColor.h"
 #include "UObject/UObjectAnnotation.h"
 #include "RenderUtils.h"
@@ -117,6 +115,7 @@
 #include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionDDX.h"
 #include "Materials/MaterialExpressionDDY.h"
@@ -263,6 +262,7 @@
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 #include "Materials/MaterialExpressionViewProperty.h"
@@ -271,13 +271,13 @@
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
 #include "Materials/Translation/MaterialEmitter.h"
+#include "Materials/Translation/MaterialSceneTextureTranslation.h"
 #include "Materials/Translation/MaterialTranslationQueries.h"
 #include "Shader/ShaderValueCodegen.h"
 #endif
 
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionConvert.h"
-#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDistanceFieldsRenderingSwitch.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
 #include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
@@ -309,7 +309,6 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterfaceUtils.h"
 #else
-#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialParameterCollection.h"
 #endif //WITH_EDITOR
 #include "Materials/MaterialInstanceConstant.h"
@@ -5426,24 +5425,9 @@ int32 FMaterialExpressionConstantBiasScaleTranslation::Compile(class FMaterialCo
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionCustom
 ///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionCustom::UMaterialExpressionCustom(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionCustomTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	Description = TEXT("Custom");
-	Code = TEXT("// The below expression will get compiled\n// into the output of this node\nfloat3(1, 1, 1)");
-
-	ShowCode = false;
-
-	OutputType = CMOT_Float3;
-
-	Inputs.Add(FCustomInput());
-	Inputs[0].InputName = TEXT("");
-
-	bCollapsed = false;
-}
-
-int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
+	UMaterialExpressionCustom& Custom = GetOwner();
 	TArray<int32> CompiledInputs;
 
 	// We're not using the fixed up code here, just the SceneTextureInfo, which tracks whether the value of SceneTexture / UserSceneTexture input pins are
@@ -5452,20 +5436,20 @@ int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int3
 	// identifiers, and handle symbol sequences (such as Input.ID or Input.Fetch) that will be substituted into SceneTextureFetch calls.
 	TArray<int8> SceneTextureInfo;
 	TArray<MaterialTranslation::FCustomHLSLSceneTextureRef> ScannedSceneTextureRefsUnused;
-	MaterialTranslation::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
+	MaterialTranslation::CustomExpressionSceneTextureInputFixup(&Custom, *Custom.Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
 
-	for( int32 i=0;i<Inputs.Num();i++ )
+	for( int32 i=0;i<Custom.Inputs.Num();i++ )
 	{
 		// skip over unnamed inputs
-		if( Inputs[i].InputName.IsNone() )
+		if( Custom.Inputs[i].InputName.IsNone() )
 		{
 			CompiledInputs.Add(INDEX_NONE);
 		}
 		else
 		{
-			if(!Inputs[i].Input.GetTracedInput().Expression)
+			if(!Custom.Inputs[i].Input.GetTracedInput().Expression)
 			{
-				return Compiler->Errorf(TEXT("Custom material %s missing input %d (%s)"), *Description, i+1, *Inputs[i].InputName.ToString());
+				return Compiler->Errorf(TEXT("Custom material %s missing input %d (%s)"), *Custom.Description, i+1, *Custom.Inputs[i].InputName.ToString());
 			}
 
 			int32 InputCode;
@@ -5476,13 +5460,13 @@ int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int3
 				// its expression shouldn't be compiled in.  It's necessary to explicitly remove the input pin's SceneTexture expression, because the SceneColor
 				// alpha propagation feature means the SceneTextureLookup function now has a side effect of caching propagated alpha, and the compiler can no
 				// longer dead strip calls to that function.  This early removal of the fetch makes stats more accurate as a side bonus.
-				FExpressionInput LocalInput = Inputs[i].Input;
+				FExpressionInput LocalInput = Custom.Inputs[i].Input;
 				LocalInput.OutputIndex = 3;
 				InputCode = LocalInput.Compile(Compiler);
 			}
 			else
 			{
-				InputCode = Inputs[i].Input.Compile(Compiler);
+				InputCode = Custom.Inputs[i].Input.Compile(Compiler);
 			}
 
 			if( InputCode < 0 )
@@ -5493,24 +5477,25 @@ int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int3
 		}
 	}
 
-	return Compiler->CustomExpression(this, OutputIndex, CompiledInputs);
+	return Compiler->CustomExpression(&Custom, OutputIndex, CompiledInputs);
 }
 
-int32 UMaterialExpressionCustom::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionCustomTranslation::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	UMaterialExpressionCustom& Custom = GetOwner();
 	TArray<int32> CompiledInputs;
 
 	TArray<int8> SceneTextureInfo;
 	TArray<MaterialTranslation::FCustomHLSLSceneTextureRef> ScannedSceneTextureRefsUnused;
-	MaterialTranslation::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
+	MaterialTranslation::CustomExpressionSceneTextureInputFixup(&Custom, *Custom.Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
 
-	for (int32 i = 0; i < Inputs.Num(); i++)
+	for (int32 i = 0; i < Custom.Inputs.Num(); i++)
 	{
-		if (Inputs[i].InputName.IsNone())
+		if (Custom.Inputs[i].InputName.IsNone())
 		{
 			CompiledInputs.Add(INDEX_NONE);
 		}
-		else if (!Inputs[i].Input.GetTracedInput().Expression)
+		else if (!Custom.Inputs[i].Input.GetTracedInput().Expression)
 		{
 			CompiledInputs.Add(Compiler->Constant(0.0f));
 		}
@@ -5519,14 +5504,14 @@ int32 UMaterialExpressionCustom::CompilePreview(class FMaterialCompiler* Compile
 			int32 InputCode;
 			if (SceneTextureInfo.Num() && SceneTextureInfo[i] == -1)
 			{
-				// See UMaterialExpressionCustom::Compile
-				FExpressionInput LocalInput = Inputs[i].Input;
+				// See Compile
+				FExpressionInput LocalInput = Custom.Inputs[i].Input;
 				LocalInput.OutputIndex = 3;
 				InputCode = LocalInput.Compile(Compiler);
 			}
 			else
 			{
-				InputCode = Inputs[i].Input.Compile(Compiler);
+				InputCode = Custom.Inputs[i].Input.Compile(Compiler);
 			}
 
 			if (InputCode < 0)
@@ -5537,369 +5522,7 @@ int32 UMaterialExpressionCustom::CompilePreview(class FMaterialCompiler* Compile
 		}
 	}
 
-	return Compiler->CustomExpression(this, OutputIndex, CompiledInputs);
-}
-
-
-void UMaterialExpressionCustom::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(Description);
-}
-
-void UMaterialExpressionCustom::AnalyzeCachedData(IMaterialCachedExpressionAnalysis& Analysis)
-{
-	// A custom HLSL node with a MaterialAttributes output can write any attribute and its code
-	// cannot be analyzed here, so conservatively treat every property as connected.
-	bool bOutputsMaterialAttributes = (OutputType == CMOT_MaterialAttributes);
-	for (int32 Idx = 0; !bOutputsMaterialAttributes && Idx < AdditionalOutputs.Num(); ++Idx)
-	{
-		const FCustomOutput& CustomOutput = AdditionalOutputs[Idx];
-		bOutputsMaterialAttributes |= (CustomOutput.OutputType == CMOT_MaterialAttributes);
-	}
-
-	if (bOutputsMaterialAttributes)
-	{
-		FMaterialCachedExpressionData& Data = Analysis.GetData();
-		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
-		{
-			Data.SetPropertyConnected((EMaterialProperty)PropertyIndex);
-		}
-	}
-}
-
-TArrayView<FExpressionInput*> UMaterialExpressionCustom::GetInputsView()
-{
-	CachedInputs.Empty();
-	CachedInputs.Reserve(Inputs.Num());
-	for( int32 i = 0; i < Inputs.Num(); i++ )
-	{
-		CachedInputs.Add(&Inputs[i].Input);
-	}
-	return CachedInputs;
-}
-
-FExpressionInput* UMaterialExpressionCustom::GetInput(int32 InputIndex)
-{
-	return Inputs.IsValidIndex(InputIndex) ? &Inputs[InputIndex].Input : nullptr;
-}
-
-FName UMaterialExpressionCustom::GetInputName(int32 InputIndex) const
-{
-	if( InputIndex < Inputs.Num() )
-	{
-		return Inputs[InputIndex].InputName;
-	}
-	return NAME_None;
-}
-
-void UMaterialExpressionCustom::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	// strip any spaces from input name
-	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if( PropertyThatChanged && PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(FCustomInput, InputName))
-	{
-		for( FCustomInput& Input : Inputs )
-	{
-			FString InputName = Input.InputName.ToString();
-			if (InputName.ReplaceInline(TEXT(" "),TEXT("")) > 0)
-		{
-				Input.InputName = *InputName;
-			}
-		}
-	}
-
-	RebuildOutputs();
-
-	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Inputs) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, AdditionalOutputs))
-	{
-		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UMaterialExpressionCustom::RebuildOutputs()
-{
-	Outputs.Reset(AdditionalOutputs.Num() + 1);
-	if (AdditionalOutputs.Num() == 0)
-	{
-		bShowOutputNameOnPin = false;
-		Outputs.Add(FExpressionOutput(TEXT("")));
-	}
-	else
-	{
-		bShowOutputNameOnPin = true;
-		Outputs.Add(FExpressionOutput(TEXT("return")));
-		for (const FCustomOutput& CustomOutput : AdditionalOutputs)
-		{
-			if (!CustomOutput.OutputName.IsNone())
-			{
-				Outputs.Add(FExpressionOutput(CustomOutput.OutputName));
-			}
-		}
-	}
-}
-
-EMaterialValueType UMaterialExpressionCustom::GetOutputValueType(int32 OutputIndex)
-{
-	ECustomMaterialOutputType Type = CMOT_MAX;
-	if (OutputIndex == 0)
-	{
-		Type = OutputType;
-	}
-	else if (OutputIndex >= 1 && OutputIndex - 1 < AdditionalOutputs.Num())
-	{
-		Type = AdditionalOutputs[OutputIndex - 1].OutputType;
-	}
-
-	switch (Type)
-	{
-	case CMOT_Float1:
-		return MCT_Float;
-	case CMOT_Float2:
-		return MCT_Float2;
-	case CMOT_Float3:
-		return MCT_Float3;
-	case CMOT_Float4:
-		return MCT_Float4;
-	case CMOT_MaterialAttributes:
-		return MCT_MaterialAttributes;
-	default:
-		return MCT_Unknown;
-	}
-}
-
-bool UMaterialExpressionCustom::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
-{
-	return GetOutputValueType(OutputIndex) == MCT_MaterialAttributes;
-}
-
-void UMaterialExpressionCustom::GetIncludeFilePaths(TSet<FString>& OutIncludeFilePaths) const
-{
-	OutIncludeFilePaths.Append(IncludeFilePaths);
-}
-
-bool UMaterialExpressionCustom::HasPixelDiscard() const
-{
-	return ContainsClipInstruction == CMCI_Yes ||
-		(ContainsClipInstruction == CMCI_Search && (Code.Contains(TEXT("clip("), ESearchCase::CaseSensitive) || Code.Contains(TEXT("discard"), ESearchCase::CaseSensitive)));
-}
-
-void UMaterialExpressionCustom::Serialize(FStructuredArchive::FRecord Record)
-{
-	Super::Serialize(Record);
-	FArchive& UnderlyingArchive = Record.GetUnderlyingArchive();
-
-	UnderlyingArchive.UsingCustomVersion(FRenderingObjectVersion::GUID);
-	UnderlyingArchive.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
-	UnderlyingArchive.UsingCustomVersion(FNaniteResearchStreamObjectVersion::GUID);
-
-	// Make a copy of the current code before we change it
-	const FString PreFixUp = Code;
-
-	bool bDidUpdate = false;
-
-	if (UnderlyingArchive.UEVer() < VER_UE4_INSTANCED_STEREO_UNIFORM_UPDATE)
-	{
-		// Look for WorldPosition rename
-		if (Code.ReplaceInline(TEXT("Parameters.WorldPosition"), TEXT("Parameters.AbsoluteWorldPosition"), ESearchCase::CaseSensitive) > 0) //DF_TODO
-		{
-			bDidUpdate = true;
-		}
-	}
-	// Fix up uniform references that were moved from View to Frame as part of the instanced stereo implementation
-	else if (UnderlyingArchive.UEVer() < VER_UE4_INSTANCED_STEREO_UNIFORM_REFACTOR)
-	{
-		// Uniform members that were moved from View to Frame
-		static const FString UniformMembers[] = {
-			FString("FieldOfViewWideAngles"),
-			FString("PrevFieldOfViewWideAngles"),
-			FString("ViewRectMin"),
-			FString("ViewSizeAndInvSize"),
-			FString("BufferSizeAndInvSize"),
-			FString("ExposureScale"),
-			FString("DiffuseOverrideParameter"),
-			FString("SpecularOverrideParameter"),
-			FString("NormalOverrideParameter"),
-			FString("RoughnessOverrideParameter"),
-			FString("PrevFrameGameTime"),
-			FString("PrevFrameRealTime"),
-			FString("OutOfBoundsMask"),
-			FString("WorldCameraMovementSinceLastFrame"),
-			FString("CullingSign"),
-			FString("NearPlane"),
-			FString("GameTime"),
-			FString("RealTime"),
-			FString("Random"),
-			FString("FrameNumber"),
-			FString("CameraCut"),
-			FString("UseLightmaps"),
-			FString("UnlitViewmodeMask"),
-			FString("DirectionalLightColor"),
-			FString("DirectionalLightDirection"),
-			FString("DirectionalLightShadowTransition"),
-			FString("DirectionalLightShadowSize"),
-			FString("DirectionalLightScreenToShadow"),
-			FString("DirectionalLightShadowDistances"),
-			FString("UpperSkyColor"),
-			FString("LowerSkyColor"),
-			FString("TranslucencyLightingVolumeMin"),
-			FString("TranslucencyLightingVolumeInvSize"),
-			FString("TemporalAAParams"),
-			FString("CircleDOFParams"),
-			FString("DepthOfFieldFocalDistance"),
-			FString("DepthOfFieldScale"),
-			FString("DepthOfFieldFocalLength"),
-			FString("DepthOfFieldFocalRegion"),
-			FString("DepthOfFieldNearTransitionRegion"),
-			FString("DepthOfFieldFarTransitionRegion"),
-			FString("MotionBlurNormalizedToPixel"),
-			FString("GeneralPurposeTweak"),
-			FString("DemosaicVposOffset"),
-			FString("IndirectLightingColorScale"),
-			FString("HDR32bppEncodingMode"),
-			FString("AtmosphericFogSunDirection"),
-			FString("AtmosphericFogSunPower"),
-			FString("AtmosphericFogPower"),
-			FString("AtmosphericFogDensityScale"),
-			FString("AtmosphericFogDensityOffset"),
-			FString("AtmosphericFogGroundOffset"),
-			FString("AtmosphericFogDistanceScale"),
-			FString("AtmosphericFogAltitudeScale"),
-			FString("AtmosphericFogHeightScaleRayleigh"),
-			FString("AtmosphericFogStartDistance"),
-			FString("AtmosphericFogDistanceOffset"),
-			FString("AtmosphericFogSunDiscScale"),
-			FString("AtmosphericFogRenderMask"),
-			FString("AtmosphericFogInscatterAltitudeSampleNum"),
-			FString("AtmosphericFogSunColor"),
-			FString("AmbientCubemapTint"),
-			FString("AmbientCubemapIntensity"),
-			FString("RenderTargetSize"),
-			FString("SkyLightParameters"),
-			FString("SceneFString(TEXTureMinMax"),
-			FString("SkyLightColor"),
-			FString("SkyIrradianceEnvironmentMap"),
-			FString("MobilePreviewMode"),
-			FString("HMDEyePaddingOffset"),
-			FString("DirectionalLightShadowFString(TEXTure"),
-			FString("SamplerState"),
-		};
-
-		const FString ViewUniformName("View.");
-		const FString FrameUniformName("Frame.");
-		for (const FString& Member : UniformMembers)
-		{
-			const FString SearchString = FrameUniformName + Member;
-			const FString ReplaceString = ViewUniformName + Member;
-			if (Code.ReplaceInline(*SearchString, *ReplaceString, ESearchCase::CaseSensitive) > 0)
-			{
-				bDidUpdate = true;
-			}
-		}
-	}
-
-	if (UnderlyingArchive.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::RemovedRenderTargetSize)
-	{
-		if (Code.ReplaceInline(TEXT("View.RenderTargetSize"), TEXT("View.BufferSizeAndInvSize.xy"), ESearchCase::CaseSensitive) > 0)
-		{
-			bDidUpdate = true;
-		}
-	}
-
-	if (UnderlyingArchive.CustomVer(FNaniteResearchStreamObjectVersion::GUID) < FNaniteResearchStreamObjectVersion::LWCTypesInShaders)
-	{
-		static const TCHAR* UniformMembers[] =
-		{
-			TEXT("WorldToClip"),
-			TEXT("ClipToWorld"),
-			TEXT("ScreenToWorld"),
-			TEXT("PrevClipToWorld"),
-			TEXT("WorldCameraOrigin"),
-			TEXT("WorldViewOrigin"),
-			TEXT("PrevWorldCameraOrigin"),
-			TEXT("PrevWorldViewOrigin"),
-			TEXT("PreViewTranslation"),
-			TEXT("PrevPreViewTranslation"),
-		};
-
-		for (const TCHAR* Member : UniformMembers)
-		{
-			const FString ViewSearchString = FString("View.") + Member;
-			const FString ReplaceString = FString("DFDemote(ResolvedView.") + Member + FString(")");
-
-			if (Code.ReplaceInline(*ViewSearchString, *ReplaceString, ESearchCase::CaseSensitive) > 0)
-			{
-				bDidUpdate = true;
-			}
-		}
-
-		// We really want to replace all instances of 'View.Member' and 'ResolvedView.Member' with 'DFDemote(ResolvedView.Member)'
-		// But since this is just dumb string processing and we're not really attempting to parse HLSL, replacing 'View.Member' will also match 'ResolvedVIEW.Member', and turn it into 'ResolvedDFDemote(ResolvedView.Member)'
-		// So we just allow that to happen, and then fix up any instances of 'ResolvedDFDemote' here
-		// This is admittedly pretty ugly...if this gets any worse probably need to just add a real HLSL parser here
-		if (Code.ReplaceInline(TEXT("ResolvedDFDemote(ResolvedView."), TEXT("DFDemote(ResolvedView."), ESearchCase::CaseSensitive) > 0)
-		{
-			bDidUpdate = true;
-		}
-
-		static const TCHAR* GlobalExpressionsToReplace[] =
-		{
-			TEXT("GetPrimitiveData(Parameters).WorldToLocal"),
-			TEXT("GetPrimitiveData(Parameters).LocalToWorld"),
-			TEXT("GetPrimitiveData(Parameters.PrimitiveId).WorldToLocal"),
-			TEXT("GetPrimitiveData(Parameters.PrimitiveId).LocalToWorld"),
-			TEXT("Parameters.AbsoluteWorldPosition"),
-		};
-		static const TCHAR* GlobalExpressionsReplacement[] =
-		{
-			TEXT("GetWorldToLocal(Parameters)"),
-			TEXT("GetLocalToWorld(Parameters)"),
-			TEXT("GetWorldToLocal(Parameters)"),
-			TEXT("GetLocalToWorld(Parameters)"),
-			TEXT("GetWorldPosition(Parameters)"),
-		};
-		
-		int NumGlobalExpressionsToReplace = sizeof(GlobalExpressionsToReplace)/sizeof(GlobalExpressionsToReplace[0]);
-		for (int Index = 0; Index < NumGlobalExpressionsToReplace; Index++)
-		{
-			if (Code.ReplaceInline(GlobalExpressionsToReplace[Index], GlobalExpressionsReplacement[Index], ESearchCase::CaseSensitive) > 0)
-			{
-				bDidUpdate = true;
-			}
-		}
-
-		static const TCHAR* GlobalExpressionsToDemote[] =
-		{
-			TEXT("GetWorldPosition(Parameters)"),
-			TEXT("GetPrevWorldPosition(Parameters)"),
-			TEXT("GetObjectWorldPosition(Parameters)"),
-			TEXT("GetWorldToLocal(Parameters)"),
-			TEXT("GetLocalToWorld(Parameters)")
-		};
-
-		for (const TCHAR* Expression : GlobalExpressionsToDemote)
-		{
-			const FString ReplaceString = FString::Printf(TEXT("WSDemote(%s)"), Expression);
-			if (Code.ReplaceInline(Expression, *ReplaceString, ESearchCase::CaseSensitive) > 0)
-			{
-				bDidUpdate = true;
-			}
-		}
-	}
-
-	// If we made changes, copy the original into the description just in case
-	if (bDidUpdate)
-	{
-		Desc += TEXT("\n*** Original source before expression upgrade ***\n");
-		Desc += PreFixUp;
-		UE_LOGF(LogMaterial, Log, "Uniform references updated for custom material expression %ls.", *Description);
-	}
+	return Compiler->CustomExpression(&Custom, OutputIndex, CompiledInputs);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -9433,71 +9056,61 @@ int32 FMaterialExpressionBentNormalCustomOutputTranslation::Compile(class FMater
 ///////////////////////////////////////////////////////////////////////////////
 
 #if WITH_EDITOR
-UMaterialExpressionVertexInterpolator::UMaterialExpressionVertexInterpolator(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
+int32 FMaterialExpressionVertexInterpolatorTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("PS"), 0, 0, 0, 0, 0));
-	bShowOutputNameOnPin = true;
-
-	InterpolatorIndex = INDEX_NONE;
-	InterpolatedType = MCT_Unknown;
-	InterpolatorOffset = INDEX_NONE;
-}
-
-int32 UMaterialExpressionVertexInterpolator::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (Input.GetTracedInput().Expression)
+	UMaterialExpressionVertexInterpolator& Interpolator = GetOwner();
+	if (Interpolator.Input.GetTracedInput().Expression)
 	{
 		if (Compiler->IsVertexInterpolatorBypass())
 		{
 			// Certain types of compilers don't support vertex interpolators, just evaluate the input directly in that case
-			return Input.Compile(Compiler);
+			return Interpolator.Input.Compile(Compiler);
 		}
-		else if (InterpolatorIndex == INDEX_NONE || CompileErrors.Num() > 0)
+		else if (Interpolator.InterpolatorIndex == INDEX_NONE || Interpolator.CompileErrors.Num() > 0)
 		{
 			// Now this node is confirmed part of the graph, append all errors from the input compilation
-			check(CompileErrors.Num() == CompileErrorExpressions.Num());
-			for (int32 Error = 0; Error < CompileErrors.Num(); ++Error)
+			check(Interpolator.CompileErrors.Num() == Interpolator.CompileErrorExpressions.Num());
+			for (int32 Error = 0; Error < Interpolator.CompileErrors.Num(); ++Error)
 			{
-				if (CompileErrorExpressions[Error])
+				if (Interpolator.CompileErrorExpressions[Error])
 				{
-					Compiler->AppendExpressionError(CompileErrorExpressions[Error], *CompileErrors[Error]);
+					Compiler->AppendExpressionError(Interpolator.CompileErrorExpressions[Error], *Interpolator.CompileErrors[Error]);
 				}
 				else
 				{
-					Compiler->Errorf(*CompileErrors[Error]);
+					Compiler->Errorf(*Interpolator.CompileErrors[Error]);
 				}
 			}
-			
+
 			return Compiler->Errorf(TEXT("Failed to compile interpolator input."));
 		}
 		else
 		{
-			return Compiler->VertexInterpolator(InterpolatorIndex);
+			return Compiler->VertexInterpolator(Interpolator.InterpolatorIndex);
 		}
 	}
 	else
 	{
-		return UE::Materials::CompilerError(*this, Compiler, TEXT("Input missing"));
+		return UE::Materials::CompilerError(Interpolator, Compiler, TEXT("Input missing"));
 	}
 }
 
-int32 UMaterialExpressionVertexInterpolator::CompileInput(class FMaterialCompiler* Compiler, int32 AssignedInterpolatorIndex)
+int32 FMaterialExpressionVertexInterpolatorTranslation::CompileInput(class FMaterialCompiler* Compiler, int32 AssignedInterpolatorIndex)
 {
+	UMaterialExpressionVertexInterpolator& Interpolator = GetOwner();
 	int32 Ret = INDEX_NONE;
-	InterpolatorIndex = INDEX_NONE;
-	InterpolatedType = MCT_Unknown;
-	InterpolatorOffset = INDEX_NONE;
+	Interpolator.InterpolatorIndex = INDEX_NONE;
+	Interpolator.InterpolatedType = MCT_Unknown;
+	Interpolator.InterpolatorOffset = INDEX_NONE;
 
 	ensure(!Compiler->IsVertexInterpolatorBypass());
 
-	CompileErrors.Empty();
-	CompileErrorExpressions.Empty();
+	Interpolator.CompileErrors.Empty();
+	Interpolator.CompileErrorExpressions.Empty();
 
-	if (Input.GetTracedInput().Expression)
+	if (Interpolator.Input.GetTracedInput().Expression)
 	{
-		int32 InternalCode = Input.Compile(Compiler);
+		int32 InternalCode = Interpolator.Input.Compile(Compiler);
 		EMaterialValueType Type = Compiler->GetType(InternalCode);
 		if (IsLWCType(Type))
 		{
@@ -9507,39 +9120,13 @@ int32 UMaterialExpressionVertexInterpolator::CompileInput(class FMaterialCompile
 			InternalCode = Compiler->ValidCast(InternalCode, Type);
 		}
 
-		Compiler->CustomOutput(this, AssignedInterpolatorIndex, InternalCode);
-		InterpolatorIndex = AssignedInterpolatorIndex;
-		InterpolatedType = Type;
+		Compiler->CustomOutput(&Interpolator, AssignedInterpolatorIndex, InternalCode);
+		Interpolator.InterpolatorIndex = AssignedInterpolatorIndex;
+		Interpolator.InterpolatedType = Type;
 		Ret = InternalCode;
 	}
 
 	return Ret;
-}
-
-void UMaterialExpressionVertexInterpolator::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString("VertexInterpolator"));
-}
-
-void UMaterialExpressionVertexInterpolator::AnalyzeCachedData(IMaterialCachedExpressionAnalysis& Analysis)
-{
-	Analysis.GetData().bHasVertexInterpolator = true;
-}
-
-FExpressionInput* UMaterialExpressionVertexInterpolator::GetInput(int32 InputIndex)
-{
-	return InputIndex == 0 ? &Input : nullptr;
-}
-
-EMaterialValueType UMaterialExpressionVertexInterpolator::GetInputValueType(int32 InputIndex)
-{
-	// New HLSL generator allows struct interpolators
-	return IsUsingNewHLSLGenerator() ? MCT_Unknown : MCT_Float4;
-}
-
-EMaterialValueType UMaterialExpressionVertexInterpolator::GetOutputValueType(int32 OutputIndex)
-{
-	return IsUsingNewHLSLGenerator() ? MCT_Unknown : UMaterialExpression::GetOutputValueType(OutputIndex);
 }
 
 #endif // WITH_EDITOR

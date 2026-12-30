@@ -13,6 +13,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionComment.h"
+#include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "RenderAssetsLogs.h"
 #include "UObject/LinkerLoad.h"
@@ -58,6 +59,19 @@ TArray<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetAllExpressions() 
 
 	return Expressions;
 }
+
+#if WITH_EDITOR
+void FMaterialBuildData::GetAllCustomOutputExpressions(TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
+{
+	for (UMaterialExpression* Expression : GetExpressions())
+	{
+		if (UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(Expression))
+		{
+			OutCustomOutputs.Add(CustomOutput);
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 const FParameterGroupData* FMaterialBuildData::GetSortingGroup(const FString& InGroupName)
 {

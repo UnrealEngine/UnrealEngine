@@ -21,7 +21,7 @@ template <typename T> struct TObjectPtr;
 class FMaterialAttributeDefinitionMap : public FMaterialAttributeDefinitions
 {
 public:
-	/** Sets the blend function and custom output expression classes of the definitions, which are Engine types. Called at engine pre-init. */
+	/** Sets the shading model blend function and the material cache expression class, which are in Engine. Called at engine pre-init. */
 	static void RegisterEngineParts();
 
 	/** Compiles the default value of a material attribute */

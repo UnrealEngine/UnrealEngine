@@ -53,7 +53,6 @@
 #include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
-#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDynamicLayers.h"
 #include "Materials/MaterialExpressionDDX.h"
 #include "Materials/MaterialExpressionDDY.h"
@@ -137,7 +136,6 @@
 #include "Materials/MaterialExpressionTwoSidedSign.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
-#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionFloatToUInt.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
@@ -1072,203 +1070,6 @@ void UMaterialExpressionAggregate::Build(FMaterialEmitter& Em)
 	}
 }
 
-// Returns whether the character is an ASCII decimal digit.
-// Deliberately not FChar::IsDigit, since shader pipeline works with ASCII only source.
-static bool IsAsciiDigit(TCHAR Ch)
-{
-	return Ch >= TEXT('0') && Ch <= TEXT('9');
-}
-
-// Returns whether the character is an ASCII letter or digit. 
-static bool IsAsciiAlnum(TCHAR Ch)
-{
-	return IsAsciiDigit(Ch)
-		|| (Ch >= TEXT('a') && Ch <= TEXT('z'))
-		|| (Ch >= TEXT('A') && Ch <= TEXT('Z'));
-}
-
-// Takes a description user string and turns it into a valid C/HLSL identifier.
-static FString DescriptionToIdentifier(FStringView Source)
-{
-	FString Out;
-	Out.Reserve(Source.Len());
-	// Append an underscore if the source starts by a digit
-	if (!Source.IsEmpty() && IsAsciiDigit(Source[0]))
-	{
-		Out.AppendChar('_');
-	}
-	for (TCHAR Ch : Source)
-	{
-		Out.AppendChar(IsAsciiAlnum(Ch) ? Ch : '_');
-	}
-	return Out;
-}
-
-// Custom material output to MIR type conversion.
-static MIR::FType CustomMaterialOutputTypeToMIR(FMaterialEmitter& Em, ECustomMaterialOutputType Type)
-{
-	switch (Type) 
-	{
-		case CMOT_Float1: return MIR::FType::MakeFloatScalar();
-		case CMOT_Float2: return MIR::FType::MakeFloatVector(2);
-		case CMOT_Float3: return MIR::FType::MakeFloatVector(3);
-		case CMOT_Float4: return MIR::FType::MakeFloatVector(4);
-		case CMOT_MaterialAttributes: return Em.GetMaterialAttributesType();
-		default: UE_MIR_UNREACHABLE();
-	}
-}
-
-void UMaterialExpressionCustom::Build(FMaterialEmitter& Em)
-{
-	using MaterialTranslation::FCustomHLSLSceneTextureRef;
-
-	// Convert the description to a valid HLSL identifier
-	FString Name = DescriptionToIdentifier(Description);
-
-	// Fixup scene texture identifiers, and scan for inline scene-texture helper calls. Each scanned ref becomes a
-	// synthetic input-only param below so analyze sets NEEDS_SCENE_TEXTURES + UsedSceneTextures for it.
-	TArray<int8> SceneTextureInfo;
-	TArray<FCustomHLSLSceneTextureRef> ScannedSceneTextureRefs;
-	FString FixedCode = MaterialTranslation::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefs);
-
-	// Sized to hold an argument for every input-only parameter (expression inputs + synthetic scene-texture refs)
-	// plus every input-output parameter (additional outputs, declared "inout" and passed a zero argument below).
-	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() + ScannedSceneTextureRefs.Num() + AdditionalOutputs.Num() };
-
-	// Prepare a description of the user-defined HLSL function for the emitter.
-	MIR::FFunctionHLSLDesc FuncDesc;
-	FuncDesc.Name = Name;
-	FuncDesc.ReturnType = CustomMaterialOutputTypeToMIR(Em, OutputType);
-	FuncDesc.bPure = bPure;
-	FuncDesc.Code = FixedCode;
-	if (FuncDesc.Code.IsEmpty())
-	{
-		FuncDesc.Code = Code;
-	}
-	FuncDesc.Preamble = Preamble;
-
-	// Turn each expression input into an input-only parameter.
-	for (int32 i = 0; i < Inputs.Num(); ++i)
-	{
-		FCustomInput const& Input = Inputs[i];
-
-		if (Input.InputName.IsNone())
-		{
-			// Ignore this input parameters with "None" name.
-			continue;
-		}
-		
-		// Read the input argument
-		InputArgs[FuncDesc.NumInputOnlyParams] = Em.CustomHLSLTextureInput(Em.Input(&Input.Input));
-		UE_MIR_CHECK(Em, InputArgs[FuncDesc.NumInputOnlyParams]);
-
-		// Compatibility mode: like legacy, a connected input with no value gives the node no value.
-		if (!InputArgs[FuncDesc.NumInputOnlyParams])
-		{
-			return;
-		}
-
-		// Is this argument an unused scene texture sample?
-		if (SceneTextureInfo.IsValidIndex(i) && SceneTextureInfo[i] == -1)
-		{
-			// If this parameter samples an unused scene texture, skip the parameter, but still
-			// make sure the scene-texture sample is analyzed.
-			InputArgs[FuncDesc.NumInputOnlyParams] = Em.Nop(InputArgs[FuncDesc.NumInputOnlyParams]);
-		}
-		
-		// Declare an input-only parameter
-		if (!FuncDesc.PushInputOnlyParameter(Input.InputName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
-		{
-			UE_MIR_ERROR(Em, TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
-		}
-	}
-
-	// Append an unused int param per scene texture the code reads, so the analysis marks it used.
-	for (int32 i = 0; i < ScannedSceneTextureRefs.Num(); ++i)
-	{
-		InputArgs[FuncDesc.NumInputOnlyParams] = MaterialTranslation::EmitCustomHLSLSceneTextureUse(Em, ScannedSceneTextureRefs[i]);
-
-		FName SyntheticName(*FString::Printf(TEXT("__MIR_SceneTextureRef_%d"), i));
-		if (!FuncDesc.PushInputOnlyParameter(SyntheticName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
-		{
-			UE_MIR_ERROR(Em, TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
-		}
-	}
-
-	// Turn each expression additional output into an input-output parameter.  Declaring output parameters "inout"
-	// and zero initializing their value lets custom HLSL code optionally leave some outputs unset without producing
-	// uninitialized values, which will fail DXC validation.
-	for (FCustomOutput const& AdditionalOutput : AdditionalOutputs)
-	{
-		// Ignore output parameters with "None" name.
-		if (AdditionalOutput.OutputName.IsNone())
-		{
-			continue;
-		}
-
-		const MIR::FType OutputParamType = CustomMaterialOutputTypeToMIR(Em, AdditionalOutput.OutputType);
-
-		// The argument slot for this input-output parameter (the input-only parameters precede it).
-		const uint32 ArgIndex = FuncDesc.NumInputOnlyParams + FuncDesc.NumInputOutputParams;
-
-		if (!FuncDesc.PushInputOutputParameter(AdditionalOutput.OutputName, OutputParamType))
-		{
-			UE_MIR_ERROR(Em, TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
-		}
-
-		// Zero initialize the incoming argument value.
-		InputArgs[ArgIndex] = Em.ConstantDefault(OutputParamType);
-	}
-
-	// Generate the array of additional defines
-	MIR::TTemporaryArray<MIR::FFunctionHLSLDefine> Defines{ AdditionalDefines.Num() };
-	for (int32 i = 0; i < AdditionalDefines.Num(); ++i)
-	{
-		if (AdditionalDefines[i].DefineName.IsEmpty())
-		{
-			UE_MIR_ERROR(Em, TEXT("Define with index '%d' has no valid name."), i);
-		}
-
-		if (AdditionalDefines[i].DefineValue.IsEmpty())
-		{
-			UE_MIR_ERROR(Em, TEXT("Define with index '%d' has no valid value."), i);
-		}
-
-		Defines[i] = { AdditionalDefines[i].DefineName, AdditionalDefines[i].DefineValue };
-	}
-	FuncDesc.Defines = Defines;
-
-	// Generate the array of additional includes
-	MIR::TTemporaryArray<FStringView> Includes{ IncludeFilePaths.Num() };
-	for (int32 i = 0; i < IncludeFilePaths.Num(); ++i)
-	{
-		if (IncludeFilePaths[i].IsEmpty())
-		{
-			UE_MIR_ERROR(Em, TEXT("Include with index '%d' has no valid value."), i);
-		}
-
-		Includes[i] = IncludeFilePaths[i];
-	}
-
-	FuncDesc.Includes = Includes;
-
-	// Declare the HLSL function with the description we generated
-	MIR::FFunction* Func = Em.FunctionHLSL(FuncDesc);
-
-	// Pass arguments for every input parameter: the input-only parameters followed by the input-output parameters
-	// (the latter carrying the zero-initialized incoming values prepared above).
-	FValueRef Call = Em.Call(Func, { InputArgs.GetData(), (int32)Func->NumInputAndOutputParams });
-
-	// Output the call return value through the first output pin
-	Em.Output(0, Call);
-
-	// Output the additional outputs through subsequent output pins
-	for (uint32 i = 0; i < Func->GetNumOutputParameters(); ++i)
-	{
-		Em.Output(i + 1, Em.CallParameterOutput(Call, i));
-	}
-}
-
 // Reads the physics field Target, of the type OutputType (see MaterialTranslation::EmitPhysicsField).
 static FValueRef EmitPhysicsFieldOfType(FMaterialEmitter& Em, FValueRef InWorldPosition, EFieldOutputType OutputType, int32 Target, bool bSample)
 {
@@ -1452,11 +1253,6 @@ void UMaterialExpressionNeuralNetworkOutput::Build(FMaterialEmitter& Em)
 	
 	Em.Output(0, Em.Extern<FNeuralNetworkOutputExtern>({ TEXT("NeuralTextureOutput(Parameters, $0)") }, ViewportUV));
 	Em.Output(1, Em.Extern<FNeuralNetworkOutputExtern>({ TEXT("NeuralBufferOutput(Parameters, $0)") }, BufferIndex));
-}
-
-void UMaterialExpressionVertexInterpolator::Build(FMaterialEmitter& Em)
-{
-	Em.Output(0, Em.VertexInterpolator(Em.Input(&Input)));
 }
 
 #endif // WITH_EDITOR

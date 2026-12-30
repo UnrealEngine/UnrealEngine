@@ -74,11 +74,22 @@ public:
 		return (AttributeID == Other.AttributeID);
 	}
 
-	/** The expression class of a built-in custom output is null until Engine registers it, which it does only in editor builds. */
-	UClass*				CustomOutputExpressionStaticClass;
+	/** Returns the class of the expressions that write this custom output, or null if its module isn't loaded. */
+	UClass* GetExpressionClass() const
+	{
+		return ExpressionClassFunction ? ExpressionClassFunction() : ExpressionClass;
+	}
+
 	FString				FunctionName; // Name of function used to access attribute in shader code
 	int32				OutputIndex;
 	bool				bNeedsPreviousFrameEvaluation;
+	UClass*				ExpressionClass; // Null for custom outputs whose expression class is in this module: read the class with GetExpressionClass
+
+private:
+	friend class FMaterialAttributeDefinitions;
+
+	// The StaticClass function of a class in this module. The definitions are created during static initialization, when classes don't exist yet.
+	UClass*				(*ExpressionClassFunction)() = nullptr;
 };
 
 /**

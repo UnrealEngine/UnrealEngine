@@ -511,7 +511,7 @@ bool FMaterialBuildEngineFixups::ConvertToSubstrate(UMaterial& Material, bool bA
 		{
 			bCustomNodesGathered = true;
 			TArray<class UMaterialExpressionCustomOutput*> CustomOutputExpressions;
-			Material.GetPartial<FMaterialBuildEngineData>().GetAllCustomOutputExpressions(CustomOutputExpressions);
+			Material.GetPartial<FMaterialBuildData>().GetAllCustomOutputExpressions(CustomOutputExpressions);
 			for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
 			{
 				// Gather custom output for thin translucency

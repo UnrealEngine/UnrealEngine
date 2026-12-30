@@ -176,8 +176,6 @@ struct FMaterialBuildEngineData
 
 	/* Returns any UMaterialExpressionFunctionOutput expressions */
 	UE_API void GetAllFunctionOutputExpressions(TArray<class UMaterialExpressionFunctionOutput*>& OutFunctionOutputs) const;
-	/* Returns any UMaterialExpressionCustomOutput expressions */
-	UE_API void GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const;
 	UE_API void GetAllExpressionsForCustomInterpolators(TArray<class UMaterialExpression*>& OutExpressions) const;
 
 	/**

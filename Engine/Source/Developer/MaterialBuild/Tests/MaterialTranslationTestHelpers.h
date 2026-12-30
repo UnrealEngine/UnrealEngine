@@ -65,6 +65,10 @@ struct FTranslation
 	FMaterialUniformTable UniformTable;
 	// Whether the material runs a pixel discard of its own, which the shader compile must know.
 	bool bUsesCustomHLSLPixelDiscard = false;
+	// Whether the material may move the mesh, and whether it writes these custom outputs, which the renderer must know.
+	bool bModifiesMeshPosition = false;
+	bool bUsesTemporalResponsiveness = false;
+	bool bUsesMotionVectorWorldOffset = false;
 
 	bool HasError(const TCHAR* Text) const
 	{
@@ -123,6 +127,9 @@ inline FTranslation Translate(UMaterial& Material)
 	Result.bSucceeded = MaterialTranslation::TranslateMaterialToHLSL(Params, CompilationOutput, MaterialEnvironment) == MaterialTranslation::EMaterialTranslationResult::Succeeded;
 	Result.UniformTable = CompilationOutput.UniformTable;
 	Result.bUsesCustomHLSLPixelDiscard = CompilationOutput.bUsesCustomHLSLPixelDiscard;
+	Result.bModifiesMeshPosition = CompilationOutput.bModifiesMeshPosition;
+	Result.bUsesTemporalResponsiveness = CompilationOutput.bUsesTemporalResponsiveness;
+	Result.bUsesMotionVectorWorldOffset = CompilationOutput.bUsesMotionVectorWorldOffset;
 	for (const FString& Error : Resource.GetCompileErrors())
 	{
 		Result.Errors.AddUnique(Error);

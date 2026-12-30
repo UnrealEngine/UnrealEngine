@@ -10,6 +10,7 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
+#include "MaterialCompiler.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
@@ -28,6 +29,7 @@
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialExpressionDecalColor.h"
 #include "Materials/MaterialExpressionDecalDerivative.h"
@@ -111,6 +113,7 @@
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 #include "Materials/MaterialExpressionViewProperty.h"
@@ -135,6 +138,11 @@ namespace MaterialTranslationLegacyBatch3Tests
 		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &Material;
 		return Expression;
+	}
+
+	static bool Reports(const TArray<FString>& Errors, const TCHAR* Message)
+	{
+		return Errors.ContainsByPredicate([Message](const FString& Error) { return Error.Contains(Message); });
 	}
 
 	// The component of a vector expression, as a scalar.
@@ -170,14 +178,33 @@ namespace MaterialTranslationLegacyBatch3Tests
 		return Material;
 	}
 
+	// Shows a preview of an expression as the emissive color, like the node previews of the material editor.
+	struct FPreviewMaterialResource : public FMaterialResource
+	{
+		UMaterialExpression* PreviewExpression = nullptr;
+
+		virtual int32 CompilePropertyAndSetMaterialProperty(EMaterialProperty Property, FMaterialCompiler* Compiler, EShaderFrequency OverrideShaderFrequency, bool bUsePreviousFrameTime) const override
+		{
+			if (!PreviewExpression || Property != MP_EmissiveColor)
+			{
+				return FMaterialResource::CompilePropertyAndSetMaterialProperty(Property, Compiler, OverrideShaderFrequency, bUsePreviousFrameTime);
+			}
+			Compiler->SetMaterialProperty(Property, OverrideShaderFrequency, bUsePreviousFrameTime);
+			return Compiler->ForceCast(PreviewExpression->CompilePreview(Compiler, 0), MCT_Float3);
+		}
+	};
+
 	// Translates the material with the legacy translator, which runs the Compile of each expression through FHLSLMaterialTranslator,
 	// and returns the generated Material.ush, or an empty string when the translation fails. The compile errors go to OutErrors, or
 	// to the test when OutErrors is null. A successful translation's output, such as its uniform expressions, goes to OutCompilationOutput.
-	static FString TranslateLegacy(FAutomationTestBase& Test, UMaterial& Material, TArray<FString>* OutErrors = nullptr, FMaterialCompilationOutput* OutCompilationOutput = nullptr)
+	// With a PreviewExpression, the emissive color is the CompilePreview of that expression.
+	static FString TranslateLegacy(FAutomationTestBase& Test, UMaterial& Material, TArray<FString>* OutErrors = nullptr, FMaterialCompilationOutput* OutCompilationOutput = nullptr,
+		UMaterialExpression* PreviewExpression = nullptr)
 	{
 		Material.UpdateCachedExpressionData();
 
-		FMaterialResource Resource;
+		FPreviewMaterialResource Resource;
+		Resource.PreviewExpression = PreviewExpression;
 		Resource.SetMaterial(&Material, nullptr, GMaxRHIShaderPlatform, EMaterialQualityLevel::High);
 		FMaterialShaderMapId ShaderMapId;
 		Resource.BuildShaderMapId(ShaderMapId, nullptr);
@@ -1484,10 +1511,6 @@ bool FMaterialTranslationLegacyBatch5TextureTest::RunTest(const FString& Paramet
 		TranslateLegacy(*this, *Material, &Errors);
 		return Errors;
 	};
-	const auto Reports = [](const TArray<FString>& Errors, const TCHAR* Message)
-	{
-		return Errors.ContainsByPredicate([Message](const FString& Error) { return Error.Contains(Message); });
-	};
 
 	UTEST_TRUE(TEXT("TextureProperty without a texture reports it"), Reports(ErrorsOf([](UMaterial& Material) -> UMaterialExpression* { return AddExpression<UMaterialExpressionTextureProperty>(Material); }), TEXT("Missing input texture")));
 	UTEST_TRUE(TEXT("MeshPaintTextureReplace without a default reports it"), Reports(ErrorsOf([](UMaterial& Material) -> UMaterialExpression* { return AddExpression<UMaterialExpressionMeshPaintTextureReplace>(Material); }), TEXT("Missing input Default")));
@@ -1647,10 +1670,6 @@ bool FMaterialTranslationLegacyParameterAttributeTest::RunTest(const FString& Pa
 		Expression->R = Value;
 		return Expression;
 	};
-	const auto Reports = [](const TArray<FString>& Errors, const TCHAR* Message)
-	{
-		return Errors.ContainsByPredicate([Message](const FString& Error) { return Error.Contains(Message); });
-	};
 
 	// Get reads the attribute that Set set, and not the other one.
 	{
@@ -1754,6 +1773,66 @@ bool FMaterialTranslationLegacyParameterAttributeTest::RunTest(const FString& Pa
 		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Row);
 		TranslateLegacy(*this, *Material);
 		TestEqual(TEXT("CurveAtlasRowParameter takes the row of its curve"), Row->DefaultValue, 1.0f);
+	}
+
+	return true;
+}
+
+// The custom HLSL and the vertex interpolator compile with the legacy translator, and report a missing input.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationLegacyCustomTest,
+	"System.Engine.Materials.Translation.Legacy.CustomAndVertexInterpolator",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialTranslationLegacyCustomTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialTranslationLegacyBatch3Tests;
+
+	auto AddCustom = [](UMaterial& Material, const TCHAR* Code)
+	{
+		UMaterialExpressionCustom* Custom = AddExpression<UMaterialExpressionCustom>(Material);
+		Custom->OutputType = CMOT_Float1;
+		Custom->Code = Code;
+		Custom->Inputs[0].InputName = TEXT("Weight");
+		return Custom;
+	};
+
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionConstant* Weight = AddExpression<UMaterialExpressionConstant>(*Material);
+		Weight->R = 0.421875f;
+		UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("return Weight * 0.328125f;"));
+		Custom->Inputs[0].Input.Connect(0, Weight);
+		Material->GetEditorOnlyData()->Roughness.Connect(0, Custom);
+		const FString Source = TranslateLegacy(*this, *Material);
+		TestTrue(TEXT("The code of Custom is in the shader"), Source.Contains(TEXT("return Weight * 0.328125f;")));
+		TestTrue(TEXT("The input of Custom is in the shader"), Source.Contains(TEXT("0.421875")));
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		Material->GetEditorOnlyData()->Roughness.Connect(0, AddCustom(*Material, TEXT("return Weight;")));
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		TestTrue(TEXT("Custom reports a missing input"), Reports(Errors, TEXT("Custom material Custom missing input 1 (Weight)")));
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("return Weight + 0.328125f;"));
+		const FString Source = TranslateLegacy(*this, *Material, nullptr, nullptr, Custom);
+		TestTrue(TEXT("The preview has the code of Custom"), Source.Contains(TEXT("return Weight + 0.328125f;")));
+		TestTrue(TEXT("The preview of Custom reads zero for a missing input"), Source.Contains(TEXT("CustomExpression0(Parameters,0.0")));
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionVertexInterpolator* Interpolator = AddExpression<UMaterialExpressionVertexInterpolator>(*Material);
+		Interpolator->Input.Connect(0, AddExpression<UMaterialExpressionVertexColor>(*Material));
+		Material->GetEditorOnlyData()->BaseColor.Connect(0, Interpolator);
+		FMaterialCompilationOutput CompilationOutput;
+		TestFalse(TEXT("The vertex interpolator translates"), TranslateLegacy(*this, *Material, nullptr, &CompilationOutput).IsEmpty());
+		TestEqual(TEXT("The interpolator passes three components"), (int32)CompilationOutput.NumUsedCustomInterpolatorScalars, 3);
+
+		Interpolator->Input.Expression = nullptr;
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		TestTrue(TEXT("VertexInterpolator reports a missing input"), Reports(Errors, TEXT("Input missing")));
 	}
 
 	return true;
