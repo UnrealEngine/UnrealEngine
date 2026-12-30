@@ -3,8 +3,7 @@
 
 #include "Rendering/SkeletalMeshAttributeVertexBuffer.h"
 
-#include "Rendering/SkeletalMeshVertexBuffer.h"
-
+#include "RHICommandList.h"
 
 class FSkeletalMeshVertexAttributeData :
 	public FSkeletalMeshVertexDataInterface,
@@ -122,9 +121,6 @@ void FSkeletalMeshAttributeVertexBuffer::Allocate()
 /** Convenience helpers to convert the float value data to various target types */
 template<typename T> T ConvertValue(const float In);
 template<> uint8 ConvertValue(const float In) { return FMath::Clamp(In, 0.0f, 1.0f) * MAX_uint8; }
-template<> int8 ConvertValue(const float In) { return FMath::Clamp(In, -1.0f, 1.0f) * MAX_int8; }
-template<> uint16 ConvertValue(const float In) { return FMath::Clamp(In, 0.0f, 1.0f) * MAX_uint16; }
-template<> int16 ConvertValue(const float In) { return FMath::Clamp(In, -1.0f, 1.0f) * MAX_int16; }
 template<> FFloat16 ConvertValue(const float In) { return FFloat16(In); }
 
 template<typename T>

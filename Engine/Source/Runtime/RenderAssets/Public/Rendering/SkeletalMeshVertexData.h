@@ -118,13 +118,4 @@ public:
 	{
 		ArrayType::BulkSerialize(Ar);
 	}
-	/**
-	* Assignment operator. This is currently the only method which allows for
-	* modifying an existing resource array
-	*/
-	TSkeletalMeshVertexData<VertexDataType>& operator=(const TArray<VertexDataType>& Other)
-	{
-		ArrayType::operator=(TArray<VertexDataType, TAlignedHeapAllocator<VERTEXBUFFER_ALIGNMENT> >(Other));
-		return *this;
-	}
 };

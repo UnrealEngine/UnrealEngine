@@ -5,4 +5,8 @@
 
 #include "RenderingThread.h"
 
-DECLARE_RENDER_COMMAND_PIPE(SkeletalMesh, ENGINE_API);
+#define UE_API RENDERASSETS_API
+
+DECLARE_RENDER_COMMAND_PIPE(SkeletalMesh, UE_API);
+
+#undef UE_API

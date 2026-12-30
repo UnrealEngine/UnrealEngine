@@ -3,7 +3,8 @@
 
 using UnrealBuildTool;
 
-// The assets that game and render code share: textures and what streams them, and the static mesh vertex and index buffers.
+// The assets that game and render code share: textures and what streams them, the static mesh vertex and index buffers, and
+// the skeletal mesh duplicated vertex and vertex attribute buffers.
 [FileSetWatch("ShaderCacheCode", "Public/Shader/**/*.h", "Public/Shader/**/*.inl", "Internal/Shader/**/*.h", "Private/Shader/**/*.cpp")]
 [FileSetWatch("ShaderCacheCode", "Private/Materials/**/*.h", "Private/Materials/**/*.cpp")]
 [FileSetWatch("ShaderCacheCode", "Internal/Materials/**/*.h")]

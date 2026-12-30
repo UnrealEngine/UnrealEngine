@@ -1255,7 +1255,8 @@ void FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType::UpdateClothSimulationD
 	SetCurrentRevisionNumber(RevisionNumber);
 	FVertexBufferAndSRV* CurrentClothBuffer = &GetClothBufferForWriting();
 
-	NumSimulVerts = FMath::Min(NumSimulVerts, (uint32)MAX_APEXCLOTH_VERTICES_FOR_VB);
+	constexpr uint32 MaxSimulVerts = 65536;
+	NumSimulVerts = FMath::Min(NumSimulVerts, MaxSimulVerts);
 
 	uint32 VectorArraySize = NumSimulVerts * sizeof(float) * 6;
 	if (bSupportNoOverwrite || CurrentClothBuffer->Size != GClothBufferPool.PooledSizeForCreationArguments(VectorArraySize))

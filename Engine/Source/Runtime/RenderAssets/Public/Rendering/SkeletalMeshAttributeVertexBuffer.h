@@ -3,18 +3,20 @@
 
 #pragma once
 
+#include "PixelFormat.h"
+#include "RenderResource.h"
+#include "Rendering/SkeletalMeshVertexData.h"
+#include "Rendering/VertexBufferAndSRV.h"
 
-#include "GPUSkinVertexFactory.h"
-#include "SkeletalMeshVertexBuffer.h"
-
+#define UE_API RENDERASSETS_API
 
 class FSkeletalMeshAttributeVertexBuffer :
 	public FRenderResource
 {
 public:
-	virtual ~FSkeletalMeshAttributeVertexBuffer() override;
-	
-	void Init(
+	UE_API virtual ~FSkeletalMeshAttributeVertexBuffer() override;
+
+	UE_API void Init(
 		const EPixelFormat InPixelFormat,
 		const int32 InNumVertices,
 		const int32 InComponentCount,
@@ -26,11 +28,11 @@ public:
 		return ValueBuffer.VertexBufferSRV;
 	}
 
-	int32 GetResourceSize() const;
-	void CleanUp();
+	UE_API int32 GetResourceSize() const;
+	UE_API void CleanUp();
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	virtual void ReleaseRHI() override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void ReleaseRHI() override;
 	virtual FString GetFriendlyName() const override { return TEXT("SkeletalMeshAttributeVertexBuffer"); }
 
 	friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshAttributeVertexBuffer& Data)
@@ -39,7 +41,7 @@ public:
 		return Ar;
 	}
 
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 
 	struct FCPUData
 	{
@@ -54,11 +56,11 @@ public:
 		Out.PixelFormat = PixelFormat;
 		return Out;
 	}
-	
+
 private:
 	void Allocate();
 	void SetData(TConstArrayView<float> InValues);
-	
+
 	FVertexBufferAndSRV ValueBuffer;
 	FSkeletalMeshVertexDataInterface *ValueData = nullptr;
 
@@ -66,3 +68,5 @@ private:
 	int32 PixelFormat = PF_Unknown;
 	int32 ComponentStride = 0;
 };
+
+#undef UE_API
