@@ -3266,6 +3266,9 @@ namespace UnrealBuildTool
 			}
 
 			makefile.UHTTargetSettings.WithEditor = WithEditor;
+			// The configurations of a target share their generated code. Some programs without the engine only have editor-only data in some
+			// configurations, so the generated code of such programs always has it, inside #if WITH_EDITORONLY_DATA.
+			makefile.UHTTargetSettings.WithEditorOnlyData = Rules.bBuildWithEditorOnlyData || (Rules.Type == TargetType.Program && !Rules.bCompileAgainstEngine);
 
 			bool enabledUHTInputCache = buildConfiguration.EnableUHTInputCache || Unreal.IsBuildMachine();
 			makefile.UHTTargetSettings.EnableInputCacheRead = enabledUHTInputCache && !buildConfiguration.ForceHeaderGeneration;
