@@ -1,7 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "MotionTrailTool.h"
+#include "MotionTrailInteraction.h"
+
+#include "BaseSequencerAnimTool.h"
+#include "Editor.h"
+#include "EngineUtils.h"
+#include "InputRouter.h"
+#include "Modules/ModuleManager.h"
+#include "SequencerAnimToolsModule.h"
 #include "BaseBehaviors/InputBehaviorModifierStates.h"
 #include "LevelEditorSequencerIntegration.h"
 #include "BaseGizmos/TransformProxy.h"
@@ -10,6 +17,8 @@
 #include "Framework/Commands/UICommandList.h"
 #include "InteractiveGizmoManager.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
+#include "SequencerAnimEditPivotTool.h"
+#include "SequencerPivotFrameItems.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 
@@ -23,28 +32,15 @@
 #include "LevelEditor.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "UnrealClient.h"
+#include "UnrealEdMisc.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmo.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionTrailTool)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionTrailInteraction)
 
 #define LOCTEXT_NAMESPACE "SequencerAnimTools"
 
-UInteractiveTool* UMotionTrailToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
-{
-	UMotionTrailTool* NewTool = NewObject<UMotionTrailTool>(SceneState.ToolManager);
-	UEdMode* EdMode = GetTypedOuter<UEdMode>();
-	FEditorModeTools* ModeManager = nullptr;
-	if (EdMode)
-	{
-		ModeManager = EdMode->GetModeManager();
-	}
-	NewTool->SetWorldGizmoModeManager(SceneState.World, SceneState.GizmoManager, ModeManager);
-
-	return NewTool;
-}
-
-bool UMotionTrailTool::ProcessCommandBindings(const FKey Key, const bool bRepeat) const
+bool UMotionTrailInteraction::ProcessCommandBindings(const FKey Key, const bool bRepeat) const
 {
 	if (CommandBindings.IsValid())
 	{
@@ -63,68 +59,104 @@ void FMotionTrailCommands::RegisterCommands()
 
 }
 
-FString UMotionTrailTool::TrailKeyTransformGizmoInstanceIdentifier = TEXT("TrailKeyTransformGizmoInstanceIdentifier");
-FOnCreateAdditionalTrailHierarchies UMotionTrailTool::OnCreateAdditionalTrailHierarchies;
+FString UMotionTrailInteraction::TrailKeyTransformGizmoInstanceIdentifier = TEXT("TrailKeyTransformGizmoInstanceIdentifier");
+FOnCreateAdditionalTrailHierarchies UMotionTrailInteraction::OnCreateAdditionalTrailHierarchies;
 
-bool UMotionTrailTool::IsHierarchyActive(const UE::SequencerAnimTools::FTrailHierarchy* Hierarchy) const
+bool UMotionTrailInteraction::IsHierarchyActive(const UE::SequencerAnimTools::FTrailHierarchy* Hierarchy) const
 {
 	return Hierarchy && EnumHasAnyFlags(Hierarchy->GetTrailCategory(), FTrailCategoryRegistry::GetVisibleCategories());
 }
 
-void UMotionTrailTool::AddTrailHierarchy(TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy> InHierarchy)
+void UMotionTrailInteraction::AddTrailHierarchy(TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy> InHierarchy)
 {
 	TrailHierarchies.Add(MoveTemp(InHierarchy));
 }
 
-UInteractiveToolManager* UMotionTrailTool::GetLevelEditorToolManager()
+namespace UE::SequencerAnimTools::MotionTrailInteractionPrivate
+{
+
+/** The level editor's interactive tools context, or null when there is no level editor. */
+static UEditorInteractiveToolsContext* GetLevelEditorToolsContext()
 {
 	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
 	const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetLevelEditorInstance().Pin() : nullptr;
-	const UEditorInteractiveToolsContext* ToolsContext = LevelEditor.IsValid() ? LevelEditor->GetEditorModeManager().GetInteractiveToolsContext() : nullptr;
-	return ToolsContext ? ToolsContext->ToolManager.Get() : nullptr;
+	return LevelEditor.IsValid() ? LevelEditor->GetEditorModeManager().GetInteractiveToolsContext() : nullptr;
 }
 
-UMotionTrailTool* UMotionTrailTool::GetActiveTool()
+} // namespace UE::SequencerAnimTools::MotionTrailInteractionPrivate
+
+UMotionTrailInteraction* UMotionTrailInteraction::Get()
 {
-	UInteractiveToolManager* ToolManager = GetLevelEditorToolManager();
-	return ToolManager ? Cast<UMotionTrailTool>(ToolManager->GetActiveTool(EToolSide::Left)) : nullptr;
+	const UE::SequencerAnimTools::FSequencerAnimToolsModule* Module =
+		FModuleManager::GetModulePtr<UE::SequencerAnimTools::FSequencerAnimToolsModule>(TEXT("SequencerAnimTools"));
+	return Module ? Module->GetTrailInteraction() : nullptr;
 }
 
-void UMotionTrailTool::Setup()
+void UMotionTrailInteraction::Initialize()
 {
-	UInteractiveTool::Setup();
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		OnMapChangedHandle = LevelEditorModule->OnMapChanged().AddUObject(this, &UMotionTrailInteraction::OnMapChanged);
+	}
+	if (HookToolsContext())
+	{
+		SetupIntegration();
+	}
+}
 
-	LeftTarget.Target = this;
-	LeftTarget.bIsLeft = true;
-	RightTarget.Target = this;
-	RightTarget.bIsLeft = false;
+bool UMotionTrailInteraction::HookToolsContext()
+{
+	UEditorInteractiveToolsContext* Context = UE::SequencerAnimTools::MotionTrailInteractionPrivate::GetLevelEditorToolsContext();
+	if (!Context || !Context->InputRouter || !Context->GizmoManager || !Context->ToolManager)
+	{
+		return false;
+	}
+	ToolsContext = Context;
 
-	LeftClickBehavior = NewObject<USingleClickInputBehavior>(this);
-	LeftClickBehavior->SetUseLeftMouseButton(); //default
-	LeftClickBehavior->Initialize(&LeftTarget);
-	LeftClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
-	LeftClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
-	AddInputBehavior(LeftClickBehavior);
+	if (!BehaviorSet)
+	{
+		LeftTarget.Target = this;
+		LeftTarget.bIsLeft = true;
+		RightTarget.Target = this;
+		RightTarget.bIsLeft = false;
 
-	RightClickBehavior = NewObject<USingleClickInputBehavior>(this);
-	RightClickBehavior->SetUseRightMouseButton();
-	RightClickBehavior->Initialize(&RightTarget);
-	RightClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
-	RightClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
-	AddInputBehavior(RightClickBehavior);
+		BehaviorSet = NewObject<UInputBehaviorSet>(this);
+
+		LeftClickBehavior = NewObject<USingleClickInputBehavior>(this);
+		LeftClickBehavior->SetUseLeftMouseButton(); //default
+		LeftClickBehavior->Initialize(&LeftTarget);
+		LeftClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
+		LeftClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
+		// A click on a trail is taken before a tool's click.
+		LeftClickBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_TOOL_PRIORITY - 1));
+		BehaviorSet->Add(LeftClickBehavior, this);
+
+		RightClickBehavior = NewObject<USingleClickInputBehavior>(this);
+		RightClickBehavior->SetUseRightMouseButton();
+		RightClickBehavior->Initialize(&RightTarget);
+		RightClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
+		RightClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
+		RightClickBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_TOOL_PRIORITY - 1));
+		BehaviorSet->Add(RightClickBehavior, this);
+	}
+	Context->InputRouter->RegisterSource(this);
+
+	OnRenderHandle = Context->OnRender.AddUObject(this, &UMotionTrailInteraction::Render);
+	OnDrawHUDHandle = Context->OnDrawHUD.AddUObject(this, &UMotionTrailInteraction::DrawHUD);
+	OnTickHandle = Context->OnTick.AddUObject(this, &UMotionTrailInteraction::Tick);
 
 	TransformProxy = NewObject<UTransformProxy>(this);
 
-	TransformProxy->OnTransformChanged.AddUObject(this, &UMotionTrailTool::GizmoTransformChanged);
-	TransformProxy->OnBeginTransformEdit.AddUObject(this, &UMotionTrailTool::GizmoTransformStarted);
-	TransformProxy->OnEndTransformEdit.AddUObject(this, &UMotionTrailTool::GizmoTransformEnded);
+	TransformProxy->OnTransformChanged.AddUObject(this, &UMotionTrailInteraction::GizmoTransformChanged);
+	TransformProxy->OnBeginTransformEdit.AddUObject(this, &UMotionTrailInteraction::GizmoTransformStarted);
+	TransformProxy->OnEndTransformEdit.AddUObject(this, &UMotionTrailInteraction::GizmoTransformEnded);
 
 	FSequencerAnimToolHelpers::FGizmoData GizmoData;
 	GizmoData.Owner = this;
 	GizmoData.TransformProxy = TransformProxy;
-	GizmoData.ToolManager = GetToolManager();
-	GizmoData.GizmoManager = GizmoManager;
-	GizmoData.InstanceIdentifier = UMotionTrailTool::TrailKeyTransformGizmoInstanceIdentifier;
+	GizmoData.ToolManager = Context->ToolManager;
+	GizmoData.GizmoManager = Context->GizmoManager;
+	GizmoData.InstanceIdentifier = UMotionTrailInteraction::TrailKeyTransformGizmoInstanceIdentifier;
 	FSequencerAnimToolHelpers::CreateGizmo(GizmoData, TransformGizmo, TRSGizmo);
 
 	if (TRSGizmo)
@@ -135,10 +167,57 @@ void UMotionTrailTool::Setup()
 	{
 		TransformGizmo->SetVisibility(false);
 	}
-	SetupIntegration();
+	return true;
 }
 
-void UMotionTrailTool::SetupIntegration()
+void UMotionTrailInteraction::UnhookToolsContext()
+{
+	if (UEditorInteractiveToolsContext* Context = ToolsContext.Get())
+	{
+		Context->OnRender.Remove(OnRenderHandle);
+		Context->OnDrawHUD.Remove(OnDrawHUDHandle);
+		Context->OnTick.Remove(OnTickHandle);
+		if (Context->InputRouter)
+		{
+			Context->InputRouter->ForceTerminateSource(this);
+			Context->InputRouter->DeregisterSource(this);
+		}
+		if (Context->GizmoManager)
+		{
+			Context->GizmoManager->DestroyAllGizmosByOwner(this);
+		}
+	}
+	OnRenderHandle.Reset();
+	OnDrawHUDHandle.Reset();
+	OnTickHandle.Reset();
+	ToolsContext.Reset();
+	TransformGizmo = nullptr;
+	TRSGizmo = nullptr;
+	TransformProxy = nullptr;
+	bGizmoBeingDragged = false;
+}
+
+void UMotionTrailInteraction::OnMapChanged(UWorld* World, EMapChangeType MapChangeType)
+{
+	if (MapChangeType == EMapChangeType::TearDownWorld)
+	{
+		if (ToolsContext.IsValid())
+		{
+			ShutdownIntegration();
+			UnhookToolsContext();
+		}
+	}
+	else if (MapChangeType == EMapChangeType::LoadMap || MapChangeType == EMapChangeType::NewMap)
+	{
+		// The gizmo and the trails are built again once the new world is in place.
+		if (!ToolsContext.IsValid() && HookToolsContext())
+		{
+			SetupIntegration();
+		}
+	}
+}
+
+void UMotionTrailInteraction::SetupIntegration()
 {
 
 	OnSequencersChangedHandle = FLevelEditorSequencerIntegration::Get().GetOnSequencersChanged().AddLambda([this] {
@@ -173,39 +252,43 @@ void UMotionTrailTool::SetupIntegration()
 
 	CommandBindings->MapAction(
 		Commands.TranslateSelectedKeysLeft,
-		FExecuteAction::CreateUObject(this, &UMotionTrailTool::TranslateSelectedKeysLeft),
-		FCanExecuteAction::CreateUObject(this, &UMotionTrailTool::SomeKeysAreSelected));
+		FExecuteAction::CreateUObject(this, &UMotionTrailInteraction::TranslateSelectedKeysLeft),
+		FCanExecuteAction::CreateUObject(this, &UMotionTrailInteraction::SomeKeysAreSelected));
 
 	CommandBindings->MapAction(
 		Commands.TranslateSelectedKeysRight,
-		FExecuteAction::CreateUObject(this, &UMotionTrailTool::TranslateSelectedKeysRight),
-		FCanExecuteAction::CreateUObject(this, &UMotionTrailTool::SomeKeysAreSelected));
+		FExecuteAction::CreateUObject(this, &UMotionTrailInteraction::TranslateSelectedKeysRight),
+		FCanExecuteAction::CreateUObject(this, &UMotionTrailInteraction::SomeKeysAreSelected));
 
 	CommandBindings->MapAction(
 		Commands.FrameSelection,
-		FExecuteAction::CreateUObject(this, &UMotionTrailTool::FrameSelection),
-		FCanExecuteAction::CreateUObject(this, &UMotionTrailTool::SomeKeysAreSelected));
+		FExecuteAction::CreateUObject(this, &UMotionTrailInteraction::FrameSelection),
+		FCanExecuteAction::CreateUObject(this, &UMotionTrailInteraction::SomeKeysAreSelected));
 
 	CommandBindings->MapAction(
 		Commands.DeselectAll,
-		FExecuteAction::CreateUObject(this, &UMotionTrailTool::SelectNone),
-		FCanExecuteAction::CreateUObject(this, &UMotionTrailTool::SomeKeysAreSelected));
+		FExecuteAction::CreateUObject(this, &UMotionTrailInteraction::SelectNone),
+		FCanExecuteAction::CreateUObject(this, &UMotionTrailInteraction::SomeKeysAreSelected));
 
 	CommandBindings->MapAction(
 		FGenericCommands::Get().Delete,
-		FExecuteAction::CreateUObject(this, &UMotionTrailTool::DeleteSelectedKeys),
-		FCanExecuteAction::CreateUObject(this, &UMotionTrailTool::SomeKeysAreSelected));
+		FExecuteAction::CreateUObject(this, &UMotionTrailInteraction::DeleteSelectedKeys),
+		FCanExecuteAction::CreateUObject(this, &UMotionTrailInteraction::SomeKeysAreSelected));
 }
 
 
-void UMotionTrailTool::Shutdown(EToolShutdownType ShutdownType)
+void UMotionTrailInteraction::Shutdown()
 {
-	Super::Shutdown(ShutdownType);
-	GizmoManager->DestroyAllGizmosByOwner(this);
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		LevelEditorModule->OnMapChanged().Remove(OnMapChangedHandle);
+	}
+	OnMapChangedHandle.Reset();
 	ShutdownIntegration();
+	UnhookToolsContext();
 }
 
-void UMotionTrailTool::ShutdownIntegration()
+void UMotionTrailInteraction::ShutdownIntegration()
 {
 	for (TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
 	{
@@ -214,13 +297,16 @@ void UMotionTrailTool::ShutdownIntegration()
 	}
 
 	TrailHierarchies.Reset();
+	SequencerHierarchies.Reset();
+	CommandBindings.Reset();
 	FLevelEditorSequencerIntegration::Get().GetOnSequencersChanged().Remove(OnSequencersChangedHandle);
+	OnSequencersChangedHandle.Reset();
 }
 
 
 
 // Detects Ctrl and Shift key states
-void UMotionTrailTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
+void UMotionTrailInteraction::OnUpdateModifierState(int ModifierID, bool bIsOn)
 {
 	if (ModifierID == ShiftModifierId)
 	{
@@ -241,15 +327,18 @@ void UMotionTrailTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 	
 }
 
-FInputRayHit UMotionTrailTool::IsHitByClick(const FInputDeviceRay& ClickPos)
+FInputRayHit UMotionTrailInteraction::IsHitByClick(const FInputDeviceRay& ClickPos)
 {
 	FInputRayHit ReturnHit = FInputRayHit();
-	if (GetToolManager() && GetToolManager()->GetContextQueriesAPI())
+	UInteractiveToolManager* ToolManager = ToolsContext.IsValid() ? ToolsContext->ToolManager.Get() : nullptr;
+	if (ToolManager && ToolManager->GetContextQueriesAPI())
 	{
-		if (FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
+		if (FViewport* FocusedViewport = ToolManager->GetContextQueriesAPI()->GetFocusedViewport())
 		{
 			HHitProxy* HitResult = FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y);
-			ReturnHit.bHit = ForEachActiveHierarchyUntil([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
+			// With a tool active, a click on empty space or on an actor is left to the tool.
+			const bool bLeftToTool = ToolManager->HasActiveTool(EToolSide::Left) && (!HitResult || HitResult->IsA(HActor::StaticGetType()));
+			ReturnHit.bHit = !bLeftToTool && ForEachActiveHierarchyUntil([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 			{
 				return Hierarchy.IsHitByClick(HitResult);
 			});
@@ -259,11 +348,20 @@ FInputRayHit UMotionTrailTool::IsHitByClick(const FInputDeviceRay& ClickPos)
 	return ReturnHit;
 }
 
-void UMotionTrailTool::OnClicked(const FInputDeviceRay& ClickPos)
+void UMotionTrailInteraction::OnClicked(const FInputDeviceRay& ClickPos)
 {
-	FEditorViewportClient* ViewportClient = ModeManager->GetFocusedViewportClient();
-	FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	UInteractiveToolManager* ToolManager = ToolsContext.IsValid() ? ToolsContext->ToolManager.Get() : nullptr;
+	FViewport* FocusedViewport = (ToolManager && ToolManager->GetContextQueriesAPI()) ? ToolManager->GetContextQueriesAPI()->GetFocusedViewport() : nullptr;
+	if (!FocusedViewport)
+	{
+		return;
+	}
+	const FEditorModeTools* ModeManager = ToolsContext->GetParentEditorModeManager();
+	FEditorViewportClient* ViewportClient = ModeManager ? ModeManager->GetFocusedViewportClient() : nullptr;
 	HHitProxy* HitResult = FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y);
+
+	// The Edit Pivot tool stays on through selection changes the click makes.
+	const FPivotToolSelectionScope PivotToolScope;
 
 	UE::SequencerAnimTools::FInputClick InputClick(bAltModifierOn, bCtrlModifierOn, bShiftModifierOn);
 	if (RightTarget.bClicked)
@@ -279,7 +377,7 @@ void UMotionTrailTool::OnClicked(const FInputDeviceRay& ClickPos)
 }
 
 
-void UMotionTrailTool::Render(IToolsContextRenderAPI* RenderAPI)
+void UMotionTrailInteraction::Render(IToolsContextRenderAPI* RenderAPI)
 {
 	ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
@@ -287,7 +385,7 @@ void UMotionTrailTool::Render(IToolsContextRenderAPI* RenderAPI)
 	});
 }
 
-void UMotionTrailTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
+void UMotionTrailInteraction::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
 	ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
@@ -295,7 +393,7 @@ void UMotionTrailTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAP
 	});
 }
 
-void UMotionTrailTool::OnTick(float DeltaTime)
+void UMotionTrailInteraction::Tick(float DeltaTime)
 {
 	ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
@@ -304,13 +402,8 @@ void UMotionTrailTool::OnTick(float DeltaTime)
 	UpdateGizmoLocation();
 }
 
-TArray<UObject*> UMotionTrailTool::GetToolProperties(bool bEnabledOnly) const
-{
-	return  TArray<UObject*>();
-}
 
-
-void UMotionTrailTool::GizmoTransformStarted(UTransformProxy* Proxy)
+void UMotionTrailInteraction::GizmoTransformStarted(UTransformProxy* Proxy)
 {
 	//TransactionIndex = GEditor->BeginTransaction(nullptr, LOCTEXT("MoveMotionTrail", "Move Motion Trail"), nullptr);
 
@@ -325,7 +418,7 @@ void UMotionTrailTool::GizmoTransformStarted(UTransformProxy* Proxy)
 	});
 }
 
-void UMotionTrailTool::GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform)
+void UMotionTrailInteraction::GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform)
 {
 	if (!bGizmoBeingDragged)
 	{
@@ -351,7 +444,7 @@ void UMotionTrailTool::GizmoTransformChanged(UTransformProxy* Proxy, FTransform 
 
 }
 
-void UMotionTrailTool::GizmoTransformEnded(UTransformProxy* Proxy)
+void UMotionTrailInteraction::GizmoTransformEnded(UTransformProxy* Proxy)
 {
 	ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
@@ -370,28 +463,32 @@ void UMotionTrailTool::GizmoTransformEnded(UTransformProxy* Proxy)
 	UpdateGizmoLocation();
 }
 
-void UMotionTrailTool::UpdateGizmoVisibility()
+void UMotionTrailInteraction::UpdateGizmoVisibility()
 {
-	auto IsAnythingSelected = [this]()
+	// The Edit Pivot tool's gizmo moves the selected Sequencer trail keys of transform controls and actors while that tool is on.
+	const bool bPivotToolActive = USequencerPivotTool::IsActive();
+	const bool bVisible = ForEachActiveHierarchyUntil([this, bPivotToolActive](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		return ForEachActiveHierarchyUntil([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
+		if (!Hierarchy.IsAnythingSelected())
 		{
-			return Hierarchy.IsAnythingSelected();
-		});
-	};
-	
+			return false;
+		}
+		const bool bMovedByPivotTool = bPivotToolActive && SequencerHierarchies.FindKey(&Hierarchy) != nullptr
+			&& UE::SequencerAnimTools::HasPivotTrailKeyTargets(static_cast<const UE::SequencerAnimTools::FSequencerTrailHierarchy&>(Hierarchy));
+		return !bMovedByPivotTool;
+	});
 	if (TransformGizmo)
 	{
-		TransformGizmo->SetVisibility(IsAnythingSelected());
+		TransformGizmo->SetVisibility(bVisible);
 	}
 	
 	if (TRSGizmo)
 	{
-		TRSGizmo->SetVisibility(IsAnythingSelected());
+		TRSGizmo->SetVisibility(bVisible);
 	}
 }
 
-void UMotionTrailTool::UpdateGizmoLocation()
+void UMotionTrailInteraction::UpdateGizmoLocation()
 {
 	UpdateGizmoVisibility();
 	
@@ -432,7 +529,7 @@ void UMotionTrailTool::UpdateGizmoLocation()
 
 	if (TRSGizmo)
 	{
-		UInteractiveToolManager* ToolManager = GetToolManager();
+		UInteractiveToolManager* ToolManager = ToolsContext.IsValid() ? ToolsContext->ToolManager.Get() : nullptr;
 		const IToolsContextQueriesAPI* ToolsContextQueries = ToolManager ? ToolManager->GetContextQueriesAPI() : nullptr;
 		const bool bWorld = ToolsContextQueries ? ToolsContextQueries->GetCurrentCoordinateSystem() == EToolContextCoordinateSystem::World : false;
 
@@ -451,7 +548,7 @@ void UMotionTrailTool::UpdateGizmoLocation()
 }
 
 
-void UMotionTrailTool::TranslateSelectedKeysLeft()
+void UMotionTrailInteraction::TranslateSelectedKeysLeft()
 {
 	if (SomeKeysAreSelected())
 	{
@@ -463,7 +560,7 @@ void UMotionTrailTool::TranslateSelectedKeysLeft()
 	}
 }
 
-void UMotionTrailTool::TranslateSelectedKeysRight()
+void UMotionTrailInteraction::TranslateSelectedKeysRight()
 {
 	if (SomeKeysAreSelected())
 	{
@@ -475,7 +572,7 @@ void UMotionTrailTool::TranslateSelectedKeysRight()
 	}
 }
 
-void UMotionTrailTool::FrameSelection()
+void UMotionTrailInteraction::FrameSelection()
 {
 	if (SomeKeysAreSelected())
 	{
@@ -500,7 +597,7 @@ void UMotionTrailTool::FrameSelection()
 	}
 }
 
-void UMotionTrailTool::SelectNone()
+void UMotionTrailInteraction::SelectNone()
 {
 	if (SomeKeysAreSelected())
 	{
@@ -511,7 +608,7 @@ void UMotionTrailTool::SelectNone()
 	}
 }
 
-void UMotionTrailTool::DeleteSelectedKeys()
+void UMotionTrailInteraction::DeleteSelectedKeys()
 {
 	if (SomeKeysAreSelected())
 	{
@@ -524,7 +621,7 @@ void UMotionTrailTool::DeleteSelectedKeys()
 	}
 }
 
-bool UMotionTrailTool::SomeKeysAreSelected() const
+bool UMotionTrailInteraction::SomeKeysAreSelected() const
 {
 	return ForEachActiveHierarchyUntil([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
