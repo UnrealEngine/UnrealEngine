@@ -3,13 +3,18 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "BoneIndices.h"
+#include "CoreMinimal.h"
+#include "UObject/ObjectMacros.h"
+
 #include "BoneReference.generated.h"
+
+#define UE_API ENGINE_API
 
 struct FBoneContainer;
 class USkeleton;
 
+/** The name of a bone, with its cached index in the mesh or skeleton that it was last looked up in. Only the name is saved. */
 USTRUCT()
 struct FBoneReference
 {
@@ -22,7 +27,7 @@ struct FBoneReference
 	/** Cached bone index for run time - right now bone index of skeleton **/
 	int32 BoneIndex:31;
 
-	/** Change this to Bitfield if we have more than one bool 
+	/** Change this to Bitfield if we have more than one bool
 	 * This specifies whether or not this indices is mesh or skeleton
 	 */
 	uint32 bUseSkeletonIndex:1;
@@ -56,12 +61,12 @@ struct FBoneReference
 	}
 
 	/** Initialize Bone Reference, return TRUE if success, otherwise, return false **/
-	ENGINE_API bool Initialize(const FBoneContainer& RequiredBones);
+	UE_API bool Initialize(const FBoneContainer& RequiredBones);
 
 	// only used by blendspace 'PerBoneBlend'. This is skeleton indices since the input is skeleton
 	// @note, if you use this function, it won't work with GetCompactPoseIndex, GetMeshPoseIndex;
 	// it triggers ensure in those functions
-	ENGINE_API bool Initialize(const USkeleton* Skeleton);
+	UE_API bool Initialize(const USkeleton* Skeleton);
 
 	/** Reset this container to default state */
 	void Reset()
@@ -77,7 +82,7 @@ struct FBoneReference
 	}
 
 	/** return true if has valid index, and required bones contain it **/
-	ENGINE_API bool IsValidToEvaluate(const FBoneContainer& RequiredBones) const;
+	UE_API bool IsValidToEvaluate(const FBoneContainer& RequiredBones) const;
 	/** return true if has valid compact index. This will return invalid if you're using skeleton index */
 	bool IsValidToEvaluate() const
 	{
@@ -90,14 +95,14 @@ struct FBoneReference
 		CachedCompactPoseIndex = FCompactPoseBoneIndex(INDEX_NONE);
 	}
 
-	ENGINE_API FSkeletonPoseBoneIndex GetSkeletonPoseIndex(const FBoneContainer& RequiredBones) const;
+	UE_API FSkeletonPoseBoneIndex GetSkeletonPoseIndex(const FBoneContainer& RequiredBones) const;
 	
-	ENGINE_API FMeshPoseBoneIndex GetMeshPoseIndex(const FBoneContainer& RequiredBones) const;
+	UE_API FMeshPoseBoneIndex GetMeshPoseIndex(const FBoneContainer& RequiredBones) const;
 
-	ENGINE_API FCompactPoseBoneIndex GetCompactPoseIndex(const FBoneContainer& RequiredBones) const;
+	UE_API FCompactPoseBoneIndex GetCompactPoseIndex(const FBoneContainer& RequiredBones) const;
 
 	// need this because of BoneReference being used in CurveMetaData and that is in SmartName
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FBoneReference& B);
-
-	ENGINE_API bool Serialize(FArchive& Ar);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FBoneReference& B);
 };
+
+#undef UE_API

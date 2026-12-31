@@ -129,9 +129,3 @@ FArchive& operator<<(FArchive& Ar, FBoneReference& B)
 	Ar << B.BoneName;
 	return Ar;
 }
-
-bool FBoneReference::Serialize(FArchive& Ar)
-{
-	Ar << *this;
-	return true;
-}

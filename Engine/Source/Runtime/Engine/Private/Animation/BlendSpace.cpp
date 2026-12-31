@@ -2333,12 +2333,6 @@ bool UBlendSpace::DoesAnimationMatchExistingSamples(const UAnimSequence* Animati
 	return bMatchesExistingAnimations;
 }
 
-bool UBlendSpace::ShouldAnimationBeAdditive() const
-{
-	const bool bShouldBeAdditive = !ContainsNonAdditiveSamples();
-	return bShouldBeAdditive;
-}
-
 bool UBlendSpace::IsAnimationCompatibleWithSkeleton(const UAnimSequence* AnimationSequence) const
 {
 	// Check if the animation sequences skeleton is compatible with the blendspace one
@@ -2863,11 +2857,6 @@ bool UBlendSpace::IsSameSamplePoint(const FVector& SamplePointA, const FVector& 
 
 
 #if WITH_EDITOR
-bool UBlendSpace::ContainsNonAdditiveSamples() const
-{
-	return ContainsMatchingSamples(AAT_None);
-}
-
 void UBlendSpace::UpdatePreviewBasePose()
 {
 #if WITH_EDITORONLY_DATA

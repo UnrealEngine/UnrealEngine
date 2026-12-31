@@ -525,13 +525,6 @@ FCompactPoseBoneIndex FBoneContainer::GetParentBoneIndex(const FCompactPoseBoneI
 	return CompactPoseParentBones[BoneIndex.GetInt()];
 }
 
-int32 FBoneContainer::GetDepthBetweenBones(const int32 BoneIndex, const int32 ParentBoneIndex) const
-{
-	checkSlow( IsValid() );
-	checkSlow( BoneIndex != INDEX_NONE );
-	return RefSkeleton->GetDepthBetweenBones(BoneIndex, ParentBoneIndex);
-}
-
 bool FBoneContainer::BoneIsChildOf(const int32 BoneIndex, const int32 ParentBoneIndex) const
 {
 	checkSlow( IsValid() );
