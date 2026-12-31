@@ -50,6 +50,7 @@
 #include "Animation/NodeMappingContainer.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "AnimationRuntime.h"
@@ -91,6 +92,7 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -1153,7 +1155,7 @@ void USkeletalMesh::InitResources()
 
 		// TODO : Update RenderData->CurrentFirstLODIdx based on whether IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh).
 
-		SkelMeshRenderData->InitResources(GetHasVertexColors(), this);
+		UE::SkeletalMeshRenderData::InitResources(*SkelMeshRenderData, GetHasVertexColors(), *this);
 		CachedSRRState.bHasPendingInitHint = true;
 
 		// For now in the editor force all LODs to stream to make sure tools have all LODs available
@@ -1179,7 +1181,7 @@ void USkeletalMesh::ReleaseResources()
 			FlushRenderingCommands();
 		}
 
-		SkelMeshRenderData->ReleaseResources();
+		UE::SkeletalMeshRenderData::ReleaseResources(*SkelMeshRenderData);
 
 		// insert a fence to signal when these commands completed
 		ReleaseResourcesFence.BeginFence();
@@ -1261,7 +1263,7 @@ bool USkeletalMesh::HasPendingRenderResourceInitialization() const
 	// to finish during garbage collection. If we're still compiling, the render data has not
 	// yet been created, hence it is not possible we're actively streaming anything from it...
 
-	// Only check !bReadyForStreaming if the render data is initialized from FSkeletalMeshRenderData::InitResources(), 
+	// Only check !bReadyForStreaming if the render data is initialized from UE::SkeletalMeshRenderData::InitResources(), 
 	// otherwise no render commands are pending and the state will never resolve.
 	// Note that bReadyForStreaming is set on the renderthread.
 	return !IsCompiling() && GetSkeletalMeshRenderData() && GetSkeletalMeshRenderData()->IsInitialized() && !GetSkeletalMeshRenderData()->bReadyForStreaming;
@@ -1834,7 +1836,7 @@ void CachePlatform(USkeletalMesh* Mesh, const ITargetPlatform* TargetPlatform, F
 
 	FSkinnedAssetBuildContext Context;
 	Context.bIsSerializeSaving = bIsSerializeSaving;
-	PlatformRenderData->Cache(TargetPlatform, Mesh, &Context);
+	UE::SkeletalMeshRenderData::Cache(*PlatformRenderData, TargetPlatform, Mesh, &Context);
 	if (Context.FinishBuildMorphTargetData.IsValid())
 	{
 		// Morph target is only supported on USkeletalMesh
@@ -2064,7 +2066,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 			if (Ar.IsLoading())
 			{
 				SetSkeletalMeshRenderData(MakeUnique<FSkeletalMeshRenderData>());
-				GetSkeletalMeshRenderData()->Serialize(Ar, this);
+				UE::SkeletalMeshRenderData::Serialize(*GetSkeletalMeshRenderData(), Ar, *this);
 			}
 			else if (Ar.IsSaving())
 			{
@@ -2088,7 +2090,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 					}
 #endif
 				}
-				LocalSkeletalMeshRenderData->Serialize(Ar, this);
+				UE::SkeletalMeshRenderData::Serialize(*LocalSkeletalMeshRenderData, Ar, *this);
 			}
 		}
 	}
@@ -5067,8 +5069,7 @@ void USkeletalMesh::RebuildRefSkeletonNameToIndexMap()
 	GetRefSkeleton().RemoveDuplicateBones(GetFName(), USkeleton::GetDerivedBones(GetSkeleton()), DuplicateBones);
 
 	// If we have removed any duplicate bones, we need to fix up any broken LODs as well.
-	// Duplicate bones are given from the highest index to lowest.
-	// so it's safe to decrease indices for children, we're not going to lose the index of the remaining duplicate bones.
+	// Each index is the one the bone had after the removals before it, so the lists have to be fixed up in the same order.
 	for (int32 Index = 0; Index < DuplicateBones.Num(); Index++)
 	{
 		const FBoneIndexType& DuplicateBoneIndex = DuplicateBones[Index];
@@ -5095,6 +5096,12 @@ void USkeletalMesh::RebuildRefSkeletonNameToIndexMap()
 				}
 			}
 		}
+	}
+
+	// The model was hashed when it was loaded, before this repair. Hash it again, so that the derived data key follows the repaired bones.
+	if (!DuplicateBones.IsEmpty())
+	{
+		GetImportedModel()->GenerateGUIDFromHash(this);
 	}
 
 	// Rebuild name table.
@@ -5485,7 +5492,11 @@ void USkeletalMesh::SetMorphTargetNames(TConstArrayView<FName> InMorphTargetName
 			{
 				for (int32 LODIndex = 0; LODIndex < CurrentRenderData->LODRenderData.Num(); ++LODIndex)
 				{
-					CurrentRenderData->LODRenderData[LODIndex].SyncMorphTargetMetadataFromOwner(this, LODIndex);
+#if WITH_EDITOR
+					UE::SkeletalMeshRenderData::SyncMorphTargetMetadata(CurrentRenderData->LODRenderData[LODIndex], *this, LODIndex);
+#else
+					CurrentRenderData->LODRenderData[LODIndex].MorphTargetMetadata.Reset();
+#endif
 				}
 			}
 		}
@@ -5592,7 +5603,7 @@ void USkeletalMesh::SetMorphTargetsForLOD(int32 LODIndex, TMap<FName, FMorphTarg
 			for (int32 RenderLODIndex = 0; RenderLODIndex < CurrentRenderData->LODRenderData.Num(); ++RenderLODIndex)
 			{
 				FSkeletalMeshLODRenderData& LODData = CurrentRenderData->LODRenderData[RenderLODIndex];
-				LODData.SyncMorphTargetMetadataFromOwner(this, RenderLODIndex);
+				UE::SkeletalMeshRenderData::SyncMorphTargetMetadata(LODData, *this, RenderLODIndex);
 				LODData.MorphTargetVertexInfoBuffers.ResetCPUData();
 				LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
 
@@ -5746,7 +5757,7 @@ bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames
 				for (int32 RenderLODIndex = 0; RenderLODIndex < CurrentRenderData->LODRenderData.Num(); ++RenderLODIndex)
 				{
 					FSkeletalMeshLODRenderData& LODData = CurrentRenderData->LODRenderData[RenderLODIndex];
-					LODData.SyncMorphTargetMetadataFromOwner(this, RenderLODIndex);
+					UE::SkeletalMeshRenderData::SyncMorphTargetMetadata(LODData, *this, RenderLODIndex);
 					LODData.MorphTargetVertexInfoBuffers.ResetCPUData();
 					LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
 
@@ -6346,7 +6357,7 @@ void USkeletalMesh::CacheDerivedData(FSkinnedAssetCompilationContext* ContextPtr
 	TMap<int32, TArray<int16>> BackupSectionsPerLOD;
 	InternalSkeletalMeshHelper::CreateLodMaterialMapBackup(this, BackupSectionsPerLOD);
 
-	GetSkeletalMeshRenderData()->Cache(RunningPlatform, this, ContextPtr);
+	UE::SkeletalMeshRenderData::Cache(*GetSkeletalMeshRenderData(), RunningPlatform, this, ContextPtr);
 
 	if (IsNaniteAssembly())
 	{

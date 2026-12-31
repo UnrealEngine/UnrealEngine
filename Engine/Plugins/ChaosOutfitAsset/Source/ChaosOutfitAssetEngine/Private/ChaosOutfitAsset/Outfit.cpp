@@ -22,6 +22,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "StaticMeshResources.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
@@ -44,7 +45,7 @@ struct UChaosOutfit::FLODRenderData
 		{
 			bHasHalfEdges = false;
 		}
-		void Init(UChaosOutfit::FLODRenderData&)
+		void Init(const FRawStaticIndexBuffer16or32Interface&, const FPositionVertexBuffer&)
 		{
 			bHasHalfEdges = true;
 		}
@@ -88,7 +89,7 @@ struct UChaosOutfit::FLODRenderData
 
 		constexpr bool bNeedsCPUAccess = true;
 
-		Ar << LODRenderData.RenderSections;
+		FSkelMeshRenderSection::SerializeArray(Ar, LODRenderData.RenderSections, UE::SkeletalMeshRenderData::GetSectionSerializeParams(Ar));
 
 		LODRenderData.MultiSizeIndexContainer.Serialize(Ar, bNeedsCPUAccess);
 		LODRenderData.MultiSizeIndexContainer.GetIndexBuffer()->SetResourceName(MultiSizeIndexContainerName);

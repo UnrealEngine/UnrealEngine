@@ -573,20 +573,34 @@ void FReferenceSkeleton::RemoveDuplicateBones(FName OwnerName, TConstArrayView<F
 			RawRefBonePose.RemoveAt(DuplicateBoneIndex, 1);
 			RawRefBoneInfo.RemoveAt(DuplicateBoneIndex, 1);
 
-			// Now we need to fix all the parent indices that pointed to bones after this in the array
-			// These must be after this point in the array.
+			// Now we need to fix all the parent indices that pointed to this bone, or to bones after it in the array.
+			// These must be after this point in the array. Only the raw bones are up to date here: the final bones that
+			// GetParentIndex reads still contain the removed bone.
 			for (int32 j = DuplicateBoneIndex; j < GetRawBoneNum(); j++)
 			{
-				if (GetParentIndex(j) >= DuplicateBoneIndex)
+				int32& ParentIndex = RawRefBoneInfo[j].ParentIndex;
+				if (ParentIndex == DuplicateBoneIndex)
 				{
-					RawRefBoneInfo[j].ParentIndex -= 1;
+					ParentIndex = BoneIndex;
+				}
+				else if (ParentIndex > DuplicateBoneIndex)
+				{
+					ParentIndex -= 1;
+				}
+			}
+
+			// The tracked bones after the removed one moved down too, and one of them might still turn out to be a duplicate.
+			for (TPair<FName, int32>& TrackedBone : BoneNameCheck)
+			{
+				if (TrackedBone.Value > DuplicateBoneIndex)
+				{
+					TrackedBone.Value -= 1;
 				}
 			}
 
 			// Update entry in case problem bones were added multiple times.
 			BoneNameCheck.Add(BoneName, BoneIndex);
 
-			// We need to make sure that any bone that has this old bone as a parent is fixed up
 			bRemovedBones = true;
 		}
 	}

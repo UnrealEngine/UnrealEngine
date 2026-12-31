@@ -9,6 +9,7 @@
 #include "SkinnedAssetCompiler.h"
 #include "Animation/AnimStats.h"
 #include "Materials/MaterialInterface.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "AutoRTFM.h"
 #if WITH_EDITORONLY_DATA
@@ -284,7 +285,13 @@ void USkinnedAsset::UpdateUVChannelData(bool bRebuildAll)
 			UpdateMaterialUVChannelData(UVChannelData, MaterialIndex);
 		}
 
-		Resource->SyncUVChannelData(GetMaterials());
+		TArray<FMeshUVChannelInfo> UVChannelDataPerMaterial;
+		UVChannelDataPerMaterial.Reserve(MeshMaterials.Num());
+		for (const FSkeletalMaterial& Material : MeshMaterials)
+		{
+			UVChannelDataPerMaterial.Add(Material.UVChannelData);
+		}
+		Resource->SyncUVChannelData(MoveTemp(UVChannelDataPerMaterial));
 	}
 #endif
 }

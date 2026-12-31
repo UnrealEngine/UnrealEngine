@@ -439,10 +439,11 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/**
-	 * Removes the raw bones whose name an earlier bone already has. Rebuilds the reference skeleton with the derived
-	 * bones if it removed any, or if the raw bones have no name map yet.
+	 * Removes the raw bones whose name an earlier bone already has. Their children move to that earlier bone. Rebuilds the
+	 * reference skeleton with the derived bones if it removed any, or if the raw bones have no name map yet.
 	 * @param OwnerName			Name of the asset with the reference skeleton, for the warnings
-	 * @param DuplicateBones	Receives the indices of the removed bones
+	 * @param DuplicateBones	Receives the indices of the removed bones, in the order they were removed. Each is the index
+	 *							the bone had after the removals before it.
 	 */
 	UE_API void RemoveDuplicateBones(FName OwnerName, TConstArrayView<FDerivedBoneInfo> DerivedBones, TArray<FBoneIndexType> & DuplicateBones);
 

@@ -3,8 +3,9 @@
 
 #include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
 
+#include "RawIndexBuffer.h"
+#include "Rendering/PositionVertexBuffer.h"
 #include "RHIResourceReplace.h"
-#include "Rendering/SkeletalMeshLODRenderData.h"
 
 struct FEdgeKey
 {
@@ -172,14 +173,11 @@ namespace
 	}
 }
 
-void SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(const FSkeletalMeshLODRenderData& InLodRenderData, TResourceArray<int32>& OutVertexToEdge, TResourceArray<int32>& OutEdgeToTwinEdge)
+void SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(const FRawStaticIndexBuffer16or32Interface& IndexBuffer, const FPositionVertexBuffer& VertexBuffer, TResourceArray<int32>& OutVertexToEdge, TResourceArray<int32>& OutEdgeToTwinEdge)
 {
-	const FRawStaticIndexBuffer16or32Interface* IndexBuffer = InLodRenderData.MultiSizeIndexContainer.GetIndexBuffer();
-	const int32 IndexCount = IndexBuffer->Num();
+	const int32 IndexCount = IndexBuffer.Num();
 	const int32 TriangleCount = IndexCount / 3;
-
-	const FPositionVertexBuffer& VertexBuffer = InLodRenderData.StaticVertexBuffers.PositionVertexBuffer;
-	const int32 VertexCount = InLodRenderData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+	const int32 VertexCount = VertexBuffer.GetNumVertices();
 
 	// Build edge to twin edge map.
 	{
@@ -187,9 +185,9 @@ void SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(const FSkeletalMeshLODRen
 		for (int32 TriangleIndex = 0; TriangleIndex < TriangleCount; ++TriangleIndex)
 		{
 			TStaticArray<FVector3f, 3> VertexPositions;
-			VertexPositions[0] = VertexBuffer.VertexPosition(IndexBuffer->Get(TriangleIndex * 3 + 0));
-			VertexPositions[1] = VertexBuffer.VertexPosition(IndexBuffer->Get(TriangleIndex * 3 + 1));
-			VertexPositions[2] = VertexBuffer.VertexPosition(IndexBuffer->Get(TriangleIndex * 3 + 2));
+			VertexPositions[0] = VertexBuffer.VertexPosition(IndexBuffer.Get(TriangleIndex * 3 + 0));
+			VertexPositions[1] = VertexBuffer.VertexPosition(IndexBuffer.Get(TriangleIndex * 3 + 1));
+			VertexPositions[2] = VertexBuffer.VertexPosition(IndexBuffer.Get(TriangleIndex * 3 + 2));
 			TwinEdgeBuilder.Add(TriangleIndex, VertexPositions);
 		}
 		OutEdgeToTwinEdge = MoveTemp(TwinEdgeBuilder.GetTwinEdges());
@@ -199,7 +197,7 @@ void SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(const FSkeletalMeshLODRen
 	FVertexToEdgeBuilder VertexToEdgeBuilder(VertexCount, TriangleCount);
 	for (int32 Index = 0; Index < TriangleCount * 3; ++Index)
 	{
-		const int32 VertexIndex = IndexBuffer->Get(Index);
+		const int32 VertexIndex = IndexBuffer.Get(Index);
 		const int32 EdgeIndex = Index;
 		VertexToEdgeBuilder.Add(VertexIndex, EdgeIndex);
 	}
@@ -219,10 +217,10 @@ void SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(const FSkeletalMeshLODRen
 FSkeletalMeshHalfEdgeBuffer::FSkeletalMeshHalfEdgeBuffer() = default;
 FSkeletalMeshHalfEdgeBuffer::~FSkeletalMeshHalfEdgeBuffer() = default;
 
-void FSkeletalMeshHalfEdgeBuffer::Init(const FSkeletalMeshLODRenderData& InLodRenderData)
+void FSkeletalMeshHalfEdgeBuffer::Init(const FRawStaticIndexBuffer16or32Interface& IndexBuffer, const FPositionVertexBuffer& VertexBuffer)
 {
 	check(VertexToEdgeData.Num() == 0);
-	SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(InLodRenderData, VertexToEdgeData, EdgeToTwinEdgeData);	
+	SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(IndexBuffer, VertexBuffer, VertexToEdgeData, EdgeToTwinEdgeData);
 }
 
 void FSkeletalMeshHalfEdgeBuffer::Init(TResourceArray<int32>&& InVertexToEdge, TResourceArray<int32>&& InEdgeToTwinEdge)
@@ -364,10 +362,4 @@ void FSkeletalMeshHalfEdgeBuffer::Serialize(FArchive& Ar)
 uint32 FSkeletalMeshHalfEdgeBuffer::GetMinBufferSize() const
 {
 	return sizeof(int32);
-}
-
-FArchive& operator<<(FArchive& Ar, FSkeletalMeshHalfEdgeBuffer& HalfEdgeBuffer)
-{
-	HalfEdgeBuffer.Serialize(Ar);
-	return Ar;
 }

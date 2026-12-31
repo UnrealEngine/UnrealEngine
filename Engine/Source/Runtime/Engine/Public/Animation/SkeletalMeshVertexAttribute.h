@@ -7,9 +7,7 @@
 
 #include "SkeletalMeshVertexAttribute.generated.h"
 
-
-class FSkeletalMeshAttributeVertexBuffer;
-
+#define UE_API ENGINE_API
 
 UENUM()
 enum class ESkeletalMeshVertexAttributeDataType
@@ -43,7 +41,7 @@ struct FSkeletalMeshVertexAttributeInfo
 	ESkeletalMeshVertexAttributeDataType DataType = ESkeletalMeshVertexAttributeDataType::Float;
 
 	/** Returns true if this attribute is enabled for rendering on this platform */
-	ENGINE_API bool IsEnabledForRender() const;
+	UE_API bool IsEnabledForRender() const;
 };
 
 #if WITH_EDITORONLY_DATA
@@ -66,35 +64,4 @@ struct FSkeletalMeshModelVertexAttribute
 
 #endif
 
-
-struct FSkeletalMeshVertexAttributeRenderData
-{
-	ENGINE_API ~FSkeletalMeshVertexAttributeRenderData();
-	
-	ENGINE_API bool AddAttribute(
-		const FName InName,
-		const ESkeletalMeshVertexAttributeDataType InDataType,
-		const int32 InNumVertices,
-		const int32 InComponentCount,
-		const TArray<float>& InValues
-		);
-
-	ENGINE_API FSkeletalMeshAttributeVertexBuffer* GetAttributeBuffer(FName InName) const; 
-
-	ENGINE_API void InitResources();
-	ENGINE_API void ReleaseResources();
-	ENGINE_API void CleanUp();
-	ENGINE_API int32 GetResourceSize() const;
-
-	// void SerializeMetaData(FArchive& Ar);
-	ENGINE_API void Serialize(FArchive& Ar);
-
-	friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshVertexAttributeRenderData& RenderData)
-	{
-		RenderData.Serialize(Ar);
-		return Ar;
-	}
-	
-private:
-	TMap<FName, FSkeletalMeshAttributeVertexBuffer*> Buffers;
-};
+#undef UE_API

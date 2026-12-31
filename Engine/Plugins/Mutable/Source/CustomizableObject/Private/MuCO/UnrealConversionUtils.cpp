@@ -29,6 +29,7 @@
 #include "SkeletalMeshEngineData.h"
 #include "SkinnedAssetCompiler.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -1322,10 +1323,8 @@ namespace UnrealConversionUtils
 
 							FMemoryReaderView Ar(TArrayView<uint8>(BulkData, IORequest->GetSize()), true);
 
-							constexpr uint8 DummyStripFlags = 0;
-							const bool bForceKeepCPUResources = false;
 							const bool bNeedsCPUAccess = false;
-							Context->StreamedLOD.SerializeStreamedData(Ar, SkeletalMesh, LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+							UE::SkeletalMeshRenderData::SerializeStreamedLOD(Context->StreamedLOD, Ar, *SkeletalMesh, LODIndex, bNeedsCPUAccess);
 
 							if (!Ar.IsError() && !Ar.IsCriticalError())
 							{

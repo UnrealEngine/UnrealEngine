@@ -3,185 +3,73 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Rendering/MultiSizeIndexContainer.h"
-#include "Rendering/SkeletalMeshVertexBuffer.h"
-#include "Rendering/SkinWeightVertexBuffer.h"
-#include "Rendering/ColorVertexBuffer.h"
-#include "Rendering/SkeletalMeshDuplicatedVerticesBuffer.h"
-#include "Rendering/SkeletalMeshVertexClothBuffer.h"
-#include "Rendering/MorphTargetVertexInfoBuffers.h"
-#include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
-#include "SkeletalMeshTypes.h"
 #include "BoneIndices.h"
-#include "StaticMeshResources.h"
+#include "CoreMinimal.h"
 #include "GPUSkinVertexFactory.h"
-#include "Animation/SkeletalMeshVertexAttribute.h"
+#include "MeshLODSerializeParams.h"
+#include "Misc/Optional.h"
+#include "Rendering/ColorVertexBuffer.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
+#include "Rendering/MultiSizeIndexContainer.h"
+#include "Rendering/SkeletalMeshBoneMap.h"
+#include "Rendering/SkeletalMeshDuplicatedVerticesBuffer.h"
+#include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
+#include "Rendering/SkeletalMeshVertexAttributeRenderData.h"
+#include "Rendering/SkeletalMeshVertexBuffer.h"
+#include "Rendering/SkeletalMeshVertexClothBuffer.h"
 #include "Rendering/SkinWeightProfile.h"
-#include "Templates/RefCounting.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
+#include "SkeletalMeshTypes.h"
+#include "StaticMeshResources.h"
+#include "Templates/FunctionFwd.h"
 
 #define UE_API ENGINE_API
 
-class FStripDataFlags;
-class USkinnedAsset;
 class FMorphTargetDeltaIterator;
+class FStripDataFlags;
+struct FMorphTargetLODModel;
+
+/** What the owning asset decided for serializing the render sections of a LOD. Only used when saving. */
+struct FSkelMeshRenderSectionSerializeParams
+{
 #if WITH_EDITOR
-class FSkeletalMeshLODModel;
-struct FSkeletalMeshVertexAttributeInfo;
-#endif // WITH_EDITOR
+	/** Cooking: the target recomputes tangents on the GPU, so a section that does so keeps its duplicated vertices. */
+	bool bCookDuplicatedVertices = false;
 
-/** Flags used when building vertex buffers. */
-enum class ESkeletalMeshVertexFlags : uint8
-{
-	None								= 0x0,
-	UseFullPrecisionUVs					= 0x1,
-	HasVertexColors						= 0x2,
-	UseHighPrecisionTangentBasis		= 0x4,
-	UseBackwardsCompatibleF16TruncUVs	= 0x8,
-	UseHighPrecisionWeights				= 0x10,
-};
-ENUM_CLASS_FLAGS(ESkeletalMeshVertexFlags);
+	/** Cooking: every section keeps its duplicated vertices, not only those that recompute tangents. Needs bCookDuplicatedVertices. */
+	bool bCookDuplicatedVerticesForAllSections = false;
 
-/** Immutable ref-counted bone index map shared across sections and LODs. */
-class FSkelMeshBoneMap
-{
-	struct FStorage : public TRefCountingMixin<FStorage>
-	{
-		TArray<FBoneIndexType> Bones;
-	};
-
-	TRefCountPtr<FStorage> Storage;
-
-	static TRefCountPtr<FStorage> CreateStorage(TConstArrayView<FBoneIndexType> InBones)
-	{
-		if (InBones.IsEmpty())
-		{
-			return {};
-		}
-
-		TRefCountPtr<FStorage> Result(new FStorage());
-		Result->Bones.Append(InBones.GetData(), InBones.Num());
-		return Result;
-	}
-
-	static TRefCountPtr<FStorage> CreateStorage(TArray<FBoneIndexType>&& InBones)
-	{
-		if (InBones.IsEmpty())
-		{
-			return {};
-		}
-
-		TRefCountPtr<FStorage> Result(new FStorage());
-		Result->Bones = MoveTemp(InBones);
-		return Result;
-	}
-
-public:
-	using ElementType = FBoneIndexType;
-	using SizeType = int32;
-
-	FSkelMeshBoneMap() = default;
-	FSkelMeshBoneMap(const FSkelMeshBoneMap&) = default;
-	FSkelMeshBoneMap(FSkelMeshBoneMap&&) = default;
-	~FSkelMeshBoneMap() = default;
-
-	explicit FSkelMeshBoneMap(TConstArrayView<FBoneIndexType> InBones)
-		: Storage(CreateStorage(InBones))
-	{
-	}
-
-	explicit FSkelMeshBoneMap(TArray<FBoneIndexType>&& InBones)
-		: Storage(CreateStorage(MoveTemp(InBones)))
-	{
-	}
-
-	FSkelMeshBoneMap& operator=(const FSkelMeshBoneMap&) = default;
-	FSkelMeshBoneMap& operator=(FSkelMeshBoneMap&&) = default;
-
-	const FBoneIndexType* GetData() const
-	{
-		return Storage.IsValid() ? Storage->Bones.GetData() : nullptr;
-	}
-
-	int32 Num() const
-	{
-		return Storage.IsValid() ? Storage->Bones.Num() : 0;
-	}
-
-	bool IsEmpty() const
-	{
-		return Num() == 0;
-	}
-
-	bool IsValidIndex(int32 Index) const
-	{
-		return Index >= 0 && Index < Num();
-	}
-
-	FBoneIndexType operator[](int32 Index) const
-	{
-		check(IsValidIndex(Index));
-		return Storage->Bones[Index];
-	}
-
-	const FBoneIndexType* begin() const
-	{
-		return GetData();
-	}
-
-	const FBoneIndexType* end() const
-	{
-		return GetData() + Num();
-	}
-
-	bool Contains(FBoneIndexType BoneIndex) const
-	{
-		return Find(BoneIndex) != INDEX_NONE;
-	}
-
-	int32 Find(FBoneIndexType BoneIndex) const
-	{
-		return Storage.IsValid() ? Storage->Bones.Find(BoneIndex) : INDEX_NONE;
-	}
-
-	bool operator==(const FSkelMeshBoneMap& Other) const
-	{
-		if (Storage.GetReference() == Other.Storage.GetReference())
-		{
-			return true;
-		}
-
-		const int32 Count = Num();
-		if (Count != Other.Num())
-		{
-			return false;
-		}
-
-		return Count == 0 || FMemory::Memcmp(GetData(), Other.GetData(), static_cast<SIZE_T>(Count) * sizeof(FBoneIndexType)) == 0;
-	}
-
-	bool IsSharedWith(const FSkelMeshBoneMap& Other) const
-	{
-		return Storage.IsValid() && Storage.GetReference() == Other.Storage.GetReference();
-	}
-
-	void Reset()
-	{
-		Storage.SafeRelease();
-	}
-
-	SIZE_T GetAllocatedSize() const
-	{
-		return Storage.IsValid() ? sizeof(FStorage) + Storage->Bones.GetAllocatedSize() : 0;
-	}
-
-	UE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshBoneMap& BoneMap);
+	/** Whether derived data has the wireframe, which depends on the version the asset is built with. Unset for other data, where the archive decides. Also used when loading. */
+	TOptional<bool> bDerivedDataHasWireframe;
+#endif
 };
 
-template <>
-struct TIsContiguousContainer<FSkelMeshBoneMap>
+/** What the owning asset decided for serializing one LOD. */
+struct FSkeletalMeshLODSerializeParams : FMeshLODSerializeParams
 {
-	static constexpr bool Value = true;
+	/** The asset has vertex colors, so the LOD's data does too. */
+	bool bHasVertexColors = false;
+
+	/** Loading: keep the buffers in CPU memory after their render resources are initialized. */
+	bool bNeedsCPUAccess = false;
+
+	/** The error tolerance the morph target positions are quantized with. */
+	float MorphTargetPositionErrorTolerance = 20.0f;
+
+	FSkelMeshRenderSectionSerializeParams Sections;
+
+#if WITH_EDITOR
+	/** Saving: the source of each of the asset's morph targets, null for one that doesn't change this LOD. */
+	TArray<const FMorphTargetLODModel*> MorphTargets;
+
+	/** Saving: write the compressed morph targets, for a shader platform and with or without the tangents that only skinning on the CPU reads. */
+	bool bSaveMorphTargets = false;
+	bool bSaveCPUMorphTangents = false;
+	EShaderPlatform MorphTargetShaderPlatform = SP_NumPlatforms;
+
+	/** Cooking: the target supports mesh deformers, which read the half edges. */
+	bool bCookHalfEdgeBuffer = false;
+#endif
 };
 
 struct FMorphTargetLODRenderMetadata
@@ -233,9 +121,6 @@ struct FSkelMeshRenderSection
 
 	/** The offset into the LOD's vertex buffer of this section's vertices. */
 	uint32 BaseVertexIndex;
-
-	UE_DEPRECATED(5.8, "Use ClothMappingDataLODs instead.")
-	TArray<FMeshToMeshVertData> ClothMappingData_DEPRECATED;
 
 	/**
 	 * The cloth deformer mapping data to each of the required cloth LOD.
@@ -324,7 +209,10 @@ struct FSkelMeshRenderSection
 		return NumTriangles > 0 && !bDisabled;
 	}
 
-	UE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
+	void Serialize(FArchive& Ar, const FSkelMeshRenderSectionSerializeParams& Params);
+
+	/** Serializes the section count and the sections, in the format of a serialized TArray. */
+	static UE_API void SerializeArray(FArchive& Ar, TArray<FSkelMeshRenderSection>& Sections, const FSkelMeshRenderSectionSerializeParams& Params);
 };
 
 class FSkeletalMeshLODRenderData : public UE::Private::FQueryableRefCountedObject
@@ -359,7 +247,7 @@ public:
 	/** GPU and CPU compressed delta access data for morph targets on this LOD */
 	FMorphTargetVertexInfoBuffers	MorphTargetVertexInfoBuffers;
 
-	/** Inline per-morph metadata indexed by USkinnedAsset::GetMorphTargetNames(), resident even when bulk data is streamed out */
+	/** Inline per-morph metadata in the order of the owning asset's morph target names, resident even when bulk data is streamed out */
 	TArray<FMorphTargetLODRenderMetadata> MorphTargetMetadata;
 
 	/** Skin weight profile data structures, can contain multiple profiles and their runtime FSkinWeightVertexBuffer */
@@ -396,9 +284,10 @@ public:
 	/**
 	* Initialize the LOD's render resources.
 	*
-	* @param Parent Parent mesh
+	* @param OwnerName The owning asset and LOD, for resource tracking
+	* @param DebugName The owning asset, for the debug names of ray tracing geometry
 	*/
-	void InitResources(bool bNeedsVertexColors, int32 LODIndex, USkinnedAsset* Owner);
+	void InitResources(bool bNeedsVertexColors, int32 LODIndex, FName OwnerName, FName DebugName);
 
 	void InitMorphResources();
 
@@ -408,8 +297,10 @@ public:
 	/** Returns a CPU delta iterator over MorphTargetVertexInfoBuffers for MorphIndex when CPU morph data is resident. */
 	UE_API FMorphTargetDeltaIterator GetMorphTargetDeltaIterator(int32 MorphIndex) const;
 
-	/** Populates inline MorphTargetMetadata from the owning asset's morph data for LODIndex. */
-	UE_API void SyncMorphTargetMetadataFromOwner(const USkinnedAsset* Owner, int32 LODIndex);
+#if WITH_EDITOR
+	/** Populates inline MorphTargetMetadata from the source of each of the asset's morph targets, null for one that doesn't change this LOD. */
+	void SyncMorphTargetMetadata(TConstArrayView<const FMorphTargetLODModel*> MorphTargets);
+#endif
 
 	/**
 	* Releases the LOD's render resources.
@@ -449,60 +340,15 @@ public:
 	* @param	Ar		Archive to serialize with
 	* @param	Owner	UObject this structure is serialized within
 	* @param	Idx		Index of current array entry being serialized
+	* @param	OnSkinWeightProfilesLoaded	Called with the loaded skin weight profiles before their render resources exist, so the owner can apply its default profile
 	*/
-	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx);
+	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx, const FSkeletalMeshLODSerializeParams& Params, TFunctionRef<void(FSkinWeightProfilesData&)> OnSkinWeightProfilesLoaded);
 
-	/**
-	* Serialize the portion of data that might be streamed
-	* @param bNeedsCPUAcces - Whether something requires keeping CPU copy of resources (see ShouldKeepCPUResources)
-	* @param bForceKeepCPUResources - Whether we want to force keeping CPU resources
-	* @return Size of streamed LOD data in bytes
-	*/
-	UE_API void SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources);
+	/** Serialize the portion of data that might be streamed. See Serialize for the parameters. */
+	void SerializeStreamedData(FArchive& Ar, const FSkeletalMeshLODSerializeParams& Params, TFunctionRef<void(FSkinWeightProfilesData&)> OnSkinWeightProfilesLoaded);
 
-	void SerializeAvailabilityInfo(FArchive& Ar, int32 LODIdx, const FStripDataFlags& StripFlags, bool bNeedsCPUAccess);
-
-#if WITH_EDITOR
-
-	struct FBuildSettings
-	{
-		FBuildSettings() {}
-
-		FSkelMeshBoneMap UnifiedBoneMap;
-		ESkeletalMeshVertexFlags BuildFlags = ESkeletalMeshVertexFlags::None;
-		bool bBuildHalfEdgeBuffers = false;
-		/**
-		 * Sort and normalize skin weights when storing them as 8 bits (see ESkeletalMeshBuildVersion::NormalizedEightBitSkinWeights)
-		 * Off by default to preserve the legacy behavior.
-		 */
-		bool bNormalizeEightBitSkinWeights = false;
-		/**
-		 * Target platform for per-platform vertex attribute filtering (only set on direct-conversion builds;
-		 * when null, falls back to IsEnabledForRender() to preserve legacy behavior).
-		 */
-		const ITargetPlatform* TargetPlatform = nullptr;
-	};
-	
-	/**
-	 * Initialize render data (e.g. vertex buffers) from model info
-	 * @param InLODModel The model to build the render data from.
-	 * @param InVertexAttributeInfos The vertex attributes to possibly include and their stored data type.
-	 * @param InBuildSettings Forwards relevant settings from LodInfo, See ESkeletalMeshVertexFlags.
-	 */
-	void UE_API BuildFromLODModel(
-		const FSkeletalMeshLODModel* InLODModel,
-		TConstArrayView<FSkeletalMeshVertexAttributeInfo> InVertexAttributeInfos = {},
-		const FBuildSettings& InBuildSettings = FBuildSettings{}
-		);
-
-	/**
-	 * Sort skin weights by descending weight and normalize them to 8 bits, distributing the rounding error so that they sum to exactly 255.
-	 * The normalized weights are written back mapped to the 16-bit range. Used when bNormalizeEightBitSkinWeights is set.
-	 * Both views must have the same size, no larger than MAX_TOTAL_INFLUENCES.
-	 * Like FBoneWeights, only the InMaxInfluences strongest influences are kept, and the others are discarded before normalizing.
-	 */
-	static UE_API void NormalizeEightBitSkinWeights(TArrayView<FBoneIndexType> InOutInfluenceBones, TArrayView<uint16> InOutInfluenceWeights, int32 InMaxInfluences = MAX_TOTAL_INFLUENCES);
-#endif // WITH_EDITOR
+	/** Returns the class data strip flags to save a LOD with. Loading reads them from the archive instead. */
+	static uint8 GenerateClassStripFlags(bool bStripMinLodData);
 
 	inline bool HasUnifiedBoneMap() const
 	{
@@ -582,9 +428,6 @@ public:
 	void IncrementMemoryStats(bool bNeedsVertexColors);
 	void DecrementMemoryStats();
 
-	static bool ShouldForceKeepCPUResources();
-	static bool ShouldKeepCPUResources(const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bForceKeep);
-
 	/** 
 	* @return Returns true if data is not being streamed/serialized in and is ready for use. If data is being serialized i.e. in midst 
 	* of Serialize(...) where data is being loaded in, especially from a different thread, this will return false. This is an atomic
@@ -599,13 +442,7 @@ private:
 		CDSF_MinLodData = 2
 	};
 
-	static uint8 GenerateClassStripFlags(FArchive& Ar, const USkinnedAsset* OwnerMesh, int32 LODIdx);
-
-	static bool IsLODCookedOut(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bIsBelowMinLOD);
-
-	static bool IsLODInlined(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bIsBelowMinLOD);
-
-	static int32 GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset);
+	void SerializeAvailabilityInfo(FArchive& Ar, const FStripDataFlags& StripFlags, const FSkeletalMeshLODSerializeParams& Params);
 
 	inline void SetIsDataReady(bool bReady) { bIsDataReady.Store(bReady); }
 

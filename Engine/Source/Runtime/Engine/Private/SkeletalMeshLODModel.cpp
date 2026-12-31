@@ -38,6 +38,7 @@ FCustomVersionRegistration GRegisterOverlappingVerticesCustomVersion(FOverlappin
 #include "Engine/SkinnedAssetCommon.h"
 #include "Rendering/MultiSizeIndexContainer.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Rendering/SkeletalMeshVertexBuffer.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "Rendering/SkinWeightVertexBuffer.h"

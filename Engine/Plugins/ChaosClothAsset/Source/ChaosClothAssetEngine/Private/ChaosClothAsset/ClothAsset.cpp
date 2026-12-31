@@ -31,6 +31,7 @@
 #include "EngineUtils.h"
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAsset)
@@ -629,7 +630,7 @@ void UChaosClothAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context
 		return;
 	}
 
-	// FSkeletalMeshRenderData::Cache writes a richer blob than the base's bare Serialize.
+	// UE::SkeletalMeshRenderData::Cache writes a richer blob than the base's bare Serialize.
 	// Use it for both fetch and store so the cloth DDC format stays consistent.
 	SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
 	if (ShouldStripRenderData())
@@ -643,7 +644,7 @@ void UChaosClothAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context
 
 		// The cloth key needs no built sections; seed it so Cache() can query DDC instead of always rebuilding
 		GetResourceForRendering()->DerivedDataKey = BuildDerivedDataKey(RunningPlatform);
-		GetResourceForRendering()->Cache(RunningPlatform, this, Context);
+		UE::SkeletalMeshRenderData::Cache(*GetResourceForRendering(), RunningPlatform, this, Context);
 	}
 }
 

@@ -26,6 +26,8 @@
 #if WITH_EDITORONLY_DATA
 #include "MeshUtilities.h"
 #include "LODUtilities.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
+#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #endif // WITH_EDITORONLY_DATA
 #include "Modules/ModuleManager.h"
 
@@ -440,14 +442,13 @@ void USkelMeshDNAUtils::RebuildRenderData(USkeletalMesh* InSkelMesh)
 				ModelSection.CalcUse16BitBoneIndex();
 			}
 
-			// Match the normalization used when the mesh's render data was cached, see FSkeletalMeshRenderData::Cache.
-			FSkeletalMeshLODRenderData::FBuildSettings BuildSettings;
+			// Match the normalization used when the mesh's render data was cached, see UE::SkeletalMeshRenderData::Cache.
+			UE::SkeletalMeshRenderData::FLODBuildSettings BuildSettings;
 			BuildSettings.bNormalizeEightBitSkinWeights = InSkelMesh->GetBuildVersion() >= ESkeletalMeshBuildVersion::NormalizedEightBitSkinWeights;
 
-			const FSkeletalMeshLODModel* LODModelPtr = &LODModelRef;
-			LODRenderData.BuildFromLODModel(LODModelPtr, {}, BuildSettings);
+			UE::SkeletalMeshRenderData::BuildFromLODModel(LODRenderData, LODModelRef, {}, BuildSettings);
 			LODRenderData.MorphTargetVertexInfoBuffers.ResetCPUData();
-			LODRenderData.SyncMorphTargetMetadataFromOwner(InSkelMesh, LODIndex);
+			UE::SkeletalMeshRenderData::SyncMorphTargetMetadata(LODRenderData, *InSkelMesh, LODIndex);
 			LODIndex++;
 		}
 	}

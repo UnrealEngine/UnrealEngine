@@ -24,6 +24,7 @@
 #include "BoneWeights.h"
 #include "ChaosFlesh/FleshComponent.h"
 #include "MeshUtilities.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "UObject/UObjectIterator.h"
 #include "Utils/ClothingMeshUtils.h"
 #endif
@@ -474,7 +475,7 @@ void UFleshAsset::BuildResourceForRendering(FSkeletalMeshRenderData& OutSkeletal
 		FSkeletalMeshLODRenderData* LODData = new FSkeletalMeshLODRenderData();
 		OutSkeletalMeshRenderData.LODRenderData.Add(LODData);
 		
-		LODData->BuildFromLODModel(LODModel);
+		UE::SkeletalMeshRenderData::BuildFromLODModel(*LODData, *LODModel);
 	}
 }
 #endif  // #if WITH_EDITOR

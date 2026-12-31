@@ -343,6 +343,46 @@ TEST_CASE("RenderAssets::ReferenceSkeleton::Duplicate bones are removed", "[Rend
 		CHECK(RefSkeleton.GetRefBonePose()[4].GetTranslation().Equals(FVector(3.0, 0.0, 0.0), 1.e-4));
 	}
 
+	SECTION("Two duplicated names, whose later bones have children")
+	{
+		TArray<FMeshBoneInfo> Bones;
+		Bones.Emplace(TEXT("Root"), TEXT("Root"), INDEX_NONE);
+		Bones.Emplace(TEXT("Arm"), TEXT("Arm"), 0);
+		Bones.Emplace(TEXT("Leg"), TEXT("Leg"), 0);
+		Bones.Emplace(TEXT("Leg"), TEXT("Leg"), 0);
+		Bones.Emplace(TEXT("Arm"), TEXT("Arm"), 0);
+		Bones.Emplace(TEXT("Hand"), TEXT("Hand"), 4);
+		Bones.Emplace(TEXT("Foot"), TEXT("Foot"), 3);
+		Bones.Emplace(TEXT("Finger"), TEXT("Finger"), 5);
+		TArray<FTransform> Poses;
+		Poses.Init(FTransform::Identity, Bones.Num());
+		const TMap<FName, int32> NameToIndexMap = { { TEXT("Root"), 0 }, { TEXT("Arm"), 4 }, { TEXT("Leg"), 3 }, { TEXT("Hand"), 5 }, { TEXT("Foot"), 6 }, { TEXT("Finger"), 7 } };
+		const TArray<uint8> Bytes = WriteReferenceSkeletonFields(Bones, Poses, NameToIndexMap, /*bWithEditorData*/ false);
+
+		FReferenceSkeleton RefSkeleton;
+		FMemoryReader Reader(Bytes);
+		Reader.SetFilterEditorOnly(true);
+		Reader << RefSkeleton;
+		REQUIRE(RefSkeleton.GetRawBoneNum() == 8);
+
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogSkeletalMesh, ELogVerbosity::NoLogging);
+			RefSkeleton.RemoveDuplicateBones(TEXT("TestMesh"), {}, DuplicateBones);
+		}
+
+		// Catches: a second removal that uses an index from before the first one, and so removes Hand instead of Arm
+		CHECK((DuplicateBones == TArray<FBoneIndexType>{ 3, 3 }));
+		REQUIRE((RefSkeleton.GetRawRefBoneNames() == TArray<FName>{ TEXT("Root"), TEXT("Arm"), TEXT("Leg"), TEXT("Hand"), TEXT("Foot"), TEXT("Finger") }));
+
+		// Catches: children of a removed bone that end up below the bone before it, or bones that keep the parent index of
+		// their neighbour
+		CHECK(RefSkeleton.GetRawParentIndex(1) == 0);
+		CHECK(RefSkeleton.GetRawParentIndex(2) == 0);
+		CHECK(RefSkeleton.GetRawParentIndex(3) == 1);
+		CHECK(RefSkeleton.GetRawParentIndex(4) == 2);
+		CHECK(RefSkeleton.GetRawParentIndex(5) == 3);
+	}
+
 	SECTION("Nothing changes without duplicates")
 	{
 		FReferenceSkeleton RefSkeleton;

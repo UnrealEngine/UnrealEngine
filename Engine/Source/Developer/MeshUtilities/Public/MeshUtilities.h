@@ -407,7 +407,7 @@ public:
 	 * @param bInUseHighPrecisionWeights Store the override weights as 16 bits instead of 8 bits.
 	 * @param InOutSkinWeightOverrideData Receives the unique override bone indices and weights, and the vertex to override mapping.
 	 * @param UnifiedBoneIndices Optional unified bone map, used when the LOD shares a single bone map across sections.
-	 * @param bInNormalizeEightBitWeights When storing 8-bit weights, use FSkeletalMeshLODRenderData::NormalizeEightBitSkinWeights instead of the legacy normalization.
+	 * @param bInNormalizeEightBitWeights When storing 8-bit weights, use UE::SkeletalMeshRenderData::NormalizeEightBitSkinWeights instead of the legacy normalization.
 	 */
 	virtual void GenerateRuntimeSkinWeightData(
 		const FSkeletalMeshLODModel* ImportedModel,

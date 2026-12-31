@@ -3880,7 +3880,7 @@ static void InitLODBuildStates(USkeletalMesh& SkeletalMesh, const ITargetPlatfor
 			State.BuildOptions.bComputeTangents = false;
 		}
 
-		// Use each LOD's own vertex attribute definitions so they match what FSkeletalMeshLODRenderData::BuildFromLODModel checks.
+		// Use each LOD's own vertex attribute definitions so they match what UE::SkeletalMeshRenderData::BuildFromLODModel checks.
 		State.VertexAttributeInfos = &SkeletalMesh.GetSourceModel(LODIndex).VertexAttributes;
 
 		UE_LOGF(LogSkeletalMeshBuilder, Verbose, "%ls: %ls, base LOD %d, %ls, %d bones to remove, %d sections left out.",

@@ -70,6 +70,7 @@
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Math/Bounds.h"
 #include "Containers/BitArray.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -5575,12 +5576,12 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 				int32 OverrideIndex;
 				if (OverrideIndexPtr == nullptr)
 				{
-					// Normalize the same way as the base skin weight buffer, see FSkeletalMeshLODRenderData::BuildFromLODModel.
+					// Normalize the same way as the base skin weight buffer, see UE::SkeletalMeshRenderData::BuildFromLODModel.
 					const bool bNormalizeEightBitWeights = !bInUseHighPrecisionWeights && bInNormalizeEightBitWeights;
 					FRawSkinWeight NormalizedSkinWeight = SourceSkinWeight;
 					if (bNormalizeEightBitWeights)
 					{
-						FSkeletalMeshLODRenderData::NormalizeEightBitSkinWeights(NormalizedSkinWeight.InfluenceBones, NormalizedSkinWeight.InfluenceWeights, NumInfluences);
+						UE::SkeletalMeshRenderData::NormalizeEightBitSkinWeights(NormalizedSkinWeight.InfluenceBones, NormalizedSkinWeight.InfluenceWeights, NumInfluences);
 					}
 					const FRawSkinWeight& OutputSkinWeight = bNormalizeEightBitWeights ? NormalizedSkinWeight : SourceSkinWeight;
 

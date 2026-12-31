@@ -5,9 +5,14 @@
 
 #include "CoreTypes.h"
 #include "HAL/IConsoleManager.h"
+#include "RawIndexBuffer.h"
+#include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkeletalMeshAttributeVertexBuffer.h"
+#include "Rendering/SkeletalMeshBoneMap.h"
 #include "Rendering/SkeletalMeshDuplicatedVerticesBuffer.h"
+#include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
+#include "Rendering/SkeletalMeshVertexAttributeRenderData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "TestHarness.h"
@@ -182,6 +187,173 @@ TEST_CASE("RenderAssets::SkeletalMeshBuffers::Vertex attributes with a bad forma
 	Reader << Loaded;
 	CHECK(Reader.IsError());
 	CHECK(Loaded.GetCPUData().Data == nullptr);
+}
+
+TEST_CASE("RenderAssets::SkeletalMeshBuffers::The attributes of a LOD are found by name and roundtrip", "[RenderAssets][SkeletalMeshBuffers]")
+{
+	FSkeletalMeshVertexAttributeRenderData Attributes;
+	Attributes.AddAttribute(TEXT("Wetness"), PF_R32_FLOAT, 1, 1, { 0.25f });
+	Attributes.AddAttribute(TEXT("Dirt"), PF_R8, 2, 1, { 0.0f, 1.0f });
+	Attributes.AddAttribute(TEXT("Wetness"), PF_R32_FLOAT, 2, 1, { 0.5f, 0.75f });
+
+	// Catches: a second buffer for a name that is added again, or one that keeps its first values
+	REQUIRE(Attributes.GetAttributeBuffer(TEXT("Wetness")) != nullptr);
+	CHECK(Attributes.GetAttributeBuffer(TEXT("Wetness"))->GetResourceSize() == 2 * sizeof(float));
+	CHECK(Attributes.GetResourceSize() == 2 * sizeof(float) + 2);
+	CHECK(Attributes.GetAttributeBuffer(TEXT("Mud")) == nullptr);
+	{
+		FSkeletalMeshVertexDataInterface* Wetness = Attributes.GetAttributeBuffer(TEXT("Wetness"))->GetCPUData().Data;
+		REQUIRE(Wetness);
+		REQUIRE(Wetness->GetNumVertices() == 2);
+		const float* Values = reinterpret_cast<const float*>(Wetness->GetDataPointer());
+		CHECK(Values[0] == 0.5f);
+		CHECK(Values[1] == 0.75f);
+	}
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	Writer << Attributes;
+
+	// The count, then each name and its buffer, in the order they were added
+	TArray<uint8> Expected;
+	{
+		FMemoryWriter ExpectedWriter(Expected);
+		int32 Count = 2;
+		ExpectedWriter << Count;
+		for (FName Name : { FName(TEXT("Wetness")), FName(TEXT("Dirt")) })
+		{
+			ExpectedWriter << Name;
+			ExpectedWriter << *Attributes.GetAttributeBuffer(Name);
+		}
+	}
+	CHECK(Bytes == Expected);
+
+	// Catches: a load that leaves the attributes that were there before it
+	FSkeletalMeshVertexAttributeRenderData Loaded;
+	Loaded.AddAttribute(TEXT("Mud"), PF_R8, 1, 1, { 1.0f });
+	FMemoryReader Reader(Bytes);
+	Reader << Loaded;
+	CHECK(!Reader.IsError());
+	CHECK(Reader.Tell() == Bytes.Num());
+	CHECK(Loaded.GetAttributeBuffer(TEXT("Mud")) == nullptr);
+	CHECK(Loaded.GetAttributeBuffer(TEXT("Dirt")) != nullptr);
+	CHECK(Loaded.GetResourceSize() == Attributes.GetResourceSize());
+
+	// Catches: values that are loaded into the buffer of another name
+	TArray<uint8> SavedAgain;
+	FMemoryWriter SecondWriter(SavedAgain);
+	SecondWriter << Loaded;
+	CHECK(SavedAgain == Bytes);
+
+	Loaded.CleanUp();
+	CHECK(Loaded.GetResourceSize() == 0);
+}
+
+TEST_CASE("RenderAssets::SkeletalMeshBuffers::Half edges connect the triangles that share an edge", "[RenderAssets][SkeletalMeshBuffers]")
+{
+	// A quad of two triangles. Edge N goes from index N to the next index of the same triangle.
+	const FVector3f Corners[4] = { { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } };
+	TArray<FVector3f> Positions;
+	TArray<uint32> Indices;
+	TArray<int32> ExpectedVertexToEdge;
+
+	SECTION("With shared vertices")
+	{
+		Positions = { Corners[0], Corners[1], Corners[2], Corners[3] };
+		Indices = { 0, 1, 2, 0, 2, 3 };
+		// Vertex 0 starts edges 0 and 3. Walking around it only reaches both from 3, the one at the border.
+		ExpectedVertexToEdge = { 3, 1, 2, 5 };
+	}
+
+	SECTION("With the vertices split along the diagonal, as at a UV seam")
+	{
+		Positions = { Corners[0], Corners[1], Corners[2], Corners[0], Corners[2], Corners[3] };
+		Indices = { 0, 1, 2, 3, 4, 5 };
+		ExpectedVertexToEdge = { 0, 1, 2, 3, 4, 5 };
+	}
+
+	const bool bNeedsCPUAccess = true;
+	FPositionVertexBuffer VertexBuffer;
+	VertexBuffer.Init(Positions, bNeedsCPUAccess);
+	FRawStaticIndexBuffer16or32<uint16> IndexBuffer(bNeedsCPUAccess);
+	for (uint32 Index : Indices)
+	{
+		IndexBuffer.AddItem(Index);
+	}
+
+	FSkeletalMeshHalfEdgeBuffer Buffer;
+	CHECK(!Buffer.IsCPUDataValid());
+	Buffer.Init(IndexBuffer, VertexBuffer);
+	CHECK(Buffer.IsCPUDataValid());
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	Writer << Buffer;
+
+	// Catches: twins that are matched by vertex index instead of position, or a swap of the two arrays in the saved data
+	TArray<uint8> Expected;
+	{
+		TArray<int32> ExpectedEdgeToTwinEdge = { -1, -1, 3, 2, -1, -1 };
+		FMemoryWriter ExpectedWriter(Expected);
+		ExpectedWriter << ExpectedVertexToEdge;
+		ExpectedWriter << ExpectedEdgeToTwinEdge;
+	}
+	CHECK(Bytes == Expected);
+
+	FSkeletalMeshHalfEdgeBuffer Loaded;
+	FMemoryReader Reader(Bytes);
+	Reader << Loaded;
+	CHECK(Reader.Tell() == Bytes.Num());
+	CHECK(Loaded.IsCPUDataValid());
+	CHECK(Loaded.GetResourceSize() == Buffer.GetResourceSize());
+
+	TArray<uint8> SavedAgain;
+	FMemoryWriter SecondWriter(SavedAgain);
+	SecondWriter << Loaded;
+	CHECK(SavedAgain == Bytes);
+
+	Loaded.CleanUp();
+	CHECK(!Loaded.IsCPUDataValid());
+}
+
+TEST_CASE("RenderAssets::SkeletalMeshBuffers::Bone maps share their bones and serialize as an array", "[RenderAssets][SkeletalMeshBuffers]")
+{
+	TArray<FBoneIndexType> Bones = { 4, 0, 700 };
+	const FSkelMeshBoneMap BoneMap{ TConstArrayView<FBoneIndexType>(Bones) };
+	const FSkelMeshBoneMap Copy = BoneMap;
+	const FSkelMeshBoneMap SameBones{ TConstArrayView<FBoneIndexType>(Bones) };
+	const FSkelMeshBoneMap OtherBones{ TArray<FBoneIndexType>{ 4, 0, 701 } };
+	const FSkelMeshBoneMap Empty;
+
+	// Catches: a copy that allocates its own bones, or a comparison that only compares the storage
+	CHECK(Copy.IsSharedWith(BoneMap));
+	CHECK(!SameBones.IsSharedWith(BoneMap));
+	CHECK(!Empty.IsSharedWith(Empty));
+	CHECK(SameBones == BoneMap);
+	CHECK(!(OtherBones == BoneMap));
+	CHECK(!(Empty == BoneMap));
+	CHECK(BoneMap.Find(700) == 2);
+	CHECK(BoneMap.Find(1) == INDEX_NONE);
+
+	for (const FSkelMeshBoneMap& Source : { BoneMap, Empty })
+	{
+		CAPTURE(Source.Num());
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		FSkelMeshBoneMap Saved = Source;
+		Writer << Saved;
+
+		TArray<uint8> Expected;
+		FMemoryWriter ExpectedWriter(Expected);
+		TArray<FBoneIndexType> SourceBones(Source.GetData(), Source.Num());
+		ExpectedWriter << SourceBones;
+		CHECK(Bytes == Expected);
+
+		FSkelMeshBoneMap Loaded{ TArray<FBoneIndexType>{ 9 } };
+		FMemoryReader Reader(Bytes);
+		Reader << Loaded;
+		CHECK(Loaded == Source);
+	}
 }
 
 TEST_CASE("RenderAssets::SkeletalMeshBuffers::The skeletal mesh render command pipe is registered", "[RenderAssets][SkeletalMeshBuffers]")

@@ -4,7 +4,7 @@
 using UnrealBuildTool;
 
 // The assets that game and render code share: textures and what streams them, the static mesh vertex and index buffers, and
-// the skeletal mesh skin weight, cloth, duplicated vertex, vertex attribute and morph target buffers.
+// the skeletal mesh bone maps and skin weight, cloth, duplicated vertex, half edge, vertex attribute and morph target buffers.
 [FileSetWatch("ShaderCacheCode", "Public/Shader/**/*.h", "Public/Shader/**/*.inl", "Internal/Shader/**/*.h", "Private/Shader/**/*.cpp")]
 [FileSetWatch("ShaderCacheCode", "Private/Materials/**/*.h", "Private/Materials/**/*.cpp")]
 [FileSetWatch("ShaderCacheCode", "Internal/Materials/**/*.h")]

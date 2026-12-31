@@ -28,6 +28,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "SkinnedAssetCompiler.h"
@@ -41,6 +42,7 @@
 #include "Misc/App.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "RenderingAvailable.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UObjectGlobals.h"
@@ -416,7 +418,7 @@ bool UChaosDeformableAssetBase::SerializeCookedRenderData(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-		GetResourceForRendering()->Serialize(Ar, this);
+		UE::SkeletalMeshRenderData::Serialize(*GetResourceForRendering(), Ar, *this);
 		PostSerializeCookedRenderData();
 #if WITH_EDITOR
 		EstablishCookedHeadKey();
@@ -432,14 +434,14 @@ bool UChaosDeformableAssetBase::SerializeCookedRenderData(FArchive& Ar)
 		{
 			return false;  // SetError already called inside GetSerializeRenderData
 		}
-		LocalRenderData->Serialize(Ar, this);
+		UE::SkeletalMeshRenderData::Serialize(*LocalRenderData, Ar, *this);
 #else
-		GetResourceForRendering()->Serialize(Ar, this);
+		UE::SkeletalMeshRenderData::Serialize(*GetResourceForRendering(), Ar, *this);
 #endif
 	}
 	else if (FSkeletalMeshRenderData* const RenderData = GetResourceForRendering())
 	{
-		RenderData->Serialize(Ar, this);
+		UE::SkeletalMeshRenderData::Serialize(*RenderData, Ar, *this);
 	}
 	return true;
 }
@@ -670,7 +672,7 @@ void UChaosDeformableAssetBase::InitResources()
 
 	if (SkeletalMeshRenderData.IsValid())
 	{
-		SkeletalMeshRenderData->InitResources(GetHasVertexColors(), this);
+		UE::SkeletalMeshRenderData::InitResources(*SkeletalMeshRenderData, GetHasVertexColors(), *this);
 	}
 }
 
@@ -701,7 +703,7 @@ void UChaosDeformableAssetBase::ReleaseResources()
 			FlushRenderingCommands();
 		}
 
-		SkeletalMeshRenderData->ReleaseResources();
+		UE::SkeletalMeshRenderData::ReleaseResources(*SkeletalMeshRenderData);
 
 		// Insert a fence to signal when these commands completed
 		ReleaseResourcesFence.BeginFence();
@@ -947,7 +949,7 @@ void UChaosDeformableAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext
 	{
 		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
 		FLargeMemoryReader Ar(static_cast<const uint8*>(DerivedData.GetData()), int64(DerivedData.GetSize()), ELargeMemoryReaderFlags::Persistent);
-		GetResourceForRendering()->Serialize(Ar, this);
+		UE::SkeletalMeshRenderData::Serialize(*GetResourceForRendering(), Ar, *this);
 		GetResourceForRendering()->DerivedDataKey = Key;
 		UE_LOGF(LogChaosDeformableBase, Display,
 			"[%ls] DDC hit: loaded %" INT64_FMT " bytes for [%ls] in %.1f ms (key=%ls).",
@@ -1047,10 +1049,10 @@ void UChaosDeformableAssetBase::StoreDerivedData()
 	double StoreSeconds = 0.0;
 	{
 		FScopedDurationTimer Timer(StoreSeconds);
-		// FLargeMemoryWriter matches FSkeletalMeshRenderData::Cache's archive choice, which is the
-		// engine's standard pattern for routing FSkeletalMeshRenderData::Serialize bytes through DDC.
+		// FLargeMemoryWriter matches UE::SkeletalMeshRenderData::Cache's archive choice, which is the
+		// engine's standard pattern for routing UE::SkeletalMeshRenderData::Serialize bytes through DDC.
 		FLargeMemoryWriter Ar(0, /*bIsPersistent=*/true);
-		GetResourceForRendering()->Serialize(Ar, this);
+		UE::SkeletalMeshRenderData::Serialize(*GetResourceForRendering(), Ar, *this);
 		DerivedDataSize = Ar.TotalSize();
 		using namespace UE::DerivedData;
 		FRequestOwner AsyncOwner(EPriority::Normal);
@@ -1174,7 +1176,7 @@ FSkeletalMeshRenderData& UChaosDeformableAssetBase::GetPlatformSkeletalMeshRende
 			double CacheSeconds = 0.0;
 			{
 				FScopedDurationTimer Timer(CacheSeconds);
-				PlatformRenderData->Cache(TargetPlatform, this, &Context);
+				UE::SkeletalMeshRenderData::Cache(*PlatformRenderData, TargetPlatform, this, &Context);
 			}
 
 			check(PlatformRenderData->DerivedDataKey == PlatformDerivedDataKey);

@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Rendering/SkinBoneInfluences.h"
 #include "Rendering/SkinBoneInfluencesConsoleVariables.h"
 #include "Serialization/CustomVersion.h"
@@ -135,7 +136,7 @@ bool FSoftSkinVertexBuildRenderDataTest::RunTest(const FString& Parameters)
 	// With a unified bone map, bones 2 and 5 of the skeleton swap places
 	for (const bool bUnified : { false, true })
 	{
-		FSkeletalMeshLODRenderData::FBuildSettings Settings;
+		UE::SkeletalMeshRenderData::FLODBuildSettings Settings;
 		Settings.BuildFlags = ESkeletalMeshVertexFlags::UseHighPrecisionWeights;
 		if (bUnified)
 		{
@@ -143,7 +144,7 @@ bool FSoftSkinVertexBuildRenderDataTest::RunTest(const FString& Parameters)
 		}
 
 		const TRefCountPtr<FSkeletalMeshLODRenderData> RenderData(new FSkeletalMeshLODRenderData(/*bAddRef*/ false));
-		RenderData->BuildFromLODModel(&LODModel, {}, Settings);
+		UE::SkeletalMeshRenderData::BuildFromLODModel(*RenderData, LODModel, {}, Settings);
 
 		TArray<FSkinWeightInfo> Weights;
 		RenderData->SkinWeightVertexBuffer.GetSkinWeights(Weights);

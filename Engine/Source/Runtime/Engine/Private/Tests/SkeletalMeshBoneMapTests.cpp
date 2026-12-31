@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshEngineData.h"
@@ -160,7 +161,7 @@ bool FSkeletalMeshBoneMapSharingAndArchiveTest::RunTest(const FString& Parameter
 
 	TestEqual(TEXT("Empty FSkelMeshBoneMap serializes identically to empty TArray"), EmptyMapBytes, EmptyArrayBytes);
 
-	// Standalone FSkelMeshRenderSection operator<< must roundtrip intact (ChaosOutfit compatibility).
+	// A section serialized without its LOD must roundtrip intact (ChaosOutfit compatibility).
 	FSkelMeshRenderSection Section;
 	Section.MaterialIndex = 2;
 	Section.BaseVertexIndex = 4;
@@ -173,7 +174,7 @@ bool FSkeletalMeshBoneMapSharingAndArchiveTest::RunTest(const FString& Parameter
 	FCustomVersionContainer SectionVersions;
 	{
 		FMemoryWriter Writer(SectionBytes);
-		Writer << Section;
+		Section.Serialize(Writer, UE::SkeletalMeshRenderData::GetSectionSerializeParams(Writer));
 		SectionVersions = Writer.GetCustomVersions();
 	}
 
@@ -181,7 +182,7 @@ bool FSkeletalMeshBoneMapSharingAndArchiveTest::RunTest(const FString& Parameter
 	{
 		FMemoryReader Reader(SectionBytes);
 		Reader.SetCustomVersions(SectionVersions);
-		Reader << LoadedSection;
+		LoadedSection.Serialize(Reader, UE::SkeletalMeshRenderData::GetSectionSerializeParams(Reader));
 	}
 
 	TestTrue(TEXT("Standalone section preserves bUnifiedBoneMap"), LoadedSection.bUnifiedBoneMap);
@@ -485,7 +486,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
 		Writer.SetSavePackageData(&SavePackageData);
 		Writer.SetFilterEditorOnly(bFilterEditorOnly);
-		NonUnifiedMesh.Serialize(Writer, NonUnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(NonUnifiedMesh, Writer, *NonUnifiedOwner);
 		TestFalse(TEXT("Non-unified cooked save has no error"), Writer.IsError());
 		NonUnifiedCookedVersions = Writer.GetCustomVersions();
 	}
@@ -497,7 +498,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
 		SectionWriter.SetSavePackageData(&SavePackageData);
 		SectionWriter.SetFilterEditorOnly(bFilterEditorOnly);
-		SectionWriter << NonUnifiedMesh.LODRenderData[0].RenderSections;
+		FSkelMeshRenderSection::SerializeArray(SectionWriter, NonUnifiedMesh.LODRenderData[0].RenderSections, UE::SkeletalMeshRenderData::GetSectionSerializeParams(SectionWriter));
 
 		bool bFoundStandaloneSections = false;
 		if (StandaloneLOD0SectionsBytes.Num() > 0 && NonUnifiedCookedBytes.Num() >= StandaloneLOD0SectionsBytes.Num())
@@ -522,7 +523,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FMemoryReader Reader(NonUnifiedCookedBytes, bIsPersistent);
 		Reader.SetCustomVersions(NonUnifiedCookedVersions);
 		Reader.SetFilterEditorOnly(bFilterEditorOnly);
-		ReloadedVersioned.Serialize(Reader, NonUnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(ReloadedVersioned, Reader, *NonUnifiedOwner);
 		TestFalse(TEXT("Versioned non-unified cooked load has no error"), Reader.IsError());
 		TestFalse(TEXT("Versioned non-unified load stays non-unified"), ReloadedVersioned.HasUnifiedBoneMap());
 		TestEqual(TEXT("Non-unified LOD0 Sec1 bone 2 preserved"), ReloadedVersioned.LODRenderData[0].RenderSections[1].BoneMap[2], static_cast<FBoneIndexType>(5));
@@ -535,7 +536,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		Reader.SetIsLoadingFromCookedPackage(bCookedPackage);
 		Reader.SetFilterEditorOnly(bFilterEditorOnly);
 		Reader.ResetCustomVersions();
-		ReloadedUnversioned.Serialize(Reader, NonUnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(ReloadedUnversioned, Reader, *NonUnifiedOwner);
 		TestFalse(TEXT("Unversioned non-unified cooked load has no error"), Reader.IsError());
 		TestFalse(TEXT("Unversioned non-unified load stays non-unified"), ReloadedUnversioned.HasUnifiedBoneMap());
 		TestEqual(TEXT("Unversioned non-unified LOD1 Sec1 bone 1 preserved"), ReloadedUnversioned.LODRenderData[1].RenderSections[1].BoneMap[1], static_cast<FBoneIndexType>(8));
@@ -557,7 +558,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
 		Writer.SetSavePackageData(&SavePackageData);
 		Writer.SetFilterEditorOnly(bFilterEditorOnly);
-		UnifiedMesh.Serialize(Writer, UnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(UnifiedMesh, Writer, *UnifiedOwner);
 		TestFalse(TEXT("Unified cooked save has no error"), Writer.IsError());
 		UnifiedCookedVersions = Writer.GetCustomVersions();
 	}
@@ -578,7 +579,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
 		Writer.SetSavePackageData(&SavePackageData);
 		Writer.SetFilterEditorOnly(bFilterEditorOnly);
-		RedundantBaselineMesh.Serialize(Writer, UnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(RedundantBaselineMesh, Writer, *UnifiedOwner);
 		TestFalse(TEXT("Redundant baseline save has no error"), Writer.IsError());
 	}
 
@@ -593,7 +594,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FMemoryReader Reader(UnifiedCookedBytes, bIsPersistent);
 		Reader.SetCustomVersions(UnifiedCookedVersions);
 		Reader.SetFilterEditorOnly(bFilterEditorOnly);
-		ReloadedVersioned.Serialize(Reader, UnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(ReloadedVersioned, Reader, *UnifiedOwner);
 		TestFalse(TEXT("Versioned unified cooked load has no error"), Reader.IsError());
 		TestTrue(TEXT("Versioned unified load sets HasUnifiedBoneMap"), ReloadedVersioned.HasUnifiedBoneMap());
 		TestEqual(TEXT("Versioned unified bone map size"), ReloadedVersioned.GetUnifiedBoneMap().Num(), UnifiedBones.Num());
@@ -609,7 +610,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		Reader.SetIsLoadingFromCookedPackage(bCookedPackage);
 		Reader.SetFilterEditorOnly(bFilterEditorOnly);
 		Reader.ResetCustomVersions();
-		ReloadedUnversioned.Serialize(Reader, UnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(ReloadedUnversioned, Reader, *UnifiedOwner);
 		TestFalse(TEXT("Unversioned unified cooked load has no error"), Reader.IsError());
 		TestTrue(TEXT("Unversioned unified load sets HasUnifiedBoneMap"), ReloadedUnversioned.HasUnifiedBoneMap());
 		const TConstArrayView<FBoneIndexType> ReloadedUnversionedBones = ReloadedUnversioned.GetUnifiedBoneMap();
@@ -627,14 +628,14 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 	TArray<uint8> UnifiedDDCBytes;
 	{
 		FMemoryWriter Writer(UnifiedDDCBytes, bIsPersistent);
-		UnifiedMesh.Serialize(Writer, UnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(UnifiedMesh, Writer, *UnifiedOwner);
 		TestFalse(TEXT("Unified DDC save has no error"), Writer.IsError());
 	}
 
 	{
 		FSkeletalMeshRenderData ReloadedDDC;
 		FMemoryReader Reader(UnifiedDDCBytes, bIsPersistent);
-		ReloadedDDC.Serialize(Reader, UnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(ReloadedDDC, Reader, *UnifiedOwner);
 		TestFalse(TEXT("Unified DDC load has no error"), Reader.IsError());
 		TestTrue(TEXT("Unified DDC load sets HasUnifiedBoneMap"), ReloadedDDC.HasUnifiedBoneMap());
 		TestTrue(
@@ -657,7 +658,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
 		Writer.SetSavePackageData(&SavePackageData);
 		Writer.SetFilterEditorOnly(bFilterEditorOnly);
-		UnifiedMesh.Serialize(Writer, MinLODOwner);
+		UE::SkeletalMeshRenderData::Serialize(UnifiedMesh, Writer, *MinLODOwner);
 		TestFalse(TEXT("MinLOD unified cooked save has no error"), Writer.IsError());
 	}
 
@@ -668,7 +669,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		Reader.SetIsLoadingFromCookedPackage(bCookedPackage);
 		Reader.SetFilterEditorOnly(bFilterEditorOnly);
 		Reader.ResetCustomVersions();
-		ReloadedMinLOD.Serialize(Reader, MinLODOwner);
+		UE::SkeletalMeshRenderData::Serialize(ReloadedMinLOD, Reader, *MinLODOwner);
 		TestFalse(TEXT("MinLOD unversioned cooked load has no error"), Reader.IsError());
 		TestTrue(TEXT("MinLOD unified load sets HasUnifiedBoneMap"), ReloadedMinLOD.HasUnifiedBoneMap());
 		TestEqual(TEXT("MinLOD unified LOD0 cooked out"), ReloadedMinLOD.LODRenderData[0].RenderSections.Num(), 0);
@@ -692,7 +693,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
 		Writer.SetSavePackageData(&SavePackageData);
 		Writer.SetFilterEditorOnly(bFilterEditorOnly);
-		MismatchedMesh.Serialize(Writer, NonUnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(MismatchedMesh, Writer, *NonUnifiedOwner);
 		TestFalse(TEXT("Mismatched fallback save has no error"), Writer.IsError());
 		MismatchedVersions = Writer.GetCustomVersions();
 	}
@@ -702,7 +703,7 @@ bool FSkeletalMeshBoneMapWireFormatTest::RunTest(const FString& Parameters)
 		FMemoryReader Reader(MismatchedBytes, bIsPersistent);
 		Reader.SetCustomVersions(MismatchedVersions);
 		Reader.SetFilterEditorOnly(bFilterEditorOnly);
-		ReloadedMismatched.Serialize(Reader, NonUnifiedOwner);
+		UE::SkeletalMeshRenderData::Serialize(ReloadedMismatched, Reader, *NonUnifiedOwner);
 		TestFalse(TEXT("Mismatched fallback load has no error"), Reader.IsError());
 		TestFalse(TEXT("Mismatched fallback loads as non-unified"), ReloadedMismatched.HasUnifiedBoneMap());
 		TestEqual(TEXT("Mismatched fallback preserves divergent section"), ReloadedMismatched.LODRenderData[0].RenderSections[1].BoneMap.Num(), 2);
