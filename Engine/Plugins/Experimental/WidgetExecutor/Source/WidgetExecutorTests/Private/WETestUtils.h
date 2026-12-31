@@ -199,6 +199,36 @@ namespace UE::WidgetExecutorTests
 		return Window;
 	}
 
+	/**
+	 * True when no OS decides which window is in front (-RenderOffScreen, -nullrhi), so ActivateWindow takes effect at once.
+	 * On a desktop it depends on the platform, and on the application in front.
+	 */
+	inline bool AreWindowsWithoutOS()
+	{
+		return FSlateApplication::Get().IsRenderingOffScreen() || !FApp::CanEverRender();
+	}
+
+	/** True, after saying why, when an OS decides which window is in front: tests of the window order then return early. */
+	inline bool SkipWithOSWindows(FAutomationTestBase& TestRunner)
+	{
+		if (!AreWindowsWithoutOS())
+		{
+			TestRunner.AddInfo(TEXT("Skipped: the OS decides which window is in front. Runs with -RenderOffScreen."));
+			return true;
+		}
+		return false;
+	}
+
+	/** Runs ActivateWindow on Widget, and ticks Slate for the activation an OS may answer with. */
+	inline bool ActivateWindowOf(const TSharedPtr<SWidget>& Widget)
+	{
+		FWidgetExecutorRefRequest Request;
+		Request.Ref = RefOf(Widget);
+		const bool bActivated = Executor().ActivateWindow(Request).bSuccess;
+		FSlateApplication::Get().Tick();
+		return bActivated;
+	}
+
 	/** A Slate user index nothing uses, for the refusals that name a missing user. */
 	inline int32 FindUnusedSlateUserIndex()
 	{
