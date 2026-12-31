@@ -9,6 +9,7 @@
 #include "ClothCollisionSource.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshEngineData.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/Event.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -798,7 +799,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 	const FReferenceSkeleton& SkelMeshRefSkel = SkeletalMeshAsset->GetRefSkeleton();
 	PhysicsAssetToUse = UE::Anim::RigidBody::GetPhysicsAssetToBeUsed(InAnimInstance, ToRawPtr(OverridePhysicsAsset), bDefaultToSkeletalMeshPhysicsAsset);
 
-	ensure(SkeletonAsset == SkeletalMeshAsset->GetSkeleton());
+	ensure(SkeletonAsset == SkeletalMeshAsset->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 	const FSkeletonToMeshLinkup& SkeletonToMeshLinkupTable = SkeletonAsset->FindOrAddMeshLinkupData(SkeletalMeshAsset);
 	const TArray<int32>& MeshToSkeletonBoneIndex = SkeletonToMeshLinkupTable.MeshToSkeletonTable;

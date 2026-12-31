@@ -9,6 +9,7 @@
 #include "MLDeformerComponent.h"
 #include "MLDeformerObjectVersion.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshEngineData.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Animation/AnimSequence.h"
@@ -168,7 +169,7 @@ USkeleton* UMLDeformerModel::GetSkeleton(bool& bInvalidSkeletonIsError, const IP
 {
 	bInvalidSkeletonIsError = false;
 	USkeletalMesh* SkelMesh = GetSkeletalMesh();
-	return (SkelMesh != nullptr) ? SkelMesh->GetSkeleton() : nullptr;
+	return (SkelMesh != nullptr) ? SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() : nullptr;
 }
 
 void UMLDeformerModel::BeginDestroy()

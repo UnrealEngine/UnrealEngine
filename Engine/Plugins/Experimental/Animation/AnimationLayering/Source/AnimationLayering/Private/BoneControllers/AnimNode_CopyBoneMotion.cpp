@@ -10,6 +10,7 @@
 #include "Curves/CurveVector.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshEngineData.h"
 #include "Misc/UObjectToken.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 
@@ -204,7 +205,7 @@ void FAnimNode_CopyBoneMotion::EvaluateSkeletalControl_AnyThread(FComponentSpace
 		}
 
 		// Helper to conditionally read base pose bone transforms from history
-		const USkeleton* Skeleton = BoneContainer.GetSkeletalMeshAsset()->GetSkeleton();
+		const USkeleton* Skeleton = BoneContainer.GetSkeletalMeshAsset()->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 		auto GetBasePoseTransformWithHistory = [this, PoseHistory, Skeleton, &BaseData, &BoneContainer, &Output](FCompactPoseBoneIndex CompactBoneIdx, FTransform & OutTransform)
 		{
 			if (PoseHistory)
@@ -612,7 +613,7 @@ void FAnimNode_CopyBoneMotion::LogRequestError(const FComponentSpacePoseContext&
 	const int32 NodePropertyIndex = Context.GetCurrentNodeId();
 
 	const FBoneContainer& BoneContainer = Context.Pose.GetPose().GetBoneContainer();
-	const USkeleton* Skeleton = BoneContainer.GetSkeletalMeshAsset()->GetSkeleton();
+	const USkeleton* Skeleton = BoneContainer.GetSkeletalMeshAsset()->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 
 	FName BoneName = Skeleton->GetReferenceSkeleton().GetBoneName(BoneIdx.GetInt());
 

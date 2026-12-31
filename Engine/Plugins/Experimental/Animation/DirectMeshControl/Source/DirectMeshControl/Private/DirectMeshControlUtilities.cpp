@@ -23,6 +23,7 @@
 #include "Polygroups/GroupSetAdapter.h"
 #include "Polygroups/PolygroupUtil.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedAssetCompiler.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightsAttributesRef.h"
@@ -437,7 +438,7 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 				Skeleton->GetReferenceSkeleton(),
 				Parameters);
 		}
-		SubSkeletalMesh->SetSkeleton(Skeleton);
+		SubSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Skeleton);
 		
 		GroupsLabels.Add(PolyGroupToName[GroupID]);
 		const int32 Index = SubSkeletalMeshes.Add(SubSkeletalMesh);
@@ -474,7 +475,7 @@ void FGroupSubMeshes::RebuildSkinned(USkeletalMesh* InSkeletalMesh, const FDynam
 
 	UDMCMeshGenerationSubsystem* Subsystem = UDMCMeshGenerationSubsystem::Get();
 	const FDynamicMeshTriangleLabelAttribute* SelectionLayer = Mesh ? FindTriangleLabelLayerByName(*Mesh, LayerName) : nullptr;
-	USkeleton* SourceSkeleton = InSkeletalMesh ? InSkeletalMesh->GetSkeleton() : nullptr;
+	USkeleton* SourceSkeleton = InSkeletalMesh ? InSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() : nullptr;
 	UMaterial* Material = GetMaterial();
 	if (!Subsystem || !SelectionLayer || !SourceSkeleton || !Material || SubSkeletalMeshes.IsEmpty())
 	{
@@ -580,7 +581,7 @@ void FGroupSubMeshes::RebuildSkinned(USkeletalMesh* InSkeletalMesh, const FDynam
 			SkinnedSubMesh->MarkAsGarbage();
 			continue;
 		}
-		SkinnedSubMesh->SetSkeleton(SourceSkeleton);
+		SkinnedSubMesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(SourceSkeleton);
 
 		SkinnedSubSkeletalMeshes[GroupIdToSubMesh.FindChecked(GroupID)] = SkinnedSubMesh;
 		MeshesToFinalize.Add(SkinnedSubMesh);
