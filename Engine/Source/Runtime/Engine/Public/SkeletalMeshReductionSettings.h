@@ -9,10 +9,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "BoneContainer.h"
 #include "SkeletalMeshReductionSettings.generated.h"
-
-class FSkeletalMeshLODModel;
 
 /** Enum specifying the reduction type to use when simplifying skeletal meshes with internal tool */
 UENUM()
@@ -49,8 +46,6 @@ enum SkeletalMeshOptimizationImportance : int
 	SMOI_Highest UMETA(DisplayName = "Highest"),
 	SMOI_MAX UMETA(Hidden)
 };
-
-DECLARE_DELEGATE_OneParam(FOnDeleteLODModelOverride, FSkeletalMeshLODModel*);
 
 /**
 * FSkeletalMeshOptimizationSettings - The settings used to optimize a skeletal mesh LOD.
@@ -173,18 +168,6 @@ struct FSkeletalMeshOptimizationSettings
 	UPROPERTY(EditAnywhere, Category = FSkeletalMeshOptimizationSettings)
 	int32 BaseLOD;
 
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<FBoneReference> BonesToRemove_DEPRECATED;
-
-	UPROPERTY()
-	TObjectPtr<class UAnimSequence> BakePose_DEPRECATED;
-
-	//Transient mutable delegate. If the delegate is bound, the reduction will call it instead of deleting the replaced LODModel. It will be then the delegate owner responsible of the LODModel memory
-	mutable FOnDeleteLODModelOverride OnDeleteLODModelDelegate;
-#endif
-
 	FSkeletalMeshOptimizationSettings()
 		: TerminationCriterion(SMTC_NumOfTriangles)
 		, NumOfTrianglesPercentage(0.5f)
@@ -214,9 +197,6 @@ struct FSkeletalMeshOptimizationSettings
 		, bImproveTrianglesForCloth(true)
 		, bInterpolateSkinWeights(false)
 		, BaseLOD(0)
-#if WITH_EDITORONLY_DATA
-		, BakePose_DEPRECATED(nullptr)
-#endif
 	{
 	}
 };

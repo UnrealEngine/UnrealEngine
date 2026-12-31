@@ -95,7 +95,8 @@ The distance field and mesh card builds are in Engine. The render data caching s
 IStaticMeshBuildEditorEvents. They have their own cache entries, so without Engine the cached render data is the same and
 the mesh has no distance fields and no mesh cards. The static and skeletal mesh builders are in MeshBuilder. Without Engine,
 that module has only the static mesh builder.
-IMeshReduction::ReduceSkeletalMesh still takes a USkeletalMesh and an ITargetPlatform, which it only forward-declares.
+IMeshReduction::ReduceSkeletalMesh still takes a USkeletalMesh, an ITargetPlatform and a function that gets the replaced
+FSkeletalMeshLODModel. It only forward-declares these types.
 
 ## Dependencies
 AnimationCore, Core, CoreUObject, MeshDescription, RenderAssets and StaticMeshDescription (public); MeshUtilitiesCommon,

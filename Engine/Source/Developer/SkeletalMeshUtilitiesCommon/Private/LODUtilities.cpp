@@ -1515,7 +1515,8 @@ void FLODUtilities::SimplifySkeletalMeshLOD(
 	const ITargetPlatform* TargetPlatform,
 	bool bRestoreClothing, 
 	TArray<FMorphTargetUpdateRequest>& OutMorphRequests,
-	std::atomic<bool>* OutNeedsPackageDirtied
+	std::atomic<bool>* OutNeedsPackageDirtied,
+	const TFunction<void(FSkeletalMeshLODModel*)>& OnLODModelReplaced
 	)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLODUtilities::SimplifySkeletalMeshLOD);
@@ -1621,7 +1622,7 @@ void FLODUtilities::SimplifySkeletalMeshLOD(
 		}
 	}
 
-	if (MeshReduction->ReduceSkeletalMesh(SkeletalMesh, DesiredLOD, TargetPlatform))
+	if (MeshReduction->ReduceSkeletalMesh(SkeletalMesh, DesiredLOD, TargetPlatform, OnLODModelReplaced))
 	{
 		check(SkeletalMesh->GetLODNum() >= 1);
 
@@ -2654,11 +2655,11 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 		for (const auto& Kvp : Dependencies)
 		{
 			int32 MaxDependentLODIndex = 0;
-			//Use a TQueue which is thread safe, this Queue will be fill by some delegate call from other threads
-			TQueue<FSkeletalMeshLODModel*> LODModelReplaceByReduction;
+			//The reductions below add to this queue from several threads at once, so it needs to allow more than one producer
+			TQueue<FSkeletalMeshLODModel*, EQueueMode::Mpsc> LODModelReplaceByReduction;
 
 			const TArray<int32>& DependentLODs = Kvp.Value;
-			//Clothing do not play well with multithread, backup it here. Also bind the LODModel delete delegates
+			//Clothing do not play well with multithread, backup it here
 			TMap<int32, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>> PerLODClothingBindings;
 			for (int32 DependentLODIndex : DependentLODs)
 			{
@@ -2666,15 +2667,12 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 				TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings = PerLODClothingBindings.FindOrAdd(DependentLODIndex);
 				constexpr bool bBackupUnmappedBindings = true;  // Repair the partially bound sections during the regeneration
 				FLODUtilities::UnbindClothingAndBackup(SkeletalMesh, ClothingBindings, DependentLODIndex, bBackupUnmappedBindings);
-
-				const FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(DependentLODIndex);
-				check(LODInfo);
-				
-				LODInfo->ReductionSettings.OnDeleteLODModelDelegate.BindLambda([&LODModelReplaceByReduction](FSkeletalMeshLODModel* ReplacedLODModel)
-				{
-					LODModelReplaceByReduction.Enqueue(ReplacedLODModel);
-				});
 			}
+
+			const TFunction<void(FSkeletalMeshLODModel*)> OnLODModelReplaced = [&LODModelReplaceByReduction](FSkeletalMeshLODModel* ReplacedLODModel)
+			{
+				LODModelReplaceByReduction.Enqueue(ReplacedLODModel);
+			};
 
 			//Reduce all dependent LODs
 			std::atomic<bool> bNeedsPackageDirtied{false};
@@ -2699,14 +2697,14 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 			const bool bHasAccessToLockedProperties = !FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(SkeletalMesh);
 			TArray<FSimplifyThreadContext> SimplifyThreadContexts;
 			ParallelForWithTaskContext(SimplifyThreadContexts, DependentLODs.Num(),
-				[&DependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform](FSimplifyThreadContext& Context, int32 IterationIndex)
+				[&DependentLODs, &SkeletalMesh, &bNeedsPackageDirtied, bHasAccessToLockedProperties, &TargetPlatform, &OnLODModelReplaced](FSimplifyThreadContext& Context, int32 IterationIndex)
 			{
 				TUniquePtr<FSkinnedAssetAsyncBuildScope> AsyncBuildScope(bHasAccessToLockedProperties ? MakeUnique<FSkinnedAssetAsyncBuildScope>(SkeletalMesh) : nullptr);
 
 				check(DependentLODs.IsValidIndex(IterationIndex));
 				int32 DependentLODIndex = DependentLODs[IterationIndex];
 				check(SkeletalMesh->GetLODInfo(DependentLODIndex)); //We cannot add a LOD when reducing with multi thread, so check we already have one
-				FLODUtilities::SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, false, Context.MorphTargetUpdateRequests, &bNeedsPackageDirtied);
+				FLODUtilities::SimplifySkeletalMeshLOD(SkeletalMesh, DependentLODIndex, TargetPlatform, false, Context.MorphTargetUpdateRequests, &bNeedsPackageDirtied, OnLODModelReplaced);
 			});
 
 			// Perform the morph target updates that we cannot do in a separate thread.
@@ -2723,15 +2721,11 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 				SkeletalMesh->MarkPackageDirty();
 			}
 
-			//Restore the clothings and unbind the delegates
+			//Restore the clothings
 			for (int32 DependentLODIndex : DependentLODs)
 			{
 				TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings = PerLODClothingBindings.FindChecked(DependentLODIndex);
 				FLODUtilities::RestoreClothingFromBackup(SkeletalMesh, ClothingBindings);
-
-				FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(DependentLODIndex);
-				check(LODInfo);
-				LODInfo->ReductionSettings.OnDeleteLODModelDelegate.Unbind();
 			}
 
 			while (!LODModelReplaceByReduction.IsEmpty())

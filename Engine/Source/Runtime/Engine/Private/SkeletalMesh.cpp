@@ -4464,36 +4464,6 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 			NewLODInfo.LODHysteresis = 0.02f;
 			AddLODInfo(NewLODInfo);
 		}
-			
-		const int32 TotalLODNum = GetLODNum();
-		for (int32 LodIndex = 0; LodIndex < TotalLODNum; LodIndex++)
-		{
-			FSkeletalMeshLODInfo& ThisLODInfo = *GetLODInfo(LodIndex);
-
-			if (ThisLODInfo.ReductionSettings.BonesToRemove_DEPRECATED.Num() > 0)
-			{
-				for (auto& BoneToRemove : ThisLODInfo.ReductionSettings.BonesToRemove_DEPRECATED)
-				{
-					AddBoneToReductionSetting(LodIndex, BoneToRemove.BoneName);
-				}
-
-				// since in previous system, we always removed from previous LOD, I'm adding this 
-				// here for previous LODs
-				for (int32 CurLodIndx = LodIndex + 1; CurLodIndx < TotalLODNum; ++CurLodIndx)
-				{
-					AddBoneToReductionSetting(CurLodIndx, ThisLODInfo.RemovedBones_DEPRECATED);
-				}
-
-				// we don't apply this change here, but this will be applied when you re-gen simplygon
-				ThisLODInfo.ReductionSettings.BonesToRemove_DEPRECATED.Empty();
-			}
-
-			if (ThisLODInfo.ReductionSettings.BakePose_DEPRECATED != nullptr)
-			{
-				ThisLODInfo.BakePose = ThisLODInfo.ReductionSettings.BakePose_DEPRECATED;
-				ThisLODInfo.ReductionSettings.BakePose_DEPRECATED = nullptr;
-			}
-		}
 
 		// load LODinfo if using shared asset, it can override existing bone remove settings
 		if (GetLODSettings() != nullptr)

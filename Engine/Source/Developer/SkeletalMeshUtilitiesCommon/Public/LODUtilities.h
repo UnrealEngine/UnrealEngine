@@ -361,14 +361,16 @@ private:
 	 *
 	 * @param SkeletalMesh - The skeletal mesh and actor components to operate on.
 	 * @param DesiredLOD - Desired LOD
+	 * @param OnLODModelReplaced - Optional. Takes over the LOD model that the reduced one replaces, see IMeshReduction::ReduceSkeletalMesh
 	 */
 	static SKELETALMESHUTILITIESCOMMON_API void SimplifySkeletalMeshLOD(
-		USkeletalMesh* SkeletalMesh, 
-		int32 DesiredLOD, 
+		USkeletalMesh* SkeletalMesh,
+		int32 DesiredLOD,
 		const ITargetPlatform* TargetPlatform,
-		bool bRestoreClothing, 
+		bool bRestoreClothing,
 		TArray<FMorphTargetUpdateRequest>& OutMorphRequests,
-		std::atomic<bool>* OutNeedsPackageDirtied = nullptr
+		std::atomic<bool>* OutNeedsPackageDirtied = nullptr,
+		const TFunction<void(FSkeletalMeshLODModel*)>& OnLODModelReplaced = {}
 		);
 
 	/**
