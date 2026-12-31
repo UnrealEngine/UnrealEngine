@@ -4,32 +4,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Materials/MaterialInterface.h"
-#include "SkeletalMeshLegacyCustomVersions.h"
 #include "GPUSkinPublicDefs.h"
 
 #define UE_API ENGINE_API
-
-class FMaterialRenderProxy;
-class FMeshElementCollector;
-class FPrimitiveDrawInterface;
-class FRawStaticIndexBuffer16or32Interface;
-class UPrimitiveComponent;
-class USkinnedMeshComponent;
-class FSkeletalMeshRenderData;
-class FSkeletalMeshLODRenderData;
-
-/** Flags used when building vertex buffers. */
-enum class ESkeletalMeshVertexFlags : uint8
-{
-	None								= 0x0,
-	UseFullPrecisionUVs					= 0x1,
-	HasVertexColors						= 0x2,
-	UseHighPrecisionTangentBasis		= 0x4,
-	UseBackwardsCompatibleF16TruncUVs	= 0x8,
-	UseHighPrecisionWeights				= 0x10,
-};
-ENUM_CLASS_FLAGS(ESkeletalMeshVertexFlags);
 
 /** Name of vertex color channels, used by recompute tangents */
 enum class ESkinVertexColorChannel : uint8
@@ -49,40 +26,6 @@ enum class ESkinVertexFactoryMode
 {
 	Default,
 	RayTracing
-};
-
-struct FSoftSkinVertex
-{
-	FVector3f			Position;
-
-	// Tangent, U-direction
-	FVector3f			TangentX;
-	// Binormal, V-direction
-	FVector3f			TangentY;
-	// Normal
-	FVector4f			TangentZ;
-
-	// UVs
-	FVector2f		UVs[MAX_TEXCOORDS];
-	// VertexColor
-	FColor			Color;
-	uint16			InfluenceBones[MAX_TOTAL_INFLUENCES];
-	uint16			InfluenceWeights[MAX_TOTAL_INFLUENCES];
-
-	/** If this vert is rigidly weighted to a bone, return true and the bone index. Otherwise return false. */
-	bool GetRigidWeightBone(uint16& OutBoneIndex) const;
-
-	/** Returns the maximum weight of any bone that influences this vertex. */
-	UE_API uint16 GetMaximumWeight() const;
-
-	/**
-	* Serializer
-	*
-	* @param Ar - archive to serialize with
-	* @param V - vertex to serialize
-	* @return archive that was used
-	*/
-	friend FArchive& operator<<(FArchive& Ar, FSoftSkinVertex& V);
 };
 
 /**
@@ -158,10 +101,16 @@ public:
 		return UnifiedToSkeletonIndex.Num();
 	}
 
+	/** Whether the skeleton index is at most the highest one with a unified bone. An index in range can still have no unified bone. */
+	bool IsSkeletonIndexInRange(int32 SkeletonIndex) const
+	{
+		return SkeletonToUnifiedBoneIndex.IsValidIndex(SkeletonIndex);
+	}
+
 	uint16 GetSkeletonToUnifiedIndex(int32 SkeletonIndex) const
 	{
 		check(IsValid());
-		return SkeletonToUnifiedBoneIndex.IsValidIndex(SkeletonIndex) ? SkeletonToUnifiedBoneIndex[SkeletonIndex] : INDEX_NONE;
+		return IsSkeletonIndexInRange(SkeletonIndex) ? SkeletonToUnifiedBoneIndex[SkeletonIndex] : INDEX_NONE;
 	}
 
 	int32 GetUnifiedToSkeletonIndex(int32 UnifiedIndex) const
@@ -174,8 +123,6 @@ public:
 	{
 		return UnifiedToSkeletonIndex;
 	}
-
-	UE_API void RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const;
 
 private:
 	TConstArrayView<uint16> UnifiedToSkeletonIndex;

@@ -1751,6 +1751,7 @@ namespace UE::Interchange::Private::MeshHelper
 		}
 	}
 
+#if WITH_EDITOR
 /** Helper struct for the mesh component vert position octree */
 	struct FSkeletalMeshVertPosOctreeSemantics
 	{
@@ -1793,7 +1794,6 @@ namespace UE::Interchange::Private::MeshHelper
 	};
 	typedef TOctree2<FSoftSkinVertex, FSkeletalMeshVertPosOctreeSemantics> TSKCVertPosOctree;
 
-#if WITH_EDITOR
 	void RemapSkeletalMeshVertexColorToMeshDescription(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, FMeshDescription& MeshDescription)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RemapSkeletalMeshVertexColorToMeshDescription)

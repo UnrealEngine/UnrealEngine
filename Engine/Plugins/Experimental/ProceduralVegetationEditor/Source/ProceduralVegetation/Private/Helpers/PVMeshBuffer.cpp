@@ -29,6 +29,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
+#include "Materials/MaterialInterface.h"
+
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkinWeightProfile.h"
 

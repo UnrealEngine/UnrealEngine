@@ -3,14 +3,13 @@
 
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "EngineLogs.h"
-#include "EngineUtils.h"
-#include "GPUSkinVertexFactory.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "RHICommandList.h"
 #include "RHIResourceReplace.h"
-#include "SkeletalMeshLegacyCustomVersions.h"
-#include "UObject/UE5MainStreamObjectVersion.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "SkeletalMeshLegacyCustomVersions.h"
+#include "StripDataFlags.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 
 /*-----------------------------------------------------------------------------
 FSkinWeightLookupVertexBuffer
@@ -489,40 +488,12 @@ void FSkinWeightDataVertexBuffer::SetMaxBoneInfluences(uint32 InMaxBoneInfluence
 	else
 		MaxBoneInfluences = MAX_TOTAL_INFLUENCES;
 
-	bVariableBonesPerVertex = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MaxBoneInfluences);
+	bVariableBonesPerVertex = FUnlimitedBoneInfluencesSettings::GetForRunningProcess().UsesUnlimitedBoneInfluences(MaxBoneInfluences);
 	if (MaxBoneInfluences == MAX_TOTAL_INFLUENCES && !bVariableBonesPerVertex)
 	{
 		MaxBoneInfluences = EXTRA_BONE_INFLUENCES;
 		UE_LOGF(LogSkeletalMesh, Error, "Skeletal mesh of %d bone influences requires unlimited bone influence mode. Influence truncation will occur and will not render correctly.", InMaxBoneInfluences);
 	}
-}
-
-bool FSkinWeightDataVertexBuffer::GetRigidWeightBone(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, int32& OutBoneIndex) const
-{
-	bool bIsRigid = false;
-
-	uint8* BoneData = Data + VertexWeightOffset;
-	uint32 BoneWeightOffset = GetBoneIndexByteSize() * VertexInfluenceCount;
-	for (uint32 InfluenceIndex = 0; InfluenceIndex < VertexInfluenceCount; InfluenceIndex++)
-	{
-		uint8 BoneWeight = BoneData[BoneWeightOffset + InfluenceIndex];
-		if (BoneWeight == 255)
-		{
-			bIsRigid = true;
-			if (Use16BitBoneIndex())
-			{
-				FBoneIndex16* BoneIndex16Ptr = (FBoneIndex16*)BoneData;
-				OutBoneIndex = BoneIndex16Ptr[InfluenceIndex];
-			}
-			else
-			{
-				OutBoneIndex = BoneData[InfluenceIndex];
-			}
-			break;
-		}
-	}
-
-	return bIsRigid;
 }
 
 uint32 FSkinWeightDataVertexBuffer::GetBoneIndex(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex) const
@@ -611,14 +582,6 @@ void FSkinWeightDataVertexBuffer::SetBoneWeight(uint32 VertexWeightOffset, uint3
 	else
 	{
 		check(false);
-	}
-}
-
-void FSkinWeightDataVertexBuffer::ResetVertexBoneWeights(uint32 VertexWeightOffset, uint32 VertexInfluenceCount)
-{
-	if (VertexInfluenceCount > 0)
-	{
-		FMemory::Memzero(Data + VertexWeightOffset, GetBoneIndexAndWeightByteSize() * VertexInfluenceCount);
 	}
 }
 
@@ -759,14 +722,6 @@ void FSkinWeightVertexBuffer::GetVertexInfluenceOffsetCount(uint32 VertexIndex, 
 	}
 }
 
-bool FSkinWeightVertexBuffer::GetRigidWeightBone(uint32 VertexIndex, int32& OutBoneIndex) const
-{
-	uint32 VertexWeightOffset = 0;
-	uint32 VertexInfluenceCount = 0;
-	GetVertexInfluenceOffsetCount(VertexIndex, VertexWeightOffset, VertexInfluenceCount);
-	return DataVertexBuffer.GetRigidWeightBone(VertexWeightOffset, VertexInfluenceCount, OutBoneIndex);
-}
-
 uint32 FSkinWeightVertexBuffer::GetBoneIndex(uint32 VertexIndex, uint32 InfluenceIndex) const
 {
 	uint32 VertexWeightOffset = 0;
@@ -799,14 +754,6 @@ void FSkinWeightVertexBuffer::SetBoneWeight(uint32 VertexIndex, uint32 Influence
 	DataVertexBuffer.SetBoneWeight(VertexWeightOffset, VertexInfluenceCount, InfluenceIndex, BoneWeight);
 }
 
-void FSkinWeightVertexBuffer::ResetVertexBoneWeights(uint32 VertexIndex)
-{
-	uint32 VertexWeightOffset = 0;
-	uint32 VertexInfluenceCount = 0;
-	GetVertexInfluenceOffsetCount(VertexIndex, VertexWeightOffset, VertexInfluenceCount);
-	DataVertexBuffer.ResetVertexBoneWeights(VertexWeightOffset, VertexInfluenceCount);
-}
-
 void FSkinWeightVertexBuffer::SetOwnerName(const FName& OwnerName)
 {
 	LookupVertexBuffer.SetOwnerName(OwnerName);
@@ -831,28 +778,6 @@ void FSkinWeightVertexBuffer::ReleaseResources()
 	LookupVertexBuffer.ReleaseResource();
 	DataVertexBuffer.ReleaseResource();
 }
-
-#if WITH_EDITOR
-void FSkinWeightVertexBuffer::Init(const TArray<FSoftSkinVertex>& InVertices)
-{
-	static_assert(sizeof(FSoftSkinVertex::InfluenceBones) == sizeof(FSkinWeightInfo::InfluenceBones));
-	static_assert(sizeof(FSoftSkinVertex::InfluenceWeights) == sizeof(FSkinWeightInfo::InfluenceWeights));
-	
-	TArray<FSkinWeightInfo> VertexWeightInfos;
-	VertexWeightInfos.AddUninitialized(InVertices.Num());
-
-	for (int32 VertIdx = 0; VertIdx < InVertices.Num(); VertIdx++)
-	{
-		const FSoftSkinVertex& SrcVertex = InVertices[VertIdx];
-		FSkinWeightInfo& DstVertex = VertexWeightInfos[VertIdx];
-		FMemory::Memcpy(DstVertex.InfluenceBones, SrcVertex.InfluenceBones, MAX_TOTAL_INFLUENCES * sizeof(FBoneIndexType));
-		FMemory::Memcpy(DstVertex.InfluenceWeights, SrcVertex.InfluenceWeights, MAX_TOTAL_INFLUENCES * sizeof(uint16));
-
-	}
-
-	*this = VertexWeightInfos;
-}
-#endif //WITH_EDITOR
 
 FSkinWeightVertexBuffer& FSkinWeightVertexBuffer::operator=(const TArray<FSkinWeightInfo>& InVertices)
 {

@@ -11,6 +11,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Materials/MaterialInterface.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshLODModel.h"

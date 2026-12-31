@@ -14,6 +14,7 @@
 #include "RayTracingGeometryManagerInterface.h"
 #include "Algo/Unique.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshLegacyCustomVersions.h"
 #include "SkeletalMeshOperations.h"
 
 #if WITH_EDITORONLY_DATA
@@ -236,52 +237,6 @@ void VerifyAllLodSkeletalMeshModelIntegrity(USkinnedAsset* Owner)
 		{
 			UE_ASSET_LOG(LogSkeletalMesh, Error, Owner, TEXT("The source model is corrupted! Total sections triangle count is different from source model triangle count (index count divide by 3). LOD %d"), LODIndex);
 		}
-	}
-}
-
-void FSkeletalMeshUnifiedBoneIndices::RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const
-{
-	check(IsValid());
-
-	for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
-	{
-		const int32 LocalBoneIndex = Vertex.InfluenceBones[InfluenceIndex];
-		if (LocalBoneIndex >= BoneMap.Num())
-		{
-			UE_LOGF(LogSkeletalMesh, Error,
-				UTF8TEXT("RemapVertex: LocalBoneIndex %d >= BoneMap.Num() %d (influence %d, weight %d). ")
-					 UTF8TEXT("Vertex references a BoneMap slot that doesn't exist — likely bone reduction ")
-					 UTF8TEXT("shrunk the BoneMap without remapping all vertex indices."),
-				LocalBoneIndex, BoneMap.Num(), InfluenceIndex, (int32)Vertex.InfluenceWeights[InfluenceIndex]);
-			Vertex.InfluenceBones[InfluenceIndex] = 0;
-			Vertex.InfluenceWeights[InfluenceIndex] = 0;
-			continue;
-		}
-
-		const int32 SkeletonBoneIndex = BoneMap[LocalBoneIndex];
-		if (SkeletonBoneIndex >= SkeletonToUnifiedBoneIndex.Num())
-		{
-			UE_LOGF(LogSkeletalMesh, Error,
-				"RemapVertex: SkeletonBoneIndex %d >= SkeletonToUnifiedBoneIndex.Num() %d",
-				SkeletonBoneIndex, SkeletonToUnifiedBoneIndex.Num());
-			Vertex.InfluenceBones[InfluenceIndex] = 0;
-			Vertex.InfluenceWeights[InfluenceIndex] = 0;
-			continue;
-		}
-
-		const uint16 UnifiedIndex = SkeletonToUnifiedBoneIndex[SkeletonBoneIndex];
-		if (UnifiedIndex == 0xFFFF && Vertex.InfluenceWeights[InfluenceIndex] != 0)
-		{
-			UE_LOGF(LogSkeletalMesh, Error,
-				UTF8TEXT("RemapVertex: skeleton bone %d (from BoneMap[%d]) has no unified mapping ")
-					 UTF8TEXT("but vertex has non-zero weight %d — vertex references a bone not in the unified map."),
-				SkeletonBoneIndex, LocalBoneIndex, (int32)Vertex.InfluenceWeights[InfluenceIndex]);
-			Vertex.InfluenceBones[InfluenceIndex] = 0;
-			Vertex.InfluenceWeights[InfluenceIndex] = 0;
-			continue;
-		}
-
-		Vertex.InfluenceBones[InfluenceIndex] = UnifiedIndex;
 	}
 }
 

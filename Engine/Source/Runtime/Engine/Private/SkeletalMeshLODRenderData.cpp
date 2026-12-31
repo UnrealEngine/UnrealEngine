@@ -549,28 +549,6 @@ void FSkeletalMeshLODRenderData::SyncMorphTargetMetadataFromOwner(const USkinned
 #endif
 }
 
-/** One past the highest simulated vertex the sections' cloth mapping reads; influences flagged 0xFFFF read none. */
-uint32 FSkeletalMeshLODRenderData::GetNumMappedClothVertices() const
-{
-	uint32 NumVertices = 0;
-	for (const FSkelMeshRenderSection& Section : RenderSections)
-	{
-		for (const TArray<FMeshToMeshVertData>& Mapping : Section.ClothMappingDataLODs)
-		{
-			for (const FMeshToMeshVertData& Influence : Mapping)
-			{
-				const uint16* Indices = Influence.SourceMeshVertIndices;
-				if (Indices[3] < 0xFFFF)
-				{
-					NumVertices = FMath::Max(NumVertices, uint32(FMath::Max3(Indices[0], Indices[1], Indices[2])) + 1);
-				}
-			}
-		}
-	}
-
-	return NumVertices;
-}
-
 void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LODIndex, USkinnedAsset* Owner)
 {
 	const FName OwnerName(USkinnedAsset::GetLODPathName(Owner, LODIndex));
@@ -984,7 +962,22 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	}
 
 	SkinWeightVertexBuffer.SetUse16BitBoneWeight(bUseHighPrecisionWeights);
-	SkinWeightVertexBuffer.Init(Vertices);
+
+	static_assert(sizeof(FSoftSkinVertex::InfluenceBones) == sizeof(FSkinWeightInfo::InfluenceBones));
+	static_assert(sizeof(FSoftSkinVertex::InfluenceWeights) == sizeof(FSkinWeightInfo::InfluenceWeights));
+
+	{
+		TArray<FSkinWeightInfo> SkinWeights;
+		SkinWeights.AddUninitialized(Vertices.Num());
+		for (int32 VertexIndex = 0; VertexIndex < Vertices.Num(); VertexIndex++)
+		{
+			const FSoftSkinVertex& SrcVertex = Vertices[VertexIndex];
+			FSkinWeightInfo& DstWeights = SkinWeights[VertexIndex];
+			FMemory::Memcpy(DstWeights.InfluenceBones, SrcVertex.InfluenceBones, sizeof(DstWeights.InfluenceBones));
+			FMemory::Memcpy(DstWeights.InfluenceWeights, SrcVertex.InfluenceWeights, sizeof(DstWeights.InfluenceWeights));
+		}
+		SkinWeightVertexBuffer = SkinWeights;
+	}
 
 	// Init the color buffer if this mesh has vertex colors.
 	if (bHasVertexColors && Vertices.Num() > 0 && StaticVertexBuffers.ColorVertexBuffer.GetAllocatedSize() == 0)

@@ -20,6 +20,8 @@
 #include "Rendering/SkinWeightProfile.h"
 #include "Templates/RefCounting.h"
 
+#define UE_API ENGINE_API
+
 class FStripDataFlags;
 class USkinnedAsset;
 class FMorphTargetDeltaIterator;
@@ -27,6 +29,18 @@ class FMorphTargetDeltaIterator;
 class FSkeletalMeshLODModel;
 struct FSkeletalMeshVertexAttributeInfo;
 #endif // WITH_EDITOR
+
+/** Flags used when building vertex buffers. */
+enum class ESkeletalMeshVertexFlags : uint8
+{
+	None								= 0x0,
+	UseFullPrecisionUVs					= 0x1,
+	HasVertexColors						= 0x2,
+	UseHighPrecisionTangentBasis		= 0x4,
+	UseBackwardsCompatibleF16TruncUVs	= 0x8,
+	UseHighPrecisionWeights				= 0x10,
+};
+ENUM_CLASS_FLAGS(ESkeletalMeshVertexFlags);
 
 /** Immutable ref-counted bone index map shared across sections and LODs. */
 class FSkelMeshBoneMap
@@ -161,7 +175,7 @@ public:
 		return Storage.IsValid() ? sizeof(FStorage) + Storage->Bones.GetAllocatedSize() : 0;
 	}
 
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshBoneMap& BoneMap);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshBoneMap& BoneMap);
 };
 
 template <>
@@ -310,7 +324,7 @@ struct FSkelMeshRenderSection
 		return NumTriangles > 0 && !bDisabled;
 	}
 
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
 };
 
 class FSkeletalMeshLODRenderData : public UE::Private::FQueryableRefCountedObject
@@ -389,18 +403,18 @@ public:
 	void InitMorphResources();
 
 	/** Returns true if MorphIndex has morph deltas on this LOD. */
-	ENGINE_API bool HasMorphTargetData(int32 MorphIndex) const;
+	UE_API bool HasMorphTargetData(int32 MorphIndex) const;
 
 	/** Returns a CPU delta iterator over MorphTargetVertexInfoBuffers for MorphIndex when CPU morph data is resident. */
-	ENGINE_API FMorphTargetDeltaIterator GetMorphTargetDeltaIterator(int32 MorphIndex) const;
+	UE_API FMorphTargetDeltaIterator GetMorphTargetDeltaIterator(int32 MorphIndex) const;
 
 	/** Populates inline MorphTargetMetadata from the owning asset's morph data for LODIndex. */
-	ENGINE_API void SyncMorphTargetMetadataFromOwner(const USkinnedAsset* Owner, int32 LODIndex);
+	UE_API void SyncMorphTargetMetadataFromOwner(const USkinnedAsset* Owner, int32 LODIndex);
 
 	/**
 	* Releases the LOD's render resources.
 	*/
-	ENGINE_API void ReleaseResources();
+	UE_API void ReleaseResources();
 
 	/**
 	* Releases the LOD's CPU render resources.
@@ -444,7 +458,7 @@ public:
 	* @param bForceKeepCPUResources - Whether we want to force keeping CPU resources
 	* @return Size of streamed LOD data in bytes
 	*/
-	ENGINE_API void SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources);
+	UE_API void SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources);
 
 	void SerializeAvailabilityInfo(FArchive& Ar, int32 LODIdx, const FStripDataFlags& StripFlags, bool bNeedsCPUAccess);
 
@@ -475,7 +489,7 @@ public:
 	 * @param InVertexAttributeInfos The vertex attributes to possibly include and their stored data type.
 	 * @param InBuildSettings Forwards relevant settings from LodInfo, See ESkeletalMeshVertexFlags.
 	 */
-	void ENGINE_API BuildFromLODModel(
+	void UE_API BuildFromLODModel(
 		const FSkeletalMeshLODModel* InLODModel,
 		TConstArrayView<FSkeletalMeshVertexAttributeInfo> InVertexAttributeInfos = {},
 		const FBuildSettings& InBuildSettings = FBuildSettings{}
@@ -487,7 +501,7 @@ public:
 	 * Both views must have the same size, no larger than MAX_TOTAL_INFLUENCES.
 	 * Like FBoneWeights, only the InMaxInfluences strongest influences are kept, and the others are discarded before normalizing.
 	 */
-	static ENGINE_API void NormalizeEightBitSkinWeights(TArrayView<FBoneIndexType> InOutInfluenceBones, TArrayView<uint16> InOutInfluenceWeights, int32 InMaxInfluences = MAX_TOTAL_INFLUENCES);
+	static UE_API void NormalizeEightBitSkinWeights(TArrayView<FBoneIndexType> InOutInfluenceBones, TArrayView<uint16> InOutInfluenceWeights, int32 InMaxInfluences = MAX_TOTAL_INFLUENCES);
 #endif // WITH_EDITOR
 
 	inline bool HasUnifiedBoneMap() const
@@ -541,23 +555,20 @@ public:
 	FSkinWeightVertexBuffer* GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack);
 
 	/** Utility function for returning total number of faces in this LOD. */
-	ENGINE_API int32 GetTotalFaces() const;
+	UE_API int32 GetTotalFaces() const;
 
 	/**
 	* @return true if any chunks have cloth data.
 	*/
-	ENGINE_API bool HasClothData() const;
-
-	/** One past the highest simulated cloth vertex the sections' cloth mapping reads (0 without cloth), for streamed LODs too. */
-	ENGINE_API uint32 GetNumMappedClothVertices() const;
+	UE_API bool HasClothData() const;
 
 	/** Utility for finding the section that a particular vertex is in. */
-	ENGINE_API void GetSectionFromVertexIndex(int32 InVertIndex, int32& OutSectionIndex, int32& OutVertIndex) const;
+	UE_API void GetSectionFromVertexIndex(int32 InVertIndex, int32& OutSectionIndex, int32& OutVertIndex) const;
 
 	/**
 	* Get Resource Size
 	*/
-	ENGINE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
+	UE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 
 	/** Get the estimated memory overhead of buffers marked as NeedsCPUAccess. */
 	SIZE_T GetCPUAccessMemoryOverhead() const;
@@ -566,7 +577,7 @@ public:
 	// @return -1 if not found
 	uint32 FindSectionIndex(const FSkelMeshRenderSection& Section) const;
 
-	ENGINE_API int32 NumNonClothingSections() const;
+	UE_API int32 NumNonClothingSections() const;
 
 	void IncrementMemoryStats(bool bNeedsVertexColors);
 	void DecrementMemoryStats();
@@ -603,3 +614,5 @@ private:
 
 	friend class FSkeletalMeshRenderData;
 };
+
+#undef UE_API

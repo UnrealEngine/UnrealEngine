@@ -33,6 +33,7 @@
 
 #include "GPUSkinPublicDefs.h"
 #include "GPUSkinVertexFactory.h"
+#include "SkeletalMeshLegacyCustomVersions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingAsset)
 

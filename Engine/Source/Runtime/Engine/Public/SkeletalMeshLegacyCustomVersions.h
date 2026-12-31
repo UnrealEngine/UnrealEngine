@@ -6,6 +6,8 @@
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 
+#define UE_API ENGINE_API
+
 // Custom serialization version for SkeletalMesh types
 struct FSkeletalMeshCustomVersion
 {
@@ -56,7 +58,7 @@ struct FSkeletalMeshCustomVersion
 	};
 
 	// The GUID for this custom version number
-	ENGINE_API const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FSkeletalMeshCustomVersion() {}
@@ -80,7 +82,7 @@ struct FRecomputeTangentCustomVersion
 	
 	// The GUID for this custom version number
 	const static FGuid GUID;
-	
+
 private:
 	FRecomputeTangentCustomVersion() {}
 };
@@ -105,3 +107,5 @@ struct FOverlappingVerticesCustomVersion
 private:
 	FOverlappingVerticesCustomVersion() {}
 };
+
+#undef UE_API

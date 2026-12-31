@@ -2,14 +2,12 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/SkeletalMeshVertexClothBuffer.h"
-#include "Containers/ClosableMpscQueue.h"
-#include "Rendering/SkeletalMeshVertexBuffer.h"
-#include "EngineUtils.h"
-#include "Experimental/Containers/HazardPointer.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
-#include "RHIResourceReplace.h"
 #include "RHI.h"
 #include "RHICommandList.h"
+#include "RHIResourceReplace.h"
+#include "Rendering/SkeletalMeshVertexData.h"
+#include "StripDataFlags.h"
 
 /**
 * Constructor

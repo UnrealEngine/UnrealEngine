@@ -127,9 +127,6 @@
 
 #define LOCTEXT_NAMESPACE "SkeletalMesh"
 
-const FGuid FSkeletalMeshCustomVersion::GUID(0xD78A4A00, 0xE8584697, 0xBAA819B5, 0x487D46B4);
-FCustomVersionRegistration GRegisterSkeletalMeshCustomVersion(FSkeletalMeshCustomVersion::GUID, FSkeletalMeshCustomVersion::LatestVersion, TEXT("SkeletalMeshVer"));
-
 static TAutoConsoleVariable<int32> CVarSkeletalMeshLODMaterialReference(
 	TEXT("r.SkeletalMesh.LODMaterialReference"),
 	1,
@@ -211,51 +208,6 @@ void TGPUSkinVertexBase::Serialize(FArchive& Ar)
 {
 	Ar << TangentX;
 	Ar << TangentZ;
-}
-
-const FGuid FRecomputeTangentCustomVersion::GUID(0x5579F886, 0x933A4C1F, 0x83BA087B, 0x6361B92F);
-// Register the custom version with core
-FCustomVersionRegistration GRegisterRecomputeTangentCustomVersion(FRecomputeTangentCustomVersion::GUID, FRecomputeTangentCustomVersion::LatestVersion, TEXT("RecomputeTangentCustomVer"));
-
-const FGuid FOverlappingVerticesCustomVersion::GUID(0x612FBE52, 0xDA53400B, 0x910D4F91, 0x9FB1857C);
-// Register the custom version with core
-FCustomVersionRegistration GRegisterOverlappingVerticesCustomVersion(FOverlappingVerticesCustomVersion::GUID, FOverlappingVerticesCustomVersion::LatestVersion, TEXT("OverlappingVerticeDetectionVer"));
-
-
-FArchive& operator<<(FArchive& Ar, FMeshToMeshVertData& V)
-{
-	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
-
-	Ar << V.PositionBaryCoordsAndDist
-		<< V.NormalBaryCoordsAndDist
-		<< V.TangentBaryCoordsAndDist
-		<< V.SourceMeshVertIndices[0]
-		<< V.SourceMeshVertIndices[1]
-		<< V.SourceMeshVertIndices[2]
-		<< V.SourceMeshVertIndices[3];
-
-	if (Ar.IsLoading() && 
-		Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::WeightFMeshToMeshVertData)
-	{
-		// Old version had "uint32 Padding[2]"
-		uint32 Discard;
-		Ar << Discard << V.Padding;
-	}
-	else
-	{
-		// New version has "float Weight and "uint32 Padding"
-		Ar << V.Weight << V.Padding;
-	}
-
-	return Ar;
-}
-
-FArchive& operator<<(FArchive& Ar, FClothBufferIndexMapping& ClothBufferIndexMapping)
-{
-	return Ar
-		<< ClothBufferIndexMapping.BaseVertexIndex
-		<< ClothBufferIndexMapping.MappingOffset
-		<< ClothBufferIndexMapping.LODBiasStride;
 }
 
 /*-----------------------------------------------------------------------------

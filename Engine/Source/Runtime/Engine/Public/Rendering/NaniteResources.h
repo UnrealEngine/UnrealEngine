@@ -14,6 +14,7 @@
 #include "Misc/MemoryReadStream.h"
 #include "NaniteDefinitions.h"
 #include "Rendering/NaniteResourceData.h"
+#include "Rendering/SoftSkinVertex.h"
 #include "NaniteInterface.h"
 #include "NaniteStreamingManagerInterface.h"
 #include "NaniteVertexFactory.h"

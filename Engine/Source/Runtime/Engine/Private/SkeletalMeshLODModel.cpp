@@ -9,6 +9,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Rendering/MultiSizeIndexContainer.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshVertexBuffer.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
@@ -19,157 +20,6 @@
 #include "SkeletalMeshAttributes.h"
 #include "ReferenceSkeleton.h"
 
-
-/*-----------------------------------------------------------------------------
-FSoftSkinVertex
------------------------------------------------------------------------------*/
-
-/**
-* Serializer
-*
-* @param Ar - archive to serialize with
-* @param V - vertex to serialize
-* @return archive that was used
-*/
-FArchive& operator<<(FArchive& Ar, FSoftSkinVertex& V)
-{
-	Ar << V.Position;
-
-	if (Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::IncreaseNormalPrecision)
-	{
-		FDeprecatedSerializedPackedNormal Temp;
-		Ar << Temp;
-		V.TangentX = Temp;
-		Ar << Temp;
-		V.TangentY = Temp;
-		Ar << Temp;
-		V.TangentZ = Temp;
-	}
-	else
-	{
-		Ar << V.TangentX << V.TangentY << V.TangentZ;
-	}
-
-	for (int32 UVIdx = 0; UVIdx < MAX_TEXCOORDS; ++UVIdx)
-	{
-		Ar << V.UVs[UVIdx];
-	}
-
-	Ar << V.Color;
-
-	if (Ar.IsLoading())
-	{
-		FMemory::Memzero(V.InfluenceBones);
-		FMemory::Memzero(V.InfluenceWeights);
-	}
-
-	// serialize bone and weight uint8 arrays in order
-	// this is required when serializing as bulk data memory (see TArray::BulkSerialize notes)
-	const bool bBeforeIncreaseBoneIndexLimitPerChunk = Ar.CustomVer(FAnimObjectVersion::GUID) < FAnimObjectVersion::IncreaseBoneIndexLimitPerChunk;
-	for (uint32 InfluenceIndex = 0; InfluenceIndex < MAX_INFLUENCES_PER_STREAM; InfluenceIndex++)
-	{
-		if (Ar.IsLoading() && bBeforeIncreaseBoneIndexLimitPerChunk)
-		{
-			uint8 BoneIndex = 0;
-			Ar << BoneIndex;
-			V.InfluenceBones[InfluenceIndex] = BoneIndex;
-		}
-		else
-		{
-			Ar << V.InfluenceBones[InfluenceIndex];
-		}
-	}
-
-	if (Ar.UEVer() >= VER_UE4_SUPPORT_8_BONE_INFLUENCES_SKELETAL_MESHES)
-	{
-		for (uint32 InfluenceIndex = MAX_INFLUENCES_PER_STREAM; InfluenceIndex < EXTRA_BONE_INFLUENCES; InfluenceIndex++)
-		{
-			if (Ar.IsLoading() && bBeforeIncreaseBoneIndexLimitPerChunk)
-			{
-				uint8 BoneIndex = 0;
-				Ar << BoneIndex;
-				V.InfluenceBones[InfluenceIndex] = BoneIndex;
-			}
-			else
-			{
-				Ar << V.InfluenceBones[InfluenceIndex];
-			}
-		}
-	}
-
-	if (Ar.CustomVer(FAnimObjectVersion::GUID) >= FAnimObjectVersion::UnlimitedBoneInfluences)
-	{
-		for (uint32 InfluenceIndex = EXTRA_BONE_INFLUENCES; InfluenceIndex < MAX_TOTAL_INFLUENCES; InfluenceIndex++)
-		{
-			Ar << V.InfluenceBones[InfluenceIndex];
-		}
-	}
-
-	if (!Ar.IsLoading() || Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::IncreasedSkinWeightPrecision)
-	{
-		for (uint32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; InfluenceIndex++)
-		{
-			Ar << V.InfluenceWeights[InfluenceIndex];
-		}
-	}
-	else
-	{
-		uint32 MaxInfluences = MAX_INFLUENCES_PER_STREAM;
-		if (Ar.CustomVer(FAnimObjectVersion::GUID) >= FAnimObjectVersion::UnlimitedBoneInfluences)
-		{
-			MaxInfluences = MAX_TOTAL_INFLUENCES;
-		}
-		else if (Ar.UEVer() >= VER_UE4_SUPPORT_8_BONE_INFLUENCES_SKELETAL_MESHES)
-		{
-			MaxInfluences = EXTRA_BONE_INFLUENCES;
-		}
-		
-		uint8 OldInfluence = 0;
-		for (uint32 InfluenceIndex = 0; InfluenceIndex < MaxInfluences; InfluenceIndex++)
-		{
-			Ar << OldInfluence;
-			V.InfluenceWeights[InfluenceIndex] = (static_cast<uint16>(OldInfluence) << 8) | OldInfluence;
-		}
-	}
-
-	return Ar;
-}
-
-static_assert(sizeof(uint16) == sizeof(FBoneIndexType));
-
-bool FSoftSkinVertex::GetRigidWeightBone(uint16& OutBoneIndex) const
-{
-	bool bIsRigid = false;
-
-	for (int32 WeightIdx = 0; WeightIdx < MAX_TOTAL_INFLUENCES; WeightIdx++)
-	{
-		if (InfluenceWeights[WeightIdx] == std::numeric_limits<uint16>::max())
-		{
-			bIsRigid = true;
-			OutBoneIndex = InfluenceBones[WeightIdx];
-			break;
-		}
-	}
-
-	return bIsRigid;
-}
-
-uint16 FSoftSkinVertex::GetMaximumWeight() const
-{
-	uint16 MaxInfluenceWeight = 0;
-
-	for (int32 Index = 0; Index < MAX_TOTAL_INFLUENCES; Index++)
-	{
-		const uint16 Weight = InfluenceWeights[Index];
-
-		if (Weight > MaxInfluenceWeight)
-		{
-			MaxInfluenceWeight = Weight;
-		}
-	}
-
-	return MaxInfluenceWeight;
-}
 
 /** Legacy 'rigid' skin vertex */
 struct FLegacyRigidSkinVertex
@@ -1085,7 +935,7 @@ void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices, const
 			{
 				FSoftSkinVertex& DstVertex = DstVertices[VertexIndex];
 				DstVertex = Section.SoftVertices[VertexIndex];
-				UnifiedBoneIndices->RemapVertex(Section.BoneMap, DstVertex);
+				DstVertex.RemapToUnifiedBones(Section.BoneMap, *UnifiedBoneIndices);
 			}
 		}
 		else
@@ -1172,66 +1022,6 @@ int32 FSkeletalMeshLODModel::NumNonClothingSections() const
 	}
 
 	return Count;
-}
-
-int32 FSkeletalMeshLODModel::GetNumNonClothingVertices() const
-{
-	int32 NumVerts = 0;
-	int32 NumSections = Sections.Num();
-
-	for (int32 i = 0; i < NumSections; i++)
-	{
-		const FSkelMeshSection& Section = Sections[i];
-
-		// Stop when we hit clothing sections
-		if (Section.ClothingData.AssetGuid.IsValid())
-		{
-			continue;
-		}
-
-		NumVerts += Section.SoftVertices.Num();
-	}
-
-	return NumVerts;
-}
-
-void FSkeletalMeshLODModel::GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
-{
-	// Get the number of sections to copy
-	int32 NumSections = Sections.Num();
-
-	// Count number of verts
-	int32 NumVertsToCopy = GetNumNonClothingVertices();
-
-	OutVertices.Empty(NumVertsToCopy);
-	OutVertices.AddUninitialized(NumVertsToCopy);
-
-	// Initialize the vertex data
-	// All chunks are combined into one (rigid first, soft next)
-	FSoftSkinVertex* DstVertices = (FSoftSkinVertex*)OutVertices.GetData();
-	for (const FSkelMeshSection& Section : Sections)
-	{
-		if (Section.ClothingData.AssetGuid.IsValid())
-		{
-			continue;
-		}
-
-		if (UnifiedBoneIndices && UnifiedBoneIndices->IsValid())
-		{
-			for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); ++VertexIndex)
-			{
-				FSoftSkinVertex& DstVertex = DstVertices[VertexIndex];
-				DstVertex = Section.SoftVertices[VertexIndex];
-				UnifiedBoneIndices->RemapVertex(Section.BoneMap, DstVertex);
-			}
-		}
-		else
-		{
-			FMemory::Memcpy(DstVertices, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
-		}
-
-		DstVertices += Section.SoftVertices.Num();
-	}
 }
 
 int32 FSkeletalMeshLODModel::GetMaxBoneInfluences() const

@@ -5495,7 +5495,7 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 					FSoftSkinVertex Vertex;
 					FMemory::Memcpy(Vertex.InfluenceBones, SectionSkinWeight.InfluenceBones, sizeof(Vertex.InfluenceBones));
 					FMemory::Memcpy(Vertex.InfluenceWeights, SectionSkinWeight.InfluenceWeights, sizeof(Vertex.InfluenceWeights));
-					UnifiedBoneIndices->RemapVertex(Section.BoneMap, Vertex);
+					Vertex.RemapToUnifiedBones(Section.BoneMap, *UnifiedBoneIndices);
 
 					FRawSkinWeight& UnifiedSkinWeight = UnifiedRawSkinWeights.AddZeroed_GetRef();
 					FMemory::Memcpy(UnifiedSkinWeight.InfluenceBones, Vertex.InfluenceBones, sizeof(UnifiedSkinWeight.InfluenceBones));

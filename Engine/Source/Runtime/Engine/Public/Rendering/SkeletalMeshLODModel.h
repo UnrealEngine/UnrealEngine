@@ -14,8 +14,11 @@
 #include "Components.h"
 #include "HAL/CriticalSection.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
+#include "Rendering/SoftSkinVertex.h"
 #include "Serialization/BulkData.h"
 #include "SkeletalMeshTypes.h"
+
+#define UE_API ENGINE_API
 
 /**
 * A set of skeletal mesh triangles which use the same material
@@ -192,7 +195,7 @@ struct FSkelMeshSection
 	/**
 	* Calculate max # of bone influences used by this skel mesh section
 	*/
-	ENGINE_API void CalcMaxBoneInfluences();
+	UE_API void CalcMaxBoneInfluences();
 
 	inline int32 GetMaxBoneInfluences() const
 	{
@@ -202,7 +205,7 @@ struct FSkelMeshSection
 	/**
 	* Calculate if this skel mesh section needs 16-bit bone indices
 	*/
-	ENGINE_API void CalcUse16BitBoneIndex();
+	UE_API void CalcUse16BitBoneIndex();
 
 	inline bool Use16BitBoneIndex() const
 	{
@@ -516,7 +519,7 @@ public:
 	*
 	* @param Vertices Array to fill.
 	*/
-	ENGINE_API void GetVertices(TArray<FSoftSkinVertex>& Vertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices = nullptr) const;
+	UE_API void GetVertices(TArray<FSoftSkinVertex>& Vertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices = nullptr) const;
 
 	/**
 	* Fill array with APEX cloth mapping data.
@@ -528,34 +531,24 @@ public:
 
 
 	/** Utility for finding the section that a particular vertex is in. */
-	ENGINE_API void GetSectionFromVertexIndex(int32 InVertIndex, int32& OutSectionIndex, int32& OutVertIndex) const;
+	UE_API void GetSectionFromVertexIndex(int32 InVertIndex, int32& OutSectionIndex, int32& OutVertIndex) const;
 
 	/**
 	* @return true if any chunks have cloth data.
 	*/
-	ENGINE_API bool HasClothData() const;
+	UE_API bool HasClothData() const;
 
-	ENGINE_API int32 NumNonClothingSections() const;
+	UE_API int32 NumNonClothingSections() const;
 
-	ENGINE_API int32 GetNumNonClothingVertices() const;
-
-	/**
-	* Similar to GetVertices but ignores vertices from clothing sections
-	* to avoid getting duplicate vertices from clothing sections if not needed
-	*
-	* @param OutVertices Array to fill
-	*/
-	ENGINE_API void GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices = nullptr) const;
-
-	ENGINE_API int32 GetMaxBoneInfluences() const;
-	ENGINE_API bool DoSectionsUse16BitBoneIndex() const;
+	UE_API int32 GetMaxBoneInfluences() const;
+	UE_API bool DoSectionsUse16BitBoneIndex() const;
 
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 
 	/**
 	* Make sure user section data is present for every original sections
 	*/
-	ENGINE_API void SyncronizeUserSectionsDataArray(bool bResetNonUsedSection = false);
+	UE_API void SyncronizeUserSectionsDataArray(bool bResetNonUsedSection = false);
 
 	// Offers protected access while supporting copy.
 	struct FThreadSafeBuildStringID
@@ -630,20 +623,20 @@ public:
 	/**
 	* Build a derive data key with the user section data (UserSectionsData) and the original bulk data
 	*/
-	ENGINE_API FString GetLODModelDeriveDataKey() const;
+	UE_API FString GetLODModelDeriveDataKey() const;
 
 	/**
 	* This function will update the chunked information for each section. Only old data before the 
 	* skeletal mesh build refactor should need to call this function.
 	*/
-	ENGINE_API void UpdateChunkedSectionInfo(const FString& SkeletalMeshName);
+	void UpdateChunkedSectionInfo(const FString& SkeletalMeshName);
 
 	/**
 	* Copy one structure to the other, make sure all bulk data is unlock and the data can be read before copying.
 	*
 	* It also use a private mutex to make sure it's thread safe to copy the same source multiple time in multiple thread.
 	*/
-	static ENGINE_API void CopyStructure(FSkeletalMeshLODModel* Destination, const FSkeletalMeshLODModel* Source);
+	static UE_API void CopyStructure(FSkeletalMeshLODModel* Destination, const FSkeletalMeshLODModel* Source);
 
 	/**
 	* Create a new FSkeletalMeshLODModel on the heap. Copy data from the "FSkeletalMeshLODModel* Other" to the just created LODModel return the heap allocated LODModel.
@@ -660,7 +653,9 @@ public:
 	 * Fills in a representation of this model into the given mesh description object. Existing
 	 * mesh description data is emptied.
 	 */
-	void ENGINE_API GetMeshDescription(const USkeletalMesh *InSkeletalMesh, const int32 InLODIndex, FMeshDescription& OutMeshDescription) const;
+	void UE_API GetMeshDescription(const USkeletalMesh *InSkeletalMesh, const int32 InLODIndex, FMeshDescription& OutMeshDescription) const;
 };
+
+#undef UE_API
 
 #endif // WITH_EDITOR

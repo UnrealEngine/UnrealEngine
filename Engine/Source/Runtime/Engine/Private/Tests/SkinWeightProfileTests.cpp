@@ -112,7 +112,7 @@ bool FSkinWeightProfileApplyOverridesTest::RunTest(const FString& Parameters)
 	};
 
 	// Without unlimited bone influences a 12 influence buffer logs an error and truncates, so those cases can't run.
-	const bool bHasUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MAX_TOTAL_INFLUENCES);
+	const bool bHasUnlimitedBoneInfluences = FUnlimitedBoneInfluencesSettings::GetForRunningProcess().UsesUnlimitedBoneInfluences(MAX_TOTAL_INFLUENCES);
 
 	for (const FCase& Case : Cases)
 	{

@@ -4,15 +4,17 @@
 #pragma once
 
 #include "BoneIndices.h"
-#include "RenderResource.h"
-#include "StaticMeshVertexData.h"
 #include "GPUSkinPublicDefs.h"
+#include "PixelFormat.h"
+#include "RenderResource.h"
+#include "Rendering/SkinBoneInfluences.h"
 #include "SkeletalMeshTypes.h"
+#include "StaticMeshVertexData.h"
 #include "UObject/AnimObjectVersion.h"
 
+#define UE_API ENGINE_API
+
 class FStaticMeshVertexDataInterface;
-enum GPUSkinBoneInfluenceType : int;
-struct FSoftSkinVertex;
 
 typedef uint8 FBoneIndex8;
 typedef uint16 FBoneIndex16;
@@ -75,19 +77,19 @@ class FSkinWeightLookupVertexBuffer : public FVertexBuffer
 {
 public:
 	/** Default constructor. */
-	ENGINE_API FSkinWeightLookupVertexBuffer();
+	UE_API FSkinWeightLookupVertexBuffer();
 
 	/** Constructor (copy) */
-	ENGINE_API FSkinWeightLookupVertexBuffer(const FSkinWeightLookupVertexBuffer& Other);
+	UE_API FSkinWeightLookupVertexBuffer(const FSkinWeightLookupVertexBuffer& Other);
 
 	/** Destructor. */
-	ENGINE_API ~FSkinWeightLookupVertexBuffer();
+	UE_API ~FSkinWeightLookupVertexBuffer();
 
 	/** Assignment. Assumes that vertex buffer will be rebuilt */
-	ENGINE_API FSkinWeightLookupVertexBuffer& operator=(const FSkinWeightLookupVertexBuffer& Other);
+	UE_API FSkinWeightLookupVertexBuffer& operator=(const FSkinWeightLookupVertexBuffer& Other);
 
 	/** Delete existing resources */
-	ENGINE_API void CleanUp();
+	UE_API void CleanUp();
 
 	/** @return true is LookupData is valid */
 	bool IsLookupDataValid() const;
@@ -108,7 +110,7 @@ public:
 	friend FArchive& operator<<(FArchive& Ar, FSkinWeightLookupVertexBuffer& VertexBuffer);
 
 	void SerializeMetaData(FArchive& Ar);
-	ENGINE_API void SetMetaData(uint32 InNumVertices);
+	UE_API void SetMetaData(uint32 InNumVertices);
 	void CopyMetaData(const FSkinWeightLookupVertexBuffer& Other);
 
 	// FRenderResource interface.
@@ -159,7 +161,7 @@ private:
 	void ResizeBuffer(uint32 InNumVertices);
 
 	/** Allocates the vertex data storage type. */
-	ENGINE_API void AllocateData();
+	void AllocateData();
 
 	/** true if this vertex buffer will be used with CPU skinning. Resource arrays are set to cpu accessible if this is true */
 	bool bNeedsCPUAccess;
@@ -193,31 +195,31 @@ class FSkinWeightDataVertexBuffer : public FVertexBuffer
 {
 public:
 	/** Default constructor. */
-	ENGINE_API FSkinWeightDataVertexBuffer();
+	UE_API FSkinWeightDataVertexBuffer();
 
 	/** Constructor (copy) */
-	ENGINE_API FSkinWeightDataVertexBuffer(const FSkinWeightDataVertexBuffer& Other);
+	UE_API FSkinWeightDataVertexBuffer(const FSkinWeightDataVertexBuffer& Other);
 
 	/** Destructor. */
-	ENGINE_API ~FSkinWeightDataVertexBuffer();
+	UE_API ~FSkinWeightDataVertexBuffer();
 
 	/** Assignment. Assumes that vertex buffer will be rebuilt */
-	ENGINE_API FSkinWeightDataVertexBuffer& operator=(const FSkinWeightDataVertexBuffer& Other);
+	UE_API FSkinWeightDataVertexBuffer& operator=(const FSkinWeightDataVertexBuffer& Other);
 
 	/** Delete existing resources */
-	ENGINE_API void CleanUp();
+	UE_API void CleanUp();
 
-	ENGINE_API void Init(uint32 InNumWeights, uint32 InNumVertices);
+	UE_API void Init(uint32 InNumWeights, uint32 InNumVertices);
 
 	friend FArchive& operator<<(FArchive& Ar, FSkinWeightDataVertexBuffer& VertexBuffer);
 
 	void SerializeMetaData(FArchive& Ar);
-	ENGINE_API void SetMetaData(uint32 InNumVertices, uint32 InMaxBoneInfluences, bool bInUse16BitBoneIndex, bool bInUse16BitBoneWeight);
+	UE_API void SetMetaData(uint32 InNumVertices, uint32 InMaxBoneInfluences, bool bInUse16BitBoneIndex, bool bInUse16BitBoneWeight);
 	void CopyMetaData(const FSkinWeightDataVertexBuffer& Other);
 
 	// FRenderResource interface.
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseRHI() override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void ReleaseRHI() override;
 
 	virtual FString GetFriendlyName() const override 
 	{ return TEXT("SkeletalMesh Vertex Weights Data"); }
@@ -271,7 +273,7 @@ public:
 	{ return bVariableBonesPerVertex; }
 
 	/** Set if this will have extra streams for bone indices & weights. */
-	ENGINE_API void SetMaxBoneInfluences(uint32 InMaxBoneInfluences);
+	UE_API void SetMaxBoneInfluences(uint32 InMaxBoneInfluences);
 
 	inline uint32 GetMaxBoneInfluences() const
 	{ return MaxBoneInfluences; }
@@ -290,15 +292,13 @@ public:
 	
 	
 
-	ENGINE_API GPUSkinBoneInfluenceType GetBoneInfluenceType() const;
-	ENGINE_API bool GetRigidWeightBone(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, int32& OutBoneIndex) const;
-	ENGINE_API uint32 GetBoneIndex(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex) const;
-	ENGINE_API void SetBoneIndex(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex, uint32 BoneIndex);
-	ENGINE_API uint16 GetBoneWeight(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex) const;
-	ENGINE_API void SetBoneWeight(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex, uint16 BoneWeight);
-	ENGINE_API void ResetVertexBoneWeights(uint32 VertexWeightOffset, uint32 VertexInfluenceCount);
+	UE_API GPUSkinBoneInfluenceType GetBoneInfluenceType() const;
+	UE_API uint32 GetBoneIndex(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex) const;
+	void SetBoneIndex(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex, uint32 BoneIndex);
+	UE_API uint16 GetBoneWeight(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex) const;
+	void SetBoneWeight(uint32 VertexWeightOffset, uint32 VertexInfluenceCount, uint32 InfluenceIndex, uint16 BoneWeight);
 
-	ENGINE_API void CopyDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices);
+	void CopyDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices);
 
 	/** Create an RHI vertex buffer with CPU data. CPU data may be discarded after creation (see TResourceArray::Discard) */
 	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
@@ -359,7 +359,7 @@ private:
 	uint32 NumBoneWeights;
 
 	/** Allocates the vertex data storage type. */
-	ENGINE_API void AllocateData();
+	void AllocateData();
 };
 
 /** A container for skin weights data vertex buffer and lookup vertex buffer. */
@@ -367,35 +367,30 @@ class FSkinWeightVertexBuffer
 {
 public:
 	/** Default constructor. */
-	ENGINE_API FSkinWeightVertexBuffer();
+	UE_API FSkinWeightVertexBuffer();
 
 	/** Constructor (copy) */
-	ENGINE_API FSkinWeightVertexBuffer(const FSkinWeightVertexBuffer& Other);
+	UE_API FSkinWeightVertexBuffer(const FSkinWeightVertexBuffer& Other);
 
 	/** Destructor. */
-	ENGINE_API ~FSkinWeightVertexBuffer();
+	UE_API ~FSkinWeightVertexBuffer();
 
 	/** Assignment. Assumes that vertex buffer will be rebuilt */
-	ENGINE_API FSkinWeightVertexBuffer& operator=(const FSkinWeightVertexBuffer& Other);
+	UE_API FSkinWeightVertexBuffer& operator=(const FSkinWeightVertexBuffer& Other);
 
 	/** Delete existing resources */
-	ENGINE_API void CleanUp();
-
-#if WITH_EDITOR
-	/** Init from another skin weight buffer */
-	ENGINE_API void Init(const TArray<FSoftSkinVertex>& InVertices);
-#endif // WITH_EDITOR
+	UE_API void CleanUp();
 
 	/** Assignment operator for assigning array of weights to this buffer */
-	ENGINE_API FSkinWeightVertexBuffer& operator=(const TArray<FSkinWeightInfo>& InWeights);
-	ENGINE_API void GetSkinWeights(TArray<FSkinWeightInfo>& OutVertices) const;
-	ENGINE_API FSkinWeightInfo GetVertexSkinWeights(uint32 VertexIndex) const;
+	UE_API FSkinWeightVertexBuffer& operator=(const TArray<FSkinWeightInfo>& InWeights);
+	UE_API void GetSkinWeights(TArray<FSkinWeightInfo>& OutVertices) const;
+	UE_API FSkinWeightInfo GetVertexSkinWeights(uint32 VertexIndex) const;
 
-	ENGINE_API void CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices);
+	UE_API void CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices);
 	/** Copies weight data and, for variable bones per vertex, the lookup data laid out as this buffer's metadata describes. */
-	ENGINE_API void CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, const uint8* InLookupData, uint32 InNumVertices);
+	UE_API void CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, const uint8* InLookupData, uint32 InNumVertices);
 
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkinWeightVertexBuffer& VertexBuffer);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FSkinWeightVertexBuffer& VertexBuffer);
 
 	void SerializeMetaData(FArchive& Ar);
 	void CopyMetaData(const FSkinWeightVertexBuffer& Other);
@@ -464,24 +459,22 @@ public:
 
 	FSkinWeightRHIInfo CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
-	ENGINE_API GPUSkinBoneInfluenceType GetBoneInfluenceType() const;
-	ENGINE_API void GetVertexInfluenceOffsetCount(uint32 VertexIndex, uint32& VertexWeightOffset, uint32& VertexInfluenceCount) const;
-	ENGINE_API bool GetRigidWeightBone(uint32 VertexIndex, int32& OutBoneIndex) const;
-	ENGINE_API uint32 GetBoneIndex(uint32 VertexIndex, uint32 InfluenceIndex) const;
-	ENGINE_API void SetBoneIndex(uint32 VertexIndex, uint32 InfluenceIndex, uint32 BoneIndex);
-	ENGINE_API uint16 GetBoneWeight(uint32 VertexIndex, uint32 InfluenceIndex) const;
-	ENGINE_API void SetBoneWeight(uint32 VertexIndex, uint32 InfluenceIndex, uint16 BoneWeight);
-	ENGINE_API void ResetVertexBoneWeights(uint32 VertexIndex);
+	UE_API GPUSkinBoneInfluenceType GetBoneInfluenceType() const;
+	UE_API void GetVertexInfluenceOffsetCount(uint32 VertexIndex, uint32& VertexWeightOffset, uint32& VertexInfluenceCount) const;
+	UE_API uint32 GetBoneIndex(uint32 VertexIndex, uint32 InfluenceIndex) const;
+	UE_API void SetBoneIndex(uint32 VertexIndex, uint32 InfluenceIndex, uint32 BoneIndex);
+	UE_API uint16 GetBoneWeight(uint32 VertexIndex, uint32 InfluenceIndex) const;
+	void SetBoneWeight(uint32 VertexIndex, uint32 InfluenceIndex, uint16 BoneWeight);
 	
 	/** Should only be called for legacy meshes or meshes that don't really have a LookupVertexBuffer, for example created in realtime.
 		All variable influence meshes imported after the FAnimObjectVersion::UnlimitedBoneInfluences version already have a LookupVertexBuffer */
-	ENGINE_API void RebuildLookupVertexBuffer();
+	UE_API void RebuildLookupVertexBuffer();
 
 	/** SetOwnerName should be called before BeginInitResources for the owner name to be successfully tracked. */
-	ENGINE_API void SetOwnerName(const FName& OwnerName);
-	ENGINE_API void BeginInitResources();
-	ENGINE_API void BeginReleaseResources();
-	ENGINE_API void ReleaseResources();
+	UE_API void SetOwnerName(const FName& OwnerName);
+	UE_API void BeginInitResources();
+	UE_API void BeginReleaseResources();
+	UE_API void ReleaseResources();
 
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
 	void InitRHIForStreaming(const FSkinWeightRHIInfo& RHIInfo, FRHIResourceReplaceBatcher& Batcher)
@@ -503,3 +496,5 @@ private:
 	/** Skin weights lookup buffer */
 	FSkinWeightLookupVertexBuffer	LookupVertexBuffer;
 };
+
+#undef UE_API

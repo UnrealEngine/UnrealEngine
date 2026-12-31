@@ -4,7 +4,10 @@
 #pragma once
 
 #include "RenderResource.h"
+#include "RHIResources.h"
 #include "SkeletalMeshTypes.h"
+
+#define UE_API ENGINE_API
 
 class FSkeletalMeshVertexDataInterface;
 
@@ -18,22 +21,22 @@ public:
 	/**
 	* Constructor
 	*/
-	ENGINE_API FSkeletalMeshVertexClothBuffer();
+	UE_API FSkeletalMeshVertexClothBuffer();
 
 	/**
 	* Destructor
 	*/
-	ENGINE_API virtual ~FSkeletalMeshVertexClothBuffer();
+	UE_API virtual ~FSkeletalMeshVertexClothBuffer();
 
 	/**
 	* Assignment. Assumes that vertex buffer will be rebuilt
 	*/
-	ENGINE_API FSkeletalMeshVertexClothBuffer& operator=(const FSkeletalMeshVertexClothBuffer& Other);
+	UE_API FSkeletalMeshVertexClothBuffer& operator=(const FSkeletalMeshVertexClothBuffer& Other);
 
 	/**
 	* Constructor (copy)
 	*/
-	ENGINE_API FSkeletalMeshVertexClothBuffer(const FSkeletalMeshVertexClothBuffer& Other);
+	UE_API FSkeletalMeshVertexClothBuffer(const FSkeletalMeshVertexClothBuffer& Other);
 
 	/**
 	* Delete existing resources
@@ -47,7 +50,7 @@ public:
 	* @param InVertices - The vertices to initialize the buffer with.
 	* @param InClothIndexMapping - The cloth deformer mapping data offset for a specific section/LODBias.
 	*/
-	ENGINE_API void Init(const TArrayView<const FMeshToMeshVertData>& InMappingData, const TArrayView<const FClothBufferIndexMapping>& InClothIndexMapping);
+	UE_API void Init(const TArrayView<const FMeshToMeshVertData>& InMappingData, const TArrayView<const FClothBufferIndexMapping>& InClothIndexMapping);
 
 
 	/**
@@ -55,7 +58,7 @@ public:
 	* @param Ar - archive to serialize to
 	* @param B - data to serialize
 	*/
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshVertexClothBuffer& VertexBuffer);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshVertexClothBuffer& VertexBuffer);
 
 	void SerializeMetaData(FArchive& Ar);
 
@@ -131,7 +134,7 @@ public:
 	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
 	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
-	ENGINE_API void SetMetadata(const TArray<FClothBufferIndexMapping>& ClothIndexMapping, uint32 Stride, uint32 NumVertices);
+	UE_API void SetMetadata(const TArray<FClothBufferIndexMapping>& ClothIndexMapping, uint32 Stride, uint32 NumVertices);
 	
 private:
 	FShaderResourceViewRHIRef VertexBufferSRV;
@@ -153,3 +156,5 @@ private:
 	*/
 	void AllocateData();
 };
+
+#undef UE_API
