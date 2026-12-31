@@ -28,6 +28,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshReductionSettings.h"
 #include "SkinnedAssetCompiler.h"
@@ -1749,7 +1750,7 @@ bool FSkeletalMeshPostLoadRecoverSectionSanitizationTest::RunTest(const FString&
 			FScopedSkeletalMeshPostEditChange ScopedBind(TestMesh);
 			LODModel.Sections[2].bCastShadow = false;
 			LODModel.UserSectionsData.FindOrAdd(2).bCastShadow = false;
-			TestMesh->GetMeshClothingAssets().Add(ClothAsset);
+			TestMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Add(ClothAsset);
 			bBoundCloth = ClothAsset->BindToSkeletalMesh(TestMesh, 0, 0, 0);
 			if (bBoundCloth)
 			{

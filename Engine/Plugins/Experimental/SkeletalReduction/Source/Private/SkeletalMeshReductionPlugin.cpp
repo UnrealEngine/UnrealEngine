@@ -13,6 +13,7 @@
 #include "MeshDescription.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalSimplifier.h"
 #include "SkeletalMeshDescriptionReduction.h"
 #include "SkeletalMeshReductionSkinnedMesh.h"
@@ -2426,7 +2427,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalMesh(USkeletalMesh& SkeletalMe
 		FAnimationPoseData AnimPose(Pose, TempCurve, TempAttributes);
 
 		// Retrieve animated pose from anim sequence (including retargeting)
-		const USkeleton* Skeleton = SkeletalMesh.GetSkeleton();
+		const USkeleton* Skeleton = SkeletalMesh.GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 		const FName RetargetSource = Skeleton->GetRetargetSourceForMesh(&SkeletalMesh);
 		UE::Anim::BuildPoseFromModel(BakePoseAnim->GetDataModel(), AnimPose, 0.0, EAnimInterpolationType::Step, RetargetSource, Skeleton->GetRefLocalPoses(RetargetSource));
 		

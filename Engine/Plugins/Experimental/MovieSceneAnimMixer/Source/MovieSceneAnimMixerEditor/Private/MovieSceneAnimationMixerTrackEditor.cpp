@@ -54,6 +54,7 @@
 #include "SequencerCommonHelpers.h"
 #include "SequencerSectionPainter.h"
 #include "SequencerUtilities.h"
+#include "SkeletalMeshEngineData.h"
 #include "TimeToPixel.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
@@ -1397,7 +1398,7 @@ void FAnimationMixerTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder
 	USkeletalMeshComponent* SkelMeshComp = AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
 	if (!SkelMeshComp || !SkelMeshComp->GetSkeletalMeshAsset()) return;
 
-	USkeleton* Skeleton = SkelMeshComp->GetSkeletalMeshAsset()->GetSkeleton();
+	USkeleton* Skeleton = SkelMeshComp->GetSkeletalMeshAsset()->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 	if (!Skeleton) return;
 
 	UObject* BoundObject = SequencerPtr->FindSpawnedObjectOrTemplate(ObjectBinding);
