@@ -163,18 +163,23 @@ void UMaterialExpressionNeuralNetworkOutput::Build(FMaterialEmitter& Em)
 {
 	UE_MIR_CHECK(Em, Em.CheckMaterialDomainIsAnyOf({ MD_PostProcess }));
 
-	FValueRef ViewportUV = Em.CastToFloat(Em.TryInput(&Coordinates), 2);
-	UE_MIR_CHECK(Em, ViewportUV);
+	const bool bReadBuffer = NeuralIndexType == ENeuralIndexType::NIT_BufferIndex;
 
-	FValueRef BufferIndex = ViewportUV;
+	FValueRef Index = Em.TryInput(&Coordinates);
+	UE_MIR_CHECK(Em, Index);
 
-	if (!ViewportUV)
+	if (!Index)
 	{
-		ViewportUV = Em.Builtin(MaterialBuiltins::ViewportUV);
-		BufferIndex = Em.Vector(Em.ConstantFloat2({ 0.0f, 0.0f }), ViewportUV);
+		Index = Em.Builtin(MaterialBuiltins::ViewportUV);
+		if (bReadBuffer)
+		{
+			// Batch 0 and channel 0
+			Index = Em.Vector(Em.ConstantFloat2({ 0.0f, 0.0f }), Index);
+		}
 	}
 
-	BufferIndex = Em.CastToFloat(BufferIndex, 4);
+	// A texture is read at a UV, a buffer at a batch, a channel and a UV
+	Index = Em.CastToFloat(Index, bReadBuffer ? 4 : 2);
 
 	struct FNeuralNetworkOutputExtern
 	{
@@ -201,8 +206,8 @@ void UMaterialExpressionNeuralNetworkOutput::Build(FMaterialEmitter& Em)
 		}
 	};
 
-	Em.Output(0, Em.Extern<FNeuralNetworkOutputExtern>({ TEXT("NeuralTextureOutput(Parameters, $0)") }, ViewportUV));
-	Em.Output(1, Em.Extern<FNeuralNetworkOutputExtern>({ TEXT("NeuralBufferOutput(Parameters, $0)") }, BufferIndex));
+	const TCHAR* Code = bReadBuffer ? TEXT("NeuralBufferOutput(Parameters, $0)") : TEXT("NeuralTextureOutput(Parameters, $0)");
+	Em.Output(0, Em.Extern<FNeuralNetworkOutputExtern>({ Code }, Index));
 }
 
 void UMaterialExpressionNeuralNetworkOutput::GetCaption(TArray<FString>& OutCaptions) const
@@ -252,6 +257,26 @@ void UMaterialExpressionSpeedTree::GetCaption(TArray<FString>& OutCaptions) cons
 {
 	OutCaptions.Add(TEXT("SpeedTree"));
 }
+
+void UMaterialExpressionSpeedTree::GetIncludeFilePaths(TSet<FString>& OutIncludeFilePaths) const
+{
+	// The material template includes this file for the code of the node, so the shader map key covers it already. Listing it here
+	// changes the key of the materials with the node only, with any translator: their shaders from before the accurate wind
+	// velocities setting was fixed are not reused, and no other material is compiled again.
+	OutIncludeFilePaths.Add(TEXT("/Engine/Private/SpeedTreeCommon.ush"));
+}
+
+#if WITH_EDITORONLY_DATA
+void UMaterialExpressionSpeedTree::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// Change this when the translation of the node changes: it recooks the materials that have one. An incremental cook compares
+	// with the include files recorded by the earlier cook, so a file that GetIncludeFilePaths adds later does not recook them.
+	constexpr FGuid TranslationVersion(0x35BF6332, 0xC5F147CB, 0xBF67F467, 0x907CDF86);
+	Context.Update(&TranslationVersion, sizeof(TranslationVersion));
+}
+#endif // WITH_EDITORONLY_DATA
 
 void UMaterialExpressionSpeedTree::Serialize(FStructuredArchive::FRecord Record)
 {

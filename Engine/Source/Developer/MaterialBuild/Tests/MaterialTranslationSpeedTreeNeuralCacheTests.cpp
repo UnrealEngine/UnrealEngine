@@ -5,6 +5,7 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION && WITH_EDITOR
 
+#include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "MaterialTranslationTestHelpers.h"
 #include "MaterialValueType.h"
@@ -165,9 +166,12 @@ TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::SpeedTree moves the vertices by 
 	CHECK(Default.Contains(TEXT("false")));
 	CHECK_FALSE(Default.Contains(TEXT("true")));
 
-	// The setting changes which wind the offset of the previous frame uses.
+	// Only with the setting does the offset of the previous frame use the wind of that frame, which costs more per vertex.
+	const auto PreviousFrameCalls = [&Material]() { return SncCalls(SncTranslate(*Material), TEXT("GetPrevSpeedTreeVertexOffset(")); };
+	CHECK(PreviousFrameCalls().IsEmpty());
 	SpeedTree->bAccurateWindVelocities = true;
-	CHECK(Calls() != Default);
+	CHECK_FALSE(PreviousFrameCalls().IsEmpty());
+	CHECK(Calls().Contains(TEXT("GetSpeedTreeVertexOffset(")));
 
 	UMaterialExpressionConstant3Vector* Bend = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
 	Bend->Constant = FLinearColor(0.25f, 0.5f, 0.75f);
@@ -241,12 +245,58 @@ TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::The neural output is read in pos
 	const FString Connected = SncCalls(SncTranslate(*Material), TEXT("NeuralTextureOutput(Parameters"));
 	INFO(Connected);
 	CHECK(Connected.Contains(TEXT("0.1875")));
+	CHECK(SncCalls(SncTranslate(*Material), TEXT("NeuralBufferOutput(Parameters")).IsEmpty());
 
 	Material->MaterialDomain = MD_Surface;
 	const FTranslation Surface = Translate(*Material);
 	INFO(Surface.AllErrors());
 	CHECK_FALSE(Surface.bSucceeded);
 	CHECK_FALSE(Surface.Errors.IsEmpty());
+}
+
+TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::A neural output with a buffer index reads the buffer", "[MaterialBuild][SpeedTreeNeuralCache]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	Material->MaterialDomain = MD_PostProcess;
+	UMaterialExpressionNeuralNetworkOutput* Output = AddExpression<UMaterialExpressionNeuralNetworkOutput>(*Material);
+	Output->NeuralIndexType = NIT_BufferIndex;
+	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Output);
+
+	// Without an index it reads batch 0 and channel 0 at the viewport UV.
+	const FTranslation Default = SncTranslate(*Material);
+	CHECK(Default.bUsedWithNeuralNetworks);
+	CHECK_FALSE(SncCalls(Default, TEXT("NeuralBufferOutput(Parameters")).IsEmpty());
+	CHECK(SncCalls(Default, TEXT("NeuralTextureOutput(Parameters")).IsEmpty());
+
+	// All four components of a connected index are used, in their order: batch, channel and position.
+	UMaterialExpressionConstant4Vector* Index = AddExpression<UMaterialExpressionConstant4Vector>(*Material);
+	Index->Constant = FLinearColor(0.1875f, 0.3125f, 0.4375f, 0.5625f);
+	Output->Coordinates.Connect(0, Index);
+	const FTranslation Connected = SncTranslate(*Material);
+	const FString Read = SncCalls(Connected, TEXT("NeuralBufferOutput(Parameters"));
+	INFO(Read);
+	int32 LastPosition = INDEX_NONE;
+	for (const TCHAR* Component : { TEXT("0.1875"), TEXT("0.3125"), TEXT("0.4375"), TEXT("0.5625") })
+	{
+		INFO(Component);
+		const int32 Position = Read.Find(Component, ESearchCase::CaseSensitive);
+		CHECK(Position > LastPosition);
+		LastPosition = Position;
+	}
+	CHECK(SncCalls(Connected, TEXT("NeuralTextureOutput(Parameters")).IsEmpty());
+}
+
+TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::A SpeedTree material is keyed on the SpeedTree shader file", "[MaterialBuild][SpeedTreeNeuralCache]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	const auto IsKeyed = [&Material]()
+	{
+		Material->UpdateCachedExpressionData();
+		return Material->GetCachedExpressionData().EditorOnlyData->ExpressionIncludeFilePaths.Contains(TEXT("/Engine/Private/SpeedTreeCommon.ush"));
+	};
+	CHECK_FALSE(IsKeyed());
+	AddExpression<UMaterialExpressionSpeedTree>(*Material);
+	CHECK(IsKeyed());
 }
 
 TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::The material cache field parameter is a parameter of its material", "[MaterialBuild][SpeedTreeNeuralCache]")

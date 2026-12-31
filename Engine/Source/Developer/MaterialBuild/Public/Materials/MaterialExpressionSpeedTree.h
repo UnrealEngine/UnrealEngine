@@ -75,6 +75,9 @@ public:
 	bool bAccurateWindVelocities = false;
 
 	//~ Begin UObject Interface
+#if WITH_EDITORONLY_DATA
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	//~ End UObject Interface
@@ -82,6 +85,7 @@ public:
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual void GetIncludeFilePaths(TSet<FString>& OutIncludeFilePaths) const override;
 	//~ End UMaterialExpression Interface
 };
 #endif // WITH_EDITOR
