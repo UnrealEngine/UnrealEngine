@@ -9,8 +9,10 @@ import data of skeletal meshes. MeshBuilder, which builds the render data, depen
   functions that read and write them and their mesh descriptions. Both keep their /Script/Engine paths and their include
   paths from Engine; Engine links this module publicly where editor-only data is built, so the modules that include
   them under WITH_EDITOR or WITH_EDITORONLY_DATA reach them through Engine. The source model's bulk data class,
-  `UStaticMeshDescriptionBulkData`, and its build settings, `FMeshBuildSettings`, are in RenderAssets, because cooked
-  meshes and games name them. Tests/StaticMeshSourceModelTests.cpp covers them.
+  `UStaticMeshDescriptionBulkData`, is in RenderAssets, because cooked meshes and games name it.
+  Tests/StaticMeshSourceModelTests.cpp covers them.
+- `FMeshBuildSettings` (Public/Engine/MeshBuildSettings.h): the settings a source model is built with. It also keeps its
+  /Script/Engine path, and Engine/EngineTypes.h includes it where editor-only data is built.
 - `FSkeletalMeshImportData` (Rendering/SkeletalMeshLODImporterData.h, editor only): the imported points, wedges, faces,
   bones, influences, morph targets and skin weight profiles of one skeletal mesh LOD, their conversion to and from a mesh
   description, and `FRawSkeletalMeshBulkData`, which stores them in meshes saved before mesh descriptions.

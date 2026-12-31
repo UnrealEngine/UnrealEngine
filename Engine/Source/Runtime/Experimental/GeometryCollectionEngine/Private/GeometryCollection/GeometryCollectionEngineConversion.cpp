@@ -451,6 +451,7 @@ void FGeometryCollectionEngineConversion::AppendMeshDescription(
 
 }
 
+#if WITH_EDITORONLY_DATA
 namespace
 {
 	// Based on FStaticMeshOperations::AreNormalsAndTangentsValid but tests if *any* are valid instead of if *all* are valid to avoid forcing a recomputes for any small degen tri
@@ -516,6 +517,7 @@ namespace
 		}
 	}
 }
+#endif //WITH_EDITORONLY_DATA
 
 FMeshDescription* FGeometryCollectionEngineConversion::GetMaxResMeshDescriptionWithNormalsAndTangents(const UStaticMesh* StaticMesh)
 {

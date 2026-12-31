@@ -15,7 +15,6 @@
 #include "Templates/SubclassOf.h"
 #include "Engine/TimerHandle.h"
 #include "Engine/DepthFieldGlowInfo.h"
-#include "Engine/MeshBuildSettings.h"
 #include "Engine/MeshNaniteSettings.h"
 #include "Engine/PostProcessSettingsTypes.h"
 #include "Engine/SceneViewTypes.h"
@@ -25,6 +24,9 @@
 #include "Materials/MaterialDefinitions.h"
 #include "PrimitiveUniformShaderConstants.h"
 #include "UObject/StrProperty.h"
+#if WITH_EDITORONLY_DATA
+#include "Engine/MeshBuildSettings.h"
+#endif
 #include "EngineTypes.generated.h"
 
 class AActor;
@@ -35,6 +37,7 @@ class UPrimitiveComponent;
 class USceneComponent;
 class USubsurfaceProfile;
 class USpecularProfile;
+class UStaticMesh;
 class UToonProfile;
 
 /**

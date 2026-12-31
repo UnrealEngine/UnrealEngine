@@ -12,7 +12,8 @@
 class UStaticMesh;
 
 // The static mesh's source models store these, and the mesh builders and their derived data keys read them. Engine/EngineTypes.h
-// includes this header. ScriptPackage=Engine keeps the script path that saved meshes, Blueprints and pins name.
+// includes this header where editor-only data is built. ScriptPackage=Engine keeps the script path that saved meshes, Blueprints
+// and pins name.
 
 /**
  * Settings applied when building a mesh.
