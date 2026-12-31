@@ -14,6 +14,14 @@ public class Engine : ModuleRules
 {
 	public Engine(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// UnrealBuildTool also creates this object for a module that only names Engine for its headers or loads it by name, so this
+		// finds every kind of dependency. Tests are left out: they start without Engine and turn it on when their module needs it.
+		// Programs other than cookers are left out too: some of them still use Engine headers.
+		if (!Target.bCompileAgainstEngine && !Target.IsTestTarget && (Target.Type != TargetType.Program || Target.LaunchModuleName == "CookerLaunch"))
+		{
+			throw new BuildException($"{Target.Name} is built without Engine, so none of its modules can link Engine, include its headers or load it by name. Remove \"Engine\" from the Build.cs file of the last module in the reference chain below, or remove that module from the target.");
+		}
+
 		NumIncludedBytesPerUnityCPPOverride = 589824; // best unity size found from using UBT ProfileUnitySizes mode
 
 		PrivatePCHHeaderFile = "Private/EnginePrivatePCH.h";
