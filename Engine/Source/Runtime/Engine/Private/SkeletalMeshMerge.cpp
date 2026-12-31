@@ -145,6 +145,25 @@ void FSkeletalMeshMerge::MergeSkeleton(const TArray<FRefPoseOverride>* RefPoseOv
 	MergeMesh->CalculateInvRefMatrices();
 }
 
+/** @return true if any source mesh stores full precision UVs in the LOD that is merged for LODIdx */
+static bool AnyMergeSourceUsesFullPrecisionUVs(TConstArrayView<USkeletalMesh*> SourceMeshes, int32 LODIdx)
+{
+	for (const USkeletalMesh* SourceMesh : SourceMeshes)
+	{
+		const FSkeletalMeshRenderData* SourceRenderData = SourceMesh ? SourceMesh->GetResourceForRendering() : nullptr;
+		if (SourceRenderData && SourceRenderData->LODRenderData.Num() > 0)
+		{
+			const int32 SourceLODIdx = FMath::Min(LODIdx, SourceRenderData->LODRenderData.Num() - 1);
+			if (SourceRenderData->LODRenderData[SourceLODIdx].StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 bool FSkeletalMeshMerge::FinalizeMesh()
 {
 	bool Result = true;
@@ -271,9 +290,7 @@ bool FSkeletalMeshMerge::FinalizeMesh()
 
 		for (int32 LODIdx = 0; LODIdx < MaxNumLODs; LODIdx++)
 		{
-			const FSkeletalMeshLODInfo* LODInfoPtr = MergeMesh->GetLODInfo(LODIdx);
-			bool bUseFullPrecisionUVs = LODInfoPtr ? LODInfoPtr->BuildSettings.bUseFullPrecisionUVs : false;
-			if (!bUseFullPrecisionUVs)
+			if (!AnyMergeSourceUsesFullPrecisionUVs(SrcMeshList, LODIdx + StripTopLODs))
 			{
 				GENERATE_LOD_MODEL(TGPUSkinVertexFloat16Uvs, PerLODNumUVSets[LODIdx]);
 			}
@@ -475,7 +492,7 @@ void FSkeletalMeshMerge::CopyVertexFromSource(VertexDataType& DestVert, const FS
 	const uint32 ValidLoopCount = FMath::Min(VertexDataType::NumTexCoords, LODNumTexCoords);
 	for (uint32 UVIndex = 0; UVIndex < ValidLoopCount; ++UVIndex)
 	{
-		FVector2D UVs = FVector2D(SrcLODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV_Typed<VertexDataType::StaticMeshVertexUVType>(SourceVertIdx, UVIndex));
+		FVector2D UVs = FVector2D(SrcLODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(SourceVertIdx, UVIndex));
 		if (UVIndex < (uint32)MergeSectionInfo.UVTransforms.Num())
 		{
 			FVector Transformed = MergeSectionInfo.UVTransforms[UVIndex].TransformPosition(FVector(UVs, 1.f));
@@ -507,6 +524,7 @@ void FSkeletalMeshMerge::GenerateLODModel(int32 LODIdx, const TArray<FNewSection
 	// add the new LOD info entry
 	FSkeletalMeshLODInfo& MergeLODInfo = MergeMesh->AddLODInfo();
 	MergeLODInfo.ScreenSize = MergeLODInfo.LODHysteresis = UE_MAX_FLT;
+	MergeLODInfo.BuildSettings.bUseFullPrecisionUVs = VertexDataType::StaticMeshVertexUVType == EStaticMeshVertexUVType::HighPrecision;
 
 	uint32 MaxIndex = 0;
 
@@ -621,7 +639,6 @@ void FSkeletalMeshMerge::GenerateLODModel(int32 LODIdx, const TArray<FNewSection
 				}
 			}
 #endif
-			MergeLODInfo.BuildSettings.bUseFullPrecisionUVs |= SrcLODInfo.BuildSettings.bUseFullPrecisionUVs;
 			MergeLODInfo.BuildSettings.bUseBackwardsCompatibleF16TruncUVs |= SrcLODInfo.BuildSettings.bUseBackwardsCompatibleF16TruncUVs;
 			MergeLODInfo.BuildSettings.bUseHighPrecisionTangentBasis |= SrcLODInfo.BuildSettings.bUseHighPrecisionTangentBasis;
 
