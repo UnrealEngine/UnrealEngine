@@ -22,6 +22,7 @@
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Animation/BlendProfile.h"
+#include "Animation/BoneReference.h"
 #include "Engine/SkinnedAsset.h"
 #include "Logging/MessageLog.h"
 #include "ComponentReregisterContext.h"
@@ -143,6 +144,22 @@ TArray<FDerivedBoneInfo, TInlineAllocator<8>> USkeleton::GetDerivedBones(const U
 		}
 	}
 	return DerivedBones;
+}
+
+bool USkeleton::InitializeBoneReference(FBoneReference& BoneReference, const USkeleton* Skeleton)
+{
+	BoneReference.InvalidateCachedBoneIndex();
+
+	if (Skeleton && BoneReference.BoneName != NAME_None)
+	{
+#if WITH_EDITOR
+		BoneReference.BoneName = *BoneReference.BoneName.ToString().TrimStartAndEnd();
+#endif
+		BoneReference.BoneIndex = Skeleton->GetReferenceSkeleton().FindBoneIndex(BoneReference.BoneName);
+		BoneReference.bUseSkeletonIndex = true;
+	}
+
+	return BoneReference.HasValidSetup();
 }
 
 void USkeleton::RebuildRefSkeleton(FReferenceSkeleton& RefSkeleton, const USkeleton* Skeleton, bool bRebuildNameMap)

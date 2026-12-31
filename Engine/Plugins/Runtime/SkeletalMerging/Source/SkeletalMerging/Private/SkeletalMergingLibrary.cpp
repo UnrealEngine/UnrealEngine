@@ -6,6 +6,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Algo/Accumulate.h"
 #include "Animation/BlendProfile.h"
+#include "Animation/Skeleton.h"
 #include "Modules/ModuleManager.h"
 #include "SkeletalMeshEngineData.h"
 
@@ -372,7 +373,7 @@ void USkeletalMergingLibrary::AddCurveNames(USkeleton* InSkeleton, const TMap<FN
 			SkeletonCurveMetaData = *CurveMetaDataPair.Value;
 			for (FBoneReference& BoneReference : SkeletonCurveMetaData.LinkedBones)
 			{
-				BoneReference.Initialize(InSkeleton);
+				USkeleton::InitializeBoneReference(BoneReference, InSkeleton);
 			}
 		}
 	}

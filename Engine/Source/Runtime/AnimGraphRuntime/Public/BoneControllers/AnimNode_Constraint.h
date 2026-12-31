@@ -57,12 +57,12 @@ struct FConstraint
 
 	void Initialize(const FBoneContainer& RequiredBones)
 	{
-		TargetBone.Initialize(RequiredBones);
+		RequiredBones.InitializeBoneReference(TargetBone);
 	}
 
 	bool IsValidToEvaluate(const FBoneContainer& RequiredBones) const
 	{
-		return TargetBone.IsValidToEvaluate(RequiredBones) && PerAxis.IsValid();
+		return RequiredBones.ContainsBoneReference(TargetBone) && PerAxis.IsValid();
 	}
 
 	FConstraint()

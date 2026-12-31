@@ -38,6 +38,7 @@ class USkeletalMeshSocket;
 class USkinnedAsset;
 class FPackageReloadedEvent;
 struct FAssetData;
+struct FBoneReference;
 enum class EPackageReloadPhase : uint8;
 class USkeleton;
 typedef SmartName::UID_Type SkeletonAnimCurveUID;
@@ -386,6 +387,12 @@ public:
 
 	/** The virtual bones in the form that FReferenceSkeleton takes, or none if Skeleton is null. */
 	static TArray<FDerivedBoneInfo, TInlineAllocator<8>> GetDerivedBones(const USkeleton* Skeleton);
+
+	/**
+	 * Looks up the bone of BoneReference by name in Skeleton and caches its skeleton index in it. Returns false if it wasn't found or Skeleton is null.
+	 * The reference has no cached compact pose index then: FBoneContainer looks it up on each call.
+	 */
+	static UE_API bool InitializeBoneReference(FBoneReference& BoneReference, const USkeleton* Skeleton);
 
 	/** 
 	 *	Array of named socket locations, set up in editor and used as a shortcut instead of specifying 

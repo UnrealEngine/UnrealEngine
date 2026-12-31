@@ -129,7 +129,7 @@ struct  FBoneSocketTarget
 		}
 		else
 		{
-			BoneReference.Initialize(RequiredBones);
+			RequiredBones.InitializeBoneReference(BoneReference);
 			SocketReference.InvalidateCachedBoneIndex();
 		}
 	}
@@ -183,7 +183,7 @@ struct  FBoneSocketTarget
 			return SocketReference.IsValidToEvaluate();
 		}
 
-		return BoneReference.IsValidToEvaluate(RequiredBones);
+		return RequiredBones.ContainsBoneReference(BoneReference);
 	}
 
 	// this will return the compact pose bone index that matters

@@ -6,6 +6,7 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeMessages.h"
 #include "Animation/AnimStats.h"
+#include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "PoseSearch/PoseSearchContext.h"
@@ -89,7 +90,7 @@ TArray<FBoneIndexType> FAnimNode_PoseSearchHistoryCollector_Base::GetRequiredBon
 				for (const FBoneReference& BoneReference : CollectedBones)
 				{
 					FBoneReference BoneReferenceCopy = BoneReference;
-					if (BoneReferenceCopy.Initialize(Skeleton))
+					if (USkeleton::InitializeBoneReference(BoneReferenceCopy, Skeleton))
 					{
 						RequiredBones.AddUnique(BoneReferenceCopy.BoneIndex);
 					}

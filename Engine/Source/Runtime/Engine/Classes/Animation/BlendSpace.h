@@ -500,10 +500,7 @@ struct FPerBoneInterpolation
 		: InterpolationSpeedPerSec(6.f)
 	{}
 
-	void Initialize(const USkeleton* Skeleton)
-	{
-		BoneReference.Initialize(Skeleton);
-	}
+	void Initialize(const USkeleton* Skeleton);
 };
 
 UENUM()

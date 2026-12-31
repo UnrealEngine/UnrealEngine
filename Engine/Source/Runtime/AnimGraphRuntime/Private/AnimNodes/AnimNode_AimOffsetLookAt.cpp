@@ -82,8 +82,8 @@ void FAnimNode_AimOffsetLookAt::CacheBones_AnyThread(const FAnimationCacheBonesC
 	FAnimNode_BlendSpacePlayer::CacheBones_AnyThread(Context);
 	BasePose.CacheBones(Context);
 
-	SocketBoneReference.Initialize(Context.AnimInstanceProxy->GetRequiredBones());
-	PivotSocketBoneReference.Initialize(Context.AnimInstanceProxy->GetRequiredBones());
+	Context.AnimInstanceProxy->GetRequiredBones().InitializeBoneReference(SocketBoneReference);
+	Context.AnimInstanceProxy->GetRequiredBones().InitializeBoneReference(PivotSocketBoneReference);
 }
 
 void FAnimNode_AimOffsetLookAt::Evaluate_AnyThread(FPoseContext& Context)
@@ -116,18 +116,18 @@ void FAnimNode_AimOffsetLookAt::UpdateFromLookAtTarget(FPoseContext& LocalPoseCo
 	UBlendSpace* CurrentBlendSpace = GetBlendSpace();
 
 	const FBoneContainer& RequiredBones = LocalPoseContext.Pose.GetBoneContainer();
-	if (CurrentBlendSpace && SocketBoneReference.IsValidToEvaluate(RequiredBones))
+	if (CurrentBlendSpace && RequiredBones.ContainsBoneReference(SocketBoneReference))
 	{
 		FCSPose<FCompactPose> GlobalPose;
 		GlobalPose.InitPose(LocalPoseContext.Pose);
 
-		const FCompactPoseBoneIndex SocketBoneIndex = SocketBoneReference.GetCompactPoseIndex(RequiredBones);
+		const FCompactPoseBoneIndex SocketBoneIndex = RequiredBones.GetCompactPoseIndexFromBoneReference(SocketBoneReference);
 		const FTransform BoneTransform = GlobalPose.GetComponentSpaceTransform(SocketBoneIndex);
 
 		FTransform SourceComponentTransform = SocketLocalTransform * BoneTransform;
-		if (PivotSocketBoneReference.IsValidToEvaluate(RequiredBones))
+		if (RequiredBones.ContainsBoneReference(PivotSocketBoneReference))
 		{
-			const FCompactPoseBoneIndex PivotSocketBoneIndex = PivotSocketBoneReference.GetCompactPoseIndex(RequiredBones);
+			const FCompactPoseBoneIndex PivotSocketBoneIndex = RequiredBones.GetCompactPoseIndexFromBoneReference(PivotSocketBoneReference);
 			const FTransform PivotBoneComponentTransform = PivotSocketLocalTransform * GlobalPose.GetComponentSpaceTransform(PivotSocketBoneIndex);
 
 			SourceComponentTransform.SetTranslation(PivotBoneComponentTransform.GetTranslation());

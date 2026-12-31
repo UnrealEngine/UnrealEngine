@@ -441,7 +441,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 			return;
 		}
 
-		const FTransform BaseBoneTM = Output.Pose.GetComponentSpaceTransform(BaseBoneRef.GetCompactPoseIndex(BoneContainer));
+		const FTransform BaseBoneTM = Output.Pose.GetComponentSpaceTransform(BoneContainer.GetCompactPoseIndexFromBoneReference(BaseBoneRef));
 
 		// Now we know the base bone, we can calculate the simulation space transform
 		SimulationSpaceTransform = SpaceToWorldTransform(SimulationSpace, CompWorldSpaceTM, BaseBoneTM);
@@ -1542,7 +1542,7 @@ void FAnimNode_RigidBodyWithControl::InitializeBoneReferences(const FBoneContain
 
 	if (BaseBoneRef.BoneName != NAME_None)
 	{
-		BaseBoneRef.Initialize(RequiredBones);
+		RequiredBones.InitializeBoneReference(BaseBoneRef);
 	}
 
 	if (!BaseBoneRef.HasValidSetup())
@@ -1662,7 +1662,7 @@ void FAnimNode_RigidBodyWithControl::PostSerialize(const FArchive& Ar)
 
 bool FAnimNode_RigidBodyWithControl::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)
 {
-	return BaseBoneRef.IsValidToEvaluate(RequiredBones);
+	return RequiredBones.ContainsBoneReference(BaseBoneRef);
 }
 
 const int32 FAnimNode_RigidBodyWithControl::GetNumBodies() const

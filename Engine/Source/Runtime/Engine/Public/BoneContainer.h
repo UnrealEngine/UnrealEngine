@@ -646,6 +646,20 @@ public:
 		return FCompactPoseBoneIndex(GetBoneIndicesArray().IndexOfByKey(BoneIndex.GetInt()));
 	}
 
+	/** Looks up the bone of BoneReference by name in this container and caches its indices in it. Returns false if it wasn't found. */
+	UE_API bool InitializeBoneReference(FBoneReference& BoneReference) const;
+
+	/** Returns true if BoneReference has a bone index and the bone is one of the required bones. */
+	UE_API bool ContainsBoneReference(const FBoneReference& BoneReference) const;
+
+	/**
+	 * The bone's index in the skeleton, the mesh or the compact pose. An invalid index if BoneReference isn't initialized or the bone isn't in it.
+	 * BoneReference must be initialized with this container or with a skeleton. With a container, the compact pose index is the one cached then.
+	 */
+	UE_API FSkeletonPoseBoneIndex GetSkeletonPoseIndexFromBoneReference(const FBoneReference& BoneReference) const;
+	UE_API FMeshPoseBoneIndex GetMeshPoseIndexFromBoneReference(const FBoneReference& BoneReference) const;
+	UE_API FCompactPoseBoneIndex GetCompactPoseIndexFromBoneReference(const FBoneReference& BoneReference) const;
+
 	UE_DEPRECATED(5.3, "Please use CacheRequiredAnimCurves with a FCurveFilterSettings.")
 	void CacheRequiredAnimCurveUids(const FCurveEvaluationOption& CurveEvalOption)
 	{
