@@ -1167,7 +1167,7 @@ TArray<FString> USkeletalMeshEditorSubsystem::AssignSkeleton(USkeletalMesh* Skel
 	}
 	if (SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() != Skeleton)
 	{
-		FProperty* SkeletonProperty = FindFProperty<FProperty>(USkeletalMesh::StaticClass(), USkeletalMesh::GetSkeletonMemberName());
+		FProperty* SkeletonProperty = FindFProperty<FProperty>(USkeletalMesh::StaticClass(), FSkeletalMeshEngineData::GetSkeletonMemberName());
 		check(SkeletonProperty);
 		SkeletalMesh->Modify();
 		FScopedPropertyEdit Edit(SkeletalMesh, { SkeletonProperty }, {});

@@ -1649,7 +1649,7 @@ void FEditableSkeleton::FindUnusedBones(TArray<FName>& OutSkeletonBones, bool bS
 		Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
 
 		FString SkeletonString = FAssetData(Skeleton).GetExportTextName();
-		Filter.TagsAndValues.Add(USkeletalMesh::GetSkeletonMemberName(), SkeletonString);
+		Filter.TagsAndValues.Add(FSkeletalMeshEngineData::GetSkeletonMemberName(), SkeletonString);
 
 		TArray<FAssetData> SkeletalMeshes;
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -1674,7 +1674,7 @@ void FEditableSkeleton::FindUnusedBones(TArray<FName>& OutSkeletonBones, bool bS
 	Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
 	
 	FString SkeletonString = FAssetData(Skeleton).GetExportTextName();
-	Filter.TagsAndValues.Add(USkeletalMesh::GetSkeletonMemberName(), SkeletonString);
+	Filter.TagsAndValues.Add(FSkeletalMeshEngineData::GetSkeletonMemberName(), SkeletonString);
 	
 	TArray<FAssetData> SkeletalMeshes;
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));

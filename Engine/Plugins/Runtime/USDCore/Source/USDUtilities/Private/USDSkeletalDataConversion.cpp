@@ -53,6 +53,7 @@
 #include "Rigs/RigHierarchyElements.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "UObject/Package.h"
@@ -3071,7 +3072,8 @@ bool UsdToUnreal::ConvertSkeletalImportData(
 		return false;
 	}
 
-	USkeleton* Skeleton = InOutSkeletalMesh->GetSkeleton();
+	FSkeletalMeshEngineData& EngineData = InOutSkeletalMesh->GetPartial<FSkeletalMeshEngineData>();
+	USkeleton* Skeleton = EngineData.GetSkeleton();
 	if (!Skeleton)
 	{
 		return false;
@@ -3082,7 +3084,7 @@ bool UsdToUnreal::ConvertSkeletalImportData(
 	FSkeletalMeshImportData DummyData;
 	DummyData.RefBonesBinary = InSkeletonBones;
 	if (!SkeletalMeshImportUtils::ProcessImportMeshSkeleton(
-			InOutSkeletalMesh->GetSkeleton(),
+			EngineData.GetSkeleton(),
 			InOutSkeletalMesh->GetRefSkeleton(),
 			SkeletalDepth,
 			DummyData
@@ -3992,7 +3994,7 @@ bool UnrealToUsd::ConvertSkeletalMesh(
 )
 {
 	pxr::UsdSkelRoot SkelRoot{SkelRootPrim};
-	if (!SkeletalMesh || !SkeletalMesh->GetSkeleton() || !SkelRoot)
+	if (!SkeletalMesh || !SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() || !SkelRoot)
 	{
 		return false;
 	}

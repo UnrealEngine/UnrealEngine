@@ -1457,7 +1457,7 @@ USkeletalMesh* USkeleton::FindCompatibleMesh() const
 
 	FString SkeletonString = FAssetData(this).GetExportTextName();
 	
-	Filter.TagsAndValues.Add(USkeletalMesh::GetSkeletonMemberName(), SkeletonString);
+	Filter.TagsAndValues.Add(FSkeletalMeshEngineData::GetSkeletonMemberName(), SkeletonString);
 
 	TArray<FAssetData> AssetList;
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));

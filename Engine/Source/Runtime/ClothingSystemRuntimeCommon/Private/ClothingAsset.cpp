@@ -23,6 +23,7 @@
 #include "ClothingSimulationFactory.h"
 #include "ClothingSimulationInteractor.h"
 #include "ComponentReregisterContext.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/PhysicsObjectVersion.h"
@@ -250,7 +251,7 @@ void ClothingAssetUtils::GetAllLodMeshClothingAssetBindings(const USkeletalMesh*
 			if (Section.HasClothingData())
 			{
 				FClothingAssetMeshBinding ClothBinding;
-				ClothBinding.Asset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
+				ClothBinding.Asset = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(Section.ClothingData.AssetGuid);
 				ClothBinding.AssetInternalLodIndex = Section.ClothingData.AssetLodIndex;
 				check(ClothBinding.AssetInternalLodIndex == Section.ClothingData.AssetLodIndex);
 				ClothBinding.LODIndex = InLodIndex;
@@ -400,7 +401,7 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 			const ClothingMeshUtils::ClothMeshDesc TargetMesh = PrepareDeformerTargetDescriptor(LODIndex, SectionIndex);
 
 			// Use the deformer settings of the section's own cloth binding, like its number of influences
-			const UClothingAssetCommon* const SectionClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
+			const UClothingAssetCommon* const SectionClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(Section.ClothingData.AssetGuid));
 			const FClothLODDataCommon* const SectionClothLODData = SectionClothingAsset && SectionClothingAsset->LodData.IsValidIndex(Section.ClothingData.AssetLodIndex) ?
 				&SectionClothingAsset->LodData[Section.ClothingData.AssetLodIndex] : nullptr;
 
@@ -448,7 +449,7 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 			FSkelMeshSection& SourceSection = SourceLODModel.Sections[SectionIndex];
 
 			// Locate the deformer's source (simulation) cloth asset, since it could be a different cloth asset.
-			const UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetClothingAsset(SourceSection.ClothingData.AssetGuid);
+			const UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(SourceSection.ClothingData.AssetGuid);
 			if (!ClothingAsset)
 			{
 				UE_LOGF(LogClothingAsset, Warning, "Incomplete raytracing cloth LOD bias mappings generation on [%ls/%ls], section %d, LOD %d due to no clothing data set to LOD %d.",
@@ -510,7 +511,7 @@ void ClothingAssetUtils::ClearLODBiasMappings(USkeletalMesh& SkeletalMesh, const
 					{
 						BiasSection.ClothMappingDataLODs[LODBias].Empty();
 
-						const UClothingAssetBase* const Asset = SkeletalMesh.GetClothingAsset(BiasSection.ClothingData.AssetGuid);
+						const UClothingAssetBase* const Asset = SkeletalMesh.GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(BiasSection.ClothingData.AssetGuid);
 
 						UE_LOGF(LogClothingAsset, Verbose, "Removed deformer data for [%ls/%ls], section %d LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 							*SkeletalMesh.GetName(),
@@ -706,7 +707,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Set the asset index, used during rendering to pick the correct sim mesh buffer
 	int32 AssetIndex = INDEX_NONE;
-	const bool bMeshClothingAssetsWasFound = InSkelMesh->GetMeshClothingAssets().Find(this, AssetIndex);
+	const bool bMeshClothingAssetsWasFound = InSkelMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Find(this, AssetIndex);
 	check(bMeshClothingAssetsWasFound);
 	OriginalSection.CorrespondClothAssetIndex = AssetIndex;
 
@@ -905,7 +906,7 @@ void UClothingAssetCommon::ApplyParameterMasks(bool bUpdateFixedVertData, bool b
 			{
 				for (FSkelMeshSection& Section : LodModel.Sections)
 				{
-					if (!Section.HasClothingData() || Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid)) != this)
+					if (!Section.HasClothingData() || Cast<UClothingAssetCommon>(SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(Section.ClothingData.AssetGuid)) != this)
 					{
 						continue;
 					}
@@ -1579,7 +1580,7 @@ void UClothingAssetCommon::PropagateSharedConfigs(bool bMigrateSharedConfigToCon
 	// Update this asset's shared config when the asset belongs to a skeletal mesh
 	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
 	{
-		const TArray<UClothingAssetBase*>& ClothingAssets = SkeletalMesh->GetMeshClothingAssets();
+		const TArray<UClothingAssetBase*>& ClothingAssets = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets();
  
 		// Collect all shared configs found in the other assets
 		decltype(ClothConfigs) ClothSharedConfigs;

@@ -4740,7 +4740,7 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 
 	// Post process selector
 	IDetailCategoryBuilder& SkelMeshCategory = DetailLayout.EditCategory("SkeletalMesh");
-	TSharedRef<IPropertyHandle> PostProcessHandle = DetailLayout.GetProperty(USkeletalMesh::GetPostProcessAnimBlueprintMemberName(), USkeletalMesh::StaticClass());
+	TSharedRef<IPropertyHandle> PostProcessHandle = DetailLayout.GetProperty(FSkeletalMeshEngineData::GetPostProcessAnimBlueprintMemberName(), USkeletalMesh::StaticClass());
 	PostProcessHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FPersonaMeshDetails::OnPostProcessBlueprintChanged, &DetailLayout));
 	PostProcessHandle->MarkHiddenByCustomization();
 
@@ -4799,7 +4799,7 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 	];
 	
 	IDetailCategoryBuilder& ImportSettingsCategory = DetailLayout.EditCategory("ImportSettings");
-	TSharedRef<IPropertyHandle> AssetImportProperty = DetailLayout.GetProperty(USkeletalMesh::GetAssetImportDataMemberName(), USkeletalMesh::StaticClass());
+	TSharedRef<IPropertyHandle> AssetImportProperty = DetailLayout.GetProperty(FSkeletalMeshEngineData::GetAssetImportDataMemberName(), USkeletalMesh::StaticClass());
 	const UAssetImportData* MeshImportData = SkeletalMeshPtr.IsValid() ? SkeletalMeshPtr->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData() : nullptr;
 	if (!IsValid(MeshImportData) || !MeshImportData->IsA<UFbxSkeletalMeshImportData>())
 	{
@@ -6662,7 +6662,7 @@ void FPersonaMeshDetails::OnSectionChanged(int32 LODIndex, int32 SectionIndex, i
 //
 void FPersonaMeshDetails::CustomizeClothingProperties(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& ClothingFilesCategory)
 {
-	TSharedRef<IPropertyHandle> ClothingAssetsProperty = DetailLayout.GetProperty(USkeletalMesh::GetMeshClothingAssetsMemberName(), USkeletalMesh::StaticClass());
+	TSharedRef<IPropertyHandle> ClothingAssetsProperty = DetailLayout.GetProperty(FSkeletalMeshEngineData::GetMeshClothingAssetsMemberName(), USkeletalMesh::StaticClass());
 
 	if( ClothingAssetsProperty->IsValidHandle() )
 	{
