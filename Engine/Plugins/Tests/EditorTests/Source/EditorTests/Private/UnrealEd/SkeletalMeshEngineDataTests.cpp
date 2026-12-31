@@ -10,7 +10,11 @@
 #include "Animation/Skeleton.h"
 #include "ClothingAssetBase.h"
 #include "EditorFramework/AssetImportData.h"
+#include "Engine/AssetUserData.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Factories/FbxSkeletalMeshImportData.h"
+#include "ImportUtils/SkeletalMeshImportUtils.h"
+#include "ImportUtils/SkelImport.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeExit.h"
@@ -46,6 +50,29 @@ USkeletalMesh* CreateBuiltMesh(FAutomationTestBase& Test)
 	USkinnedAsset* SkinnedAssets[] = { Mesh };
 	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
 	return Mesh;
+}
+
+USkeletalMeshSocket* CreateSocket(USkeletalMesh* Mesh, FName SocketName, FName BoneName)
+{
+	USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(Mesh);
+	Socket->SocketName = SocketName;
+	Socket->BoneName = BoneName;
+	return Socket;
+}
+
+// Saving a mesh for a reimport roots copies of its asset user data, which only a restore unroots.
+void UnrootAssetUserData(const TSharedPtr<FExistingSkelMeshData>& Saved)
+{
+	if (Saved.IsValid())
+	{
+		for (const TPair<UAssetUserData*, bool>& UserData : Saved->ExistingAssetUserData)
+		{
+			if (UserData.Value)
+			{
+				UserData.Key->RemoveFromRoot();
+			}
+		}
+	}
 }
 
 // Checks that Name is an object property of USkeletalMesh that reads Expected from Mesh.
@@ -637,6 +664,130 @@ bool FSkeletalMeshCookedPropertyOrderTest::RunTest(const FString& Parameters)
 		TEXT("AssetUserDataEditorOnly"), TEXT("Sockets"), TEXT("SkinWeightProfiles"), TEXT("DefaultMeshDeformer"), TEXT("TargetMeshDeformers"),
 		TEXT("OverlayMaterial"), TEXT("OverlayMaterialMaxDrawDistance"), TEXT("ForwardAxis"), TEXT("BuildVersion"), TEXT("MeshEditorDataObject"),
 		TEXT("MorphTargets"), TEXT("LODInfo") });
+	return true;
+}
+
+/** A reimport of the base LOD gives the new mesh the skeleton, sockets, physics assets, clothing and other Engine data of the old one. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshReimportKeepsEngineDataTest, "Editor.Meshes.SkeletalMesh.ReimportKeepsEngineData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSkeletalMeshReimportKeepsEngineDataTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::SkeletalMeshEngineDataTest;
+
+	USkeletalMesh* OldMesh = CreateBuiltMesh(*this);
+	USkeletalMesh* NewMesh = CreateBuiltMesh(*this);
+	// UMeshDeformer is abstract, and the test deformer's header is private to Engine.
+	UClass* DeformerClass = LoadClass<UMeshDeformer>(nullptr, TEXT("/Script/Engine.MeshDeformerTestLegacyDeformer"));
+	UClass* ClothingClass = LoadClass<UClothingAssetBase>(nullptr, TEXT("/Script/ClothingSystemRuntimeCommon.ClothingAssetCommon"));
+	if (!OldMesh || !NewMesh || !DeformerClass || !ClothingClass)
+	{
+		AddError(TEXT("A mesh, the deformer class or the clothing asset class is missing"));
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		OldMesh->MarkAsGarbage();
+		NewMesh->MarkAsGarbage();
+	};
+	if (!TestTrue(TEXT("The mesh has bones"), OldMesh->GetRefSkeleton().GetNum() > 1))
+	{
+		return false;
+	}
+
+	USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage());
+	UPhysicsAsset* PhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
+	UPhysicsAsset* ShadowPhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
+	UPhysicsAsset* PreviewingPhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
+	PreviewingPhysicsAsset->PreviewSkeletalMesh = OldMesh;
+	UAssetImportData* ImportData = NewObject<UFbxSkeletalMeshImportData>(OldMesh);
+	UThumbnailInfo* ThumbnailInfo = NewObject<USceneThumbnailInfo>(OldMesh);
+	UClothingAssetBase* ClothingAsset = NewObject<UClothingAssetBase>(OldMesh, ClothingClass);
+	UMeshDeformer* Deformer = NewObject<UMeshDeformer>(GetTransientPackage(), DeformerClass);
+	UMeshDeformerCollection* DeformerCollection = NewObject<UMeshDeformerCollection>(GetTransientPackage());
+	USkeletalMeshSocket* Socket = CreateSocket(OldMesh, TEXT("Socket"), OldMesh->GetRefSkeleton().GetBoneName(1));
+	USkeletalMeshSocket* SocketWithoutBone = CreateSocket(OldMesh, TEXT("SocketWithoutBone"), TEXT("NoSuchBone"));
+
+	FSkeletalMeshEngineData& OldData = OldMesh->GetPartial<FSkeletalMeshEngineData>();
+	OldData.SetSkeleton(Skeleton);
+	OldData.SetPhysicsAsset(PhysicsAsset);
+	OldData.SetShadowPhysicsAsset(ShadowPhysicsAsset);
+	OldData.SetPostProcessAnimBlueprint(UAnimInstance::StaticClass());
+	OldData.SetDefaultAnimatingRig(TSoftObjectPtr<UObject>(Skeleton));
+	OldData.SetDefaultMeshDeformer(Deformer);
+	OldData.SetTargetMeshDeformers(DeformerCollection);
+	OldData.SetAssetImportData(ImportData);
+	OldData.SetThumbnailInfo(ThumbnailInfo);
+	OldData.SetMeshClothingAssets({ ClothingAsset });
+	OldData.GetMeshOnlySocketList().Reset();
+	OldData.GetMeshOnlySocketList().Add(Socket);
+	OldData.GetMeshOnlySocketList().Add(SocketWithoutBone);
+
+	// What an import leaves in the new mesh
+	FSkeletalMeshEngineData& NewData = NewMesh->GetPartial<FSkeletalMeshEngineData>();
+	NewData.SetSkeleton(nullptr);
+	NewData.SetPhysicsAsset(nullptr);
+	NewData.SetShadowPhysicsAsset(nullptr);
+	NewData.SetPostProcessAnimBlueprint(nullptr);
+	NewData.SetAssetImportData(nullptr);
+	NewData.SetThumbnailInfo(nullptr);
+	NewData.GetMeshOnlySocketList().Reset();
+	NewData.GetMeshOnlySocketList().Add(CreateSocket(NewMesh, TEXT("ImportedSocket"), NewMesh->GetRefSkeleton().GetBoneName(0)));
+
+	const TSharedPtr<FExistingSkelMeshData> Saved = SkeletalMeshImportUtils::SaveExistingSkelMeshData(OldMesh, /*bSaveMaterials*/ false, /*ReimportLODIndex*/ 0);
+	if (!Saved.IsValid())
+	{
+		AddError(TEXT("Nothing was saved"));
+		return false;
+	}
+	SkeletalMeshImportUtils::RestoreExistingSkelMeshData(Saved, NewMesh, /*ReimportLODIndex*/ 0, /*bCanShowDialog*/ false, /*bImportSkinningOnly*/ false, /*bForceMaterialReset*/ false);
+
+	TestTrue(TEXT("The skeleton is kept"), NewData.GetSkeleton() == Skeleton);
+	TestTrue(TEXT("The physics asset is kept"), NewData.GetPhysicsAsset() == PhysicsAsset);
+	TestTrue(TEXT("The shadow physics asset is kept"), NewData.GetShadowPhysicsAsset() == ShadowPhysicsAsset);
+	TestTrue(TEXT("The mesh's physics asset previews the new mesh"), PhysicsAsset->PreviewSkeletalMesh.Get() == NewMesh);
+	TestTrue(TEXT("A physics asset that previewed the old mesh previews the new one"), PreviewingPhysicsAsset->PreviewSkeletalMesh.Get() == NewMesh);
+	TestTrue(TEXT("The post process animation blueprint is kept"), NewData.GetPostProcessAnimBlueprint() == UAnimInstance::StaticClass());
+	TestTrue(TEXT("The default animating rig is kept"), NewData.GetDefaultAnimatingRig().Get() == Skeleton);
+	TestTrue(TEXT("The default deformer is kept"), NewData.GetDefaultMeshDeformer() == Deformer);
+	TestTrue(TEXT("The target deformers are kept"), NewData.GetTargetMeshDeformers() == DeformerCollection);
+	TestTrue(TEXT("The import data is kept"), NewData.GetAssetImportData() == ImportData);
+	TestTrue(TEXT("The thumbnail info is kept"), NewData.GetThumbnailInfo() == ThumbnailInfo);
+	TestTrue(TEXT("The clothing asset is kept"), NewData.GetMeshClothingAssets().Num() == 1 && NewData.GetMeshClothingAssets()[0] == ClothingAsset);
+	TestTrue(TEXT("Only the old socket whose bone exists is on the new mesh"), NewData.GetMeshOnlySocketList().Num() == 1 && NewData.GetMeshOnlySocketList()[0] == Socket);
+	return true;
+}
+
+/** The material names of the last FBX import are saved from the mesh's import data, for the mesh and for each section of a LOD. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshReimportSavesMaterialNamesTest, "Editor.Meshes.SkeletalMesh.ReimportSavesMaterialNames", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSkeletalMeshReimportSavesMaterialNamesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::SkeletalMeshEngineDataTest;
+
+	USkeletalMesh* Mesh = CreateBuiltMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Mesh->MarkAsGarbage(); };
+
+	UFbxSkeletalMeshImportData* ImportData = NewObject<UFbxSkeletalMeshImportData>(Mesh);
+	Mesh->GetPartial<FSkeletalMeshEngineData>().SetAssetImportData(ImportData);
+	const TSharedPtr<FExistingSkelMeshData> WithoutNames = SkeletalMeshImportUtils::SaveExistingSkelMeshData(Mesh, /*bSaveMaterials*/ false, /*ReimportLODIndex*/ 0);
+	UnrootAssetUserData(WithoutNames);
+	TestTrue(TEXT("Import data without names isn't used to match materials"), WithoutNames.IsValid() && !WithoutNames->UseMaterialNameSlotWorkflow && WithoutNames->LastImportMaterialOriginalNameData.IsEmpty());
+
+	ImportData->ImportMaterialOriginalNameData = { TEXT("Skin"), TEXT("Cloth") };
+	ImportData->ImportMeshLodData.AddDefaulted_GetRef().SectionOriginalMaterialName = { TEXT("Cloth"), TEXT("Skin") };
+	const TSharedPtr<FExistingSkelMeshData> WithNames = SkeletalMeshImportUtils::SaveExistingSkelMeshData(Mesh, /*bSaveMaterials*/ false, /*ReimportLODIndex*/ 0);
+	UnrootAssetUserData(WithNames);
+	if (!WithNames.IsValid())
+	{
+		AddError(TEXT("Nothing was saved"));
+		return false;
+	}
+	TestTrue(TEXT("Import data with names is used to match materials"), WithNames->UseMaterialNameSlotWorkflow);
+	TestTrue(TEXT("The names of the materials are saved"), WithNames->LastImportMaterialOriginalNameData == ImportData->ImportMaterialOriginalNameData);
+	TestTrue(TEXT("The names of the sections are saved"), WithNames->LastImportMeshLodSectionMaterialData.Num() == 1
+		&& WithNames->LastImportMeshLodSectionMaterialData[0] == ImportData->ImportMeshLodData[0].SectionOriginalMaterialName);
 	return true;
 }
 
