@@ -38,6 +38,7 @@
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "OverlappingCorners.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -1296,7 +1297,7 @@ void CreateLODMorphTarget(
 			}
 		}
 
-		TargetMorphModel.PopulateDeltas(NewMorphTargetDeltas, TargetLODModel.Sections, false, true);
+		UE::MorphTargetBuild::PopulateDeltas(TargetMorphModel, NewMorphTargetDeltas, TargetLODModel.Sections, false, true);
 		if (!TargetMorphModel.Vertices.IsEmpty() || !TargetMorphModel.SourceFilename.IsEmpty())
 		{
 			TargetLODModel.MorphTargets.Add(MorphName, MoveTemp(TargetMorphModel));
@@ -3527,7 +3528,7 @@ static void BuildMorphTargetsInternal(
 		constexpr bool bGeneratedByReduction = false;
 
 		FMorphTargetLODModel BuiltModel;
-		BuiltModel.PopulateDeltas(*Results[Index], BaseLODModel.Sections, bCompareNormals, bGeneratedByReduction, Thresholds.MorphThresholdPosition);
+		UE::MorphTargetBuild::PopulateDeltas(BuiltModel, *Results[Index], BaseLODModel.Sections, bCompareNormals, bGeneratedByReduction, Thresholds.MorphThresholdPosition);
 
 		delete Results[Index];
 		Results[Index] = nullptr;

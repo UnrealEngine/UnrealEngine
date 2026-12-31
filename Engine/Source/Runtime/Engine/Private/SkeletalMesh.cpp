@@ -49,6 +49,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/AssetUserData.h"
 #include "Animation/NodeMappingContainer.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/RenderCommandPipes.h"
@@ -1990,9 +1991,9 @@ static FSkeletalMeshRenderData& GetPlatformSkeletalMeshRenderData(USkeletalMesh*
 
 	const bool bTargetRequiresCPUMorphTangents = TargetPlatform != nullptr
 		&& !TargetPlatform->IsServerOnly()
-		&& FMorphTargetVertexInfoBuffers::DoesCookTargetRequireCPUMorphTangents(*TargetPlatform);
+		&& UE::MorphTargetBuild::DoesCookTargetRequireCPUMorphTangents(*TargetPlatform);
 	const EShaderPlatform TargetMorphShaderPlatform = TargetPlatform != nullptr
-		? FMorphTargetVertexInfoBuffers::GetCookTargetMorphShaderPlatform(*TargetPlatform)
+		? UE::MorphTargetBuild::GetCookTargetMorphShaderPlatform(*TargetPlatform)
 		: GMaxRHIShaderPlatform;
 
 	auto IsMorphBufferCompatibleForPlatform = [Mesh, bTargetRequiresCPUMorphTangents, TargetMorphShaderPlatform](const FSkeletalMeshRenderData& Candidate) -> bool
@@ -5747,7 +5748,7 @@ void USkeletalMesh::SetMorphTargetsForLOD(int32 LODIndex, TMap<FName, FMorphTarg
 					const float ErrorTolerance = LODInfoEntry ? LODInfoEntry->MorphTargetPositionErrorTolerance : 20.0f;
 					LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
 						GMaxRHIShaderPlatform,
-						LODData.RenderSections,
+						UE::MorphTargetBuild::GetVertexRanges(LODData.RenderSections),
 						MorphModelPtrs,
 						LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
 						ErrorTolerance);
@@ -5902,7 +5903,7 @@ bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames
 					const float ErrorTolerance = LODInfoEntry ? LODInfoEntry->MorphTargetPositionErrorTolerance : 20.0f;
 					LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
 						GMaxRHIShaderPlatform,
-						LODData.RenderSections,
+						UE::MorphTargetBuild::GetVertexRanges(LODData.RenderSections),
 						MorphModelPtrs,
 						LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
 						ErrorTolerance);

@@ -16,6 +16,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -710,7 +711,7 @@ void FGLTFDelayedSkeletalMeshTask::ProcessRenderData(const TArray<FSkeletalMater
 		{
 			const bool bHasUnmaskedRecomputeTangentsSection = Algo::AnyOf(RenderData.RenderSections, [](const FSkelMeshRenderSection& Section)
 			{
-				return !FMorphTargetVertexInfoBuffers::NeedsTangents(Section.bRecomputeTangent, Section.RecomputeTangentsVertexMaskChannel);
+				return !UE::MorphTargetBuild::NeedsTangents(Section.bRecomputeTangent, Section.RecomputeTangentsVertexMaskChannel);
 			});
 			if (bHasUnmaskedRecomputeTangentsSection)
 			{

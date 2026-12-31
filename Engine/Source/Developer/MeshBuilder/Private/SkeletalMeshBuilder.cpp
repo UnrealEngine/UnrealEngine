@@ -31,6 +31,7 @@
 #include "MeshDescriptionHelper.h"
 #include "MeshBuild.h"
 #include "SkeletalMeshAttributes.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -2076,7 +2077,7 @@ static bool BuildSkeletalMesh(
 				}
 
 				constexpr bool bCompareNormal = true;
-				BuiltMorphModels[InMorphIndex].PopulateDeltas(MorphDeltas, OutLODModel.Sections, bCompareNormal, bMorphTargetsGeneratedByReduction, PositionThreshold);
+				UE::MorphTargetBuild::PopulateDeltas(BuiltMorphModels[InMorphIndex], MorphDeltas, OutLODModel.Sections, bCompareNormal, bMorphTargetsGeneratedByReduction, PositionThreshold);
 			});
 
 		OutLODModel.MorphTargets.Reserve(MorphTargetNames.Num());

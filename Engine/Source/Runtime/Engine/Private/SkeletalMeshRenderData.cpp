@@ -3,6 +3,7 @@
 
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/SkinnedAsset.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/NaniteResources.h"
 #include "Engine/SkeletalMesh.h"
@@ -608,9 +609,9 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				}
 
 				const bool bTargetRequiresCPUMorphTangents = !TargetPlatform->IsServerOnly()
-					&& FMorphTargetVertexInfoBuffers::DoesCookTargetRequireCPUMorphTangents(*TargetPlatform);
+					&& UE::MorphTargetBuild::DoesCookTargetRequireCPUMorphTangents(*TargetPlatform);
 				const EShaderPlatform MorphShaderPlatform = bTargetRequiresCPUMorphTangents
-					? FMorphTargetVertexInfoBuffers::GetCookTargetMorphShaderPlatform(*TargetPlatform)
+					? UE::MorphTargetBuild::GetCookTargetMorphShaderPlatform(*TargetPlatform)
 					: GMaxRHIShaderPlatform;
 
 				for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
@@ -660,7 +661,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 						const float ErrorTolerance = LODInfo ? LODInfo->MorphTargetPositionErrorTolerance : 20.0f;
 						LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
 							MorphShaderPlatform,
-							LODData.RenderSections,
+							UE::MorphTargetBuild::GetVertexRanges(LODData.RenderSections),
 							MorphModelPtrs,
 							LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
 							ErrorTolerance,
@@ -809,9 +810,9 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			if (!OrderedMorphNames.IsEmpty())
 			{
 				const bool bTargetRequiresCPUMorphTangents = !TargetPlatform->IsServerOnly()
-					&& FMorphTargetVertexInfoBuffers::DoesCookTargetRequireCPUMorphTangents(*TargetPlatform);
+					&& UE::MorphTargetBuild::DoesCookTargetRequireCPUMorphTangents(*TargetPlatform);
 				const EShaderPlatform MorphShaderPlatform = bTargetRequiresCPUMorphTangents
-					? FMorphTargetVertexInfoBuffers::GetCookTargetMorphShaderPlatform(*TargetPlatform)
+					? UE::MorphTargetBuild::GetCookTargetMorphShaderPlatform(*TargetPlatform)
 					: GMaxRHIShaderPlatform;
 
 				for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
@@ -835,7 +836,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 						const float ErrorTolerance = LODInfo ? LODInfo->MorphTargetPositionErrorTolerance : 20.0f;
 						LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
 							MorphShaderPlatform,
-							LODData.RenderSections,
+							UE::MorphTargetBuild::GetVertexRanges(LODData.RenderSections),
 							MorphModelPtrs,
 							LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
 							ErrorTolerance,

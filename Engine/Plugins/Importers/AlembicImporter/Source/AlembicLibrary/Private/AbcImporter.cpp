@@ -38,6 +38,7 @@
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "RenderMath.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
@@ -768,7 +769,7 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 
 						const bool bCompareNormals = true;
 						FMorphTargetLODModel MorphModel;
-						MorphModel.PopulateDeltas(MorphDeltas, LODModel.Sections, bCompareNormals);
+						UE::MorphTargetBuild::PopulateDeltas(MorphModel, MorphDeltas, LODModel.Sections, bCompareNormals);
 
 						const float PercentageOfVerticesInfluences = (static_cast<float>(MorphModel.Vertices.Num()) / static_cast<float>(NumIndices)) * 100.0f;
 						if (PercentageOfVerticesInfluences > ImportSettings->CompressionSettings.MinimumNumberOfVertexInfluencePercentage)

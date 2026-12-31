@@ -15,6 +15,7 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/TextureStreamingTypes.h"
+#include "Engine/World.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
@@ -62,6 +63,7 @@
 #include "MuCO/SkeletonCompatibility.h"
 #include "Serialization/BulkData.h"
 
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 
 #include "MuR/AnimClass.h"
@@ -3041,7 +3043,7 @@ void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Contex
 			const float ErrorTolerance = LODInfo ? LODInfo->MorphTargetPositionErrorTolerance : 20.0f;
 			LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
 				GMaxRHIShaderPlatform,
-				LODResource.RenderSections,
+				UE::MorphTargetBuild::GetVertexRanges(LODResource.RenderSections),
 				MorphsToInit,
 				LODResource.GetNumVertices(),
 				ErrorTolerance,

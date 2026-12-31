@@ -16,6 +16,7 @@
 #include "EngineUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Serialization/MemoryReader.h"
@@ -131,11 +132,11 @@ namespace
 			MorphModelPtrs.AddZeroed(OrderedNames.Num());
 		}
 
-		OutBuffers.InitMorphResourcesStreaming(ShaderPlatform, RenderSections, MorphModelPtrs, NumVertices, TargetPositionErrorTolerance, bEncodeTangentsForAllVertices);
+		OutBuffers.InitMorphResourcesStreaming(ShaderPlatform, UE::MorphTargetBuild::GetVertexRanges(RenderSections), MorphModelPtrs, NumVertices, TargetPositionErrorTolerance, bEncodeTangentsForAllVertices);
 	}
 }
 
-bool FMorphTargetVertexInfoBuffers::DoesCookTargetRequireCPUMorphTangents(const ITargetPlatform& Platform)
+bool UE::MorphTargetBuild::DoesCookTargetRequireCPUMorphTangents(const ITargetPlatform& Platform)
 {
 	if (Platform.SupportsFeature(ETargetPlatformFeatures::MobileRendering))
 	{
@@ -210,7 +211,7 @@ bool FMorphTargetVertexInfoBuffers::DoesCookTargetRequireCPUMorphTangents(const 
 	return bRequiresCPUMorphTangents;
 }
 
-EShaderPlatform FMorphTargetVertexInfoBuffers::GetCookTargetMorphShaderPlatform(const ITargetPlatform& Platform)
+EShaderPlatform UE::MorphTargetBuild::GetCookTargetMorphShaderPlatform(const ITargetPlatform& Platform)
 {
 	TArray<FName> ShaderFormats;
 	Platform.GetAllTargetedShaderFormats(ShaderFormats);
@@ -1444,13 +1445,13 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 		if (Ar.IsCooking())
 		{
 			const ITargetPlatform* Platform = Ar.CookingTarget();
-			bCookTargetRequiresCPUMorphTangents = FMorphTargetVertexInfoBuffers::DoesCookTargetRequireCPUMorphTangents(*Platform);
+			bCookTargetRequiresCPUMorphTangents = UE::MorphTargetBuild::DoesCookTargetRequireCPUMorphTangents(*Platform);
 			bSerializeCompressedMorphTargets = false;
 
 			// Make sure to avoid cooking the morph target data when build a server only executable
 			if (!Platform->IsServerOnly() && OwnerMorphCount > 0)
 			{
-				MorphTargetShaderPlatform = FMorphTargetVertexInfoBuffers::GetCookTargetMorphShaderPlatform(*Platform);
+				MorphTargetShaderPlatform = UE::MorphTargetBuild::GetCookTargetMorphShaderPlatform(*Platform);
 				if (FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(MorphTargetShaderPlatform))
 				{
 					bSerializeCompressedMorphTargets = true;

@@ -67,6 +67,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Algo/Transform.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Math/Bounds.h"
@@ -5700,7 +5701,7 @@ void FMeshUtilities::CreateImportDataFromLODModel(USkeletalMesh* SkeletalMesh, b
 					}
 
 					FMorphTargetLODModel& MorphModel = UpdatedLodMorphs.FindOrAdd(MorphTargetName);
-					MorphModel.PopulateDeltas(MorphTargetChannel.Value, ToUpdateLODModel.Sections, ThisLODInfo->BuildSettings.bRecomputeNormals, false, ThisLODInfo->BuildSettings.MorphThresholdPosition);
+					UE::MorphTargetBuild::PopulateDeltas(MorphModel, MorphTargetChannel.Value, ToUpdateLODModel.Sections, ThisLODInfo->BuildSettings.bRecomputeNormals, false, ThisLODInfo->BuildSettings.MorphThresholdPosition);
 					if (MorphModel.Vertices.IsEmpty() && MorphModel.SourceFilename.IsEmpty())
 					{
 						UpdatedLodMorphs.Remove(MorphTargetName);

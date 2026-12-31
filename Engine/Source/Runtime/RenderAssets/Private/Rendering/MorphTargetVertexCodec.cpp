@@ -3,11 +3,9 @@
 
 #include "Rendering/MorphTargetVertexCodec.h"
 
-#include "Animation/MorphTarget.h"
 #include "Containers/Array.h"
 #include "Math/Vector.h"
-
-#include "Engine/EngineConsoleCommandExecutor.h"
+#include "Rendering/MorphTargetData.h"
 
 namespace UE::MorphTargetVertexCodec
 {
@@ -412,77 +410,6 @@ FMorphTargetDelta DecodeBatchElement(
 	return Result;
 }
 
-bool IterativeDecode(
-	uint64& InOutNextItemToken,
-	TConstArrayView<FDeltaBatchHeader> InBatchHeaders,
-	TConstArrayView<uint32> InCompressedVertices,
-	const float InPositionPrecision,
-	const float InTangentZPrecision,
-	FMorphTargetDelta& OutMorphTargetDelta
-	)
-{
-	// Keep distinct from uint64::max(), which FMorphTargetDeltaIterator uses for InvalidToken.
-	static constexpr uint64 EndOfStreamToken = 0xEFFFFFFFFFFFFFFFull;
-
-	if (InOutNextItemToken == EndOfStreamToken || InBatchHeaders.IsEmpty())
-	{
-		return false;
-	}
-
-	uint32 LocalBatchIndex = static_cast<uint32>(InOutNextItemToken >> 32);
-	uint32 BitOffsetInBatch = static_cast<uint32>((InOutNextItemToken >> 16) & 0xFFFFu);
-	uint32 ElementIndex = static_cast<uint32>(InOutNextItemToken & 0xFFFFu);
-
-	while (LocalBatchIndex < static_cast<uint32>(InBatchHeaders.Num()) && InBatchHeaders[LocalBatchIndex].NumElements == 0)
-	{
-		++LocalBatchIndex;
-		BitOffsetInBatch = 0;
-		ElementIndex = 0;
-	}
-
-	if (LocalBatchIndex >= static_cast<uint32>(InBatchHeaders.Num()))
-	{
-		InOutNextItemToken = EndOfStreamToken;
-		return false;
-	}
-
-	const FDeltaBatchHeader& BatchHeader = InBatchHeaders[LocalBatchIndex];
-	checkSlow(ElementIndex < BatchHeader.NumElements);
-	checkSlow((BatchHeader.DataOffset % sizeof(uint32)) == 0);
-	const int32 BatchDwordOffset = static_cast<int32>(BatchHeader.DataOffset / sizeof(uint32));
-	checkSlow(BatchDwordOffset <= InCompressedVertices.Num());
-
-	OutMorphTargetDelta = DecodeBatchElement(
-		BatchHeader,
-		InCompressedVertices.RightChop(BatchDwordOffset),
-		ElementIndex,
-		BitOffsetInBatch,
-		InPositionPrecision,
-		InTangentZPrecision);
-
-	++ElementIndex;
-	if (ElementIndex >= BatchHeader.NumElements)
-	{
-		ElementIndex = 0;
-		BitOffsetInBatch = 0;
-		++LocalBatchIndex;
-	}
-
-	if (LocalBatchIndex >= static_cast<uint32>(InBatchHeaders.Num()))
-	{
-		InOutNextItemToken = EndOfStreamToken;
-	}
-	else
-	{
-		InOutNextItemToken = (static_cast<uint64>(LocalBatchIndex) << 32)
-			| (static_cast<uint64>(BitOffsetInBatch) << 16)
-			| ElementIndex;
-	}
-
-	return true;
-}
-
-
 void WriteHeader(const FDeltaBatchHeader& InBatchHeader, TArrayView<uint32> OutData)
 {
 	FDwordViewBitWriter BitWriter(OutData);
@@ -602,29 +529,6 @@ uint32 CalculateBatchDwords(const FDeltaBatchHeader& InBatchHeader)
 		(InBatchHeader.bTangents ? InBatchHeader.TangentZBits.X + InBatchHeader.TangentZBits.Y + InBatchHeader.TangentZBits.Z : 0);
 
 	return FMath::DivideAndRoundUp(ElementSize * InBatchHeader.NumElements, 32u);
-}
-
-void QuantizeDelta(
-	const FMorphTargetDelta& InDelta, 
-	const bool bInNeedsTangent, 
-	FQuantizedDelta& OutQuantizedDelta, 
-	const float InPositionPrecision, 
-	const float InTangentZPrecision)
-{
-	const float RcpPositionPrecision = 1.0f / InPositionPrecision;
-	const float RcpTangentZPrecision = 1.0f / InTangentZPrecision;
-
-	const FVector3f& PositionDelta = InDelta.PositionDelta;
-	OutQuantizedDelta.Position.X = FMath::RoundToInt(FMath::Clamp(PositionDelta.X * RcpPositionPrecision, PositionMinValue, PositionMaxValue));
-	OutQuantizedDelta.Position.Y = FMath::RoundToInt(FMath::Clamp(PositionDelta.Y * RcpPositionPrecision, PositionMinValue, PositionMaxValue));
-	OutQuantizedDelta.Position.Z = FMath::RoundToInt(FMath::Clamp(PositionDelta.Z * RcpPositionPrecision, PositionMinValue, PositionMaxValue));
-
-	const FVector3f TangentZDelta = bInNeedsTangent ? InDelta.TangentZDelta : FVector3f::ZeroVector;
-	OutQuantizedDelta.TangentZ.X = FMath::RoundToInt(FMath::Clamp(TangentZDelta.X * RcpTangentZPrecision, TangentZMinValue, TangentZMaxValue));
-	OutQuantizedDelta.TangentZ.Y = FMath::RoundToInt(FMath::Clamp(TangentZDelta.Y * RcpTangentZPrecision, TangentZMinValue, TangentZMaxValue));
-	OutQuantizedDelta.TangentZ.Z = FMath::RoundToInt(FMath::Clamp(TangentZDelta.Z * RcpTangentZPrecision, TangentZMinValue, TangentZMaxValue));
-
-	OutQuantizedDelta.Index = InDelta.SourceIdx;
 }
 
 void DequantizeDelta(

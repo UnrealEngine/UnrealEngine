@@ -11,6 +11,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
+#include "Rendering/MorphTargetData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "UObject/CoreObjectVersion.h"
@@ -29,9 +30,6 @@ DEFINE_STAT(STAT_ClothWriteback);
 	FSkeletalMeshLODInfo
 -----------------------------------------------------------------------------*/
 
-//Init static string
-FString FMorphTargetImportedSourceFileInfo::GeneratedByEnginePrefix = TEXT("GeneratedByEngine_");
-
 const FString& FMorphTargetImportedSourceFileInfo::GetSourceFilename() const
 {
 	static FString EmptyString = FString();
@@ -44,12 +42,12 @@ const FString& FMorphTargetImportedSourceFileInfo::GetSourceFilename() const
 
 bool FMorphTargetImportedSourceFileInfo::IsGeneratedByEngine() const
 {
-	return SourceFilename.StartsWith(GeneratedByEnginePrefix);
+	return SourceFilename.StartsWith(FMorphTargetLODModel::GeneratedByEnginePrefix);
 }
 
 void FMorphTargetImportedSourceFileInfo::SetGeneratedByEngine(bool bInGeneratedByEngine)
 {
-	FString NewSourceFilename = GeneratedByEnginePrefix;
+	FString NewSourceFilename = FMorphTargetLODModel::GeneratedByEnginePrefix;
 	NewSourceFilename += FGuid::NewGuid().ToString(EGuidFormats::Base36Encoded);
 	SetSourceFilename(NewSourceFilename);
 }

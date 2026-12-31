@@ -8,20 +8,33 @@
 #include "Math/Vector4.h"
 #include "RenderResource.h"
 
-struct FSkelMeshRenderSection;
 struct FMorphTargetLODModel;
-class ITargetPlatform;
-enum class ESkinVertexColorChannel : uint8;
+
+#define UE_API RENDERASSETS_API
+
+/** A range of mesh vertices and how the morph deltas of these vertices store their tangents. */
+struct FMorphTargetVertexRange
+{
+	uint32 FirstVertex = 0;
+	uint32 NumVertices = 0;
+
+	/** Tangents of vertices outside every range that has this set are dropped, unless all tangents are encoded. */
+	bool bNeedsTangents = true;
+
+	/** The GPU recomputes the tangents. When all tangents are encoded, its shader may skip the ones of these vertices. */
+	bool bCanSkipTangentsOnGPU = false;
+};
 
 class FMorphTargetVertexInfoBuffers : public FRenderResource
 {
 public:
-	ENGINE_API FMorphTargetVertexInfoBuffers();
-	ENGINE_API ~FMorphTargetVertexInfoBuffers();
+	UE_API FMorphTargetVertexInfoBuffers();
+	UE_API ~FMorphTargetVertexInfoBuffers();
 
-	ENGINE_API void InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeTangentsForAllVertices = false);
+	/** Packs the deltas of MorphTargets. VertexRanges says which vertices keep their tangents. */
+	UE_API void InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, TConstArrayView<FMorphTargetVertexRange> VertexRanges, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeTangentsForAllVertices = false);
 
-	ENGINE_API TArrayView<uint32> AllocatePackedMorphData(
+	UE_API TArrayView<uint32> AllocatePackedMorphData(
 		EShaderPlatform ShaderPlatform,
 		TConstArrayView<uint32> InBatchesPerMorph,
 		TConstArrayView<FVector4f> InMinimumValuePerMorph,
@@ -61,11 +74,8 @@ public:
 		return MorphData.GetAllowCPUAccess();
 	}
 
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseRHI() override;
-
-	UE_DEPRECATED(5.2, "GetMaximumThreadGroupSize will be removed as it is no longer used.")
-	static ENGINE_API uint32 GetMaximumThreadGroupSize();
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void ReleaseRHI() override;
 
 	uint32 GetNumBatches(uint32 index = UINT_MAX) const
 	{
@@ -133,28 +143,22 @@ public:
 			+ BatchesPerMorph.GetAllocatedSize();
 	}
 	
-	static ENGINE_API bool IsPlatformShaderSupported(EShaderPlatform ShaderPlatform);
+	static UE_API bool IsPlatformShaderSupported(EShaderPlatform ShaderPlatform);
 	/** Returns true when ShaderPlatform supports GPU morph compute shaders and GPU morph evaluation is active (r.MorphTarget.Mode != 0). */
-	static ENGINE_API bool IsGPUMorphTargetsEnabled(EShaderPlatform ShaderPlatform);
-#if WITH_EDITOR
-	/** Returns true when Platform cooks mobile shaders or configures CPU-only morph evaluation (r.MorphTarget.Mode=0 / bUseGPUMorphTargets=false). */
-	static ENGINE_API bool DoesCookTargetRequireCPUMorphTangents(const ITargetPlatform& Platform);
-	/** Selects the morph shader platform targeted when cooking for Platform, preferring a GPU-morph-capable format when available. */
-	static ENGINE_API EShaderPlatform GetCookTargetMorphShaderPlatform(const ITargetPlatform& Platform);
-#endif
-	static ENGINE_API bool NeedsTangents(bool bRecomputeTangents);
-	static ENGINE_API bool NeedsTangents(bool bRecomputeTangents, ESkinVertexColorChannel VertexMaskChannel);
+	static UE_API bool IsGPUMorphTargetsEnabled(EShaderPlatform ShaderPlatform);
+	/** Returns true when r.MorphTarget.Mode selects GPU morph evaluation, whether or not the platform supports it. */
+	static UE_API bool IsGPUMorphTargetModeSelected();
 
-	ENGINE_API void ResetCPUData();
+	UE_API void ResetCPUData();
 
 	FBufferRHIRef MorphDataBuffer;
 	FShaderResourceViewRHIRef MorphDataSRV;
 
 protected:
-	ENGINE_API void ValidateVertexBuffers(bool bMorphTargetsShouldBeValid);
-	ENGINE_API void Serialize(FArchive& Ar);
+	void ValidateVertexBuffers(bool bMorphTargetsShouldBeValid);
+	void Serialize(FArchive& Ar);
 
-	void Compress(const TArray<FSkelMeshRenderSection>& RenderSections, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeAllTangents = false, bool bFlagGpuSkippableTangents = false);
+	void Compress(TConstArrayView<FMorphTargetVertexRange> VertexRanges, TConstArrayView<const FMorphTargetLODModel*> MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance, bool bEncodeAllTangents = false, bool bFlagGpuSkippableTangents = false);
 
 	// Transient data. Gets deleted as soon as the GPU resource has been initialized (unless excplicitly disabled by bEmptyMorphCPUDataOnInitRHI).
 	TResourceArray<uint32> MorphData;
@@ -179,7 +183,9 @@ protected:
 	bool bEncodedGpuSkippableTangentFlags = false;
 
 	friend class FSkeletalMeshLODRenderData;
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers);
 };
 
-ENGINE_API FArchive& operator<<(FArchive& Ar, FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers);
+UE_API FArchive& operator<<(FArchive& Ar, FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers);
+
+#undef UE_API

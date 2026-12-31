@@ -12,6 +12,7 @@
 struct FMorphTargetDelta;
 class FDefaultBitArrayAllocator;
 
+#define UE_API RENDERASSETS_API
 
 namespace UE::MorphTargetVertexCodec
 {
@@ -104,9 +105,11 @@ inline float ComputeTangentPrecision()
   * @param OutBatchHeaders The list of block headers for each compressed block of morph deltas. Multiple headers are
   *    required since the final amount of bits required is dependent on the spread of position/tangent values within
   *    each block.
-  * @param OutCompressedVertices The actual compressed data. 
+  * @param OutCompressedVertices The actual compressed data.
+  *
+  * Outside this module only tests call this. It is exported for the ones in Engine.
   */
-ENGINE_API void Encode(
+UE_API void Encode(
 	TConstArrayView<FMorphTargetDelta> InMorphDeltas,
 	const TBitArray<>* InVertexNeedsTangents,
 	const float InPositionPrecision,
@@ -117,7 +120,7 @@ ENGINE_API void Encode(
 	);
 
 /** Decode all the vertices given by the two arrays. */ 
-ENGINE_API void Decode(
+UE_API void Decode(
 	TConstArrayView<FDeltaBatchHeader> InBatchHeaders,
 	TConstArrayView<uint32> InCompressedVertices,
 	const float InPositionPrecision,
@@ -126,7 +129,7 @@ ENGINE_API void Decode(
 	);
 
 /** Decodes a single element at InOutBitOffsetInBatch within a batch's dword-aligned compressed payload slice. */
-ENGINE_API FMorphTargetDelta DecodeBatchElement(
+UE_API FMorphTargetDelta DecodeBatchElement(
 	const FDeltaBatchHeader& InBatchHeader,
 	TConstArrayView<uint32> InBatchData,
 	uint32 InLocalElementIndex,
@@ -135,27 +138,16 @@ ENGINE_API FMorphTargetDelta DecodeBatchElement(
 	float InTangentZPrecision
 	);
 
-/** Iteratively decode a single morph target delta entry from the data stream. The InOutNextItemToken is an opaque value that should
- *  be initialized to zero for the first entry. It will be adjusted to point to the next entry after a successful decode. */ 
-ENGINE_API bool IterativeDecode(
-	uint64& InOutNextItemToken,
-	TConstArrayView<FDeltaBatchHeader> InBatchHeaders,
-	TConstArrayView<uint32> InCompressedVertices,
-	const float InPositionPrecision,
-	const float InTangentZPrecision,
-	FMorphTargetDelta& OutMorphTargetDelta
-	);
-
 /** Reads and decodes OutBatchHeader bits from InData. */
-ENGINE_API void ReadHeader(FDeltaBatchHeader& OutBatchHeader, const TArrayView<const uint32> InData);
+UE_API void ReadHeader(FDeltaBatchHeader& OutBatchHeader, const TArrayView<const uint32> InData);
 
 /** Encodes and writes InBatchHeader bits to OutData. */
-ENGINE_API void WriteHeader(const FDeltaBatchHeader& InBatchHeader, TArrayView<uint32> OutData);
+UE_API void WriteHeader(const FDeltaBatchHeader& InBatchHeader, TArrayView<uint32> OutData);
 
 /** Encodes and writes the batch quantized data from InQuantizeDeletas to OutData. 
  *  OutData must be sufficiently large to hold the number of Dwords specified by InBatchHeader. 
  */
-ENGINE_API void WriteQuantizedDeltas(
+UE_API void WriteQuantizedDeltas(
 	TConstArrayView<FQuantizedDelta> InQuantizedDeltas, 
 	const FDeltaBatchHeader& InBatchHeader, 
 	TArrayView<uint32> OutData
@@ -164,31 +156,24 @@ ENGINE_API void WriteQuantizedDeltas(
 /** Reads and decodes the batch quantized data from InData to OutQuantizeDeletas.
  *  InData must be sufficiently large to hold the number of Dwords specified by InBatchHeader. 
  */
-ENGINE_API void ReadQuantizedDeltas(
+UE_API void ReadQuantizedDeltas(
 	TArrayView<FQuantizedDelta> OutQuantizedDeltas, 
 	const FDeltaBatchHeader& InBatchHeader, 
 	TConstArrayView<uint32> InData
 	);
 
 /** Calculates the number of Dwords the batch data has from BatchHeader. */
-ENGINE_API uint32 CalculateBatchDwords(const FDeltaBatchHeader& BatchHeader);
-
-/** Quantize FMorphTargetDelta using the given precision. */
-ENGINE_API void QuantizeDelta(
-	const FMorphTargetDelta& InDelta, 
-	const bool bInNeedsTangent, 
-	FQuantizedDelta& OutQuantizedDelta, 
-	const float InPositionPrecision, 
-	const float InTangentZPrecision
-	);
+UE_API uint32 CalculateBatchDwords(const FDeltaBatchHeader& BatchHeader);
 
 /* Dequantize FMorphTargetDelta using the given precision. */
-ENGINE_API void DequantizeDelta(
+UE_API void DequantizeDelta(
 	FMorphTargetDelta& OutDelta, 
 	const bool bInNeedsTangent, 
-	const FQuantizedDelta& InQuantizedDelta, 
-	const float InPositionPrecision, 
+	const FQuantizedDelta& InQuantizedDelta,
+	const float InPositionPrecision,
 	const float InTangentZPrecision
 	);
 
 }
+
+#undef UE_API
