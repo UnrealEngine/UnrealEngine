@@ -21,7 +21,6 @@
 #include "Engine/RendererSettings.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialInterfaceEngineData.h"
 #if WITH_EDITOR
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialBuildData.h"
@@ -1599,9 +1598,9 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 				if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
 				{
 					// Need to root subsurface profile for the uniform scalar numeric parameter name to be correct.
-					USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetPartial<FMaterialInterfaceEngineData>().GetSubsurfaceProfileRoot_Internal() : nullptr;
+					USubsurfaceProfile* SSSProfile = BaseMaterial->SubsurfaceProfile;
 					const bool bHasSSS = SSSProfile != nullptr;
-					
+
 					return FMaterialExpressionSubstrateConvertMaterialAttributesTranslation::CompileCommon(this, 0,
 						FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
 						*SubstrateTranslatorData.GetWaterScatteringCoefficients(), *SubstrateTranslatorData.GetWaterAbsorptionCoefficients(), *SubstrateTranslatorData.GetWaterPhaseG(), *SubstrateTranslatorData.GetColorScaleBehindWater(),
@@ -1611,7 +1610,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 				}
 				else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
 				{
-					USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetPartial<FMaterialInterfaceEngineData>().GetSubsurfaceProfileRoot_Internal() : nullptr;
+					USubsurfaceProfile* SSSProfile = BaseMaterial->SubsurfaceProfile;
 					const bool bHasSSS = SSSProfile != nullptr;
 					const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
 

@@ -573,7 +573,7 @@ bool FMaterialBuildEngineFixups::ConvertToSubstrate(UMaterial& Material, bool bA
 				EditorOnly->ExpressionCollection.AddExpression(ConvertAttributeNode);
 				ConvertAttributeNode->Material = &Material;
 				SetPosXAndMoveReferenceToTheRight(ConvertAttributeNode);
-				ConvertAttributeNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : Material.GetPartial<FMaterialInterfaceEngineData>().SubsurfaceProfile;
+				ConvertAttributeNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : Material.SubsurfaceProfile;
 
 				// * Copy the material attribute connection to the conversion node.
 				// * Leave the material attribute existing connection plugged to the root node, 
@@ -711,7 +711,7 @@ bool FMaterialBuildEngineFixups::ConvertToSubstrate(UMaterial& Material, bool bA
 					EditorOnly->ExpressionCollection.AddExpression(ConvertNode); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
 					ConvertNode->Material = &Material;
 					SetPosXAndMoveReferenceToTheRight(ConvertNode);
-					ConvertNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : Material.GetPartial<FMaterialInterfaceEngineData>().SubsurfaceProfile;
+					ConvertNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : Material.SubsurfaceProfile;
 					ColorMatInputConnectionTo(EditorOnly->BaseColor,			ConvertNode->BaseColor,			MP_BaseColor);
 					ScalarMatInputConnectionTo(EditorOnly->Metallic,			ConvertNode->Metallic,			MP_Metallic);
 					ScalarMatInputConnectionTo(EditorOnly->Specular,			ConvertNode->Specular,			MP_Specular);
@@ -1349,30 +1349,29 @@ void FMaterialBuildEngineFixups::RebuildShadingModelField(UMaterial& Owner)
 			Owner.ShadingModels.AddShadingModel(Owner.ShadingModel);
 		}
 
-		FMaterialInterfaceEngineData& EngineData = Owner.GetPartial<FMaterialInterfaceEngineData>();
-
 		// Now, reset the subsurface profile (in case it has been removed from any slab before) and set it only if needed.
-		EngineData.SubsurfaceProfile = nullptr;
+		Owner.SubsurfaceProfile = nullptr;
 		if ((SubstrateMaterialInfo.HasShadingModel(SSM_Eye) || SubstrateMaterialInfo.HasShadingModel(SSM_SubsurfaceProfile)) && SubstrateMaterialInfo.CountSubsurfaceProfiles() > 0)
 		{
-			EngineData.SubsurfaceProfile = SubstrateMaterialInfo.GetSubsurfaceProfile(0);
+			Owner.SubsurfaceProfile = SubstrateMaterialInfo.GetSubsurfaceProfile(0);
 		}
 
 		// Set subsurface profiles if any
-		EngineData.SubsurfaceProfiles.SetNum(SubstrateMaterialInfo.CountSubsurfaceProfiles());
+		Owner.SubsurfaceProfiles.SetNum(SubstrateMaterialInfo.CountSubsurfaceProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountSubsurfaceProfiles(); It < Count; ++It)
 		{
-			EngineData.SubsurfaceProfiles[It] = SubstrateMaterialInfo.GetSubsurfaceProfile(It);
+			Owner.SubsurfaceProfiles[It] = SubstrateMaterialInfo.GetSubsurfaceProfile(It);
 		}
 
 		// Set specular profile if any
-		EngineData.SpecularProfiles.SetNum(SubstrateMaterialInfo.CountSpecularProfiles());
+		Owner.SpecularProfiles.SetNum(SubstrateMaterialInfo.CountSpecularProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountSpecularProfiles(); It < Count; ++It)
 		{
-			EngineData.SpecularProfiles[It] = SubstrateMaterialInfo.GetSpecularProfile(It);
+			Owner.SpecularProfiles[It] = SubstrateMaterialInfo.GetSpecularProfile(It);
 		}
 
 		// Set Toon profile if any
+		FMaterialInterfaceEngineData& EngineData = Owner.GetPartial<FMaterialInterfaceEngineData>();
 		EngineData.ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountToonProfiles(); It < Count; ++It)
 		{
@@ -1619,7 +1618,7 @@ bool FMaterialBuildEngineFixups::CanEditChange(const UMaterial& Material, const 
 				|| (bSubstrateEnabled && (Material.MaterialDomain != MD_DeferredDecal && IsTranslucentBlendMode(Material.BlendMode)));
 		}
 
-		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FMaterialInterfaceEngineData, SubsurfaceProfile))
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, SubsurfaceProfile))
 		{
 			return Material.MaterialDomain == MD_Surface && UseSubsurfaceProfile(Material.GetShadingModels()) && IsOpaqueOrMaskedBlendMode(Material.BlendMode);
 		}

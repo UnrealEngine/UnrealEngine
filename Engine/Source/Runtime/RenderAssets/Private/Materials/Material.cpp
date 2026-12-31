@@ -10,6 +10,8 @@
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/SpecularProfile.h"
+#include "Engine/SubsurfaceProfile.h"
 #include "Engine/Texture.h"
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
@@ -1808,6 +1810,42 @@ UMaterialInterface* UMaterial::GetNaniteOverride(TMicRecursionGuard RecursionGua
 	return NaniteOverrideMaterial.GetOverrideMaterial();
 }
 
+USubsurfaceProfile* UMaterial::GetSubsurfaceProfile_Internal() const
+{
+	checkSlow(IsInGameThread());
+	return SubsurfaceProfile;
+}
+
+uint32 UMaterial::NumSubsurfaceProfileRoot_Internal() const
+{
+	return SubsurfaceProfiles.Num();
+}
+
+USubsurfaceProfile* UMaterial::GetSubsurfaceProfileRoot_Internal(uint32 Index) const
+{
+	checkSlow(IsInGameThread());
+	check(Index < uint32(SubsurfaceProfiles.Num()));
+	return SubsurfaceProfiles[Index];
+}
+
+USubsurfaceProfile* UMaterial::GetSubsurfaceProfileOverride_Internal() const
+{
+	checkSlow(IsInGameThread());
+	return nullptr; // No override for root material
+}
+
+uint32 UMaterial::NumSpecularProfile_Internal() const
+{
+	return SpecularProfiles.Num();
+}
+
+USpecularProfile* UMaterial::GetSpecularProfile_Internal(uint32 Index) const
+{
+	checkSlow(IsInGameThread());
+	check(Index < uint32(SpecularProfiles.Num()));
+	return SpecularProfiles[Index];
+}
+
 /** Helper functions for text output of properties... */
 #ifndef CASE_ENUM_TO_TEXT
 #define CASE_ENUM_TO_TEXT(txt) case txt: return TEXT(#txt);
@@ -2510,7 +2548,12 @@ void UMaterial::Serialize(FArchive& Ar)
 		PixelDepthOffsetMode = PDOM_Legacy;
 	}
 
-	GetPartial<FMaterialInterfaceExtension>().SerializeLegacyExtensionData(Ar);
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SubsurfaceProfileGuid
+		&& SubsurfaceProfiles.IsEmpty() && SubsurfaceProfile)
+	{
+		// Add the unique legacy profile to the Substrate profile list the first time we load an older asset.
+		SubsurfaceProfiles.Add(SubsurfaceProfile);
+	}
 
 	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddMeshDeformerUsageFlag)
 	{

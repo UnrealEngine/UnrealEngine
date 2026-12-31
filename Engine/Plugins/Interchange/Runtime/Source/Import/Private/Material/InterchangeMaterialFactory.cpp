@@ -20,7 +20,6 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceDynamicEngineData.h"
-#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInterfaceEngineData.h"
@@ -798,7 +797,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 					{
 						if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInstanceOrSlabBSDFExpression))
 						{
-							MaterialInstance->GetPartial<FMaterialInstanceEngineProperties>().SpecularProfileOverride = SpecularProfile;
+							MaterialInstance->SpecularProfileOverride = SpecularProfile;
 							MaterialInstance->bOverrideSpecularProfile = true;
 						}
 #if WITH_EDITOR

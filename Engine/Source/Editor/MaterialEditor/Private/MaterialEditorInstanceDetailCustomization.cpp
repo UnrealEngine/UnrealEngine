@@ -829,7 +829,7 @@ EVisibility FMaterialInstanceParameterDetails::ShouldShowSpecularProfile() const
 		return EVisibility::Collapsed;
 	}
 
-	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceEngineData>().NumSpecularProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetSpecularProfileOverride_Internal() != nullptr);
+	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->NumSpecularProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetSpecularProfileOverride_Internal() != nullptr);
 	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
 }
 

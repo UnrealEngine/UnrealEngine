@@ -9,6 +9,8 @@
 #include "Curves/CurveLinearColorAtlas.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Font.h"
+#include "Engine/SpecularProfile.h"
+#include "Engine/SubsurfaceProfile.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "Engine/ToonProfile.h"
@@ -2942,6 +2944,61 @@ UMaterialInterface* UMaterialInstance::GetNaniteOverride(TMicRecursionGuard Recu
 	{
 		return nullptr;
 	}
+}
+
+USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfile_Internal() const
+{
+	checkSlow(IsInGameThread());
+	if (bOverrideSubsurfaceProfile)
+	{
+		return SubsurfaceProfile;
+	}
+
+	return Parent ? Parent->GetSubsurfaceProfile_Internal() : nullptr;
+}
+
+uint32 UMaterialInstance::NumSubsurfaceProfileRoot_Internal() const
+{
+	checkSlow(IsInGameThread());
+	return Parent ? Parent->NumSubsurfaceProfileRoot_Internal() : 0u;
+}
+
+USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfileRoot_Internal(uint32 Index) const
+{
+	checkSlow(IsInGameThread());
+	return Parent ? Parent->GetSubsurfaceProfileRoot_Internal(Index) : nullptr;
+}
+
+USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfileOverride_Internal() const
+{
+	// Null when no instance in the chain has an override, as the material's own profiles apply then. An override replaces all of them.
+	checkSlow(IsInGameThread());
+	if (bOverrideSubsurfaceProfile)
+	{
+		return SubsurfaceProfile;
+	}
+	return Parent ? Parent->GetSubsurfaceProfileOverride_Internal() : nullptr;
+}
+
+uint32 UMaterialInstance::NumSpecularProfile_Internal() const
+{
+	checkSlow(IsInGameThread());
+	return Parent ? Parent->NumSpecularProfile_Internal() : 0u;
+}
+
+USpecularProfile* UMaterialInstance::GetSpecularProfile_Internal(uint32 Index) const
+{
+	checkSlow(IsInGameThread());
+	return Parent ? Parent->GetSpecularProfile_Internal(Index) : nullptr;
+}
+
+USpecularProfile* UMaterialInstance::GetSpecularProfileOverride_Internal() const
+{
+	if (bOverrideSpecularProfile && SpecularProfileOverride)
+	{
+		return SpecularProfileOverride;
+	}
+	return Parent ? Parent->GetSpecularProfileOverride_Internal() : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -6369,6 +6426,17 @@ bool UMaterialInstance::AreRenderRelevantNonParameterOverridesRedundant() const
 	}
 
 	if (HasStaticParameters())
+	{
+		return false;
+	}
+
+	if (GetSubsurfaceProfile_Internal() != Parent->GetSubsurfaceProfile_Internal())
+	{
+		return false;
+	}
+
+	// GetSpecularProfile_Internal only reports the root material's profiles; the instance override lives in GetSpecularProfileOverride_Internal, which is what the proxy reads.
+	if (Substrate::IsSubstrateEnabled() && NumSpecularProfile_Internal() > 0 && GetSpecularProfileOverride_Internal() != Parent->GetSpecularProfileOverride_Internal())
 	{
 		return false;
 	}
