@@ -3,8 +3,7 @@
 
 #pragma once
 
-#include "Containers/Set.h"
-#include "Containers/UnrealString.h"
+#include "MeshPlatformRenderDataKey.h"
 #include "StaticMeshRenderData.h"
 #include "Templates/UniquePtr.h"
 
@@ -12,7 +11,6 @@
 
 #if WITH_EDITOR
 class FStaticMeshNaniteBuildData;
-class ITargetPlatform;
 
 /**
  * What caching a static mesh render data through the derived data cache produces next to the render data, for the editor
@@ -22,7 +20,7 @@ class ITargetPlatform;
  * Its Nanite build data may be loading streaming pages into the resources of the render data it belongs to, and its
  * destructor waits for that load: destroy or replace the build data before the render data it was made with.
  */
-struct FStaticMeshRenderDataBuildData
+struct FStaticMeshRenderDataBuildData : FMeshPlatformRenderDataKey
 {
 	UE_API FStaticMeshRenderDataBuildData();
 	UE_API ~FStaticMeshRenderDataBuildData();
@@ -35,12 +33,6 @@ struct FStaticMeshRenderDataBuildData
 	 * StaticMeshNaniteBuildData.h for the full type.
 	 */
 	TUniquePtr<FStaticMeshNaniteBuildData> NaniteBuildData;
-
-	/** The derived data key the render data was cached under. */
-	FString DerivedDataKey;
-
-	/** The platforms that use the render data. There may be more than one when platforms share the same key. */
-	TSet<const ITargetPlatform*> SupportedPlatforms;
 
 	/** The number of times the render data was cached. Used to log errors when it is cached repeatedly. */
 	int32 NumCacheAttempts = 0;

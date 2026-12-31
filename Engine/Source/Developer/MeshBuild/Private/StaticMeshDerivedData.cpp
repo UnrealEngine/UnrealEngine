@@ -355,13 +355,10 @@ FStaticMeshRenderData& FStaticMeshDerivedData::GetPlatformStaticMeshRenderData(c
 	// The running render data comes first, then the render data cached for other platforms, the most recently cached first.
 	auto MatchesPlatform = [Mesh, Platform, &PlatformDerivedDataKey](FStaticMeshRenderDataBuildData& BuildData) -> bool
 	{
-		if (BuildData.DerivedDataKey == PlatformDerivedDataKey)
-		{
-			BuildData.SupportedPlatforms.Add(Platform);
-			return true;
-		}
+		using EMatch = FMeshPlatformRenderDataKey::EMatch;
 
-		if (BuildData.SupportedPlatforms.Contains(Platform) && IsRunningCookCommandlet())
+		const EMatch Match = BuildData.Match(*Platform, PlatformDerivedDataKey, IsRunningCookCommandlet());
+		if (Match == EMatch::KeyChanged)
 		{
 			UE_LOGF(LogStaticMesh, Error,
 				"Indeterminism in GetPlatformStaticMeshRenderData call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different."
@@ -370,9 +367,8 @@ FStaticMeshRenderData& FStaticMeshDerivedData::GetPlatformStaticMeshRenderData(c
 				"\n\tCurrentKey =%ls",
 				*Mesh->GetPathName(), *Platform->PlatformName(),
 				*BuildData.DerivedDataKey, *PlatformDerivedDataKey);
-			return true;
 		}
-		return false;
+		return Match != EMatch::None;
 	};
 
 	FStaticMeshRenderData* PlatformRenderData = nullptr;

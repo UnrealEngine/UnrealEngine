@@ -37,6 +37,10 @@ import data of skeletal meshes. MeshBuilder, which builds the render data, depen
   a mesh that Engine's post-load would change logs an error, as does a built section without a valid material slot, whose
   settings the editor would drop. RenderCooker's Tests/StaticMeshCookTests.cpp covers that. Engine's post-load calls the
   same `PrepareSettingsForBuild` and `NeedsExtendedBounds`.
+- `FMeshPlatformRenderDataKey` (MeshPlatformRenderDataKey.h, editor only): the derived data key a mesh's render data was
+  cached under and the platforms that use it, with the rule that decides whether another platform can use the same render
+  data. It doesn't depend on the mesh type. `FStaticMeshRenderDataBuildData` derives from it. MeshBuilder's
+  Tests/MeshPlatformRenderDataKeyTests.cpp covers it, because this module's own tests build without editor code.
 - `UE::MeshBuild::SerializeReductionSettingsForDDC`, `SerializeRayTracingProxySettingsForDDC` and
   `SerializeNaniteSettingsForDDC` (StaticMeshBuildDDCKey.h): the reduction, ray tracing proxy and Nanite settings'
   parts of the static mesh derived data key. Tests/StaticMeshBuildDDCKeyTests.cpp pins the bytes of the first two.
