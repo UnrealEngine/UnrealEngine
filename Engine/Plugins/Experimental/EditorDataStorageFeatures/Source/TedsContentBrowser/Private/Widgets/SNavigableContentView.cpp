@@ -64,7 +64,9 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformTime.h"
+#include "Input/DragAndDrop.h"
 #include "Internationalization/LocKeyFuncs.h"
+#include "Layout/WidgetPath.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
@@ -2225,12 +2227,70 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TC
 	// still exists
 	TMap<FString, int32, FDefaultSetAllocator, FLocKeyMapFuncs<int32>> PathKeyCounts;
 	TSet<FString, FLocKeySetFuncs> PathKeysWithRow;
+	TSet<FString, FLocKeySetFuncs> GonePathKeys;
 	for (int32 Index = 0; Index < Rows.Num(); ++Index)
 	{
 		++PathKeyCounts.FindOrAdd(PathKeys[Index]);
 		if (Storage->IsRowAvailable(Rows[Index]))
 		{
 			PathKeysWithRow.Add(PathKeys[Index]);
+		}
+		else
+		{
+			GonePathKeys.Add(PathKeys[Index]);
+		}
+	}
+	if (!GonePathKeys.IsEmpty() && !Hierarchy.IsSet())
+	{
+		return {};
+	}
+	// The refusals which need no walk come first, as a walk down the gone path keys can read many rows, such as the items of a large
+	// selection in one location
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
+	{
+		if (Storage->IsRowAvailable(Rows[Index]))
+		{
+			// A row which lives under another path key holds an item which was renamed or moved, and another item can have taken its old path
+			if (!GetItemPathKey(Rows[Index]).Equals(PathKeys[Index], ESearchCase::CaseSensitive))
+			{
+				return {};
+			}
+		}
+		// The root and a row with no path have an empty path key, so their item is gone with their row. The path key is the same for each
+		// item of one path, so the rows of a key stand for all its items, and while one row of the key still exists, the other items of the
+		// key can hold an item which Rows never held, such as a third item of the path which the menu left out
+		else if (PathKeys[Index].IsEmpty() || PathKeysWithRow.Contains(PathKeys[Index]))
+		{
+			return {};
+		}
+	}
+	// The rows of each gone path key which IsListedAndNotExcluded accepts. A content source can replace an extra item before the
+	// OnItemsChanged which updates ExtraItemLocations. The walk down a path key asks the content source for its extra items, so it finds the
+	// new row, and its location stands in for the location which ExtraItemLocations does not hold yet. The walks up from the rows of the
+	// path keys read only the extra items on these paths
+	TMap<FString, TArray<RowHandle>, FDefaultSetAllocator, FLocKeyMapFuncs<TArray<RowHandle>>> GonePathKeyRows;
+	if (!GonePathKeys.IsEmpty())
+	{
+		const TArray<FString> GonePathKeyArray = GonePathKeys.Array();
+		TMap<RowHandle, RowHandle> PathExtraItemLocations = GetRowTree().FindExtraItemLocationsOnPaths(GonePathKeyArray);
+		for (TPair<RowHandle, RowHandle>& ItemLocation : PathExtraItemLocations)
+		{
+			// An extra item which two locations list keeps the location which the view knows, as GetItemPathKey gives, unless the refresh
+			// removed that location
+			const RowHandle* KnownLocation = ExtraItemLocations.Find(ItemLocation.Key);
+			if (KnownLocation && Storage->IsRowAvailable(*KnownLocation))
+			{
+				ItemLocation.Value = *KnownLocation;
+			}
+		}
+		TedsContentBrowser::Private::FContentSourceRowTree Tree = GetRowTree();
+		Tree.ExtraItemLocations = &PathExtraItemLocations;
+		for (const RowHandle Row : Tree.FindItemsByPathKey(GonePathKeyArray))
+		{
+			if (IsListedAndNotExcluded(Tree, Row))
+			{
+				GonePathKeyRows.FindOrAdd(Tree.GetItemPathKey(Row)).Add(Row);
+			}
 		}
 	}
 	TArray<RowHandle> ResolvedRows;
@@ -2249,18 +2309,8 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TC
 	{
 		if (Storage->IsRowAvailable(Rows[Index]))
 		{
-			// A row which lives under another path key holds an item which was renamed or moved, and another item can have taken its old path
-			if (!GetItemPathKey(Rows[Index]).Equals(PathKeys[Index], ESearchCase::CaseSensitive))
-			{
-				return {};
-			}
 			AddResolvedRow(Rows[Index]);
 			continue;
-		}
-		// The root and a row with no path have an empty path key, so their item is gone with their row
-		if (PathKeys[Index].IsEmpty())
-		{
-			return {};
 		}
 		bool bIsResolved = false;
 		ResolvedPathKeys.Add(PathKeys[Index], &bIsResolved);
@@ -2268,15 +2318,13 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TC
 		{
 			continue;
 		}
-		// The path key is the same for each item of one path, so the rows of a key stand for all its items. When one row of the key still
-		// exists, or the number of items differs, the other items of the key can hold an item which Rows never held, such as a third item
-		// of the path which the menu left out
-		const TArray<RowHandle> KeyRows = FindItemsByPathKey({ PathKeys[Index] }).FilterByPredicate([this](RowHandle Row) { return IsListedAndNotExcluded(Row); });
-		if (PathKeysWithRow.Contains(PathKeys[Index]) || KeyRows.Num() != PathKeyCounts.FindChecked(PathKeys[Index]))
+		// When the number of items differs, the other items of the key can hold an item which Rows never held
+		const TArray<RowHandle>* KeyRows = GonePathKeyRows.Find(PathKeys[Index]);
+		if (!KeyRows || KeyRows->Num() != PathKeyCounts.FindChecked(PathKeys[Index]))
 		{
 			return {};
 		}
-		for (const RowHandle KeyRow : KeyRows)
+		for (const RowHandle KeyRow : *KeyRows)
 		{
 			AddResolvedRow(KeyRow);
 		}
@@ -2370,6 +2418,58 @@ FReply SNavigableContentView::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
+void SNavigableContentView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	TedsContentBrowser::Private::RecordDragPathKeys(*this, DragDropEvent);
+}
+
+FReply SNavigableContentView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	return ItemDropTarget.DragOver(*this, DragDropEvent, [this, &DragDropEvent]() { return FindDropLocation(DragDropEvent); });
+}
+
+FReply SNavigableContentView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	return ItemDropTarget.Drop(SharedThis(this), *this, DragDropEvent, [this, &DragDropEvent]() { return FindDropLocation(DragDropEvent); });
+}
+
+void SNavigableContentView::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	ItemDropTarget.DragLeave(DragDropEvent);
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::FindDropLocation(const FDragDropEvent& DragDropEvent)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// The view also holds the navigation tree and the panels, and only a drop on the item list goes to the current location
+	const FWidgetPath* EventPath = DragDropEvent.GetEventPath();
+	if (!TableViewer || !EventPath || !EventPath->ContainsWidget(&TableViewer->AsWidget().Get()))
+	{
+		return InvalidRowHandle;
+	}
+	// The item list also holds its column header and its scroll bars, which show no item and no location, so a drop on them has no target.
+	// SAssetView sends a drop there to its current folder
+	static const FName HeaderRowType(TEXT("SHeaderRow"));
+	static const FName ScrollBarType(TEXT("SScrollBar"));
+	for (int32 Index = 0; Index < EventPath->Widgets.Num(); ++Index)
+	{
+		const FName WidgetType = EventPath->Widgets[Index].Widget->GetType();
+		if (WidgetType == HeaderRowType || WidgetType == ScrollBarType)
+		{
+			return InvalidRowHandle;
+		}
+	}
+	const RowHandle Row = ItemDropTarget.FindRowUnderDrag(*Storage, TableViewer->GetWidgetRowHandle(), DragDropEvent);
+	if (IsNavigableRow(Row))
+	{
+		return Row;
+	}
+	// A drop on an item or on the empty part of the item list goes to the current location, as in SAssetView. A palette lists the items of
+	// several locations, and its current location is a root which the palette does not show
+	return (IsPalette() || CurrentFolders.IsEmpty()) ? InvalidRowHandle : CurrentFolders[0];
+}
+
 bool SNavigableContentView::IsListedBelowCurrentFolders(UE::Editor::DataStorage::RowHandle Row) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -2426,7 +2526,12 @@ bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle 
 
 bool SNavigableContentView::IsListedAndNotExcluded(UE::Editor::DataStorage::RowHandle Row) const
 {
-	return IsListedInFolder(Row) && !(ExcludedItems && ExcludedItems(Row)) && GetRowTree().IsShownByQuery(Row, QueryDescription);
+	return Hierarchy.IsSet() && IsListedAndNotExcluded(GetRowTree(), Row);
+}
+
+bool SNavigableContentView::IsListedAndNotExcluded(const TedsContentBrowser::Private::FContentSourceRowTree& Tree, UE::Editor::DataStorage::RowHandle Row) const
+{
+	return Tree.IsListedInFolder(Row) && !(ExcludedItems && ExcludedItems(Row)) && Tree.IsShownByQuery(Row, QueryDescription);
 }
 
 bool SNavigableContentView::IsListedLocation(UE::Editor::DataStorage::RowHandle Row) const
@@ -4345,7 +4450,8 @@ FReply SNavigableContentView::OnTileDragDetected(const FGeometry& MyGeometry, co
 	using namespace UE::Editor::DataStorage;
 
 	TArray<FAssetData> Assets;
-	TArray<RowHandle> DraggedRows;
+	TArray<RowHandle> AssetRows;
+	TedsContentBrowser::Private::FContentSourceDraggedRows DraggedRows;
 	for (const RowHandle Row : GetSelectedRows())
 	{
 		FAssetData AssetData;
@@ -4357,15 +4463,27 @@ FReply SNavigableContentView::OnTileDragDetected(const FGeometry& MyGeometry, co
 		if (AssetData.IsValid())
 		{
 			Assets.Add(MoveTemp(AssetData));
-			DraggedRows.Add(Row);
+			AssetRows.Add(Row);
 		}
+		// A location, or an item with no asset data, drags its row and its name, so a drop on a location of the content source moves or
+		// copies it, as in SAssetView. A view with no hierarchy has no location to drop on
+		else if (Hierarchy.IsSet())
+		{
+			(IsNavigableRow(Row) ? DraggedRows.LocationNames : DraggedRows.ItemNames).Add(FText::FromString(GetItemName(Row)));
+		}
+		else
+		{
+			continue;
+		}
+		DraggedRows.Rows.Add(Row);
+		DraggedRows.PathKeys.Add(GetItemPathKey(Row));
 	}
-	if (Assets.IsEmpty())
+	if (DraggedRows.Rows.IsEmpty())
 	{
 		return FReply::Unhandled();
 	}
-	return FReply::Handled().BeginDragDrop(TedsContentBrowser::Private::FContentSourceDragDropOp::New(
-		MoveTemp(Assets), FavoritesSourceName, GetFavoritePathKeys(DraggedRows)));
+	return FReply::Handled().BeginDragDrop(TedsContentBrowser::Private::MakeContentSourceDragDropOp(
+		MoveTemp(Assets), FavoritesSourceName, GetFavoritePathKeys(AssetRows), MoveTemp(DraggedRows)));
 }
 
 TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
