@@ -445,8 +445,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 
 	virtual void MaterialFunction_PostEditChangeProperty(UMaterialFunction& Function, FPropertyChangedEvent& PropertyChangedEvent) override { MaterialFunction_PostEditChangePropertyImpl(Function, PropertyChangedEvent); }
 	virtual UMaterialInterface* MaterialFunction_GetPreviewMaterial(UMaterialFunction& Function) override { return MaterialFunction_GetPreviewMaterialImpl(Function); }
-	virtual bool MaterialFunction_ValidateFunctionUsage(UMaterialFunction& Function, FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output) override { return MaterialFunction_ValidateFunctionUsageImpl(Function, Compiler, Output); }
-	virtual int32 MaterialFunction_Compile(UMaterialFunction& Function, FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output) override { return MaterialFunction_CompileImpl(Function, Compiler, Output); }
 
 	virtual bool FMaterial_GetMaterialExpressionSource(FMaterial& Material, FString& OutSource) override
 	{

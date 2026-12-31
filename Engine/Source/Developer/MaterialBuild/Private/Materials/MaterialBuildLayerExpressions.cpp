@@ -20,6 +20,7 @@
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialFunctionInterfaceUtils.h"
 #include "Materials/MaterialLayerSignature.h"
 #include "Materials/Translation/MaterialEmitter.h"
@@ -160,7 +161,7 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 					LayerCallers[CallerIndex]->FunctionParameterInfo.Index = LayerIndex;
 					++NumActiveLayerCallers;
 
-					Layers[LayerIndex]->GetInputsAndOutputs(LayerCallers[CallerIndex]->FunctionInputs, LayerCallers[CallerIndex]->FunctionOutputs);
+					Layers[LayerIndex]->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().GetInputsAndOutputs(LayerCallers[CallerIndex]->FunctionInputs, LayerCallers[CallerIndex]->FunctionOutputs);
 					for (FFunctionExpressionOutput& FunctionOutput : LayerCallers[CallerIndex]->FunctionOutputs)
 					{
 						LayerCallers[CallerIndex]->Outputs.Add(FunctionOutput.Output);
@@ -194,7 +195,7 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 						BlendCallers[CallerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
 						BlendCallers[CallerIndex]->FunctionParameterInfo.Index = BlendIndex;
 
-						Blends[BlendIndex]->GetInputsAndOutputs(BlendCallers[CallerIndex]->FunctionInputs, BlendCallers[CallerIndex]->FunctionOutputs);
+						Blends[BlendIndex]->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().GetInputsAndOutputs(BlendCallers[CallerIndex]->FunctionInputs, BlendCallers[CallerIndex]->FunctionOutputs);
 						for (FFunctionExpressionOutput& FunctionOutput : BlendCallers[CallerIndex]->FunctionOutputs)
 						{
 							BlendCallers[CallerIndex]->Outputs.Add(FunctionOutput.Output);
@@ -447,7 +448,7 @@ bool UMaterialExpressionMaterialAttributeLayers::IterateDependentFunctions(TFunc
 	{
 		if (Layer)
 		{
-			if (!Layer->IterateDependentFunctions(Predicate))
+			if (!Layer->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IterateDependentFunctions(Predicate))
 			{
 				return false;
 			}
@@ -462,7 +463,7 @@ bool UMaterialExpressionMaterialAttributeLayers::IterateDependentFunctions(TFunc
 	{
 		if (Blend)
 		{
-			if (!Blend->IterateDependentFunctions(Predicate))
+			if (!Blend->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IterateDependentFunctions(Predicate))
 			{
 				return false;
 			}
@@ -595,7 +596,7 @@ struct FMaterialLayerScope
 // fed by nothing yet, and one output per function output.
 static void InitializeMaterialLayerScope(FMaterialLayerScope& OutScope, UMaterialFunctionInterface* InFunction, EMaterialParameterAssociation InAssociation, int32 InIndex)
 {
-	InFunction->GetInputsAndOutputs(OutScope.FunctionInputs, OutScope.FunctionOutputs);
+	InFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().GetInputsAndOutputs(OutScope.FunctionInputs, OutScope.FunctionOutputs);
 
 	OutScope.Inputs.SetNum(OutScope.FunctionInputs.Num());
 	for (int32 InputIndex = 0; InputIndex < OutScope.FunctionInputs.Num(); ++InputIndex)

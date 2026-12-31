@@ -256,6 +256,7 @@
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialInput.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialSceneTextureTranslation.h"
 #include "Materials/Translation/MaterialTranslationQueries.h"
@@ -4505,7 +4506,8 @@ void UE::Materials::Private::MaterialFunction_PostEditChangePropertyImpl(UMateri
 	}
 }
 
-bool UE::Materials::Private::MaterialFunction_ValidateFunctionUsageImpl(UMaterialFunction& Function, FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
+// Whether a material layer or layer blend has the inputs and outputs its usage needs. Reports to Compiler what is wrong.
+static bool ValidateMaterialFunctionUsage(UMaterialFunction& Function, FMaterialCompiler* Compiler)
 {
 	bool bHasValidOutput = true;
 	int32 NumInputs = 0;
@@ -4555,11 +4557,12 @@ bool UE::Materials::Private::MaterialFunction_ValidateFunctionUsageImpl(UMateria
 	return bHasValidOutput;
 }
 
-int32 UE::Materials::Private::MaterialFunction_CompileImpl(UMaterialFunction& Function, FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
+// Compiles one output of Function with the legacy translator, after the call has linked its inputs into the function.
+static int32 CompileMaterialFunctionOutput(UMaterialFunction& Function, FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
 {
 	int32 ReturnValue = INDEX_NONE;
 
-	if (Function.ValidateFunctionUsage(Compiler, Output))
+	if (ValidateMaterialFunctionUsage(Function, Compiler))
 	{
 		if (Output.ExpressionOutput->OutputAggregate)
 		{
@@ -4590,7 +4593,7 @@ int32 UE::Materials::Private::MaterialFunction_CompileImpl(UMaterialFunction& Fu
 void FMaterialExpressionMaterialFunctionCallTranslation::LinkFunctionIntoCaller(FMaterialCompiler* Compiler)
 {
 	UMaterialExpressionMaterialFunctionCall& Call = GetOwner();
-	Call.MaterialFunction->LinkIntoCaller(Call.FunctionInputs);
+	Call.MaterialFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().LinkIntoCaller(Call.FunctionInputs);
 	PushParameterOwner(Compiler);
 }
 
@@ -4598,7 +4601,7 @@ void FMaterialExpressionMaterialFunctionCallTranslation::UnlinkFunctionFromCalle
 {
 	UMaterialExpressionMaterialFunctionCall& Call = GetOwner();
 	PopParameterOwner(Compiler);
-	Call.MaterialFunction->UnlinkFromCaller();
+	Call.MaterialFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().UnlinkFromCaller();
 }
 
 void FMaterialExpressionMaterialFunctionCallTranslation::PushParameterOwner(FMaterialCompiler* Compiler)
@@ -4662,8 +4665,9 @@ int32 FMaterialExpressionMaterialFunctionCallTranslation::Compile(class FMateria
 	const int32 ExpressionStackCheckSize = Call.SharedCompileState ? Call.SharedCompileState->ExpressionStack.Num() : 0;
 	Compiler->PushFunction(Call.SharedCompileState ? Call.SharedCompileState : &LocalState);
 
-	// Compile the requested output
-	const int32 ReturnValue = Call.MaterialFunction->Compile(Compiler, Call.FunctionOutputs[OutputIndex]);
+	// Compile the requested output. A function instance without a base function has nothing to compile.
+	UMaterialFunction* BaseFunction = Call.MaterialFunction->GetBaseFunction();
+	const int32 ReturnValue = BaseFunction ? CompileMaterialFunctionOutput(*BaseFunction, Compiler, Call.FunctionOutputs[OutputIndex]) : INDEX_NONE;
 
 	// Tell the compiler that we are leaving a function
 	FMaterialFunctionCompileState* CompileState = Compiler->PopFunction();

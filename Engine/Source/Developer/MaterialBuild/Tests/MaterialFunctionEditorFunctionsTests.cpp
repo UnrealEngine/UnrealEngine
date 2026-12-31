@@ -14,7 +14,8 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
-#include "Materials/MaterialFunctionInterfaceEditorEvents.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
+#include "Materials/MaterialFunctionInterfaceUtils.h"
 #include "TestHarness.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -54,11 +55,11 @@ static UMaterialExpressionMaterialFunctionCall* AddCall(UMaterialFunction& Calle
 static TArray<UMaterialFunctionInterface*> GetDependentFunctions(const UMaterialFunction& Function)
 {
 	TArray<UMaterialFunctionInterface*> Functions;
-	Function.GetDependentFunctions(Functions);
+	UE::MaterialBuild::GetDependentFunctions(Function, Functions);
 	return Functions;
 }
 
-TEST_CASE("MaterialBuild::FunctionEditorEvents::InputsOutputsAndCallPins", "[MaterialBuild][FunctionExpressions]")
+TEST_CASE("MaterialBuild::FunctionEditorFunctions::InputsOutputsAndCallPins", "[MaterialBuild][FunctionExpressions]")
 {
 	TStrongObjectPtr<UMaterialFunction> Function(NewTestFunction());
 	UMaterialExpressionFunctionInput* ValueInput = AddFunctionExpression<UMaterialExpressionFunctionInput>(*Function);
@@ -74,7 +75,8 @@ TEST_CASE("MaterialBuild::FunctionEditorEvents::InputsOutputsAndCallPins", "[Mat
 	// Inputs come sorted by their sort priority, not in graph order
 	TArray<FFunctionExpressionInput> Inputs;
 	TArray<FFunctionExpressionOutput> Outputs;
-	Function->GetInputsAndOutputs(Inputs, Outputs);
+	FMaterialFunctionInterfaceEditorFunctions& EditorFunctions = Function->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
+	EditorFunctions.GetInputsAndOutputs(Inputs, Outputs);
 	REQUIRE(Inputs.Num() == 2);
 	REQUIRE(Outputs.Num() == 1);
 	CHECK(Inputs[0].ExpressionInput == ScaleInput);
@@ -87,7 +89,7 @@ TEST_CASE("MaterialBuild::FunctionEditorEvents::InputsOutputsAndCallPins", "[Mat
 	CHECK(Outputs[0].Output.OutputName == FName(TEXT("Result")));
 
 	// The material editor offers the function for a pin through these masks: inputs for an output pin, outputs for an input pin.
-	Function->UpdateInputOutputTypes();
+	EditorFunctions.UpdateInputOutputTypes();
 	CHECK(Function->CombinedInputTypes == (ScaleInput->GetInputValueType(0) | ValueInput->GetInputValueType(0)));
 	CHECK(Function->CombinedOutputTypes == Output->GetOutputValueType(0));
 	CHECK(Function->CombinedOutputTypes != 0);
@@ -128,7 +130,7 @@ TEST_CASE("MaterialBuild::FunctionEditorEvents::InputsOutputsAndCallPins", "[Mat
 	CHECK(EditorOnlyData->BaseColor.Expression == nullptr);
 }
 
-TEST_CASE("MaterialBuild::FunctionEditorEvents::NestedDependencies", "[MaterialBuild][FunctionExpressions]")
+TEST_CASE("MaterialBuild::FunctionEditorFunctions::NestedDependencies", "[MaterialBuild][FunctionExpressions]")
 {
 	TStrongObjectPtr<UMaterialFunction> Inner(NewTestFunction());
 	AddOutput(*Inner, TEXT("Result"));
@@ -140,24 +142,25 @@ TEST_CASE("MaterialBuild::FunctionEditorEvents::NestedDependencies", "[MaterialB
 
 	CHECK(MiddleCallsInner->Outputs.Num() == 1);
 
-	CHECK(Outer->IsDependent(Outer.Get()));
-	CHECK(Outer->IsDependent(Middle.Get()));
-	CHECK(Outer->IsDependent(Inner.Get()));
-	CHECK_FALSE(Inner->IsDependent(Outer.Get()));
-	CHECK_FALSE(Outer->IsDependent(Unrelated.Get()));
-	CHECK_FALSE(Outer->IsDependent(nullptr));
+	FMaterialFunctionInterfaceEditorFunctions& OuterEditorFunctions = Outer->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
+	CHECK(OuterEditorFunctions.IsDependent(Outer.Get()));
+	CHECK(OuterEditorFunctions.IsDependent(Middle.Get()));
+	CHECK(OuterEditorFunctions.IsDependent(Inner.Get()));
+	CHECK_FALSE(Inner->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IsDependent(Outer.Get()));
+	CHECK_FALSE(OuterEditorFunctions.IsDependent(Unrelated.Get()));
+	CHECK_FALSE(OuterEditorFunctions.IsDependent(nullptr));
 	CHECK_FALSE(Outer->GetReentrantFlag());
 
 	// The preview copy the material editor makes counts as the function it previews
 	TStrongObjectPtr<UMaterialFunction> PreviewCopy(NewTestFunction());
 	PreviewCopy->GetPartial<FMaterialFunctionBuildData>().ParentFunction = Outer.Get();
-	CHECK(Outer->IsDependent(PreviewCopy.Get()));
+	CHECK(OuterEditorFunctions.IsDependent(PreviewCopy.Get()));
 
 	// The called functions are the ones the candidates list, which loading or recompiling the function collects
 	CHECK(GetDependentFunctions(*Outer).IsEmpty());
 	for (UMaterialFunction* Function : { Inner.Get(), Middle.Get(), Outer.Get() })
 	{
-		Function->GetPartial<FMaterialFunctionInterfaceEditorEvents>().UpdateDependentFunctionCandidates();
+		Function->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().UpdateDependentFunctionCandidates();
 	}
 	TArray<UMaterialFunctionInterface*> OuterDependencies = GetDependentFunctions(*Outer);
 	CHECK(OuterDependencies.Num() == 2);
@@ -166,23 +169,23 @@ TEST_CASE("MaterialBuild::FunctionEditorEvents::NestedDependencies", "[MaterialB
 	CHECK(GetDependentFunctions(*Inner).IsEmpty());
 
 	int32 NumVisited = 0;
-	CHECK_FALSE(Outer->IterateDependentFunctions([&NumVisited](UMaterialFunctionInterface*) { ++NumVisited; return false; }));
+	CHECK_FALSE(OuterEditorFunctions.IterateDependentFunctions([&NumVisited](UMaterialFunctionInterface*) { ++NumVisited; return false; }));
 	CHECK(NumVisited == 1);
 
 	// A call cycle counts as a dependency of anything, and the walk still ends
 	UMaterialExpressionMaterialFunctionCall* InnerCallsOuter = AddFunctionExpression<UMaterialExpressionMaterialFunctionCall>(*Inner);
 	InnerCallsOuter->MaterialFunction = Outer.Get();
-	CHECK(Outer->IsDependent(Unrelated.Get()));
+	CHECK(OuterEditorFunctions.IsDependent(Unrelated.Get()));
 	CHECK_FALSE(Outer->GetReentrantFlag());
 	CHECK_FALSE(Inner->GetReentrantFlag());
 
 	// Null candidates are dropped before saving
 	Outer->GetPartial<FMaterialFunctionDependentsBuildData>().DependentFunctionExpressionCandidates.Add(nullptr);
-	Outer->GetPartial<FMaterialFunctionInterfaceEditorEvents>().PreSaveEditorOnly();
+	OuterEditorFunctions.PreSaveEditorOnly();
 	CHECK_FALSE(Outer->GetPartial<FMaterialFunctionDependentsBuildData>().DependentFunctionExpressionCandidates.Contains(nullptr));
 }
 
-TEST_CASE("MaterialBuild::FunctionEditorEvents::LoadFixups", "[MaterialBuild][FunctionExpressions]")
+TEST_CASE("MaterialBuild::FunctionEditorFunctions::LoadFixups", "[MaterialBuild][FunctionExpressions]")
 {
 	TStrongObjectPtr<UMaterialFunction> Called(NewTestFunction());
 	AddOutput(*Called, TEXT("Result"));
@@ -220,12 +223,13 @@ TEST_CASE("MaterialBuild::FunctionEditorEvents::LoadFixups", "[MaterialBuild][Fu
 	LegacyOutput->A.Expression = LegacyCall;
 	LegacyOutput->MaterialExpressionEditorX = 0;
 	LegacyCall->MaterialExpressionEditorX = 100;
-	CHECK(Function->HasFlippedCoordinates());
+	const FMaterialFunctionInterfaceEditorFunctions& EditorFunctions = Function->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
+	CHECK(EditorFunctions.HasFlippedCoordinates());
 	LegacyCall->MaterialExpressionEditorX = -100;
-	CHECK_FALSE(Function->HasFlippedCoordinates());
+	CHECK_FALSE(EditorFunctions.HasFlippedCoordinates());
 }
 
-TEST_CASE("MaterialBuild::FunctionEditorEvents::DroppedExpressions", "[MaterialBuild][FunctionExpressions]")
+TEST_CASE("MaterialBuild::FunctionEditorFunctions::DroppedExpressions", "[MaterialBuild][FunctionExpressions]")
 {
 	// An expression whose class is gone loads as null. Without Engine (GIsEditor is false here), the load still drops it and
 	// marks the function as not loaded correctly, so materials calling it fail translation instead of silently losing a node.

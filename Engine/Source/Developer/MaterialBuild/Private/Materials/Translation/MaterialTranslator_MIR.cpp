@@ -22,6 +22,7 @@
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitions.h"
 #include "Materials/MaterialAttributesAggregate.h"
@@ -1833,7 +1834,7 @@ void Private::UpdateMaterialLayerFunctions(const FMaterialModuleParams& Params)
 	checkf(IsInGameThread(), TEXT("The layer functions of %s would be brought up to date off the game thread."), *Params.MaterialInterface->GetPathName());
 	for (UMaterialFunctionInterface* Function : Functions)
 	{
-		Function->UpdateFromFunctionResource();
+		Function->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().UpdateFromFunctionResource();
 	}
 }
 

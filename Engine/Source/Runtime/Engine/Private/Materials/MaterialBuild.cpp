@@ -86,6 +86,8 @@
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
+#include "Materials/MaterialFunctionInterfaceUtils.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "Materials/MaterialUpdateScope.h"
 #include "Materials/Translation/MaterialCompatibility.h"
@@ -147,7 +149,7 @@ bool FMaterialBuildEngineData::SetParameterValueEditorOnly(const FName& Paramete
 			{
 				TArray<UMaterialFunctionInterface*> Functions;
 				Functions.Add(FunctionCall->MaterialFunction);
-				FunctionCall->MaterialFunction->GetDependentFunctions(Functions);
+				UE::MaterialBuild::GetDependentFunctions(*FunctionCall->MaterialFunction, Functions);
 
 				for (UMaterialFunctionInterface* Function : Functions)
 				{
@@ -344,13 +346,9 @@ TOptional<UE::MaterialBuild::FLayersInterfaces> UE::MaterialBuild::GetExpression
 
 static bool ForEachExpressionInFunction(UMaterialFunctionInterface* MaterialFunction, TFunctionRef<bool(UMaterialExpression*)> Predicate)
 {
-	if (UMaterialFunctionInterface* ParameterFunction = MaterialFunction ? MaterialFunction->GetBaseFunctionInterface() : nullptr)
+	if (MaterialFunction)
 	{
-		TArray<UMaterialFunctionInterface*> Functions;
-		ParameterFunction->GetDependentFunctions(Functions);
-		Functions.AddUnique(ParameterFunction);
-
-		for (UMaterialFunctionInterface* Function : Functions)
+		for (UMaterialFunctionInterface* Function : UE::MaterialBuild::GetDependenciesAndBaseFunction(*MaterialFunction))
 		{
 			for (UMaterialExpression* FunctionExpression : Function->GetExpressions())
 			{
@@ -1153,7 +1151,7 @@ bool FMaterialBuildEngineData::RecursiveGetExpressionChain(
 		{
 			TArray<FFunctionExpressionInput> FuncInputs;
 			TArray<FFunctionExpressionOutput> FuncOutputs;
-			MFI->GetInputsAndOutputs(FuncInputs, FuncOutputs);
+			MFI->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().GetInputsAndOutputs(FuncInputs, FuncOutputs);
 
 			// here we assume ALL outputs of the MaterialFunctionCall are active
 			for (FFunctionExpressionOutput& Out : FuncOutputs)

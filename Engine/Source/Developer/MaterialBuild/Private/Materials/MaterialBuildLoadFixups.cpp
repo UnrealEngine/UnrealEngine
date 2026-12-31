@@ -14,6 +14,7 @@
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialFunctionInterfaceUtils.h"
 #include "UObject/ObjectVersion.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -164,14 +165,9 @@ bool ForEachExpressionInMaterialAndFunctionCalls(const UMaterial& Material, TFun
 		}
 
 		const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression);
-		UMaterialFunctionInterface* BaseFunction = FunctionCall && FunctionCall->MaterialFunction ? FunctionCall->MaterialFunction->GetBaseFunctionInterface() : nullptr;
-		if (BaseFunction)
+		if (FunctionCall && FunctionCall->MaterialFunction)
 		{
-			TArray<UMaterialFunctionInterface*> Functions;
-			BaseFunction->GetDependentFunctions(Functions);
-			Functions.AddUnique(BaseFunction);
-
-			for (UMaterialFunctionInterface* Function : Functions)
+			for (UMaterialFunctionInterface* Function : GetDependenciesAndBaseFunction(*FunctionCall->MaterialFunction))
 			{
 				for (UMaterialExpression* FunctionExpression : Function->GetExpressions())
 				{

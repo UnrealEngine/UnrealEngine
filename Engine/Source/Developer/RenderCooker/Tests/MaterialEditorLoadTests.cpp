@@ -41,7 +41,7 @@
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
-#include "Materials/MaterialFunctionInterfaceEditorEvents.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInterfaceEditorEvents.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
@@ -1009,7 +1009,7 @@ TEST_CASE("RenderCooker::MaterialEditorLoad::A material function from before the
 	REQUIRE(Function);
 	UMaterialFunctionEditorOnlyData* EditorOnly = Function->GetEditorOnlyData();
 	REQUIRE(EditorOnly);
-	FMaterialFunctionInterfaceEditorEvents& Events = Function->GetPartial<FMaterialFunctionInterfaceEditorEvents>();
+	FMaterialFunctionInterfaceEditorFunctions& EditorFunctions = Function->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
 
 	// A linear masks texture and a linear grayscale one, both sampled as color.
 	UTexture2D* Masks = NewObject<UTexture2D>(Package, TEXT("T_Masks"));
@@ -1033,25 +1033,25 @@ TEST_CASE("RenderCooker::MaterialEditorLoad::A material function from before the
 		TArray<uint8> Empty;
 		FMemoryReader Reader(Empty);
 		Reader.SetUEVer(FPackageFileVersion::CreateUE4Version(UE4Version));
-		Events.SerializeEditor(Reader);
+		EditorFunctions.SerializeEditor(Reader);
 	};
 
 	// An archive of the current versions keeps the sampler types.
 	SampleAsColor();
 	SerializeFrom(VER_UE4_AUTOMATIC_VERSION);
-	Events.PostLoadEditorOnly();
+	EditorFunctions.PostLoadEditorOnly();
 	CHECK(MasksSample->SamplerType == SAMPLERTYPE_Color);
 	CHECK(GrayscaleSample->SamplerType == SAMPLERTYPE_Color);
 
 	// An older one sets them from the textures.
 	SerializeFrom(VER_UE4_ADD_LINEAR_COLOR_SAMPLER - 1);
-	Events.PostLoadEditorOnly();
+	EditorFunctions.PostLoadEditorOnly();
 	CHECK(MasksSample->SamplerType == SAMPLERTYPE_Masks);
 	CHECK(GrayscaleSample->SamplerType == SAMPLERTYPE_LinearGrayscale);
 
 	// The fixup is recorded for one load only.
 	SampleAsColor();
-	Events.PostLoadEditorOnly();
+	EditorFunctions.PostLoadEditorOnly();
 	CHECK(MasksSample->SamplerType == SAMPLERTYPE_Color);
 	CHECK(GrayscaleSample->SamplerType == SAMPLERTYPE_Color);
 }

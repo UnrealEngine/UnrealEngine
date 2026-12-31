@@ -48,6 +48,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #endif
 
@@ -197,7 +198,7 @@ static void ConvertSlabExpressionGlintDensity(UMaterial* InMaterial)
 				UMaterialFunction* ConversionMF = LoadObject<UMaterialFunction>(nullptr, TEXT("/Engine/Functions/Substrate/SMF_GlintConversion.SMF_GlintConversion"));
 				if (ConversionMF)
 				{
-					ConversionMF->UpdateFromFunctionResource();
+					ConversionMF->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().UpdateFromFunctionResource();
 					ConversionMF->PostEditChange();
 					ConversionMF->ConditionalPostLoad();
 
@@ -663,7 +664,7 @@ bool FMaterialBuildEngineFixups::ConvertToSubstrate(UMaterial& Material, bool bA
 				UMaterialFunction* DefaultMF = LoadObject<UMaterialFunction>(nullptr, TEXT("/Engine/Functions/Substrate/SMF_UE4Legacy.SMF_UE4Legacy")); 
 				if (DefaultMF)
 				{
-					DefaultMF->UpdateFromFunctionResource();
+					DefaultMF->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().UpdateFromFunctionResource();
 					DefaultMF->PostEditChange();
 					DefaultMF->ConditionalPostLoad();
 

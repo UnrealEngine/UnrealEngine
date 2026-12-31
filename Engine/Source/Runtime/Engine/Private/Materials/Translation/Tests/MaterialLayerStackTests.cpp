@@ -29,6 +29,7 @@
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -514,7 +515,7 @@ namespace MaterialLayerStackTests
 	{
 		TArray<FFunctionExpressionInput> Inputs;
 		TArray<FFunctionExpressionOutput> Outputs;
-		InFunction.GetInputsAndOutputs(Inputs, Outputs);
+		InFunction.GetPartial<FMaterialFunctionInterfaceEditorFunctions>().GetInputsAndOutputs(Inputs, Outputs);
 		return Inputs;
 	}
 
@@ -1324,7 +1325,7 @@ bool FMaterialLayerStackBlendResolveSkipsReadOnlyTest::RunTest(const FString& Pa
 
 	TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall> Caller(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage(), NAME_None, RF_Transient));
 	Caller->MaterialFunction = Blend.Get();
-	Blend->GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
+	Blend->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
 
 	const UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(Caller.Get());
 	TestTrue(TEXT("Bottom is the first untagged input"), Slots.Bottom && Slots.Bottom->ExpressionInput == FirstInput);

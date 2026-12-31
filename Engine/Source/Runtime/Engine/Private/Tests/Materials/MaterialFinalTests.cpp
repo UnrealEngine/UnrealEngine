@@ -17,6 +17,7 @@
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionInstanceBuildData.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerInstance.h"
 #include "Materials/MaterialInstanceBuildData.h"
@@ -847,6 +848,7 @@ bool FMaterialFinalMFIDescendantOverridesStashedTest::RunTest(const FString& Par
 
 	const FMaterialFunctionInstanceBuildData& FinalData = FinalInstance->GetPartial<FMaterialFunctionInstanceBuildData>();
 	FMaterialFunctionInstanceBuildData& ChildData = Child->GetPartial<FMaterialFunctionInstanceBuildData>();
+	const FMaterialFunctionInterfaceEditorFunctions& ChildEditorFunctions = Child->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
 	TestTrue(TEXT("The final instance reports itself final"), FinalData.IsFinalOrHasFinalAncestor());
 	TestNull(TEXT("The final instance has no final ancestor"), FinalData.FindFinalAncestor());
 	TestTrue(TEXT("The direct child finds the final instance"), Middle->GetPartial<FMaterialFunctionInstanceBuildData>().FindFinalAncestor() == FinalInstance.Get());
@@ -868,7 +870,7 @@ bool FMaterialFinalMFIDescendantOverridesStashedTest::RunTest(const FString& Par
 	TestFalse(TEXT("Another parameter is not reported as stashed"), ChildData.IsStaticParameterStashedForFinal(TEXT("Other")));
 	{
 		FMaterialParameterMetadata Meta;
-		TestFalse(TEXT("The child's static override does not apply under a final ancestor"), Child->GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta));
+		TestFalse(TEXT("The child's static override does not apply under a final ancestor"), ChildEditorFunctions.GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta));
 	}
 	{
 		FDataValidationContext Context;
@@ -880,7 +882,7 @@ bool FMaterialFinalMFIDescendantOverridesStashedTest::RunTest(const FString& Par
 	FinalInstance->StaticSwitchParameterValues.Emplace(FMaterialParameterInfo(TEXT("UseRed")), false, true, SwitchGuid);
 	{
 		FMaterialParameterMetadata Meta;
-		if (TestTrue(TEXT("The final ancestor's static override applies to the child"), Child->GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta)))
+		if (TestTrue(TEXT("The final ancestor's static override applies to the child"), ChildEditorFunctions.GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta)))
 		{
 			TestFalse(TEXT("The child resolves the final ancestor's value"), Meta.Value.AsStaticSwitch());
 		}
@@ -893,7 +895,7 @@ bool FMaterialFinalMFIDescendantOverridesStashedTest::RunTest(const FString& Par
 	TestFalse(TEXT("Without a final ancestor nothing is stashed"), ChildData.HasStashedStaticPermutationOverrides());
 	{
 		FMaterialParameterMetadata Meta;
-		if (TestTrue(TEXT("Without a final ancestor the child's static override applies"), Child->GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta)))
+		if (TestTrue(TEXT("Without a final ancestor the child's static override applies"), ChildEditorFunctions.GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta)))
 		{
 			TestTrue(TEXT("The child resolves its own value"), Meta.Value.AsStaticSwitch());
 		}

@@ -4,9 +4,9 @@
 #pragma once
 
 #include "Materials/MaterialFunction.h"
-#include "Materials/MaterialFunctionInterfaceEditorEvents.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 
-#include "MaterialFunctionEditorEvents.generated.h"
+#include "MaterialFunctionEditorFunctions.generated.h"
 
 #if WITH_EDITOR
 /**
@@ -14,7 +14,7 @@
  * calls.
  */
 UPARTIAL(UMaterialFunction)
-struct FMaterialFunctionEditorEvents : public FMaterialFunctionInterfaceEditorEvents
+struct FMaterialFunctionEditorFunctions : public FMaterialFunctionInterfaceEditorFunctions
 {
 	GENERATED_BODY()
 

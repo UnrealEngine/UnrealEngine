@@ -39,6 +39,7 @@
 #include "AssetToolsModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Curves/CurveLinearColor.h"
@@ -756,7 +757,7 @@ bool FMaterialInstanceParameterDetails::OnShouldSetAsset(const FAssetData& Asset
 			UMaterialFunctionInstance* FunctionInstance = Cast<UMaterialFunctionInstance>(AssetData.GetAsset());
 			if (FunctionInstance != nullptr)
 			{
-				bool bIsChild = FunctionInstance->IsDependent(MaterialEditorInstance->SourceFunction);
+				bool bIsChild = FunctionInstance->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IsDependent(MaterialEditorInstance->SourceFunction);
 				if (bIsChild)
 				{
 					FMessageDialog::Open(

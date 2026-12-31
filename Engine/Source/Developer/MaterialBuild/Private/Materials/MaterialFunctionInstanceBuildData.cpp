@@ -15,6 +15,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionInterfaceUtils.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "RenderAssetsLogs.h"
@@ -231,12 +232,8 @@ void FMaterialFunctionInstanceBuildData::UpdateParameterSet()
 
 	if (UMaterialFunction* BaseFunction = Instance.GetBaseFunction())
 	{
-		TArray<UMaterialFunctionInterface*> Functions;
-		BaseFunction->GetDependentFunctions(Functions);
-		Functions.AddUnique(BaseFunction);
-
 		// Loop through all contained parameters and update names as needed
-		for (UMaterialFunctionInterface* Function : Functions)
+		for (UMaterialFunctionInterface* Function : UE::MaterialBuild::GetDependenciesAndBaseFunction(*BaseFunction))
 		{
 			for (UMaterialExpression* FunctionExpression : Function->GetExpressions())
 			{

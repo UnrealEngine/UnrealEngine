@@ -47,6 +47,7 @@
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/Translation/MaterialCompatibility.h"
 #include "Materials/Translation/MaterialSceneTextureTranslation.h"
 #include "Materials/Translation/MaterialTextureKindTranslation.h"
@@ -5264,7 +5265,7 @@ bool FHLSLMaterialTranslator::GetParameterOverrideValueForCurrentFunction(EMater
 		const UMaterialFunctionInterface* CurrentFunction = (FunctionState && FunctionState->FunctionCall) ? FunctionState->FunctionCall->MaterialFunction.Get() : nullptr;
 		if (CurrentFunction)
 		{
-			if (CurrentFunction->GetParameterOverrideValue(ParameterType, ParameterName, OutResult))
+			if (CurrentFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().GetParameterOverrideValue(ParameterType, ParameterName, OutResult))
 			{
 				bResult = true;
 				break;

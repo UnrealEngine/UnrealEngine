@@ -125,8 +125,6 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 
 	virtual void MaterialFunction_PostEditChangeProperty(UMaterialFunction&, FPropertyChangedEvent&) override {}
 	virtual UMaterialInterface* MaterialFunction_GetPreviewMaterial(UMaterialFunction&) override { return nullptr; }
-	virtual bool MaterialFunction_ValidateFunctionUsage(UMaterialFunction&, FMaterialCompiler*, const FFunctionExpressionOutput&) override { return true; }
-	virtual int32 MaterialFunction_Compile(UMaterialFunction&, FMaterialCompiler*, const FFunctionExpressionOutput&) override { return INDEX_NONE; }
 
 	virtual bool FMaterial_GetMaterialExpressionSource(FMaterial&, FString&) override { return false; }
 	virtual void FMaterial_GetPreshaderStats(const FMaterial&, FPreshaderStats&) override {}

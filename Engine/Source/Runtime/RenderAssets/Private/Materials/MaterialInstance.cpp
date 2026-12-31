@@ -24,6 +24,7 @@
 #include "Materials/IMaterialHost.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceSupport.h"
@@ -3068,7 +3069,7 @@ bool UMaterialInstance::IterateDependentFunctions(TFunctionRef<bool(UMaterialFun
 		{
 			if (Layer)
 			{
-				if (!Layer->IterateDependentFunctions(Predicate))
+				if (!Layer->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IterateDependentFunctions(Predicate))
 				{
 					return false;
 				}
@@ -3083,7 +3084,7 @@ bool UMaterialInstance::IterateDependentFunctions(TFunctionRef<bool(UMaterialFun
 		{
 			if (Blend)
 			{
-				if (!Blend->IterateDependentFunctions(Predicate))
+				if (!Blend->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IterateDependentFunctions(Predicate))
 				{
 					return false;
 				}

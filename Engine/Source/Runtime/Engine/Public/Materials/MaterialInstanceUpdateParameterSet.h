@@ -189,26 +189,19 @@ namespace MaterialInstance_Private
 	void GatherFunctionParameterGuidsByName(UMaterialFunctionInterface* MaterialFunction, FParameterGuidsByName& InOutGuids, bool& bInOutStable)
 	{
 		bInOutStable = bInOutStable && IsStableForParameterLookup(MaterialFunction);
-		if (UMaterialFunctionInterface* ParameterFunction = MaterialFunction->GetBaseFunctionInterface())
+		for (UMaterialFunctionInterface* Function : UE::MaterialBuild::GetDependenciesAndBaseFunction(*MaterialFunction))
 		{
-			TArray<UMaterialFunctionInterface*> Functions;
-			ParameterFunction->GetDependentFunctions(Functions);
-			Functions.AddUnique(ParameterFunction);
-
-			for (UMaterialFunctionInterface* Function : Functions)
+			bInOutStable = bInOutStable && IsStableForParameterLookup(Function);
+			for (const TObjectPtr<UMaterialExpression>& FunctionExpression : Function->GetExpressions())
 			{
-				bInOutStable = bInOutStable && IsStableForParameterLookup(Function);
-				for (const TObjectPtr<UMaterialExpression>& FunctionExpression : Function->GetExpressions())
+				if (FunctionExpression)
 				{
-					if (FunctionExpression)
-					{
-						bInOutStable = bInOutStable && IsStableForParameterLookup(FunctionExpression);
-					}
-					if (ExpressionType* ParameterExpression = Cast<ExpressionType>(FunctionExpression))
-					{
-						// FindOrAdd keeps the first expression seen for a name, which is the one the traversal returns on.
-						InOutGuids.FindOrAdd(ParameterExpression->ParameterName, ParameterExpression->ExpressionGUID);
-					}
+					bInOutStable = bInOutStable && IsStableForParameterLookup(FunctionExpression);
+				}
+				if (ExpressionType* ParameterExpression = Cast<ExpressionType>(FunctionExpression))
+				{
+					// FindOrAdd keeps the first expression seen for a name, which is the one the traversal returns on.
+					InOutGuids.FindOrAdd(ParameterExpression->ParameterName, ParameterExpression->ExpressionGUID);
 				}
 			}
 		}

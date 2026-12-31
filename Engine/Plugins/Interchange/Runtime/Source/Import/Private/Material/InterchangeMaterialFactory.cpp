@@ -59,6 +59,7 @@
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunctionBuildData.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #endif //WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "InterchangeMaterialFactory"
@@ -2492,7 +2493,7 @@ void FInterchangeImportMaterialAsyncHelper::UpdateFromFunctionResource(UMaterial
 {
 	FScopeLock Lock(&UpdatedMaterialFunctionsLock);
 	{
-		MaterialFunction->UpdateFromFunctionResource();
+		MaterialFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().UpdateFromFunctionResource();
 	}
 }
 #endif // #if WITH_EDITOR

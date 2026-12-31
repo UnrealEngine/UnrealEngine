@@ -4,6 +4,7 @@
 #include "MaterialInstanceEditor.h"
 
 #include "Materials/MaterialFunctionBuildData.h"
+#include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Textures/TextureSamplerType.h"
@@ -387,6 +388,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 		FunctionMaterialInstanceProxy->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(FunctionMaterialProxy);
 		{
 			FMaterialInstanceParameterUpdateContext UpdateContext(FunctionMaterialInstanceProxy);
+			const FMaterialFunctionInterfaceEditorFunctions& ParentEditorFunctions = ParentFunctionInstance->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
 			TArray<FMaterialParameterInfo> ParameterInfos;
 			TArray<FGuid> ParameterIds;
 			for (int32 ParameterTypeIndex = 0; ParameterTypeIndex < NumMaterialParameterTypes; ++ParameterTypeIndex)
@@ -396,7 +398,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 				for (const FMaterialParameterInfo& ParameterInfo : ParameterInfos)
 				{
 					FMaterialParameterMetadata ParameterMeta;
-					if (ParentFunctionInstance->GetParameterOverrideValue(ParameterType, ParameterInfo.Name, ParameterMeta))
+					if (ParentEditorFunctions.GetParameterOverrideValue(ParameterType, ParameterInfo.Name, ParameterMeta))
 					{
 						UpdateContext.SetParameterValueEditorOnly(ParameterInfo, ParameterMeta, EMaterialSetParameterValueFlags::SetCurveAtlas);
 					}

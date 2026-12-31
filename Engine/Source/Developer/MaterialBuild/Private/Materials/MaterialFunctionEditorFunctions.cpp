@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "Materials/MaterialFunctionEditorEvents.h"
+#include "Materials/MaterialFunctionEditorFunctions.h"
 
 #include "Materials/IMaterialBuildEngineHost.h"
 #include "Materials/MaterialEditorBuildData.h"
@@ -19,7 +19,7 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectAnnotation.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialFunctionEditorEvents)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialFunctionEditorFunctions)
 
 #if WITH_EDITOR
 
@@ -30,7 +30,7 @@ static FUObjectAnnotationSparseBool GMaterialFunctionsThatNeedCommentFix;
 static FUObjectAnnotationSparseBool GMaterialFunctionsThatNeedSamplerFixup;
 static FUObjectAnnotationSparseBool GMaterialFunctionsThatNeedFeatureLevelSM6Fix;
 
-void FMaterialFunctionEditorEvents::SerializeEditor(FArchive& Ar)
+void FMaterialFunctionEditorFunctions::SerializeEditor(FArchive& Ar)
 {
 	UMaterialFunction& Function = GetOwner();
 	if (Ar.UEVer() < VER_UE4_FLIP_MATERIAL_COORDS)
@@ -57,7 +57,7 @@ void FMaterialFunctionEditorEvents::SerializeEditor(FArchive& Ar)
 	}
 }
 
-void FMaterialFunctionEditorEvents::PreSaveEditorOnly()
+void FMaterialFunctionEditorFunctions::PreSaveEditorOnly()
 {
 	UMaterialFunction& Function = GetOwner();
 	if (Function.GetPartial<FMaterialFunctionDependentsBuildData>().DependentFunctionExpressionCandidates.Remove(nullptr))
@@ -68,7 +68,7 @@ void FMaterialFunctionEditorEvents::PreSaveEditorOnly()
 	}
 }
 
-void FMaterialFunctionEditorEvents::PostLoadEditorOnly()
+void FMaterialFunctionEditorFunctions::PostLoadEditorOnly()
 {
 	UMaterialFunction& Function = GetOwner();
 	UMaterialFunctionEditorOnlyData* EditorOnly = Function.GetEditorOnlyData();
@@ -107,7 +107,7 @@ void FMaterialFunctionEditorEvents::PostLoadEditorOnly()
 
 	// Recomputed on every load, not only when unset: an output can pass on the type of a called function, which may have
 	// changed since this function was saved.
-	Function.UpdateInputOutputTypes();
+	UpdateInputOutputTypes();
 	BuildData.UpdateDependentFunctionCandidates();
 
 	BuildData.bAllExpressionsLoadedCorrectly = true;
@@ -164,7 +164,7 @@ void FMaterialFunctionEditorEvents::PostLoadEditorOnly()
 		GMaterialFunctionsThatNeedCoordinateCheck.Clear(&Function);
 		if (EditorOnly)
 		{
-			if (Function.HasFlippedCoordinates())
+			if (HasFlippedCoordinates())
 			{
 				UE::MaterialBuild::FlipExpressionPositions(EditorOnly->ExpressionCollection.Expressions, EditorOnly->ExpressionCollection.EditorComments, false);
 			}
@@ -205,7 +205,7 @@ void FMaterialFunctionEditorEvents::PostLoadEditorOnly()
 	}
 }
 
-void FMaterialFunctionEditorEvents::PostLoadLegacyBlendInputs()
+void FMaterialFunctionEditorFunctions::PostLoadLegacyBlendInputs()
 {
 	UMaterialFunctionMaterialLayerBlend* Blend = Cast<UMaterialFunctionMaterialLayerBlend>(&GetOwner());
 	if (!Blend || Blend->GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::MaterialFunctionBlendTopBottomInputEnum)
@@ -248,7 +248,7 @@ void FMaterialFunctionEditorEvents::PostLoadLegacyBlendInputs()
 	}
 }
 
-void FMaterialFunctionEditorEvents::UpdateInputOutputTypes()
+void FMaterialFunctionEditorFunctions::UpdateInputOutputTypes()
 {
 	UMaterialFunction& Function = GetOwner();
 	Function.CombinedInputTypes = {};
@@ -267,12 +267,12 @@ void FMaterialFunctionEditorEvents::UpdateInputOutputTypes()
 	}
 }
 
-void FMaterialFunctionEditorEvents::UpdateDependentFunctionCandidates()
+void FMaterialFunctionEditorFunctions::UpdateDependentFunctionCandidates()
 {
 	GetOwner().GetPartial<FMaterialFunctionBuildData>().UpdateDependentFunctionCandidates();
 }
 
-void FMaterialFunctionEditorEvents::UpdateFromFunctionResource()
+void FMaterialFunctionEditorFunctions::UpdateFromFunctionResource()
 {
 	for (UMaterialExpression* CurrentExpression : GetOwner().GetExpressions())
 	{
@@ -283,7 +283,7 @@ void FMaterialFunctionEditorEvents::UpdateFromFunctionResource()
 	}
 }
 
-void FMaterialFunctionEditorEvents::RefreshCallNodesForCook()
+void FMaterialFunctionEditorFunctions::RefreshCallNodesForCook()
 {
 	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
@@ -294,7 +294,7 @@ void FMaterialFunctionEditorEvents::RefreshCallNodesForCook()
 	}
 }
 
-void FMaterialFunctionEditorEvents::GetInputsAndOutputs(TArray<FFunctionExpressionInput>& OutInputs, TArray<FFunctionExpressionOutput>& OutOutputs) const
+void FMaterialFunctionEditorFunctions::GetInputsAndOutputs(TArray<FFunctionExpressionInput>& OutInputs, TArray<FFunctionExpressionOutput>& OutOutputs) const
 {
 	for (UMaterialExpression* CurrentExpression : GetOwner().GetExpressions())
 	{
@@ -325,7 +325,7 @@ void FMaterialFunctionEditorEvents::GetInputsAndOutputs(TArray<FFunctionExpressi
 	});
 }
 
-void FMaterialFunctionEditorEvents::LinkIntoCaller(const TArray<FFunctionExpressionInput>& CallerInputs)
+void FMaterialFunctionEditorFunctions::LinkIntoCaller(const TArray<FFunctionExpressionInput>& CallerInputs)
 {
 	// Hook each input expression up to the expression the call connects to that input in the material being compiled
 	for (UMaterialExpression* CurrentExpression : GetOwner().GetExpressions())
@@ -359,7 +359,7 @@ void FMaterialFunctionEditorEvents::LinkIntoCaller(const TArray<FFunctionExpress
 	}
 }
 
-void FMaterialFunctionEditorEvents::UnlinkFromCaller()
+void FMaterialFunctionEditorFunctions::UnlinkFromCaller()
 {
 	for (UMaterialExpression* CurrentExpression : GetOwner().GetExpressions())
 	{
@@ -370,7 +370,7 @@ void FMaterialFunctionEditorEvents::UnlinkFromCaller()
 	}
 }
 
-bool FMaterialFunctionEditorEvents::IsDependent(UMaterialFunctionInterface* OtherFunction)
+bool FMaterialFunctionEditorFunctions::IsDependent(UMaterialFunctionInterface* OtherFunction)
 {
 	if (!OtherFunction)
 	{
@@ -396,7 +396,7 @@ bool FMaterialFunctionEditorEvents::IsDependent(UMaterialFunctionInterface* Othe
 		{
 			bIsDependent = bIsDependent
 				|| MaterialFunctionExpression->MaterialFunction->GetReentrantFlag()
-				|| MaterialFunctionExpression->MaterialFunction->IsDependent(OtherFunction);
+				|| MaterialFunctionExpression->MaterialFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IsDependent(OtherFunction);
 		}
 	}
 
@@ -405,8 +405,14 @@ bool FMaterialFunctionEditorEvents::IsDependent(UMaterialFunctionInterface* Othe
 	return bIsDependent;
 }
 
-bool FMaterialFunctionEditorEvents::IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const
+bool FMaterialFunctionEditorFunctions::IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const
 {
+	// The candidates are collected in PostLoad
+	if (!ensure(!GetOwner().HasAnyFlags(RF_NeedPostLoad)))
+	{
+		return false;
+	}
+
 	for (UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression : GetOwner().GetPartial<FMaterialFunctionDependentsBuildData>().DependentFunctionExpressionCandidates)
 	{
 		if (!MaterialFunctionExpression->IterateDependentFunctions(Predicate))
@@ -417,7 +423,7 @@ bool FMaterialFunctionEditorEvents::IterateDependentFunctions(TFunctionRef<bool(
 	return true;
 }
 
-bool FMaterialFunctionEditorEvents::HasFlippedCoordinates() const
+bool FMaterialFunctionEditorFunctions::HasFlippedCoordinates() const
 {
 	uint32 ReversedInputCount = 0;
 	uint32 StandardInputCount = 0;

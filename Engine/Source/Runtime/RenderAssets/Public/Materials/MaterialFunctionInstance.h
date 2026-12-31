@@ -90,45 +90,25 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 
 	//~ Begin UMaterialFunctionInterface interface
 	virtual bool IsFinal() const override { return bFinal != 0; }
-#if WITH_EDITOR
-	virtual void UpdateFromFunctionResource() override;
-	virtual void GetInputsAndOutputs(TArray<struct FFunctionExpressionInput>& OutInputs, TArray<struct FFunctionExpressionOutput>& OutOutputs) const override;
-#endif
-	virtual bool ValidateFunctionUsage(class FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output) override;
 
 	virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, const struct FFunctionExpressionOutput& Output) override;
-	virtual void LinkIntoCaller(const TArray<FFunctionExpressionInput>& CallerInputs) override;
-	virtual void UnlinkFromCaller() override;
 #endif
 
 #if WITH_EDITORONLY_DATA
 	virtual void Serialize(FArchive& Ar) override;
-	virtual bool IsDependent(UMaterialFunctionInterface* OtherFunction) override;
-	virtual bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const override;
-	virtual void GetDependentFunctions(TArray<UMaterialFunctionInterface*>& DependentFunctions) const override;
 	virtual bool GetParentFunction(UMaterialFunctionInterface*& OutParent) const override { OutParent = Parent; return true; }
 #endif
 
 #if WITH_EDITOR
 	virtual UMaterialInterface* GetPreviewMaterial() override;
-	virtual void UpdateInputOutputTypes() override;
-	virtual bool HasFlippedCoordinates() const override;
 #endif
 
 	virtual UMaterialFunction* GetBaseFunction(FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) override;
 	virtual const UMaterialFunction* GetBaseFunction(FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) const override;
 	virtual UMaterialFunctionInterface* GetBaseFunctionInterface() override;
 	virtual const UMaterialFunctionInterface* GetBaseFunctionInterface() const override;
-
-#if WITH_EDITOR
-	virtual bool GetParameterOverrideValue(EMaterialParameterType Type, const FName& ParameterName, FMaterialParameterMetadata& OutValue, FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) const override;
-#endif // WITH_EDITOR
 	//~ End UMaterialFunctionInterface interface
 };
 
