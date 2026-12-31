@@ -392,7 +392,10 @@ struct FWidgetExecutorTypeRequest
 {
 	GENERATED_BODY()
 
-	/** Required. Widget to type into, focused first unless it or a descendant already has the user's focus. */
+	/**
+	 * Required. Widget to type into, focused first unless it or a descendant already has the user's focus. Refused when
+	 * the widget does not take focus or is behind an open modal window.
+	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	FName Ref;
 
@@ -427,7 +430,8 @@ struct FWidgetExecutorPressKeyRequest
 
 	/**
 	 * Optional. Default None, which sends to whatever has the user's focus. Widget to focus first, so that it receives
-	 * the key. Focus already inside it stays where it is. Refused when the widget does not take focus.
+	 * the key. Focus already inside it stays where it is. Refused when the widget does not take focus or is behind an
+	 * open modal window. With None, a key other than a gamepad's is refused when the focus is behind one.
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	FName Ref;
@@ -462,7 +466,8 @@ struct FWidgetExecutorKeyRequest
 
 	/**
 	 * Required. Key name with optional modifier prefixes, as for PressKey. KeyUp must name a key that is held, by
-	 * KeyDown or by a PressKey still running, and is refused otherwise.
+	 * KeyDown or by a PressKey still running, and is refused otherwise. KeyDown of a key other than a gamepad's is
+	 * refused when the focus is behind an open modal window.
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	FString Key;
@@ -488,8 +493,9 @@ struct FWidgetExecutorAnalogInputRequest
 
 	/**
 	 * Optional. Default None, which sends to whatever has the user's focus. Widget to focus first, so that it receives
-	 * the axis. Focus already inside it stays where it is. Refused when the widget does not take focus. The first value
-	 * is then sent on the next frame.
+	 * the axis, the first value following on the next frame. Focus already inside it stays where it is. Refused when the
+	 * widget does not take focus or is behind an open modal window. With None, an axis other than a gamepad's is
+	 * refused when the focus is behind one.
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	FName Ref;
@@ -796,7 +802,7 @@ struct FWidgetExecutorFocusRequest
 {
 	GENERATED_BODY()
 
-	/** Required. Widget to focus. */
+	/** Required. Widget to focus. Refused when it is not shown in an open window or is behind an open modal window. */
 	UPROPERTY(meta = (PythonReadWrite))
 	FName Ref;
 

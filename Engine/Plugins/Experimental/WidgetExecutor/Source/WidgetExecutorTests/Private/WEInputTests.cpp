@@ -28,7 +28,10 @@
 #include "WETestUtils.h"
 #include "WHRefCache.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SWindow.h"
 
 #include <limits>
@@ -85,6 +88,9 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 	/** A second Slate user for a test spanning several frames, removed after the test. */
 	TUniquePtr<FScopedSlateUser> LatentSecondUser;
 
+	/** A modal window a test opens in front of TestWindow, destroyed after the test even when it fails partway. */
+	TSharedPtr<SWindow> ModalWindow;
+
 	BEFORE_EACH()
 	{
 		SlateComponent = MakeUnique<FCQTestSlateComponent>();
@@ -100,6 +106,12 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 		Executor().ReleaseHeldInput();
 		LatentSecondUser.Reset();
 		GetHeldInputTimeoutVariable()->Set(SavedHeldInputTimeoutSeconds, ECVF_SetByCode);
+
+		if (ModalWindow.IsValid())
+		{
+			FSlateApplication::Get().DestroyWindowImmediately(ModalWindow.ToSharedRef());
+			ModalWindow.Reset();
+		}
 
 		if (TestWindow.IsValid())
 		{
@@ -1112,6 +1124,83 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(ResolveTarget(Pressed.Target) == TestPanel->InputRecorder));
 				ASSERT_THAT(AreEqual(1, Recorded().KeyDownCount));
 				ASSERT_THAT(AreEqual(1, Recorded().KeyUpCount));
+			});
+	}
+
+	TEST_METHOD(PressKey_RefBehindTheOpenModalWindowRefused)
+	{
+		if (SkipWithoutModalWindow(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// Focus left in the window behind would otherwise let the key through, so the check cannot rest on focus.
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const int32 KeyboardUser = SlateApp.GetUserIndexForKeyboard();
+				SlateApp.SetUserFocus(KeyboardUser, TestPanel->InputRecorder, EFocusCause::SetDirectly);
+				ASSERT_THAT(IsTrue(SlateApp.GetUserFocusedWidget(KeyboardUser) == TestPanel->InputRecorder));
+
+				ModalWindow = OpenModalTestWindow(SNew(SBox));
+				ASSERT_THAT(IsTrue(SlateApp.GetUserFocusedWidget(KeyboardUser) == TestPanel->InputRecorder));
+
+				FWidgetExecutorPressKeyRequest Press = PressKeySpec(TEXT("A"));
+				Press.Ref = RefOf(TestPanel->InputRecorder);
+				const FWidgetExecutorInputResponse Pressed = PressKeyNow(Press);
+				ASSERT_THAT(IsTrue(Pressed.WasRefused()));
+				ASSERT_THAT(IsTrue(Pressed.ErrorMessage.ToString().Contains(TEXT("modal"))));
+
+				// Without Ref the key goes to the focus, which is still behind the modal window.
+				const FWidgetExecutorInputResponse PressedWithoutRef = PressKeyNow(PressKeySpec(TEXT("A")));
+				ASSERT_THAT(IsTrue(PressedWithoutRef.WasRefused()));
+				ASSERT_THAT(IsTrue(PressedWithoutRef.ErrorMessage.ToString().Contains(TEXT("modal"))));
+				ASSERT_THAT(AreEqual(0, Recorded().KeyDownCount));
+			});
+	}
+
+	TEST_METHOD(PressKey_RemovedFocusBehindTheOpenModalWindowRefused)
+	{
+		if (SkipWithoutModalWindow(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				TSharedPtr<SWEInputRecorder> RemovedRecorder;
+				TestPanel->Button->SetContent(SAssignNew(RemovedRecorder, SWEInputRecorder));
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const int32 KeyboardUser = SlateApp.GetUserIndexForKeyboard();
+				SlateApp.SetUserFocus(KeyboardUser, RemovedRecorder, EFocusCause::SetDirectly);
+				ASSERT_THAT(IsTrue(SlateApp.GetUserFocusedWidget(KeyboardUser) == RemovedRecorder));
+
+				// Once removed the widget is in no window, but it keeps the focus.
+				ModalWindow = OpenModalTestWindow(SNew(SBox));
+				TestPanel->Button->SetContent(SNullWidget::NullWidget);
+				ASSERT_THAT(IsTrue(SlateApp.GetUserFocusedWidget(KeyboardUser) == RemovedRecorder));
+
+				FWidgetExecutorPressKeyRequest Press = PressKeySpec(TEXT("Enter"));
+				const FWidgetExecutorInputResponse PressedWithoutRef = PressKeyNow(Press);
+				Press.Ref = RefOf(RemovedRecorder);
+				const FWidgetExecutorInputResponse PressedWithRef = PressKeyNow(Press);
+
+				const TWeakPtr<SWEInputRecorder> DestroyedRecorder = RemovedRecorder;
+				RemovedRecorder.Reset();
+				ASSERT_THAT(IsTrue(!DestroyedRecorder.IsValid()));
+				const FWidgetExecutorInputResponse PressedOnceDestroyed = PressKeyNow(PressKeySpec(TEXT("Enter")));
+
+				// Slate routes the key along what is left of the focus path, where Enter would click the button.
+				ASSERT_THAT(AreEqual(0, TestPanel->ButtonClickCount));
+				for (const FWidgetExecutorInputResponse& Response : { PressedWithoutRef, PressedWithRef, PressedOnceDestroyed })
+				{
+					ASSERT_THAT(IsTrue(Response.WasRefused()));
+					ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("modal"))));
+				}
 			});
 	}
 
@@ -3560,6 +3649,52 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(AreEqual(2, Recorded().CharCount));
 				ASSERT_THAT(AreEqual(SecondaryUserIndex, Recorded().LastCharUserIndex));
 				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetUserFocusedWidget(SecondaryUserIndex) == TestPanel->InputRecorder));
+			});
+	}
+
+	TEST_METHOD(Focus_RemovedWidgetStillFocusedRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				TSharedPtr<SWEInputRecorder> RemovedRecorder;
+				TestPanel->Button->SetContent(SAssignNew(RemovedRecorder, SWEInputRecorder));
+				FWidgetExecutorFocusRequest Request;
+				Request.Ref = RefOf(RemovedRecorder);
+				ASSERT_THAT(IsTrue(Executor().Focus(Request).bSuccess));
+
+				// Slate leaves the focus on a widget that is removed.
+				TestPanel->Button->SetContent(SNullWidget::NullWidget);
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetUserFocusedWidget(Request.UserIndex) == RemovedRecorder));
+				const FWidgetExecutorResponseBase Response = Executor().Focus(Request);
+				ASSERT_THAT(IsTrue(!Response.bSuccess));
+				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("not shown in any open window"))));
+			});
+	}
+
+	TEST_METHOD(Focus_HiddenWidgetStillFocusedRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				TSharedPtr<SWEInputRecorder> HiddenRecorder;
+				TSharedPtr<SWidgetSwitcher> Switcher;
+				TestPanel->Button->SetContent(
+					SAssignNew(Switcher, SWidgetSwitcher)
+					+ SWidgetSwitcher::Slot()[SAssignNew(HiddenRecorder, SWEInputRecorder)]
+					+ SWidgetSwitcher::Slot()[SNew(SBox)]);
+				FWidgetExecutorFocusRequest Request;
+				Request.Ref = RefOf(HiddenRecorder);
+				ASSERT_THAT(IsTrue(Executor().Focus(Request).bSuccess));
+
+				// A page that is switched away keeps its parent and the focus.
+				Switcher->SetActiveWidgetIndex(1);
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetUserFocusedWidget(Request.UserIndex) == HiddenRecorder));
+				const FWidgetExecutorResponseBase Response = Executor().Focus(Request);
+				ASSERT_THAT(IsTrue(!Response.bSuccess));
+				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("not shown in any open window"))));
 			});
 	}
 

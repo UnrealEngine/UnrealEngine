@@ -12,6 +12,7 @@
 #include "Input/WEHeldInput.h"
 #include "Input/WEInputCapture.h"
 #include "InputCoreTypes.h"
+#include "Layout/WidgetPath.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
@@ -205,11 +206,37 @@ namespace UE::WidgetExecutor::Private
 		return Widget.HasUserFocus(UserIndex).IsSet() || Widget.HasUserFocusedDescendants(UserIndex);
 	}
 
-	TOptional<FString> FFocusedInputTarget::CheckStillFocused() const
+	TOptional<FString> CheckFocusNotBehindModalWindow(int32 SlateUserIndex, bool bGamepadInput)
 	{
-		if (!Widget.IsSet())
+		if (bGamepadInput)
 		{
 			return {};
+		}
+
+		/**
+		 * The focus path's window is checked, not the focused widget: once that widget is removed or destroyed, Slate still
+		 * routes input to what is left of the path in the window.
+		 */
+		const TSharedPtr<const FSlateUser> SlateUser = FSlateApplication::Get().GetUser(SlateUserIndex);
+		const TSharedPtr<SWindow> FocusWindow = SlateUser.IsValid() ? SlateUser->GetWeakFocusPath().Window.Pin() : nullptr;
+		if (!FocusWindow.IsValid())
+		{
+			return {};
+		}
+		if (TOptional<FString> ModalReason = CheckNotBehindModalWindow(FocusWindow.ToSharedRef()))
+		{
+			return FString::Printf(TEXT("nothing was sent to the focus of Slate user %d: %s -- Focus a widget in the modal window first"),
+				SlateUserIndex, *ModalReason.GetValue());
+		}
+		return {};
+	}
+
+	TOptional<FString> FFocusedInputTarget::CheckStillFocused() const
+	{
+		// The input goes out a frame after the call, by when a modal window opened in between may have left the target behind it.
+		if (!Widget.IsSet())
+		{
+			return CheckFocusNotBehindModalWindow(SlateUserIndex, bGamepadInput);
 		}
 
 		const TSharedPtr<SWidget> LiveWidget = Widget->Pin();
@@ -217,20 +244,31 @@ namespace UE::WidgetExecutor::Private
 		{
 			return FString(TEXT("the widget was destroyed before the input was sent"));
 		}
+		// Checked before the focus, which a modal window usually takes, so the reason names the modal window.
+		if (TOptional<FString> ModalReason = CheckNotBehindModalWindow(LiveWidget.ToSharedRef()))
+		{
+			return FString::Printf(TEXT("nothing was sent: %s"), *ModalReason.GetValue());
+		}
 		if (!HasUserFocusInBranch(*LiveWidget, SlateUserIndex))
 		{
 			return FString::Printf(TEXT("%s lost the focus of Slate user %d before the input was sent, so nothing was sent"),
 				*DescribeWidget(*LiveWidget), SlateUserIndex);
 		}
-		return {};
+		// A removed widget is in no window to check above but keeps the focus. A named widget is refused for a gamepad too.
+		return CheckFocusNotBehindModalWindow(SlateUserIndex, /*bGamepadInput*/ false);
 	}
 
-	TValueOrError<FFocusedInputTarget, FString> FocusInputTarget(FName Ref, int32 SlateUserIndex)
+	TValueOrError<FFocusedInputTarget, FString> FocusInputTarget(FName Ref, int32 SlateUserIndex, bool bGamepadInput)
 	{
 		FFocusedInputTarget Target;
 		Target.SlateUserIndex = SlateUserIndex;
+		Target.bGamepadInput = bGamepadInput;
 		if (Ref.IsNone())
 		{
+			if (TOptional<FString> ModalReason = CheckFocusNotBehindModalWindow(SlateUserIndex, bGamepadInput))
+			{
+				return MakeError(MoveTemp(ModalReason.GetValue()));
+			}
 			return MakeValue(MoveTemp(Target));
 		}
 
@@ -239,6 +277,12 @@ namespace UE::WidgetExecutor::Private
 		if (!Widget.IsValid())
 		{
 			return MakeError(MoveTemp(Reason));
+		}
+
+		// Focus left behind a modal window would still route the input there, so the window is checked, not the focus.
+		if (TOptional<FString> ModalReason = CheckNotBehindModalWindow(Widget.ToSharedRef()))
+		{
+			return MakeError(MoveTemp(ModalReason.GetValue()));
 		}
 
 		/**
@@ -254,6 +298,12 @@ namespace UE::WidgetExecutor::Private
 					TEXT("%s did not take the focus of Slate user %d, so the input would go elsewhere and nothing was sent")
 						TEXT(" -- it may be disabled or not focusable"), *DescribeWidget(*Widget), SlateUserIndex));
 			}
+		}
+
+		// As in CheckStillFocused, for a widget removed before the call.
+		if (TOptional<FString> ModalReason = CheckFocusNotBehindModalWindow(SlateUserIndex, /*bGamepadInput*/ false))
+		{
+			return MakeError(MoveTemp(ModalReason.GetValue()));
 		}
 		Target.Widget = TWeakPtr<SWidget>(Widget);
 		return MakeValue(MoveTemp(Target));
@@ -357,7 +407,7 @@ int32 UWidgetExecutorSubsystem::StartType(const FWidgetExecutorTypeRequest& Requ
 		return INDEX_NONE;
 	}
 
-	TValueOrError<FFocusedInputTarget, FString> Target = FocusInputTarget(Request.Ref, Request.UserIndex);
+	TValueOrError<FFocusedInputTarget, FString> Target = FocusInputTarget(Request.Ref, Request.UserIndex, /*bGamepadInput*/ false);
 	if (Target.HasError())
 	{
 		OnResolved.ExecuteIfBound(Refuse<FWidgetExecutorInputResponse>(Tool, Request.Ref, Target.GetError()));
@@ -485,7 +535,8 @@ int32 UWidgetExecutorSubsystem::StartPressKey(const FWidgetExecutorPressKeyReque
 		return RefuseNow(Key.GetError());
 	}
 
-	TValueOrError<FFocusedInputTarget, FString> Target = FocusInputTarget(Request.Ref, Key.GetValue().SlateUserIndex);
+	TValueOrError<FFocusedInputTarget, FString> Target = FocusInputTarget(Request.Ref, Key.GetValue().SlateUserIndex,
+		Key.GetValue().Key.IsGamepadKey());
 	if (Target.HasError())
 	{
 		return RefuseNow(Target.GetError());
@@ -585,6 +636,21 @@ FWidgetExecutorResponseBase UWidgetExecutorSubsystem::Focus(const FWidgetExecuto
 	if (const TOptional<FString> UserReason = CheckUserExists(Request.UserIndex))
 	{
 		return Refuse<FWidgetExecutorResponseBase>(Tool, Request.Ref, UserReason.GetValue());
+	}
+
+	/**
+	 * Slate leaves the focus on a widget that is removed, hidden or in a closed window, which reading the focus back
+	 * below would take for success. This is the search SetUserFocus makes, so it refuses nothing Slate could focus.
+	 */
+	FWidgetPath WidgetPath;
+	if (!FSlateApplication::Get().GeneratePathToWidgetUnchecked(Widget.ToSharedRef(), WidgetPath))
+	{
+		return Refuse<FWidgetExecutorResponseBase>(Tool, Request.Ref, FString::Printf(TEXT("%s is not shown in any open window"), *DescribeWidget(*Widget)));
+	}
+
+	if (const TOptional<FString> ModalReason = CheckNotBehindModalWindow(Widget.ToSharedRef()))
+	{
+		return Refuse<FWidgetExecutorResponseBase>(Tool, Request.Ref, ModalReason.GetValue());
 	}
 
 	// SetUserFocus also returns false when the widget already has focus, so the outcome is read back instead.

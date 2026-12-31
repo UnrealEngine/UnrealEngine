@@ -166,6 +166,39 @@ namespace UE::WidgetExecutorTests
 		return Window;
 	}
 
+	/**
+	 * True, after saying why, when the test cannot open a modal window: Slate's renderer is not ready, or one is open already.
+	 */
+	inline bool SkipWithoutModalWindow(FAutomationTestBase& TestRunner)
+	{
+		const FSlateApplication& SlateApp = FSlateApplication::Get();
+		if (!SlateApp.CanAddModalWindow() || SlateApp.GetActiveModalWindow().IsValid())
+		{
+			TestRunner.AddInfo(TEXT("Skipped: needs to open a modal window, with none open and Slate able to display one."));
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Opens a modal window holding Content in front of every other window. It is opened as a slow task's window, which
+	 * returns at once and leaves the game thread running instead of blocking in the modal loop; Slate keeps it hidden.
+	 */
+	inline TSharedRef<SWindow> OpenModalTestWindow(const TSharedRef<SWidget>& Content)
+	{
+		const TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(FText::FromString(TEXT("WidgetExecutor Modal Test Window")))
+			.ClientSize(FVector2f(200.f, 100.f))
+			.SupportsMaximize(false)
+			.SupportsMinimize(false)
+			[
+				Content
+			];
+
+		FSlateApplication::Get().AddModalWindow(Window, nullptr, /*bSlowTaskWindow*/ true);
+		return Window;
+	}
+
 	/** A Slate user index nothing uses, for the refusals that name a missing user. */
 	inline int32 FindUnusedSlateUserIndex()
 	{

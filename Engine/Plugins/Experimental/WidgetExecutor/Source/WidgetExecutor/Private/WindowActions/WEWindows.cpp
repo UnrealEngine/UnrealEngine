@@ -36,12 +36,21 @@ namespace UE::WidgetExecutor::Private
 			return nullptr;
 		}
 
-		// A closed window something still holds keeps its widgets parented to it, so it is looked up among the live ones.
+		/**
+		 * A closed window something still holds keeps its widgets parented to it, so it is looked up among the live ones:
+		 * all of them, as FSlateApplication::FindPathToWidget would search only the open modal window and its own.
+		 */
 		FWidgetPath WindowPath;
-		if (!FSlateApplication::Get().FindPathToWidget(Window.ToSharedRef(), WindowPath, EVisibility::All))
+		if (!FSlateApplication::Get().GeneratePathToWidgetUnchecked(Window.ToSharedRef(), WindowPath, EVisibility::All))
 		{
 			OutReason = FString::Printf(TEXT("%s is not in any window: its window '%s' is closed"), *DescribeWidget(*Widget),
 				*Window->GetTitle().ToString());
+			return nullptr;
+		}
+
+		if (TOptional<FString> ModalReason = CheckNotBehindModalWindow(Widget.ToSharedRef()))
+		{
+			OutReason = MoveTemp(ModalReason.GetValue());
 			return nullptr;
 		}
 		return Window;
@@ -68,7 +77,7 @@ FWidgetExecutorResponseBase UWidgetExecutorSubsystem::ActivateWindow(const FWidg
 	if (!Window->HasAnyUserFocusOrFocusedDescendants())
 	{
 		return Refuse<FWidgetExecutorResponseBase>(TEXT("ActivateWindow"), Request.Ref, FString::Printf(
-			TEXT("Slate did not give focus to window '%s' -- a modal window may be open in front of it"), *Window->GetTitle().ToString()));
+			TEXT("Slate did not give focus to window '%s' -- some windows, eg: a tooltip's, do not take focus"), *Window->GetTitle().ToString()));
 	}
 
 	FWidgetExecutorResponseBase Response;

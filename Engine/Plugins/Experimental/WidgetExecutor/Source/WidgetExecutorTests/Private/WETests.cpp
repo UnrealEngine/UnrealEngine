@@ -1487,6 +1487,45 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 			});
 	}
 
+	TEST_METHOD(CloseWindow_RefusesAWindowBehindTheOpenModalWindow)
+	{
+		if (SkipWithoutModalWindow(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TSharedPtr<SButton>> ModalButton = MakeShared<TSharedPtr<SButton>>();
+		ExtraWindow = OpenModalTestWindow(SAssignNew(*ModalButton, SButton).Text(FText::FromString(TEXT("Modal Button"))));
+		const TWeakPtr<SWindow> WeakModalWindow = ExtraWindow;
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, ModalButton]()
+			{
+				FWidgetExecutorRefRequest Behind;
+				Behind.Ref = RefOf(TestPanel->Button);
+				const FWidgetExecutorResponseBase Refused = Executor().CloseWindow(Behind);
+				ASSERT_THAT(IsTrue(!Refused.bSuccess));
+				ASSERT_THAT(IsTrue(Refused.ErrorMessage.ToString().Contains(TEXT("modal"))));
+
+				// The modal window itself takes input, so it can be closed.
+				FWidgetExecutorRefRequest Inside;
+				Inside.Ref = RefOf(*ModalButton);
+				ASSERT_THAT(IsTrue(Executor().CloseWindow(Inside).bSuccess));
+			})
+			.Until([WeakModalWindow]()
+			{
+				const TSharedPtr<SWindow> ModalWindow = WeakModalWindow.Pin();
+				return !ModalWindow.IsValid() || FSlateApplication::Get().GetActiveModalWindow() != ModalWindow;
+			})
+			.Then([this]()
+			{
+				ExtraWindow.Reset();
+				ASSERT_THAT(IsTrue(!FSlateApplication::Get().GetActiveModalWindow().IsValid()));
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetInteractiveTopLevelWindows().Contains(TestWindow.ToSharedRef())));
+			});
+	}
+
 	TEST_METHOD(ActivateWindow_KeepsTheFocusOfAWidgetInsideTheWindow)
 	{
 		FSlateApplication& SlateApp = FSlateApplication::Get();

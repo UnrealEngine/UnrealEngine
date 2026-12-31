@@ -1509,6 +1509,12 @@ FWidgetExecutorInputResponse UWidgetExecutorSubsystem::KeyDown(const FWidgetExec
 		return Refuse<FWidgetExecutorInputResponse>(Tool, NAME_None, Key.GetError());
 	}
 
+	// KeyUp is never refused this way, so a key held before the modal window opened can always be released.
+	if (const TOptional<FString> ModalReason = CheckFocusNotBehindModalWindow(Key.GetValue().SlateUserIndex, Key.GetValue().Key.IsGamepadKey()))
+	{
+		return Refuse<FWidgetExecutorInputResponse>(Tool, NAME_None, ModalReason.GetValue());
+	}
+
 	/**
 	 * Pressing a key already held is what the OS auto-repeat does. Recorded before routing, so a modifier's own
 	 * press reports it down, as a keyboard's does.
@@ -1613,7 +1619,7 @@ int32 UWidgetExecutorSubsystem::StartAnalogInput(const FWidgetExecutorAnalogInpu
 	}
 
 	// Before anything is sent, the 0 ending a hold still running included.
-	TValueOrError<FFocusedInputTarget, FString> Target = FocusInputTarget(Request.Ref, Axis.SlateUserIndex);
+	TValueOrError<FFocusedInputTarget, FString> Target = FocusInputTarget(Request.Ref, Axis.SlateUserIndex, Axis.Key.IsGamepadKey());
 	if (Target.HasError())
 	{
 		return RefuseNow(Target.GetError());
