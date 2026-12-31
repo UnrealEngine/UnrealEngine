@@ -26,6 +26,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Selection.h"
+#include "SkeletalMeshEngineData.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
@@ -673,7 +674,7 @@ void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& Sequ
 						BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
 					}
 
-					if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
+					if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
 					{
 						continue;
 					};
@@ -777,7 +778,7 @@ void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& Sequ
 					continue;
 				}
 
-				if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
+				if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
 				{
 					continue;
 				}

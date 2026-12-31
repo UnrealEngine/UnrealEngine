@@ -22,6 +22,7 @@
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "StaticMeshEditorData.h"
 #include "Async/ParallelFor.h"
 #include "VectorUtil.h"
@@ -254,7 +255,7 @@ namespace UE::MetaHuman
 	static void UpdateJoints(USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader, FDNAToSkelMeshMap* InDNAToSkelMeshMap, EMetaHumanCharacterOrientation InCharacterOrientation)
 	{
 		{	// Scoping of RefSkelModifier
-			FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetSkeleton());
+			FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 			TArray<FTransform> RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
 
@@ -1306,7 +1307,7 @@ TMap<FName, FTransform> FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromSource(TN
 
 	// Scoping of RefSkelModifier
 	{
-		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetSkeleton());
+		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 		TArray<FTransform> SourceRawBonePose = InSourceSkelMesh->GetRefSkeleton().GetRawRefBonePose();
 		TArray<FMeshBoneInfo> SourceBoneInfo = InSourceSkelMesh->GetRefSkeleton().GetRefBoneInfo();
@@ -1378,7 +1379,7 @@ TMap<FName, FTransform> FMetaHumanSkeletalMeshUtils::UpdateBindPoseFromJointTran
 
 	// Scoping of RefSkelModifier
 	{
-		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetSkeleton());
+		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 		const TArray<FMeshBoneInfo>& RawBoneInfo = InTargetSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
 		for (int32 JointIndex = 0; JointIndex < JointCount; ++JointIndex)

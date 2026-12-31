@@ -24,6 +24,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalMeshEngineData.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -488,7 +489,7 @@ void UChaosClothAsset::Build(
 			}
 
 			// Set reference skeleton
-			SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr);  // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
+			SetSkeleton(SkeletalMesh ? SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() : nullptr);  // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
 			Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);  // When nullptr is specified a single root bone skeleton is created
 		}
 
@@ -743,7 +744,7 @@ void UChaosClothAsset::UpdateSkeletonFromCollection(bool /*bRebuildModels*/)
 	const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
 	USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());
 
-	SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
+	SetSkeleton(SkeletalMesh ? SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
 	Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);
 }
 

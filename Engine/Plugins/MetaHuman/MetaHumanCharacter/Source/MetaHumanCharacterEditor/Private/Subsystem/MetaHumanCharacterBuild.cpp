@@ -42,6 +42,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Framework/Application/SlateApplication.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "TextureSourceDataUtils.h"
@@ -262,7 +263,7 @@ namespace UE::MetaHuman::Build
 			};
 
 		// Use body skeleton as target skeleton
-		USkeleton* TargetSkeleton = InBodyMesh->GetSkeleton();
+		USkeleton* TargetSkeleton = InBodyMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 
 		// List of merged dynamic meshes per LOD
 		TArray<UDynamicMesh*> MergedLODs;

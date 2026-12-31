@@ -32,6 +32,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "StaticMeshEditorData.h"
 #include "Async/ParallelFor.h"
 #include "VectorUtil.h"
@@ -276,7 +277,7 @@ namespace UE::MetaHuman
 	static void UpdateJoints(USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader, FDNAToSkelMeshMap* InDNAToSkelMeshMap, EMetaHumanCharacterOrientation InCharacterOrientation)
 	{
 		{	// Scoping of RefSkelModifier
-			FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetSkeleton());
+			FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 			// copy here
 			TArray<FTransform> RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
@@ -1292,7 +1293,7 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(TNotNull<USkelet
 {
 	// Scoping of RefSkelModifier
 	{
-		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetSkeleton());
+		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 		TArray<FTransform> SourceRawBonePose = InSourceSkelMesh->GetRefSkeleton().GetRawRefBonePose();
 		TArray<FMeshBoneInfo> SourceBoneInfo = InSourceSkelMesh->GetRefSkeleton().GetRefBoneInfo();
@@ -1361,17 +1362,18 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 {
 	FInterchangeDnaModule::GetModule().CreateAndAttachDNAToSkeletalMesh(InSkelMesh, InDNAReader);
 	constexpr EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
+	FSkeletalMeshEngineData& MeshEngineData = InSkelMesh->GetPartial<FSkeletalMeshEngineData>();
 
 	if (bIsFaceMesh)
 	{
 		// Assign the physics asset to the newly create skeletal mesh
-		InSkelMesh->SetPhysicsAsset(GetFaceArchetypePhysicsAsset(TemplateType));
+		MeshEngineData.SetPhysicsAsset(GetFaceArchetypePhysicsAsset(TemplateType));
 
 		// Assign the LOD Settings to the face mesh
 		InSkelMesh->SetLODSettings(GetFaceArchetypeLODSettings(TemplateType));
 
 		// Assign the Face Board Control Rig
-		InSkelMesh->SetDefaultAnimatingRig(GetFaceArchetypeDefaultAnimatingRig(TemplateType));
+		MeshEngineData.SetDefaultAnimatingRig(GetFaceArchetypeDefaultAnimatingRig(TemplateType));
 
 		TArray<FSkeletalMaterial>& MeshMaterials = InSkelMesh->GetMaterials();
 		for (FSkeletalMaterial& Material : MeshMaterials)
@@ -1395,7 +1397,7 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	else
 	{
 		InSkelMesh->SetLODSettings(GetBodyArchetypeLODSettings(TemplateType));
-		InSkelMesh->SetDefaultAnimatingRig(GetBodyArchetypeDefaultAnimatingRig(TemplateType));
+		MeshEngineData.SetDefaultAnimatingRig(GetBodyArchetypeDefaultAnimatingRig(TemplateType));
 		InSkelMesh->PostEditChange();
 	}
 }

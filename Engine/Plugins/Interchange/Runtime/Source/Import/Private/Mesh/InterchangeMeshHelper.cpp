@@ -30,6 +30,7 @@
 #include "PhysicsEngine/ConvexElem.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshTypes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshEngineData.h"
@@ -2379,7 +2380,7 @@ namespace UE::Interchange::Private::MeshHelper
 					}
 					else
 					{
-						ImportDataPtr = PartObject->GetAssetImportData();
+						ImportDataPtr = PartObject->template GetPartial<FSkeletalMeshEngineData>().GetAssetImportData();
 					}
 					if (ImportDataPtr)
 					{

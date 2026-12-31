@@ -34,6 +34,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshTypes.h"
 #include "StaticMeshAttributes.h"
@@ -425,7 +426,7 @@ bool TryRebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> New
 	{
 		UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
 
-		Mesh->SetSkeleton(NewSkeleton);
+		Mesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(NewSkeleton);
 		Mesh->SetRefSkeleton(NewRefSkel);
 		Mesh->CalculateInvRefMatrices();
 	}
@@ -457,7 +458,7 @@ UAnimSequence* BakeAnimation(
 		return nullptr;
 	}
 
-	USkeleton* TargetSkeleton = TargetMesh->GetSkeleton();
+	USkeleton* TargetSkeleton = TargetMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 	if (!TargetSkeleton)
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "BakeAnimation: target mesh '{Mesh}' has no skeleton.", TargetMesh->GetName());
@@ -1532,7 +1533,7 @@ USkeletalMesh* ConstructMeshFromBundle(
 			return nullptr;
 		}
 
-		Mesh->SetSkeleton(Params.TargetSkeleton);
+		Mesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Params.TargetSkeleton);
 
 		// Step 7: DNA preservation
 		if (Params.bPreserveDNA && Params.SourceDNAMesh)
