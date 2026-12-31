@@ -26,6 +26,8 @@
 #include "Logging/MessageLog.h"
 #include "ComponentReregisterContext.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "SkeletalMeshEngineData.h"
+#include "SkinnedAssetEngineFunctions.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Animation/AnimBlueprint.h"
@@ -1266,7 +1268,7 @@ USkeletalMesh* USkeleton::GetPreviewMesh(bool bFindIfNotSet/*=false*/)
 #if WITH_EDITORONLY_DATA
 	USkeletalMesh* PreviewMesh = PreviewSkeletalMesh.LoadSynchronous();
 
-	if(PreviewMesh && !IsCompatibleForEditor(PreviewMesh->GetSkeleton())) // fix mismatched skeleton
+	if(PreviewMesh && !IsCompatibleForEditor(PreviewMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())) // fix mismatched skeleton
 	{
 		PreviewSkeletalMesh.Reset();
 		PreviewMesh = nullptr;
@@ -2119,7 +2121,7 @@ void USkeleton::HandleVirtualBoneChanges()
 	for (TObjectIterator<USkeletalMesh> ItMesh; ItMesh; ++ItMesh)
 	{
 		USkeletalMesh* SkelMesh = *ItMesh;
-		if (SkelMesh->GetSkeleton() == this)
+		if (SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() == this)
 		{
 			// also have to update retarget base pose
 			RebuildRefSkeleton(SkelMesh->GetRefSkeleton(), this, bRebuildNameMap);
@@ -2145,7 +2147,7 @@ void USkeleton::HandleVirtualBoneChanges()
 		}
 
 		USkinnedAsset* SkinnedAsset = InMeshComponent->GetSkinnedAsset();
-		if (!SkinnedAsset || SkinnedAsset->GetSkeleton() != this)
+		if (!SkinnedAsset || SkinnedAsset->GetPartial<FSkinnedAssetEngineFunctions>().GetSkeleton() != this)
 		{
 			return false;
 		}

@@ -544,6 +544,11 @@ bool FSkinnedAssetEngineFunctionsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The physics asset is the cloth asset's"), ClothFunctions.GetPhysicsAsset() == ClothPhysicsAsset);
 	TestTrue(TEXT("The shadow physics asset is the cloth asset's"), ClothFunctions.GetShadowPhysicsAsset() == ClothShadowPhysicsAsset);
 	TestNull(TEXT("A cloth asset has no sockets"), ClothFunctions.FindSocket(TEXT("Socket")));
+	Transform = FTransform(FVector(1.0));
+	BoneIndex = 0;
+	Index = 0;
+	TestNull(TEXT("FindSocketInfo finds none on a cloth asset"), ClothFunctions.FindSocketInfo(TEXT("Socket"), Transform, BoneIndex, Index));
+	TestTrue(TEXT("FindSocketInfo sets its results for a cloth asset"), Transform.Equals(FTransform::Identity) && BoneIndex == INDEX_NONE && Index == INDEX_NONE);
 	return true;
 }
 

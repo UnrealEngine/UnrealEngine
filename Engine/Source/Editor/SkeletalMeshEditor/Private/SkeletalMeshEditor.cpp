@@ -47,6 +47,7 @@
 #include "ScopedTransaction.h"
 #include "SCreateClothingSettingsPanel.h"
 #include "Settings/EditorExperimentalSettings.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshToolMenuContext.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "ToolMenus.h"
@@ -445,7 +446,7 @@ void FSkeletalMeshEditor::RegisterReimportContextMenu(const FName InBaseMenuName
 		{
 			if (USkeletalMesh* FoundSkeletalMesh = SkeletalMeshEditor->SkeletalMesh)
 			{
-				if (UFbxSkeletalMeshImportData* SkeletalMeshImportData = Cast<UFbxSkeletalMeshImportData>(FoundSkeletalMesh->GetAssetImportData()))
+				if (UFbxSkeletalMeshImportData* SkeletalMeshImportData = Cast<UFbxSkeletalMeshImportData>(FoundSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData()))
 				{
 					SkeletalMeshImportData->ImportContentType = SourceFileIndex == 0 ? EFBXImportContentType::FBXICT_All : SourceFileIndex == 1 ? EFBXImportContentType::FBXICT_Geometry : EFBXImportContentType::FBXICT_SkinningWeights;
 				}
@@ -462,7 +463,7 @@ void FSkeletalMeshEditor::RegisterReimportContextMenu(const FName InBaseMenuName
 		{
 			if (USkeletalMesh* FoundSkeletalMesh = SkeletalMeshEditor->SkeletalMesh)
 			{
-				UFbxSkeletalMeshImportData* SkeletalMeshImportData = FoundSkeletalMesh ? Cast<UFbxSkeletalMeshImportData>(FoundSkeletalMesh->GetAssetImportData()) : nullptr;
+				UFbxSkeletalMeshImportData* SkeletalMeshImportData = FoundSkeletalMesh ? Cast<UFbxSkeletalMeshImportData>(FoundSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData()) : nullptr;
 				if (SkeletalMeshImportData)
 				{
 					SkeletalMeshImportData->ImportContentType = SourceFileIndex == 0 ? EFBXImportContentType::FBXICT_All : SourceFileIndex == 1 ? EFBXImportContentType::FBXICT_Geometry : EFBXImportContentType::FBXICT_SkinningWeights;
@@ -486,13 +487,13 @@ void FSkeletalMeshEditor::RegisterReimportContextMenu(const FName InBaseMenuName
 		if (SkeletalMeshEditor.IsValid())
 		{
 			USkeletalMesh* InSkeletalMesh = SkeletalMeshEditor->SkeletalMesh;
-			if (InSkeletalMesh && InSkeletalMesh->GetAssetImportData())
+			if (UAssetImportData* MeshImportData = InSkeletalMesh ? InSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData() : nullptr)
 			{
 				//Get the data
 				TArray<FString> SourceFilePaths;
-				InSkeletalMesh->GetAssetImportData()->ExtractFilenames(SourceFilePaths);
+				MeshImportData->ExtractFilenames(SourceFilePaths);
 				TArray<FString> SourceFileLabels;
-				InSkeletalMesh->GetAssetImportData()->ExtractDisplayLabels(SourceFileLabels);
+				MeshImportData->ExtractDisplayLabels(SourceFileLabels);
 
 				if (SourceFileLabels.Num() > 0 && SourceFileLabels.Num() == SourceFilePaths.Num())
 				{
@@ -529,7 +530,8 @@ void FSkeletalMeshEditor::RegisterReimportContextMenu(const FName InBaseMenuName
 			if (SkeletalMeshEditor.IsValid())
 			{
 				USkeletalMesh* InSkeletalMesh = SkeletalMeshEditor->SkeletalMesh;
-				bool bShowSubMenu = InSkeletalMesh != nullptr && InSkeletalMesh->GetAssetImportData() != nullptr && InSkeletalMesh->GetAssetImportData()->GetSourceFileCount() > 1;
+				const UAssetImportData* MeshImportData = InSkeletalMesh ? InSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData() : nullptr;
+				bool bShowSubMenu = MeshImportData != nullptr && MeshImportData->GetSourceFileCount() > 1;
 
 				constexpr bool bWithNewFileFalse = false;
 				constexpr bool bWithNewFileTrue = true;
@@ -789,7 +791,7 @@ void FSkeletalMeshEditor::FillApplyClothingAssetMenu(FMenuBuilder& MenuBuilder, 
 	{
 		MenuBuilder.BeginSection(TEXT("ApplyClothingMenu"), LOCTEXT("ApplyClothingMenuHeader", "Available Assets"));
 		{
-			for (UClothingAssetBase* const Asset : Mesh->GetMeshClothingAssets())
+			for (UClothingAssetBase* const Asset : Mesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets())
 			{
 				if (Asset)  // Asset could be null if the relevant plugin isn't loaded
 				{
@@ -945,7 +947,7 @@ void FSkeletalMeshEditor::OnCreateClothingAssetMenuItemClicked(FSkeletalMeshClot
 
 			if(NewClothingAsset)
 			{
-				Mesh->AddClothingAsset(NewClothingAsset);
+				Mesh->GetPartial<FSkeletalMeshEngineData>().AddClothingAsset(NewClothingAsset);
 			}
 		}
 
@@ -970,7 +972,7 @@ bool FSkeletalMeshEditor::CanApplyClothing(int32 InLodIndex, int32 InSectionInde
 {
 	USkeletalMesh* Mesh = GetPersonaToolkit()->GetPreviewMesh();
 
-	if(Mesh->GetMeshClothingAssets().Num() > 0)
+	if(Mesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Num() > 0)
 	{
 	FSkeletalMeshModel* MeshResource = Mesh->GetImportedModel();
 
@@ -1032,7 +1034,7 @@ bool FSkeletalMeshEditor::CanCreateClothingLod(int32 InLodIndex, int32 InSection
 {
 	USkeletalMesh* Mesh = GetPersonaToolkit()->GetPreviewMesh();
 
-	return Mesh && Mesh->GetMeshClothingAssets().Num() > 0 && CanApplyClothing(InLodIndex, InSectionIndex);
+	return Mesh && Mesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Num() > 0 && CanApplyClothing(InLodIndex, InSectionIndex);
 }
 
 void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLodIndex, int32 InSectionIndex, int32 InClothingLod)

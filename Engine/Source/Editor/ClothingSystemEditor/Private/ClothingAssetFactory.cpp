@@ -34,6 +34,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Serialization/StructuredArchiveAdapters.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshTypes.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "Templates/Casts.h"
@@ -113,7 +114,7 @@ TArray<UClothingAssetBase*> UClothingAssetFactory::CreateFromSourceAsset(USkelet
 	TArray<UClothingAssetBase*> ClothingAssets;
 	if (const USkeletalMesh* const SourceSkeletalMesh = Cast<USkeletalMesh>(SourceAsset))
 	{
-		for (const UClothingAssetBase* const ClothingAsset : SourceSkeletalMesh->GetMeshClothingAssets())
+		for (const UClothingAssetBase* const ClothingAsset : SourceSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets())
 		{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, ""): CreateFromExistingCloth will be moved out of UClothingAssetFactoryBase to this class
 			if (UClothingAssetBase* const NewAsset =
@@ -262,7 +263,7 @@ UClothingAssetBase* UClothingAssetFactory::ImportLodToClothing(USkeletalMesh* Ta
 	{
 		// Find the clothing asset in the mesh to verify the params are correct
 		int32 MeshAssetIndex = INDEX_NONE;
-		if(TargetMesh->GetMeshClothingAssets().Find(TargetClothing, MeshAssetIndex))
+		if(TargetMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Find(TargetClothing, MeshAssetIndex))
 		{
 			// Everything looks good, continue to actual import
 			if(UClothingAssetCommon* const ConcreteTarget = Cast<UClothingAssetCommon>(TargetClothing))

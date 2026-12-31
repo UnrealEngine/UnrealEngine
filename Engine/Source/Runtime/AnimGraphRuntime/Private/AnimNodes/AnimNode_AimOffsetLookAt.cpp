@@ -10,6 +10,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "SkeletalMeshEngineData.h"
 #include "DrawDebugHelpers.h"
 #include "Animation/AnimTrace.h"
 
@@ -37,7 +38,7 @@ void FAnimNode_AimOffsetLookAt::OnInitializeAnimInstance(const FAnimInstanceProx
 	{
 		if (USkeletalMesh* SkelMesh = SkelMeshComp->GetSkeletalMeshAsset())
 		{
-			if (const USkeletalMeshSocket* Socket = SkelMesh->FindSocket(SourceSocketName))
+			if (const USkeletalMeshSocket* Socket = SkelMesh->GetPartial<FSkeletalMeshEngineData>().FindSocket(SourceSocketName))
 			{
 				SocketLocalTransform = Socket->GetSocketLocalTransform();
 				SocketBoneReference.BoneName = Socket->BoneName;
@@ -48,7 +49,7 @@ void FAnimNode_AimOffsetLookAt::OnInitializeAnimInstance(const FAnimInstanceProx
 				SocketBoneReference.BoneName = SourceSocketName;
 			}
 
-			if (const USkeletalMeshSocket* Socket = SkelMesh->FindSocket(PivotSocketName))
+			if (const USkeletalMeshSocket* Socket = SkelMesh->GetPartial<FSkeletalMeshEngineData>().FindSocket(PivotSocketName))
 			{
 				PivotSocketLocalTransform = Socket->GetSocketLocalTransform();
 				PivotSocketBoneReference.BoneName = Socket->BoneName;

@@ -27,7 +27,8 @@ bool FSkeletalMeshSocketLookupTest::RunTest(const FString& Parameters)
 		Modifier.Add(FMeshBoneInfo(TEXT("Child"), TEXT("Child"), 0), FTransform::Identity);
 	}
 	USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient);
-	Mesh->SetSkeleton(Skeleton);
+	FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
+	Data.SetSkeleton(Skeleton);
 
 	auto MakeSocket = [](UObject* Outer, FName Name, FName Bone, double X)
 	{
@@ -41,11 +42,10 @@ bool FSkeletalMeshSocketLookupTest::RunTest(const FString& Parameters)
 	USkeletalMeshSocket* SharedSocket = MakeSocket(Mesh, TEXT("OnBoth"), TEXT("Root"), 2.0);
 	USkeletalMeshSocket* HiddenSocket = MakeSocket(Skeleton, TEXT("OnBoth"), TEXT("Child"), 3.0);
 	USkeletalMeshSocket* SkeletonSocket = MakeSocket(Skeleton, TEXT("OnSkeleton"), TEXT("Child"), 4.0);
-	Mesh->GetMeshOnlySocketList().Append({ MeshSocket, SharedSocket });
+	Data.GetMeshOnlySocketList().Append({ MeshSocket, SharedSocket });
 	Skeleton->Sockets.Append({ HiddenSocket, SkeletonSocket });
-	Mesh->RebuildSocketMap();
+	Data.RebuildSocketMap();
 
-	const FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
 	struct FExpected
 	{
 		FName Name;

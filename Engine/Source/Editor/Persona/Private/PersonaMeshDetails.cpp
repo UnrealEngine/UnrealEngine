@@ -65,6 +65,7 @@
 #include "PropertyEditorDelegates.h"
 #include "IEditableSkeleton.h"
 #include "IMeshReductionManagerModule.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightProfileHelpers.h"
 #include "SkinWeightProfileDetailsEditLock.h"
@@ -2904,7 +2905,7 @@ void FPersonaMeshDetails::CustomizeLODInfoSetingsDetails(IDetailLayoutBuilder& D
 		SNew(SObjectPropertyEntryBox)
 		.PropertyHandle(BakePoseHandle)
 		.AllowedClass(UAnimSequence::StaticClass())
-		.OnShouldFilterAsset(this, &FPersonaMeshDetails::FilterOutBakePose, SkelMesh->GetSkeleton())
+		.OnShouldFilterAsset(this, &FPersonaMeshDetails::FilterOutBakePose, SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
 	];
 
 	TSharedPtr<IPropertyHandle> BakePoseOverrideHandle = LODInfoChild->GetChildHandle(GET_MEMBER_NAME_CHECKED(FSkeletalMeshLODInfo, BakePoseOverride));
@@ -2922,7 +2923,7 @@ void FPersonaMeshDetails::CustomizeLODInfoSetingsDetails(IDetailLayoutBuilder& D
 		SNew(SObjectPropertyEntryBox)
 		.PropertyHandle(BakePoseOverrideHandle)
 		.AllowedClass(UAnimSequence::StaticClass())
-		.OnShouldFilterAsset(this, &FPersonaMeshDetails::FilterOutBakePose, SkelMesh->GetSkeleton())
+		.OnShouldFilterAsset(this, &FPersonaMeshDetails::FilterOutBakePose, SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
 	];
 
 	TSharedPtr<IPropertyHandle> RemovedBonesHandle = LODInfoChild->GetChildHandle(GET_MEMBER_NAME_CHECKED(FSkeletalMeshLODInfo, BonesToRemove));
@@ -4236,10 +4237,11 @@ FReply FPersonaMeshDetails::ApplyLODChanges(int32 LODIndex)
 			if (LODIndex == 0) //Base LOD must update the asset import data
 			{
 				//Update the Asset Import Data
-				UFbxSkeletalMeshImportData* SKImportData = Cast<UFbxSkeletalMeshImportData>(SkelMesh->GetAssetImportData());
+				FSkeletalMeshEngineData& MeshData = SkelMesh->GetPartial<FSkeletalMeshEngineData>();
+				UFbxSkeletalMeshImportData* SKImportData = Cast<UFbxSkeletalMeshImportData>(MeshData.GetAssetImportData());
 				if (!SKImportData)
 				{
-					if (UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(SkelMesh->GetAssetImportData()))
+					if (UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(MeshData.GetAssetImportData()))
 					{
 						if (UInterchangeManager::GetInterchangeManager().ConvertImportData(InterchangeAssetImportData, UFbxSkeletalMeshImportData::StaticClass(), reinterpret_cast<UObject**>(&SKImportData)))
 						{
@@ -4277,7 +4279,7 @@ FReply FPersonaMeshDetails::ApplyLODChanges(int32 LODIndex)
 					{
 						NewInterchangeAssetImportData->SourceData = SKImportData->SourceData;
 					}
-					SkelMesh->SetAssetImportData(NewInterchangeAssetImportData);
+					MeshData.SetAssetImportData(NewInterchangeAssetImportData);
 				}
 			}
 
@@ -4778,12 +4780,12 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 	{
 		if(SkeletalMeshPtr.IsValid() && !SkeletalMeshPtr->IsCompiling())
 		{
-			TSubclassOf<UAnimInstance> PostProcessAnimBlueprintClass = SkeletalMeshPtr->GetPostProcessAnimBlueprint();
+			TSubclassOf<UAnimInstance> PostProcessAnimBlueprintClass = SkeletalMeshPtr->GetPartial<FSkeletalMeshEngineData>().GetPostProcessAnimBlueprint();
 			if(PostProcessAnimBlueprintClass.Get())
 			{
 				if(UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(PostProcessAnimBlueprintClass->ClassGeneratedBy))
 				{
-					return !SkeletalMeshPtr->GetSkeleton()->IsCompatibleForEditor(AnimBlueprint->TargetSkeleton) ? EVisibility::Visible : EVisibility::Collapsed;
+					return !SkeletalMeshPtr->GetPartial<FSkeletalMeshEngineData>().GetSkeleton()->IsCompatibleForEditor(AnimBlueprint->TargetSkeleton) ? EVisibility::Visible : EVisibility::Collapsed;
 				}
 			}
 		}
@@ -4798,7 +4800,8 @@ void FPersonaMeshDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 	
 	IDetailCategoryBuilder& ImportSettingsCategory = DetailLayout.EditCategory("ImportSettings");
 	TSharedRef<IPropertyHandle> AssetImportProperty = DetailLayout.GetProperty(USkeletalMesh::GetAssetImportDataMemberName(), USkeletalMesh::StaticClass());
-	if (!SkeletalMeshPtr.IsValid() || !IsValid(SkeletalMeshPtr->GetAssetImportData()) || !SkeletalMeshPtr->GetAssetImportData()->IsA<UFbxSkeletalMeshImportData>())
+	const UAssetImportData* MeshImportData = SkeletalMeshPtr.IsValid() ? SkeletalMeshPtr->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData() : nullptr;
+	if (!IsValid(MeshImportData) || !MeshImportData->IsA<UFbxSkeletalMeshImportData>())
 	{
 		// Hide the ability to change the import settings object
 		IDetailPropertyRow& Row = ImportSettingsCategory.AddProperty(AssetImportProperty);
@@ -4958,7 +4961,7 @@ FString FPersonaMeshDetails::GetCurrentPostProcessBlueprintPath() const
 	USkeletalMesh* SkelMesh = GetPersonaToolkit()->GetMesh();
 	if (!SkelMesh->IsCompiling())
 	{
-		if (UClass* PostProcessClass = *SkelMesh->GetPostProcessAnimBlueprint())
+		if (UClass* PostProcessClass = *SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetPostProcessAnimBlueprint())
 		{
 
 			return PostProcessClass->GetPathName();
@@ -4975,7 +4978,7 @@ bool FPersonaMeshDetails::OnShouldFilterPostProcessBlueprint(const FAssetData& A
 		if (!SkelMesh->IsCompiling())
 		{
 			const FString SkeletonName = AssetData.GetTagValueRef<FString>("TargetSkeleton");
-			return !SkelMesh->GetSkeleton()->IsCompatibleForEditor(SkeletonName);
+			return !SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton()->IsCompatibleForEditor(SkeletonName);
 		}
 	}
 
@@ -6677,7 +6680,7 @@ void FPersonaMeshDetails::OnGenerateElementForClothingAsset( TSharedRef<IPropert
 {
 	if (const USkeletalMesh* const CurrentMesh = GetPersonaToolkit()->GetMesh())
 	{
-		if (const UClothingAssetBase* const CurrentAsset = CurrentMesh->GetMeshClothingAssets()[ElementIndex])
+		if (const UClothingAssetBase* const CurrentAsset = CurrentMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets()[ElementIndex])
 		{
 			const FSlateFontInfo DetailFontInfo = IDetailLayoutBuilder::GetDetailFont();
 
@@ -6712,7 +6715,7 @@ TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int
 
 	if (const USkeletalMesh* const SkeletalMesh = GetPersonaToolkit()->GetMesh())
 	{
-		if (UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetMeshClothingAssets()[AssetIndex])
+		if (UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets()[AssetIndex])
 		{
 			const FSlateFontInfo DetailFont = IDetailLayoutBuilder::GetDetailFont();
 			const FSlateFontInfo DetailFontBold = IDetailLayoutBuilder::GetDetailFontBold();
@@ -6763,10 +6766,10 @@ void FPersonaMeshDetails::UpdateClothingEntries()
 
 	NewClothingAssetEntries.Add(ClothingNoneEntry);
 
-	const int32 NumClothingAssets = Mesh->GetMeshClothingAssets().Num();
+	const int32 NumClothingAssets = Mesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Num();
 	for(int32 Idx = 0; Idx < NumClothingAssets; ++Idx)
 	{
-		if (UClothingAssetBase* const ClothingAsset = Mesh->GetMeshClothingAssets()[Idx])
+		if (UClothingAssetBase* const ClothingAsset = Mesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets()[Idx])
 		{
 			if (UClothingAssetCommon* const ClothingAssetCommon = Cast<UClothingAssetCommon>(ClothingAsset))
 			{
@@ -6837,9 +6840,9 @@ FText FPersonaMeshDetails::OnGetClothingComboText(int32 InLodIdx, int32 InSectio
 
 	if (Mesh && !Mesh->IsCompiling())
 	{
-		if (const UClothingAssetBase* const ClothingAsset = Cast<const UClothingAssetBase>(Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx)))
+		if (const UClothingAssetBase* const ClothingAsset = Cast<const UClothingAssetBase>(Mesh->GetPartial<FSkeletalMeshEngineData>().GetSectionClothingAsset(InLodIdx, InSectionIdx)))
 		{
-			if (const UClothingAssetCommon* const ClothingAssetCommon = Cast<const UClothingAssetCommon>(Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx)))
+			if (const UClothingAssetCommon* const ClothingAssetCommon = Cast<const UClothingAssetCommon>(Mesh->GetPartial<FSkeletalMeshEngineData>().GetSectionClothingAsset(InLodIdx, InSectionIdx)))
 			{
 				if (ClothingAssetCommon->LodMap.IsValidIndex(InLodIdx))
 				{
@@ -6871,6 +6874,7 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 		return;
 	}
 
+	FSkeletalMeshEngineData& MeshData = Mesh->GetPartial<FSkeletalMeshEngineData>();
 	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[InLodIdx];
 	const FSkelMeshSection& Section = LODModel.Sections[InSectionIdx];
 	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
@@ -6891,7 +6895,7 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 			ClothingAsset->Modify();
 
 			// Look for a currently bound asset an unbind it if necessary first
-			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx))
+			if (UClothingAssetBase* CurrentAsset = MeshData.GetSectionClothingAsset(InLodIdx, InSectionIdx))
 			{
 				CurrentAsset->Modify();
 				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIdx, InSectionIdx);
@@ -6912,7 +6916,7 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 			{
 				//Successful bind so set the SectionUserData
 				int32 AssetIndex = INDEX_NONE;
-				verify(Mesh->GetMeshClothingAssets().Find(ClothingAsset, AssetIndex));
+				verify(MeshData.GetMeshClothingAssets().Find(ClothingAsset, AssetIndex));
 				OriginalSectionData.CorrespondClothAssetIndex = static_cast<int16>(AssetIndex);
 				OriginalSectionData.ClothingData.AssetGuid = ClothingAsset->GetAssetGuid();
 				OriginalSectionData.ClothingData.AssetLodIndex = AssetLodIndex;
@@ -6921,7 +6925,7 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 		else if (Mesh)
 		{
 			//User set none, so unbind anything that is bind
-			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx))
+			if (UClothingAssetBase* CurrentAsset = MeshData.GetSectionClothingAsset(InLodIdx, InSectionIdx))
 			{
 				CurrentAsset->Modify();
 				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIdx, InSectionIdx);

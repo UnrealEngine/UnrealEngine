@@ -34,6 +34,7 @@
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "SkeletalMeshEngineData.h"
 #include "Logging/MessageLog.h"
 #include "Logging/LogMacros.h"
 
@@ -894,7 +895,7 @@ void FAnimNode_RigidBody::InitPhysics(const UAnimInstance* InAnimInstance)
 	const FReferenceSkeleton& SkelMeshRefSkel = SkeletalMeshAsset->GetRefSkeleton();
 	UsePhysicsAsset = UE::Anim::RigidBody::GetPhysicsAssetToBeUsed(InAnimInstance, ToRawPtr(OverridePhysicsAsset), bDefaultToSkeletalMeshPhysicsAsset);
 
-	ensure(SkeletonAsset == SkeletalMeshAsset->GetSkeleton());
+	ensure(SkeletonAsset == SkeletalMeshAsset->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 	const FSkeletonToMeshLinkup& LinkupTable = SkeletonAsset->FindOrAddMeshLinkupData(SkeletalMeshAsset);
 	const TArray<int32>& MeshToSkeletonBoneIndex = LinkupTable.MeshToSkeletonTable;

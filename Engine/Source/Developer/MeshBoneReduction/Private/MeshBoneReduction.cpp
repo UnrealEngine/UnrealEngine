@@ -6,6 +6,7 @@
 #include "GPUSkinPublicDefs.h"
 #include "ReferenceSkeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshEngineData.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "UObject/UObjectHash.h"
@@ -341,7 +342,7 @@ public:
 			FAnimationRuntime::FillUpComponentSpaceTransforms(SkeletalMesh->GetRefSkeleton(), SkeletalMesh->GetRefSkeleton().GetRefBonePose(), ComponentSpaceRefPose);
 			
 			// Retrieve animated pose from anim sequence (including retargeting)
-			const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
+			const USkeleton* Skeleton = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 			const FName RetargetSource = Skeleton->GetRetargetSourceForMesh(SkeletalMesh);
 			UE::Anim::BuildPoseFromModel(BakePoseAnim->GetDataModel(), AnimPoseData, 0.0, EAnimInterpolationType::Step, RetargetSource, Skeleton->GetRefLocalPoses(RetargetSource));
 			
@@ -619,7 +620,7 @@ public:
 			return false;
 		}
 
-		if(!SkeletalMesh->GetSkeleton())
+		if(!SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
 		{
 			UE_LOGF(LogMeshBoneReduction, Error, "Failed to remove bones from LOD %i in %ls, as its Skeleton is invalid.", DesiredLOD, *SkeletalMesh->GetPathName());
 			return false;

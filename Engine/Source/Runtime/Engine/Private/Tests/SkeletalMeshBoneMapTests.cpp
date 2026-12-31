@@ -12,6 +12,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshMerge.h"
 #include "UObject/Package.h"
 
@@ -288,7 +289,7 @@ static USkeletalMesh* MakeMergeSourceMesh(
 	bool bUnified)
 {
 	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-	Mesh->SetSkeleton(Skeleton);
+	Mesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Skeleton);
 	Mesh->SetRefSkeleton(RefSkeleton);
 	Mesh->CalculateInvRefMatrices();
 	Mesh->GetMaterials().Add(FSkeletalMaterial(nullptr));
@@ -367,7 +368,7 @@ bool FSkeletalMeshBoneMapMergeMultiLODUnifiedTest::RunTest(const FString& Parame
 	USkeletalMesh* SourceB = MakeMergeSourceMesh(Skeleton, RefSkeleton, { { 0, 2 }, { 0, 3 } }, { 1, 1 }, bSourceBUnified);
 
 	USkeletalMesh* MergedMesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-	MergedMesh->SetSkeleton(Skeleton);
+	MergedMesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Skeleton);
 
 	const TArray<USkeletalMesh*> SrcMeshes = { SourceA, SourceB };
 	const TArray<FSkelMeshMergeSectionMapping> ForceSectionMapping;
@@ -425,7 +426,7 @@ bool FSkeletalMeshBoneMapMergeMultiLODUnifiedTest::RunTest(const FString& Parame
 		USkeletalMesh* StripSourceB = MakeMergeSourceMesh(Skeleton, RefSkeleton, { { 0, 3 }, { 0, 2 }, { 0, 2 } }, { 1, 1, 1 }, bSourceBUnified);
 
 		USkeletalMesh* StrippedMesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-		StrippedMesh->SetSkeleton(Skeleton);
+		StrippedMesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Skeleton);
 
 		const TArray<USkeletalMesh*> StripSources = { StripSourceA, StripSourceB };
 		FSkeletalMeshMerge StripMerger(StrippedMesh, StripSources, ForceSectionMapping, 1, EMeshBufferAccess::ForceCPUAndGPU);
@@ -475,7 +476,7 @@ bool FSkeletalMeshBoneMapMergeMultiLODUnifiedTest::RunTest(const FString& Parame
 		USkeletalMesh* LargeSourceB = MakeMergeSourceMesh(LargeSkeleton, LargeRefSkeleton, { SecondHalfBones }, { 149 }, bSourceBUnified);
 
 		USkeletalMesh* LargeMergedMesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-		LargeMergedMesh->SetSkeleton(LargeSkeleton);
+		LargeMergedMesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(LargeSkeleton);
 
 		const TArray<USkeletalMesh*> LargeSources = { LargeSourceA, LargeSourceB };
 		TArray<FSkelMeshMergeSectionMapping> DistinctSectionMapping;

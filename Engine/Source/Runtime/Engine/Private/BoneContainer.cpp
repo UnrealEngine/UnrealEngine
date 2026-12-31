@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineLogs.h"
+#include "SkeletalMeshEngineData.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/SkeletonRemapping.h"
@@ -149,7 +150,7 @@ void FBoneContainer::Initialize(const UE::Anim::FCurveFilterSettings& InCurveFil
 	if (AssetSkeletalMeshObj)
 	{
 		RefSkeleton = &AssetSkeletalMeshObj->GetRefSkeleton();
-		AssetSkeletonObj = AssetSkeletalMeshObj->GetSkeleton();
+		AssetSkeletonObj = AssetSkeletalMeshObj->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 	}
 	else
 	{

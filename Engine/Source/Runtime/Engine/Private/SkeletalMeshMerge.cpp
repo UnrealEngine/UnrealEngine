@@ -15,6 +15,7 @@
 #include "EngineLogs.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Materials/MaterialInterface.h"
+#include "SkeletalMeshEngineData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshMerge)
 
@@ -122,7 +123,7 @@ void FSkeletalMeshMerge::MergeSkeleton(const TArray<FRefPoseOverride>* RefPoseOv
 
 	// Build the reference skeleton & sockets.
 
-	BuildReferenceSkeleton(SrcMeshList, NewRefSkeleton, MergeMesh->GetSkeleton());
+	BuildReferenceSkeleton(SrcMeshList, NewRefSkeleton, MergeMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 
 	// Assign new referencer skeleton.
 	MergeMesh->SetRefSkeleton(NewRefSkeleton);
@@ -133,7 +134,7 @@ void FSkeletalMeshMerge::MergeSkeleton(const TArray<FRefPoseOverride>* RefPoseOv
 
 	if (RefPoseOverrides)
 	{
-		OverrideReferenceSkeletonPose(*RefPoseOverrides, NewRefSkeleton, MergeMesh->GetSkeleton());
+		OverrideReferenceSkeletonPose(*RefPoseOverrides, NewRefSkeleton, MergeMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 		OverrideMergedSockets(*RefPoseOverrides);
 	}
 
@@ -1055,7 +1056,8 @@ void FSkeletalMeshMerge::ReleaseResources(int32 Slack)
 
 bool FSkeletalMeshMerge::AddSocket(const USkeletalMeshSocket* NewSocket, bool bIsSkeletonSocket)
 {
-	TArray<TObjectPtr<USkeletalMeshSocket>>& MergeMeshSockets = MergeMesh->GetMeshOnlySocketList();
+	FSkeletalMeshEngineData& MergeMeshData = MergeMesh->GetPartial<FSkeletalMeshEngineData>();
+	TArray<TObjectPtr<USkeletalMeshSocket>>& MergeMeshSockets = MergeMeshData.GetMeshOnlySocketList();
 
 	// Verify the socket doesn't already exist in the current Mesh list.
 	for (USkeletalMeshSocket const * const ExistingSocket : MergeMeshSockets)
@@ -1070,9 +1072,9 @@ bool FSkeletalMeshMerge::AddSocket(const USkeletalMeshSocket* NewSocket, bool bI
 	// (i.e. an existing mesh was used, or a created mesh was explicitly assigned a skeleton).
 	// In either case, we want to avoid adding sockets to the Skeleton (as it is shared), but we
 	// still need to check against it to prevent duplication.
-	if (bIsSkeletonSocket && MergeMesh->GetSkeleton())
+	if (bIsSkeletonSocket && MergeMeshData.GetSkeleton())
 	{
-		if (MergeMesh->GetSkeleton()->Sockets.Num() > 0)
+		if (MergeMeshData.GetSkeleton()->Sockets.Num() > 0)
 		{
 			return false;
 		}
@@ -1094,7 +1096,7 @@ void FSkeletalMeshMerge::AddSockets(const TArray<USkeletalMeshSocket*>& NewSocke
 
 void FSkeletalMeshMerge::BuildSockets(const TArray<USkeletalMesh*>& SourceMeshList)
 {
-	TArray<TObjectPtr<USkeletalMeshSocket>>& MeshSocketList = MergeMesh->GetMeshOnlySocketList();
+	TArray<TObjectPtr<USkeletalMeshSocket>>& MeshSocketList = MergeMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshOnlySocketList();
 	MeshSocketList.Empty();
 
 	// Iterate through the all the source MESH sockets, only adding the new sockets.
@@ -1103,7 +1105,7 @@ void FSkeletalMeshMerge::BuildSockets(const TArray<USkeletalMesh*>& SourceMeshLi
 	{
 		if (SourceMesh)
 		{
-			const TArray<USkeletalMeshSocket*>& NewMeshSocketList = SourceMesh->GetMeshOnlySocketList();
+			const TArray<USkeletalMeshSocket*>& NewMeshSocketList = SourceMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshOnlySocketList();
 			AddSockets(NewMeshSocketList, false);
 		}
 	}
@@ -1112,19 +1114,19 @@ void FSkeletalMeshMerge::BuildSockets(const TArray<USkeletalMesh*>& SourceMeshLi
 
 	for (USkeletalMesh const * const SourceMesh : SourceMeshList)
 	{
-		if (SourceMesh && SourceMesh->GetSkeleton())
+		if (SourceMesh && SourceMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
 		{
-			const TArray<USkeletalMeshSocket*>& NewSkeletonSocketList = SourceMesh->GetSkeleton()->Sockets;
+			const TArray<USkeletalMeshSocket*>& NewSkeletonSocketList = SourceMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton()->Sockets;
 			AddSockets(NewSkeletonSocketList, true);
 		}
 	}
 
-	MergeMesh->RebuildSocketMap();
+	MergeMesh->GetPartial<FSkeletalMeshEngineData>().RebuildSocketMap();
 }
 
 void FSkeletalMeshMerge::OverrideSocket(const USkeletalMeshSocket* SourceSocket)
 {
-	TArray<TObjectPtr<USkeletalMeshSocket>>& SocketList = MergeMesh->GetMeshOnlySocketList();
+	TArray<TObjectPtr<USkeletalMeshSocket>>& SocketList = MergeMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshOnlySocketList();
 
 	for (int32 i = 0, SocketCount = SocketList.Num(); i < SocketCount; ++i)
 	{
@@ -1161,13 +1163,13 @@ void FSkeletalMeshMerge::OverrideMergedSockets(const TArray<FRefPoseOverride>& P
 		const FReferenceSkeleton& SourceSkeleton = PoseOverride.SkeletalMesh->GetRefSkeleton();
 		
 		//We assume the skeleton is valid here
-		if (!ensure(PoseOverride.SkeletalMesh->GetSkeleton()))
+		if (!ensure(PoseOverride.SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton()))
 		{
 			continue;
 		}
 
-		const TArray<USkeletalMeshSocket*>& SkeletonSocketList = PoseOverride.SkeletalMesh->GetSkeleton()->Sockets;
-		const TArray<USkeletalMeshSocket*>& MeshSocketList = const_cast<USkeletalMesh*>(PoseOverride.SkeletalMesh)->GetMeshOnlySocketList();
+		const TArray<USkeletalMeshSocket*>& SkeletonSocketList = PoseOverride.SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton()->Sockets;
+		const TArray<USkeletalMeshSocket*>& MeshSocketList = const_cast<USkeletalMesh*>(PoseOverride.SkeletalMesh)->GetPartial<FSkeletalMeshEngineData>().GetMeshOnlySocketList();
 
 		for (int32 j = 0, BoneMax = PoseOverride.Overrides.Num(); j < BoneMax; ++j)
 		{
@@ -1203,6 +1205,6 @@ void FSkeletalMeshMerge::OverrideMergedSockets(const TArray<FRefPoseOverride>& P
 		}
 	}
 
-	MergeMesh->RebuildSocketMap();
+	MergeMesh->GetPartial<FSkeletalMeshEngineData>().RebuildSocketMap();
 }
 

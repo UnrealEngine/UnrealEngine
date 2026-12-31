@@ -20,6 +20,7 @@
 
 #include "FbxMaterialExportUtilities.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFbxSkeletalMeshExport, Log, All);
 
@@ -362,7 +363,7 @@ FbxNode* FFbxExporter::CreateMesh(
 	}
 
 	TArray<FName> MorphTargetNames = SourceMeshAttributes.GetMorphTargetNames();
-	if (GetExportOptions()->bExportMorphTargets && SkelMesh->GetSkeleton() && !MorphTargetNames.IsEmpty()) //The skeleton can be null if this is a destructible mesh.
+	if (GetExportOptions()->bExportMorphTargets && SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() && !MorphTargetNames.IsEmpty()) //The skeleton can be null if this is a destructible mesh.
 	{
 		TMap<FName, FbxAnimCurve*> BlendShapeCurvesMap;
 		
@@ -392,7 +393,7 @@ FbxNode* FFbxExporter::CreateMesh(
 				}
 
 				BlendShapeChannel->AddTargetShape(Shape);
-				const FCurveMetaData* CurveMetaData = SkelMesh->GetSkeleton()->GetCurveMetaData(MorphTargetName);
+				const FCurveMetaData* CurveMetaData = SkelMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton()->GetCurveMetaData(MorphTargetName);
 				if (AnimSeq && CurveMetaData && CurveMetaData->Type.bMorphtarget)
 				{
 					FbxAnimCurve* AnimCurve = Mesh->GetShapeChannel(DeformerIndex, BlendShape->GetBlendShapeChannelCount() - 1, AnimLayer, true);
@@ -935,7 +936,7 @@ FbxNode* FFbxExporter::ExportSkeletalMeshToFbx(const USkeletalMesh* SkeletalMesh
 			ActorRootNode->AddChild(SkeletonRootNode);
 		}
 
-		ExportObjectMetadataToBones(SkeletalMesh->GetSkeleton(), BoneNodes);
+		ExportObjectMetadataToBones(SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton(), BoneNodes);
 
 		if (MeshRootNode)
 		{
