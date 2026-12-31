@@ -73,10 +73,10 @@ namespace UnrealBuildTool.Rules
 			}
 		}
 
-		// The tests build for the Windows target platform, in the process Tests/MeshBuilderTestSetup.cpp starts
+		// The tests build for the Windows target platform, in the process Tests/MeshBuilderTestSetup.cpp starts, and convert skeletal mesh import data to mesh descriptions
 		public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
 		{
-			TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "MainLoop", "RenderCooker", "WindowsTargetPlatform"]);
+			TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "MainLoop", "RenderCooker", "SkeletalMeshDescription", "WindowsTargetPlatform"]);
 		}
 	}
 }

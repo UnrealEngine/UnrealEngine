@@ -8,12 +8,12 @@ using UnrealBuildTool;
 // mesh builder interface (MeshBuilder implements it), the mesh reduction interface, the static mesh LOD group settings each
 // target platform reads from its config, the static mesh derived data partial that caches the render data through the
 // derived data cache (FStaticMeshDerivedData) and the key it caches under, the index buffer cache optimization, the mesh sections
-// the Nanite builder reads (FMeshDataSectionArray), and the editor-only Nanite build output (FStaticMeshNaniteBuildData, the
+// the Nanite builder reads (FMeshDataSectionArray), the skeletal mesh import data (FSkeletalMeshImportData), and the editor-only Nanite build output (FStaticMeshNaniteBuildData, the
 // FNaniteMeshDataStats byte breakdown). Engine links it publicly wherever editor-only data is built (its mesh build paths
 // are WITH_EDITORONLY_DATA), so the modules that include the source model headers under WITH_EDITOR or
 // WITH_EDITORONLY_DATA reach it through Engine, and the target platform settings modules link it when they compile against
 // Engine. It has no target limit of its own: games reach its headers through MeshBuilder's public include path (for example
-// UnrealClient via ChaosDeformableBaseEngine), and its code needs only Core, CoreUObject, RenderAssets, RenderCore, TargetPlatform,
+// UnrealClient via ChaosDeformableBaseEngine), and its code needs only Core, CoreUObject, AnimationCore, RenderAssets, RenderCore, TargetPlatform,
 // the mesh description modules, MeshUtilitiesCommon, RawMesh and the two triangle order libraries (and the derived data cache,
 // EngineCore and RenderScene in editor builds).
 // Those have libraries for Win64, Mac and Unix only; Engine links this module only where editor-only data is built.
@@ -25,6 +25,7 @@ public class MeshBuild : ModuleRules
 		bForceIncludeTestsFolder = false;
 
 		PublicDependencyModuleNames.AddRange([
+			"AnimationCore", // FBoneIndexType (Rendering/SkeletalMeshLODImporterData.h)
 			"Core",
 			"CoreUObject", // the reflected source model and editor data partial (Engine/StaticMeshSourceData.h, StaticMeshEditorData.h)
 			"MeshDescription", // MeshTypes.h (Streaming/UVChannelDensity.h), FPolygonGroupID (IMeshReduction.h)
@@ -36,6 +37,7 @@ public class MeshBuild : ModuleRules
 			"MeshUtilitiesCommon", // ELightmapUVVersion (StaticMeshDerivedDataKey.cpp)
 			"RawMesh", // FStaticMeshSourceModel::LoadRawMesh, SaveRawMesh and ConvertRawMesh (WITH_EDITOR)
 			"RenderCore", // the Nanite and ray tracing platform checks of the derived data key, and freeing replaced render data on the render thread (StaticMeshDerivedData.cpp)
+			"SkeletalMeshDescription", // converting skeletal mesh import data to and from mesh descriptions (SkeletalMeshLODImporterData.cpp, WITH_EDITOR)
 			"TargetPlatform", // ITargetPlatformSettings::GetConfigSystem (StaticMeshLODGroup.cpp), the LOD group lookups (StaticMeshEditorData.cpp)
 			"TraceLog", // the StaticMeshCache trace event of the render data caching (StaticMeshRenderDataCache.cpp)
 		]);

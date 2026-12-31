@@ -913,7 +913,7 @@ bool RemoveAndShrinkGeometry(
 
 			FMeshDescription MeshDescription;
 			bool bUpdatedMeshDescription = StrippedImportedData.GetMeshDescription(
-				nullptr, &SkeletalMesh->GetLODInfo(LODIndex)->BuildSettings, MeshDescription);
+				nullptr, {}, &SkeletalMesh->GetLODInfo(LODIndex)->BuildSettings, MeshDescription);
 			if (bUpdatedMeshDescription)
 			{
 				bUpdatedMeshDescription = SkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription)) != nullptr;

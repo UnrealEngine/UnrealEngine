@@ -37,7 +37,6 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
@@ -45,6 +44,7 @@
 
 #if WITH_EDITOR
 #include "LODUtilities.h"
+#include "Rendering/SkeletalMeshLODImporterData.h"
 #include "SkinWeightsUtilities.h"
 #endif
 

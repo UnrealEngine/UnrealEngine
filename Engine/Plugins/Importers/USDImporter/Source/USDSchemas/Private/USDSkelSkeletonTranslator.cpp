@@ -42,7 +42,6 @@
 #include "GroomComponent.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SkeletalMeshModel.h"
 
 #if WITH_EDITOR
@@ -55,6 +54,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "ObjectTools.h"
 #include "PhysicsAssetUtils.h"
+#include "Rendering/SkeletalMeshLODImporterData.h"
 #endif	  // WITH_EDITOR
 
 #include "USDIncludesStart.h"

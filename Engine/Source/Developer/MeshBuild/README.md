@@ -1,7 +1,7 @@
 # MeshBuild
 
-The mesh build without Engine, for the editor and for cookers that don't link Engine. It covers static meshes now and
-skinned meshes later. MeshBuilder, which builds the render data, depends on it.
+The mesh build without Engine, for the editor and for cookers that don't link Engine. It covers static meshes and the
+import data of skeletal meshes. MeshBuilder, which builds the render data, depends on it.
 
 ## What it holds
 - `FStaticMeshSourceModel` (Public/Engine/StaticMeshSourceData.h) and `FStaticMeshEditorData` (StaticMeshEditorData.h,
@@ -11,6 +11,13 @@ skinned meshes later. MeshBuilder, which builds the render data, depends on it.
   them under WITH_EDITOR or WITH_EDITORONLY_DATA reach them through Engine. The source model's bulk data class,
   `UStaticMeshDescriptionBulkData`, and its build settings, `FMeshBuildSettings`, are in RenderAssets, because cooked
   meshes and games name them. Tests/StaticMeshSourceModelTests.cpp covers them.
+- `FSkeletalMeshImportData` (Rendering/SkeletalMeshLODImporterData.h, editor only): the imported points, wedges, faces,
+  bones, influences, morph targets and skin weight profiles of one skeletal mesh LOD, their conversion to and from a mesh
+  description, and `FRawSkeletalMeshBulkData`, which stores them in meshes saved before mesh descriptions.
+  `SkeletalMeshImportData::ProcessImportMeshInfluences` sorts and normalizes the influences. The build settings the
+  conversion reads, `FSkeletalMeshBuildSettings`, are in RenderAssets, because cooked meshes and games name them. The
+  reduction data that holds an Engine LOD model is in Engine (Rendering/SkeletalMeshReductionSourceData.h).
+  MeshBuilder's Tests/SkeletalMeshImportDataTests.cpp covers it, because this module's own tests build without editor code.
 - `UE::StaticMesh::PutMeshDescriptionCacheRecord` (StaticMeshDescriptionCache.h, editor only): the content-addressed
   cache record of a source model's committed mesh description, and the r.StaticMesh.PutMeshDescriptionInDDC console
   variable that turns it on.
@@ -88,8 +95,8 @@ that module has only the static mesh builder.
 IMeshReduction::ReduceSkeletalMesh still takes a USkeletalMesh and an ITargetPlatform, which it only forward-declares.
 
 ## Dependencies
-Core, CoreUObject, MeshDescription, RenderAssets and StaticMeshDescription (public); MeshUtilitiesCommon, RawMesh,
-RenderCore, TargetPlatform, TraceLog, nvTriStrip and ForsythTriOptimizer (private); DerivedDataCache (public include
+AnimationCore, Core, CoreUObject, MeshDescription, RenderAssets and StaticMeshDescription (public); MeshUtilitiesCommon,
+RawMesh, RenderCore, SkeletalMeshDescription, TargetPlatform, TraceLog, nvTriStrip and ForsythTriOptimizer (private); DerivedDataCache (public include
 path, private dependency in editor builds); EngineCore and RenderScene (private, in editor builds); DesktopPlatform (private include
 path only). It doesn't depend on Engine or MeshBuilder. Engine depends on it publicly where editor-only data is built; MeshBuilder
 depends on it publicly, so game targets that reach MeshBuilder's include path see its headers too.

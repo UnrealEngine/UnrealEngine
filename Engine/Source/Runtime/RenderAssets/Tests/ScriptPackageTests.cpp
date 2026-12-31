@@ -5,6 +5,7 @@
 
 #include "Engine/DepthFieldGlowInfo.h"
 #include "Engine/MeshBuildSettings.h"
+#include "Engine/SkeletalMeshBuildSettings.h"
 #include "Engine/StaticMaterial.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshBuildEditorEvents.h"
@@ -105,6 +106,16 @@ TEST_CASE("RenderAssets::ScriptPackage::DepthFieldGlowInfo", "[RenderAssets][Scr
 	CHECK(A == B);
 	B.GlowInnerRadius = FVector2D(0.25, 0.5);
 	CHECK(A != B);
+}
+
+// Saved skeletal meshes, LOD settings, Blueprints and pins name the skeletal mesh build settings by their Engine path
+TEST_CASE("RenderAssets::ScriptPackage::SkeletalMeshBuildSettings", "[RenderAssets][ScriptPackage]")
+{
+	UScriptStruct* Struct = FSkeletalMeshBuildSettings::StaticStruct();
+	REQUIRE(Struct);
+	CHECK(Struct->GetPathName() == TEXT("/Script/Engine.SkeletalMeshBuildSettings"));
+	CHECK(FindObject<UScriptStruct>(nullptr, TEXT("/Script/Engine.SkeletalMeshBuildSettings")) == Struct);
+	CHECK(FindObject<UScriptStruct>(nullptr, TEXT("/Script/RenderAssets.SkeletalMeshBuildSettings")) == nullptr);
 }
 
 // Saved static meshes, the components and Blueprints that refer to them, and cooked packages name the static mesh types by their Engine paths

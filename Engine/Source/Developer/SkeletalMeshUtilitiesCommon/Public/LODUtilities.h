@@ -50,15 +50,6 @@ class FLODUtilities
 {
 public:
 
-	/**
-	* Process and update the vertex Influences using the predefined wedges
-	* 
-	* @param VertexCount - The number of wedges in the corresponding mesh.
-	* @param Influences - BoneWeights and Ids for the corresponding vertices. 
-	* @param MeshName	- Name of mesh, used for warning messages
-	*/
-	static SKELETALMESHUTILITIESCOMMON_API void ProcessImportMeshInfluences(const int32 VertexCount, TArray<SkeletalMeshImportData::FRawBoneInfluence>& Influences, const FString& MeshName);
-
 	/** Regenerate LODs of the mesh
 	*
 	* @param SkeletalMesh : the mesh that will regenerate LOD

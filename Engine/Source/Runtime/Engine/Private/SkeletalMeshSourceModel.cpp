@@ -7,6 +7,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 
 #if WITH_EDITOR
+#include "Algo/Transform.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkeletalMeshDescription.h"
@@ -416,7 +417,9 @@ void FSkeletalMeshSourceModel::ConvertRawMeshToMeshDescriptionBulkData()
 	}
 	
 	FMeshDescription& MeshDescription = MeshDescriptionBulkData->CreateMeshDescription()->GetMeshDescription(); 
-	ImportData.GetMeshDescription(SkeletalMesh, &SkeletalMesh->GetLODInfo(RawMeshBulkDataLODIndex)->BuildSettings, MeshDescription);
+	TArray<FName> MaterialSlotNames;
+	Algo::Transform(SkeletalMesh->GetMaterials(), MaterialSlotNames, &FSkeletalMaterial::ImportedMaterialSlotName);
+	ImportData.GetMeshDescription(SkeletalMesh, MaterialSlotNames, &SkeletalMesh->GetLODInfo(RawMeshBulkDataLODIndex)->BuildSettings, MeshDescription);
 
 	UpdateCachedMeshStatistics(&MeshDescription);
 

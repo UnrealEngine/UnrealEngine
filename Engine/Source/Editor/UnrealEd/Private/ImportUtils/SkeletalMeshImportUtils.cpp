@@ -217,16 +217,6 @@ bool SkeletalMeshImportUtils::ProcessImportMeshSkeleton(const USkeleton* Skeleto
 	return true;
 }
 
-/**
-* Process and update the vertex Influences using the raw binary import data
-*
-* @param ImportData - raw binary import data to process
-*/
-void SkeletalMeshImportUtils::ProcessImportMeshInfluences(FSkeletalMeshImportData& ImportData, const FString& SkeletalMeshName)
-{
-	FLODUtilities::ProcessImportMeshInfluences(ImportData.Points.Num(), ImportData.Influences, SkeletalMeshName);
-}
-
 void SkeletalMesUtilsImpl::SaveSkeletalMeshLODModelSections(USkeletalMesh* SourceSkeletalMesh, TSharedPtr<FExistingSkelMeshData>& ExistingMeshDataPtr, int32 LodIndex, bool bSaveNonReducedMeshData)
 {
 	const FSkeletalMeshModel* SourceMeshModel = SourceSkeletalMesh->GetImportedModel();

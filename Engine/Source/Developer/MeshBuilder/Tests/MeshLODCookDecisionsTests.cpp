@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+// MeshBuild's mesh LOD cook decisions. The tests are here because MeshBuild's own tests build without editor code.
+
 #if WITH_LOW_LEVEL_TESTS && WITH_EDITOR
 
 #include "MeshLODCookDecisions.h"
 #include "MeshLODSerializeParams.h"
-
+#include "Templates/Function.h"
 #include "TestHarness.h"
 
 namespace UE::MeshBuild::Tests

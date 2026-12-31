@@ -45,7 +45,6 @@
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneTimeHelpers.h"
-#include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -62,6 +61,7 @@
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "ImportUtils/SkeletalMeshImportUtils.h"
 #include "MeshUtilities.h"
+#include "Rendering/SkeletalMeshLODImporterData.h"
 #endif	  // WITH_EDITOR
 
 #if USE_USD_SDK
@@ -3131,7 +3131,7 @@ bool UsdToUnreal::ConvertSkeletalImportData(
 		FSkeletalMeshLODModel& LODModel = ImportedResource->LODModels.Last();
 
 		// Process bones influence (normalization and optimization) (optional)
-		SkeletalMeshImportUtils::ProcessImportMeshInfluences(LODImportData, InOutSkeletalMesh->GetPathName());
+		SkeletalMeshImportData::ProcessImportMeshInfluences(LODImportData.Points.Num(), LODImportData.Influences, InOutSkeletalMesh->GetPathName());
 
 		FSkeletalMeshLODInfo& NewLODInfo = InOutSkeletalMesh->AddLODInfo();
 		NewLODInfo.ReductionSettings.NumOfTrianglesPercentage = 1.0f;

@@ -42,6 +42,7 @@
 #include "EditorSupportDelegates.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
+#include "SkeletalMeshLegacyImportData.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -84,6 +85,7 @@
 #include "Nanite/NaniteEngineUtilities.h"
 
 #if WITH_EDITOR
+#include "Algo/Transform.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "Cooker/CookDependencyContext.h"
@@ -3446,7 +3448,7 @@ void USkeletalMesh::SaveLODImportedData(const int32 LODIndex, const FSkeletalMes
 	
 	FMeshDescription MeshDescription;
 
-	if (InMesh.GetMeshDescription(nullptr, &GetLODInfo(LODIndex)->BuildSettings, MeshDescription))
+	if (InMesh.GetMeshDescription(nullptr, {}, &GetLODInfo(LODIndex)->BuildSettings, MeshDescription))
 	{
 		CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
 		CommitMeshDescription(LODIndex);
@@ -4182,6 +4184,105 @@ static void SanitizeRecoveredLODModelSections(const USkeletalMesh& SkeletalMesh,
 	LODModel.SyncronizeUserSectionsDataArray(/*bResetNonUsedSection=*/ false);
 }
 
+namespace UE::SkeletalMesh::Private
+{
+	void AddMorphTarget(FSkeletalMeshImportData& ImportData, const FName InMorphTargetName, const FMorphTargetLODModel& InMorphTargetModel, const TArray<uint32>& InVertexMap)
+	{
+		ImportData.MorphTargetNames.Add(InMorphTargetName.ToString());
+		FSkeletalMeshImportData& MorphTargetDst = ImportData.MorphTargets.AddDefaulted_GetRef();
+		TSet<uint32>& ModifiedPoints = ImportData.MorphTargetModifiedPoints.AddDefaulted_GetRef();
+
+		for (const FMorphTargetDelta& Delta: InMorphTargetModel.Vertices)
+		{
+			if (InVertexMap.IsValidIndex(Delta.SourceIdx))
+			{
+				const int32 MappedIndex = InVertexMap[Delta.SourceIdx];
+
+				if (ImportData.Points.IsValidIndex(MappedIndex))
+				{
+					ModifiedPoints.Add(MappedIndex);
+					MorphTargetDst.Points.Add(Delta.PositionDelta + ImportData.Points[MappedIndex]);
+				}
+			}
+		}
+	}
+
+	void AddSkinWeightProfile(FSkeletalMeshImportData& ImportData, const FName InProfileName, const FImportedSkinWeightProfileData& InProfileData, const TArray<int32>& InVertexMap, const TArray<FBoneIndexType>& InBoneIndexMap)
+	{
+		ImportData.AlternateInfluenceProfileNames.Add(InProfileName.ToString());
+		FSkeletalMeshImportData& TargetProfileData = ImportData.AlternateInfluences.AddDefaulted_GetRef();
+
+		TargetProfileData.Points = ImportData.Points;
+		TargetProfileData.Wedges = ImportData.Wedges;
+		TargetProfileData.Faces = ImportData.Faces;
+		TargetProfileData.RefBonesBinary = ImportData.RefBonesBinary;
+		TargetProfileData.Influences.Reserve(InProfileData.SourceModelInfluences.Num());
+
+		// We can't use the SourceModelInfluences since it may come from a alt skin mesh that didn't have the exact
+		// same point location and was therefore projected onto base base mesh. However, those points no longer exist
+		// and so we can't rely on them. Instead we reverse map back the LOD model influences onto the import model
+		// using the vertex map. We need to keep track of which target point we've set since points may have gotten split,
+		// and the vertex map can point to the same point multiple times, and we don't want to end up with double weights.
+
+		// The vertex map refers to the points as they were before smoothing groups split them, so every point that was split
+		// from the same original point gets the weights. Without them, the split points would end up bound to the root bone.
+		const bool bHasOriginalPointMap = (ImportData.PointToRawMap.Num() == ImportData.Points.Num());
+		TMultiMap<int32, int32> OriginalPointToPoints;
+		if (bHasOriginalPointMap)
+		{
+			OriginalPointToPoints.Reserve(ImportData.Points.Num());
+			for (int32 PointIndex = 0; PointIndex < ImportData.Points.Num(); PointIndex++)
+			{
+				OriginalPointToPoints.Add(ImportData.PointToRawMap[PointIndex], PointIndex);
+			}
+		}
+
+		TSet<int32> ProcessedVertex;
+		TArray<int32, TInlineAllocator<8>> TargetVertexIndices;
+		for (int32 VertexIndex = 0; VertexIndex < InProfileData.SkinWeights.Num(); VertexIndex++)
+		{
+			const FRawSkinWeight& SourceWeights = InProfileData.SkinWeights[VertexIndex];
+			const int32 OriginalVertexIndex = InVertexMap[VertexIndex];
+
+			if (ProcessedVertex.Contains(OriginalVertexIndex))
+			{
+				continue;
+			}
+			ProcessedVertex.Add(OriginalVertexIndex);
+
+			TargetVertexIndices.Reset();
+			if (bHasOriginalPointMap)
+			{
+				OriginalPointToPoints.MultiFind(OriginalVertexIndex, TargetVertexIndices);
+			}
+			else
+			{
+				TargetVertexIndices.Add(OriginalVertexIndex);
+			}
+
+			for (const int32 TargetVertexIndex : TargetVertexIndices)
+			{
+				for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; InfluenceIndex++)
+				{
+					if (SourceWeights.InfluenceWeights[InfluenceIndex] == 0)
+					{
+						continue;
+					}
+
+					if (InBoneIndexMap.IsValidIndex(SourceWeights.InfluenceBones[InfluenceIndex]))
+					{
+						SkeletalMeshImportData::FRawBoneInfluence TargetInfluence;
+						TargetInfluence.VertexIndex = TargetVertexIndex;
+						TargetInfluence.BoneIndex = InBoneIndexMap[SourceWeights.InfluenceBones[InfluenceIndex]];
+						TargetInfluence.Weight = SourceWeights.InfluenceWeights[InfluenceIndex] / 65535.0f;
+						TargetProfileData.Influences.Add(TargetInfluence);
+					}
+				}
+			}
+		}
+	}
+} // namespace UE::SkeletalMesh::Private
+
 void USkeletalMesh::PostLoadRecoverConvertLODModelsToMeshDescription()
 {
 	// Make sure we have enough space in the FMeshDescription storage for all the recovered LOD models.
@@ -4606,7 +4707,7 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 
 								// Confusingly, morph targets need FSkeletalMeshLODModel::RawPointIndices2 to map back to the import model, whereas
 								// skin weight profiles need MeshToImportVertexMap.
-								SkeletalMeshImportData.AddMorphTarget(MorphTargetName, *MorphTargetModel, ThisLODModel.GetRawPointIndices());
+								UE::SkeletalMesh::Private::AddMorphTarget(SkeletalMeshImportData, MorphTargetName, *MorphTargetModel, ThisLODModel.GetRawPointIndices());
 							}
 						}
 
@@ -4614,13 +4715,16 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 						{
 							for (const TPair<FName, FImportedSkinWeightProfileData>& SkinWeightProfileInfo: ThisLODModel.SkinWeightProfiles)
 							{
-								SkeletalMeshImportData.AddSkinWeightProfile(SkinWeightProfileInfo.Key, SkinWeightProfileInfo.Value,
+								UE::SkeletalMesh::Private::AddSkinWeightProfile(SkeletalMeshImportData, SkinWeightProfileInfo.Key, SkinWeightProfileInfo.Value,
 									ThisLODModel.MeshToImportVertexMap, ThisLODModel.ActiveBoneIndices);
 							}
 						}
 
+						TArray<FName> MaterialSlotNames;
+						Algo::Transform(GetMaterials(), MaterialSlotNames, &FSkeletalMaterial::ImportedMaterialSlotName);
+
 						FMeshDescription MeshDescription;
-						if (SkeletalMeshImportData.GetMeshDescription(this, &GetLODInfo(LODIndex)->BuildSettings, MeshDescription))
+						if (SkeletalMeshImportData.GetMeshDescription(this, MaterialSlotNames, &GetLODInfo(LODIndex)->BuildSettings, MeshDescription))
 						{
 							CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
 							CommitMeshDescription(LODIndex);

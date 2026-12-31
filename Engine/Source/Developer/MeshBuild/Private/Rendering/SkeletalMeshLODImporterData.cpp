@@ -6,21 +6,22 @@
 #if WITH_EDITOR
 
 #include "Algo/AnyOf.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/SkinnedAssetCommon.h"
-#include "Editor/IEditorMiscProvider.h"
+#include "BoneWeights.h"
+#include "Engine/SkeletalMeshBuildSettings.h"
+#include "GPUSkinPublicDefs.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshElementContainer.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/ScopedSlowTask.h"
-#include "Modules/ModuleManager.h"
-#include "Rendering/SkeletalMeshModel.h"
+#include "Misc/SecureHash.h"
 #include "Serialization/BulkDataReader.h"
 #include "Serialization/BulkDataWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshOperations.h"
+#include "StaticMeshOperations.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkeletalMeshLODImporterData, Log, All);
 
@@ -142,92 +143,156 @@ void FSkeletalMeshImportData::CopyLODImportData(
 	LODPointToRawMap = PointToRawMap;
 }
 
-bool FSkeletalMeshImportData::ReplaceSkeletalMeshGeometryImportData(const USkeletalMesh* SkeletalMesh, FSkeletalMeshImportData* ImportData, int32 LodIndex)
+void SkeletalMeshImportData::ProcessImportMeshInfluences(const int32 VertexCount, TArray<SkeletalMeshImportData::FRawBoneInfluence>& Influences, const FString& MeshName)
 {
-	FSkeletalMeshModel *ImportedResource = SkeletalMesh->GetImportedModel();
-	check(ImportedResource && ImportedResource->LODModels.IsValidIndex(LodIndex));
-	FSkeletalMeshLODModel& SkeletalMeshLODModel = ImportedResource->LODModels[LodIndex];
-
-	const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
-	check(LodInfo);
-
-	//Load the original skeletal mesh import data
-	FSkeletalMeshImportData OriginalSkeletalMeshImportData;
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SkeletalMesh->LoadLODImportedData(LodIndex, OriginalSkeletalMeshImportData);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	//Backup the new geometry and rig to be able to apply the rig to the old geometry
-	FSkeletalMeshImportData NewGeometryAndRigData = *ImportData;
-
-	ImportData->bHasNormals = OriginalSkeletalMeshImportData.bHasNormals;
-	ImportData->bHasTangents = OriginalSkeletalMeshImportData.bHasTangents;
-	ImportData->bHasVertexColors = OriginalSkeletalMeshImportData.bHasVertexColors;
-	ImportData->bHasPolygons = OriginalSkeletalMeshImportData.bHasPolygons;
-	ImportData->NumTexCoords = OriginalSkeletalMeshImportData.NumTexCoords;
-
-	ImportData->Materials.Reset();
-	ImportData->Points.Reset();
-	ImportData->Faces.Reset();
-	ImportData->Wedges.Reset();
-	ImportData->PointToRawMap.Reset();
-	ImportData->MorphTargetNames.Reset();
-	ImportData->MorphTargets.Reset();
-	ImportData->MorphTargetModifiedPoints.Reset();
-	ImportData->MeshInfos.Reset();
-	ImportData->VertexAttributes.Reset();
-	ImportData->VertexAttributeNames.Reset();
-
-	//Material is a special case since we cannot serialize the UMaterialInstance when saving the RawSkeletalMeshBulkData
-	//So it has to be reconstructed.
-	ImportData->MaxMaterialIndex = 0;
-	const TArray<FSkeletalMaterial>& SkeletalMeshMaterials = SkeletalMesh->GetMaterials();
-	for (int32 MaterialIndex = 0; MaterialIndex < SkeletalMeshMaterials.Num(); ++MaterialIndex)
+	// Sort influences by vertex index.
+	struct FCompareVertexIndex
 	{
-		SkeletalMeshImportData::FMaterial NewMaterial;
+		bool operator()(const SkeletalMeshImportData::FRawBoneInfluence& A, const SkeletalMeshImportData::FRawBoneInfluence& B) const
+		{
+			if (A.VertexIndex > B.VertexIndex) return false;
+			else if (A.VertexIndex < B.VertexIndex) return true;
+			else if (A.Weight < B.Weight) return false;
+			else if (A.Weight > B.Weight) return true;
+			else if (A.BoneIndex > B.BoneIndex) return false;
+			else if (A.BoneIndex < B.BoneIndex) return true;
+			else									  return  false;
+		}
+	};
+	Influences.Sort(FCompareVertexIndex());
 
-		NewMaterial.MaterialImportName = SkeletalMeshMaterials[MaterialIndex].ImportedMaterialSlotName.ToString();
-		NewMaterial.Material = SkeletalMeshMaterials[MaterialIndex].MaterialInterface;
-		// Add an entry for each unique material
-		ImportData->MaxMaterialIndex = FMath::Max(ImportData->MaxMaterialIndex, (uint32)(ImportData->Materials.Add(NewMaterial)));
+	TArray <SkeletalMeshImportData::FRawBoneInfluence> NewInfluences;
+	int32	LastNewInfluenceIndex = 0;
+	int32	LastVertexIndex = INDEX_NONE;
+	int32	InfluenceCount = 0;
+
+	float TotalWeight = 0.f;
+
+	int MaxVertexInfluence = 0;
+	float MaxIgnoredWeight = 0.0f;
+
+	//We have to normalize the data before filtering influences
+	//Because influence filtering is base on the normalize value.
+	//Some DCC like Daz studio don't have normalized weight
+	for (int32 i = 0; i < Influences.Num(); i++)
+	{
+		// if less than min weight, or it's more than 8, then we clear it to use weight
+		InfluenceCount++;
+		TotalWeight += Influences[i].Weight;
+		// we have all influence for the same vertex, normalize it now
+		if (i + 1 >= Influences.Num() || Influences[i].VertexIndex != Influences[i + 1].VertexIndex)
+		{
+			// Normalize the last set of influences.
+			if (InfluenceCount && (TotalWeight != 1.0f))
+			{
+				float OneOverTotalWeight = 1.f / TotalWeight;
+				for (int r = 0; r < InfluenceCount; r++)
+				{
+					Influences[i - r].Weight *= OneOverTotalWeight;
+				}
+			}
+
+			if (MaxVertexInfluence < InfluenceCount)
+			{
+				MaxVertexInfluence = InfluenceCount;
+			}
+
+			// clear to count next one
+			InfluenceCount = 0;
+			TotalWeight = 0.f;
+		}
+
+		if (InfluenceCount > MAX_TOTAL_INFLUENCES &&  Influences[i].Weight > MaxIgnoredWeight)
+		{
+			MaxIgnoredWeight = Influences[i].Weight;
+		}
 	}
 
-	ImportData->NumTexCoords = OriginalSkeletalMeshImportData.NumTexCoords;
-	ImportData->Points += OriginalSkeletalMeshImportData.Points;
-	ImportData->Faces += OriginalSkeletalMeshImportData.Faces;
-	ImportData->Wedges += OriginalSkeletalMeshImportData.Wedges;
-	ImportData->PointToRawMap += OriginalSkeletalMeshImportData.PointToRawMap;
-	ImportData->MorphTargetNames += OriginalSkeletalMeshImportData.MorphTargetNames;
-	ImportData->MorphTargets += OriginalSkeletalMeshImportData.MorphTargets;
-	ImportData->MorphTargetModifiedPoints += OriginalSkeletalMeshImportData.MorphTargetModifiedPoints;
-	ImportData->MeshInfos += OriginalSkeletalMeshImportData.MeshInfos;
-	ImportData->VertexAttributes += OriginalSkeletalMeshImportData.VertexAttributes;
-	ImportData->VertexAttributeNames += OriginalSkeletalMeshImportData.VertexAttributeNames;
+	// warn about too many influences
+	if (MaxVertexInfluence > MAX_TOTAL_INFLUENCES)
+	{
+		UE_LOGF(LogSkeletalMeshLODImporterData, Display, "Skeletal mesh (%ls) influence count of %d exceeds max count of %d. Influence truncation will occur. Maximum Ignored Weight %f", *MeshName, MaxVertexInfluence, MAX_TOTAL_INFLUENCES, MaxIgnoredWeight);
+	}
 
-	return ImportData->ApplyRigToGeo(NewGeometryAndRigData);
-}
+	for (int32 i = 0; i < Influences.Num(); i++)
+	{
+		// we found next verts, normalize it now
+		if (LastVertexIndex != Influences[i].VertexIndex)
+		{
+			// Normalize the last set of influences.
+			if (InfluenceCount && (TotalWeight != 1.0f))
+			{
+				float OneOverTotalWeight = 1.f / TotalWeight;
+				for (int r = 0; r < InfluenceCount; r++)
+				{
+					NewInfluences[LastNewInfluenceIndex - r].Weight *= OneOverTotalWeight;
+				}
+			}
 
-bool FSkeletalMeshImportData::ReplaceSkeletalMeshRigImportData(const USkeletalMesh* SkeletalMesh, FSkeletalMeshImportData* ImportData, int32 LodIndex)
-{
-	FSkeletalMeshModel *ImportedResource = SkeletalMesh->GetImportedModel();
-	check(ImportedResource && ImportedResource->LODModels.IsValidIndex(LodIndex));
-	FSkeletalMeshLODModel& SkeletalMeshLODModel = ImportedResource->LODModels[LodIndex];
+			// now we insert missing verts
+			if (LastVertexIndex != INDEX_NONE)
+			{
+				int32 CurrentVertexIndex = Influences[i].VertexIndex;
+				for (int32 j = LastVertexIndex + 1; j < CurrentVertexIndex; j++)
+				{
+					// Add a 0-bone weight if none other present (known to happen with certain MAX skeletal setups).
+					LastNewInfluenceIndex = NewInfluences.AddUninitialized();
+					NewInfluences[LastNewInfluenceIndex].VertexIndex = j;
+					NewInfluences[LastNewInfluenceIndex].BoneIndex = 0;
+					NewInfluences[LastNewInfluenceIndex].Weight = 1.f;
+				}
+			}
 
-	const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
-	check(LodInfo);
+			// clear to count next one
+			InfluenceCount = 0;
+			TotalWeight = 0.f;
+			LastVertexIndex = Influences[i].VertexIndex;
+		}
 
-	//Load the original skeletal mesh import data
-	FSkeletalMeshImportData OriginalSkeletalMeshImportData;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SkeletalMesh->LoadLODImportedData(LodIndex, OriginalSkeletalMeshImportData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		// if less than min weight, or it's more than 8, then we clear it to use weight
+		if (Influences[i].Weight >= UE::AnimationCore::BoneWeightThreshold &&
+			InfluenceCount < MAX_TOTAL_INFLUENCES)
+		{
+			LastNewInfluenceIndex = NewInfluences.Add(Influences[i]);
+			InfluenceCount++;
+			TotalWeight += Influences[i].Weight;
+		}
+	}
 
-	ImportData->RefBonesBinary.Reset();
-	ImportData->RefBonesBinary += OriginalSkeletalMeshImportData.RefBonesBinary;
+	Influences = NewInfluences;
 
-	//Fix the old rig to match the new geometry
-	return ImportData->ApplyRigToGeo(OriginalSkeletalMeshImportData);
+	// Ensure that each vertex has at least one influence as e.g. CreateSkinningStream relies on it.
+	// The below code relies on influences being sorted by vertex index.
+	if (Influences.Num() == 0)
+	{
+		// warn about no influences
+		UE_LOGF(LogSkeletalMeshLODImporterData, Display, "Warning skeletal mesh (%ls) has no vertex influences", *MeshName);
+		// add one for each wedge entry
+		Influences.AddUninitialized(VertexCount);
+		for (int32 VertexIdx = 0; VertexIdx < VertexCount; VertexIdx++)
+		{
+			Influences[VertexIdx].VertexIndex = VertexIdx;
+			Influences[VertexIdx].BoneIndex = 0;
+			Influences[VertexIdx].Weight = 1.0f;
+		}
+		for (int32 i = 0; i < Influences.Num(); i++)
+		{
+			int32 CurrentVertexIndex = Influences[i].VertexIndex;
+
+			if (LastVertexIndex != CurrentVertexIndex)
+			{
+				for (int32 j = LastVertexIndex + 1; j < CurrentVertexIndex; j++)
+				{
+					// Add a 0-bone weight if none other present (known to happen with certain MAX skeletal setups).
+					Influences.InsertUninitialized(i, 1);
+					Influences[i].VertexIndex = j;
+					Influences[i].BoneIndex = 0;
+					Influences[i].Weight = 1.f;
+				}
+				LastVertexIndex = CurrentVertexIndex;
+			}
+		}
+	}
 }
 
 bool FSkeletalMeshImportData::ApplyRigToGeo(FSkeletalMeshImportData& Other)
@@ -400,248 +465,6 @@ bool FSkeletalMeshImportData::ApplyRigToGeo(FSkeletalMeshImportData& Other)
 	return true;
 }
 
-/**
-* Serialization of raw meshes uses its own versioning scheme because it is
-* stored in bulk data.
-*/
-enum
-{
-	// Engine raw mesh version:
-	REDUCTION_BASE_SK_DATA_BULKDATA_VER_INITIAL = 0,
-	
-	//////////////////////////////////////////////////////////////////////////
-	// Add new raw mesh versions here.
-
-	REDUCTION_BASE_SK_DATA_BULKDATA_VER_PLUS_ONE,
-	REDUCTION_BASE_SK_DATA_BULKDATA_VER = REDUCTION_BASE_SK_DATA_BULKDATA_VER_PLUS_ONE - 1,
-
-	// Licensee raw mesh version:
-	REDUCTION_BASE_SK_DATA_BULKDATA_LIC_VER_INITIAL = 0,
-	
-	//////////////////////////////////////////////////////////////////////////
-	// Licensees add new raw mesh versions here.
-
-	REDUCTION_BASE_SK_DATA_BULKDATA_LIC_VER_PLUS_ONE,
-	REDUCTION_BASE_SK_DATA_BULKDATA_LIC_VER = REDUCTION_BASE_SK_DATA_BULKDATA_LIC_VER_PLUS_ONE - 1
-};
-
-struct FReductionSkeletalMeshData
-{
-	FReductionSkeletalMeshData(FSkeletalMeshLODModel& InBaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& InBaseLODMorphTargetData, UObject* InOwner)
-		: BaseLODModel(InBaseLODModel)
-		, BaseLODMorphTargetData(InBaseLODMorphTargetData)
-		, Owner(InOwner)
-	{
-	}
-
-	FSkeletalMeshLODModel& BaseLODModel;
-	TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData;
-	UObject* Owner;
-};
-
-FArchive& operator<<(FArchive& Ar, FReductionSkeletalMeshData& ReductionSkeletalMeshData)
-{
-	int32 Version = REDUCTION_BASE_SK_DATA_BULKDATA_VER;
-	int32 LicenseeVersion = REDUCTION_BASE_SK_DATA_BULKDATA_LIC_VER;
-	Ar << Version;
-	Ar << LicenseeVersion;
-	ReductionSkeletalMeshData.BaseLODModel.Serialize(Ar, ReductionSkeletalMeshData.Owner, INDEX_NONE);
-	
-	if(Ar.IsLoading() && Ar.AtEnd())
-	{
-		//Hack to fix a serialization error, serialize the MorphTargetData only if there is some left space in the archive
-		UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, ReductionSkeletalMeshData.Owner, TEXT("This skeletalMesh should be re-import to save some missing reduction source data."));
-	}
-	else
-	{
-		Ar << ReductionSkeletalMeshData.BaseLODMorphTargetData;
-	}
-	return Ar;
-}
-
-FReductionBaseSkeletalMeshBulkData::FReductionBaseSkeletalMeshBulkData()
-{
-}
-
-void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, TArray<FReductionBaseSkeletalMeshBulkData*>& ReductionBaseSkeletalMeshDatas, UObject* Owner)
-{
-	Ar.CountBytes(ReductionBaseSkeletalMeshDatas.Num() * sizeof(FReductionBaseSkeletalMeshBulkData), ReductionBaseSkeletalMeshDatas.Num() * sizeof(FReductionBaseSkeletalMeshBulkData));
-	if (Ar.IsLoading())
-	{
-		// Load array.
-		int32 NewNum;
-		Ar << NewNum;
-		ReductionBaseSkeletalMeshDatas.Empty(NewNum);
-		for (int32 Index = 0; Index < NewNum; Index++)
-		{
-			FReductionBaseSkeletalMeshBulkData* EmptyData = new FReductionBaseSkeletalMeshBulkData();
-			int32 NewEntryIndex = ReductionBaseSkeletalMeshDatas.Add(EmptyData);
-			check(NewEntryIndex == Index);
-			ReductionBaseSkeletalMeshDatas[Index]->Serialize(Ar, Owner);
-		}
-	}
-	else
-	{
-		// Save array.
-		int32 Num = ReductionBaseSkeletalMeshDatas.Num();
-		Ar << Num;
-		for (int32 Index = 0; Index < Num; Index++)
-		{
-			(ReductionBaseSkeletalMeshDatas)[Index]->Serialize(Ar, Owner);
-		}
-	}
-}
-
-void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, UObject* Owner)
-{
-	if (Ar.IsTransacting())
-	{
-		// If transacting, keep these members alive the other side of an undo, otherwise their values will get lost
-		Ar << UEVersion;
-		Ar << LicenseeUEVersion;
-		SerializeLoadingCustomVersionContainer.Serialize(Ar);
-		Ar << bUseSerializeLoadingCustomVersion;
-	}
-	else
-	{
-		if (Ar.IsSaving() && bUseSerializeLoadingCustomVersion == true)
-		{
-			//We need to update the FReductionSkeletalMeshData serialize version to the latest in case we save the Parent bulkdata
-			FSkeletalMeshLODModel BaseLODModel;
-			TMap<FString, TArray<FMorphTargetDelta>> BaseLODMorphTargetData;
-			LoadReductionData(BaseLODModel, BaseLODMorphTargetData, Owner);
-			SaveReductionData(BaseLODModel, BaseLODMorphTargetData, Owner);
-		}
-	}
-
-	BulkData.Serialize(Ar, Owner);
-	if (!Ar.IsTransacting() && Ar.IsLoading())
-	{
-		//Save the custom version so we can load FReductionSkeletalMeshData later
-		BulkData.GetBulkDataVersions(Ar, UEVersion, LicenseeUEVersion, SerializeLoadingCustomVersionContainer);
-		bUseSerializeLoadingCustomVersion = true;
-	}
-}
-
-void FReductionBaseSkeletalMeshBulkData::SaveReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner)
-{
-	check(IsInGameThread());
-
-	//Saving the bulk data mean we do not need anymore the SerializeLoadingCustomVersionContainer of the parent bulk data
-	SerializeLoadingCustomVersionContainer.Empty();
-	bUseSerializeLoadingCustomVersion = false;
-	FReductionSkeletalMeshData ReductionSkeletalMeshData(BaseLODModel, BaseLODMorphTargetData, Owner);
-
-	CacheGeometryInfo(BaseLODModel);
-
-	//Clear the bulk data before writing it
-	BulkData.RemoveBulkData();
-
-	// Get a lock on the bulk data
-	{
-		const bool bIsPersistent = true;
-		FBulkDataWriter Ar(BulkData, bIsPersistent);
-		Ar << ReductionSkeletalMeshData;
-
-		// Preserve CustomVersions at save time so we can reuse the same ones when reloading direct from memory
-		UEVersion = Ar.UEVer();
-		LicenseeUEVersion = Ar.LicenseeUEVer();
-		SerializeLoadingCustomVersionContainer = Ar.GetCustomVersions();
-	}
-	// Unlock the bulk data
-}
-
-void FReductionBaseSkeletalMeshBulkData::LoadReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner)
-{
-	check(IsInGameThread() || IsInAsyncLoadingThread());
-
-	BaseLODMorphTargetData.Empty();
-	if (BulkData.GetElementCount() > 0)
-	{
-		FReductionSkeletalMeshData ReductionSkeletalMeshData(BaseLODModel, BaseLODMorphTargetData, Owner);
-
-		// Get a lock on the bulk data
-		{
-			const bool bIsPersistent = true;
-			FBulkDataReader Ar(BulkData, bIsPersistent);
-			
-			// Propagate the custom version information from the package to the bulk data, so that the MeshDescription
-			// is serialized with the same versioning.
-			Ar.SetUEVer(UEVersion);
-			Ar.SetLicenseeUEVer(LicenseeUEVersion);
-			Ar.SetCustomVersions(SerializeLoadingCustomVersionContainer);
-
-			Ar << ReductionSkeletalMeshData;
-
-			CacheGeometryInfo(BaseLODModel);
-
-			//This call will filled missing chunked data for old asset that cannot build normal and chunking (not re import since the new skeletal mesh chunk build refactor)
-			if (!BaseLODModel.bIsBuildDataAvailable)
-			{
-				BaseLODModel.UpdateChunkedSectionInfo(Owner ? Owner->GetName() : FString());
-			}
-		}
-		// Unlock the bulk data
-	}
-}
-
-void FReductionBaseSkeletalMeshBulkData::CacheGeometryInfo(const FSkeletalMeshLODModel& SourceLODModel)
-{
-	CacheLODVertexNumber = 0;
-	CacheLODTriNumber = 0;
-	for (int32 SectionIndex = 0; SectionIndex < SourceLODModel.Sections.Num(); ++SectionIndex)
-	{
-		const FSkelMeshSection& Section = SourceLODModel.Sections[SectionIndex];
-		//We count disabled section, since the render buffer contain the disabled section data. This is crucial for memory budget
-		//Make sure the count fit in a uint32
-		CacheLODVertexNumber += Section.NumVertices < 0 ? 0 : Section.NumVertices;
-		CacheLODTriNumber += Section.NumTriangles;
-	}
-}
-
-void FReductionBaseSkeletalMeshBulkData::GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner)
-{
-	if (!IsEmpty() && (CacheLODVertexNumber == MAX_uint32 || CacheLODTriNumber == MAX_uint32))
-	{
-		FSkeletalMeshLODModel ReductionSourceLODModel;
-		TMap<FString, TArray<FMorphTargetDelta>> TempLODMorphTargetData;
-		LoadReductionData(ReductionSourceLODModel, TempLODMorphTargetData, Owner);
-		CacheGeometryInfo(ReductionSourceLODModel);
-	}
-	LODVertexNumber = CacheLODVertexNumber;
-	LODTriNumber = CacheLODTriNumber;
-}
-
-/*------------------------------------------------------------------------------
-FInlineReductionCacheData
-------------------------------------------------------------------------------*/
-
-void FInlineReductionCacheData::SetCacheGeometryInfo(const FSkeletalMeshLODModel& SourceLODModel)
-{
-	CacheLODVertexCount = 0;
-	CacheLODTriCount = 0;
-	for (int32 SectionIndex = 0; SectionIndex < SourceLODModel.Sections.Num(); ++SectionIndex)
-	{
-		const FSkelMeshSection& Section = SourceLODModel.Sections[SectionIndex];
-		//We count disabled section, since the render buffer contain the disabled section data. This is crucial for memory budget
-		//Make sure the count fit in a uint32
-		CacheLODVertexCount += Section.NumVertices < 0 ? 0 : Section.NumVertices;
-		CacheLODTriCount += Section.NumTriangles;
-	}
-}
-
-void FInlineReductionCacheData::SetCacheGeometryInfo(uint32 LODVertexCount, uint32 LODTriCount)
-{
-	CacheLODVertexCount = LODVertexCount;
-	CacheLODTriCount = LODTriCount;
-}
-
-void FInlineReductionCacheData::GetCacheGeometryInfo(uint32& LODVertexCount, uint32& LODTriCount) const
-{
-	LODVertexCount = CacheLODVertexCount;
-	LODTriCount = CacheLODTriCount;
-}
-
 /*------------------------------------------------------------------------------
 FRawSkeletalMeshBulkData
 ------------------------------------------------------------------------------*/
@@ -718,9 +541,7 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMeshImportData& RawMesh)
 	//We now save it after the processing is done so for old version we do it here when loading
 	if (Ar.IsLoading() && Version < RAW_SKELETAL_MESH_BULKDATA_VER_AlternateInfluence)
 	{
-		IEditorMiscProvider* MiscProvider = GetEditorMiscProvider();
-		check(MiscProvider);
-		MiscProvider->ProcessImportMeshInfluences(RawMesh, FString("Unknown")); // Not sure how to get owning mesh name at this point...
+		SkeletalMeshImportData::ProcessImportMeshInfluences(RawMesh.Points.Num(), RawMesh.Influences, FString("Unknown")); // Not sure how to get owning mesh name at this point...
 	}
 
 	
@@ -1033,33 +854,7 @@ FString FRawSkeletalMeshBulkData::GetIdString() const
 	return GuidString;
 }
 
-void FRawSkeletalMeshBulkData::UseHashAsGuid(UObject* Owner)
-{
-	// Build the hash from the path name + the contents of the bulk data.
-	FSHA1 Sha;
-	TArray<TCHAR, FString::AllocatorType> OwnerName = Owner->GetPathName().GetCharArray();
-	Sha.Update((uint8*)OwnerName.GetData(), OwnerName.Num() * OwnerName.GetTypeSize());
-	if (BulkData.GetBulkDataSize() > 0)
-	{
-		uint8* Buffer = (uint8*)BulkData.Lock(LOCK_READ_ONLY);
-		Sha.Update(Buffer, BulkData.GetBulkDataSize());
-		BulkData.Unlock();
-	}
-	Sha.Final();
-
-	// Retrieve the hash and use it to construct a pseudo-GUID. Use bGuidIsHash to distinguish from real guids.
-	uint32 Hash[5];
-	Sha.GetHash((uint8*)Hash);
-	Guid = FGuid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]);
-	bGuidIsHash = true;
-}
-
 FByteBulkData& FRawSkeletalMeshBulkData::GetBulkData()
-{
-	return BulkData;
-}
-
-const FByteBulkData& FRawSkeletalMeshBulkData::GetBulkData() const
 {
 	return BulkData;
 }
@@ -1441,428 +1236,8 @@ void FSkeletalMeshImportData::ComputeSmoothGroupFromNormals()
 	}
 }
 
-void FSkeletalMeshImportData::AddMorphTarget(
-	FName InMorphTargetName,
-	const FMorphTargetLODModel& InMorphTargetModel,
-	const TArray<uint32>& InVertexMap
-	)
-{
-	MorphTargetNames.Add(InMorphTargetName.ToString());
-
-	FSkeletalMeshImportData& MorphTargetDst = MorphTargets.AddDefaulted_GetRef();
-	TSet<uint32>& ModifiedPoints = MorphTargetModifiedPoints.AddDefaulted_GetRef();
-
-	for (const FMorphTargetDelta& Delta: InMorphTargetModel.Vertices)
-	{
-		if (InVertexMap.IsValidIndex(Delta.SourceIdx))
-		{
-			const int32 MappedIndex = InVertexMap[Delta.SourceIdx];
-			if (Points.IsValidIndex(MappedIndex))
-			{
-				ModifiedPoints.Add(MappedIndex);
-				MorphTargetDst.Points.Add(Delta.PositionDelta + Points[MappedIndex]);
-			}
-		}
-	}
-}
-
-void FSkeletalMeshImportData::AddSkinWeightProfile(
-	FName InProfileName,
-	const FImportedSkinWeightProfileData& InProfileData,
-	const TArray<int32>& InVertexMap,
-	const TArray<FBoneIndexType>& InBoneIndexMap
-	)
-{
-	AlternateInfluenceProfileNames.Add(InProfileName.ToString());
-	FSkeletalMeshImportData& TargetProfileData = AlternateInfluences.AddDefaulted_GetRef();
-
-	TargetProfileData.Points = Points;
-	TargetProfileData.Wedges = Wedges;
-	TargetProfileData.Faces = Faces;
-	TargetProfileData.RefBonesBinary = RefBonesBinary;
-	TargetProfileData.Influences.Reserve(InProfileData.SourceModelInfluences.Num());
-
-	// We can't use the SourceModelInfluences since it may come from a alt skin mesh that didn't have the exact
-	// same point location and was therefore projected onto base base mesh. However, those points no longer exist
-	// and so we can't rely on them. Instead we reverse map back the LOD model influences onto the import model
-	// using the vertex map. We need to keep track of which target point we've set since points may have gotten split,
-	// and the vertex map can point to the same point multiple times, and we don't want to end up with double weights.
-
-	// The vertex map refers to the points as they were before smoothing groups split them, so every point that was split
-	// from the same original point gets the weights. Without them, the split points would end up bound to the root bone.
-	const bool bHasOriginalPointMap = (PointToRawMap.Num() == Points.Num());
-	TMultiMap<int32, int32> OriginalPointToPoints;
-	if (bHasOriginalPointMap)
-	{
-		OriginalPointToPoints.Reserve(Points.Num());
-		for (int32 PointIndex = 0; PointIndex < Points.Num(); PointIndex++)
-		{
-			OriginalPointToPoints.Add(PointToRawMap[PointIndex], PointIndex);
-		}
-	}
-
-	TSet<int32> ProcessedVertex;
-	TArray<int32, TInlineAllocator<8>> TargetVertexIndices;
-	for (int32 VertexIndex = 0; VertexIndex < InProfileData.SkinWeights.Num(); VertexIndex++)
-	{
-		const FRawSkinWeight& SourceWeights = InProfileData.SkinWeights[VertexIndex];
-		const int32 OriginalVertexIndex = InVertexMap[VertexIndex];
-		if (ProcessedVertex.Contains(OriginalVertexIndex))
-		{
-			continue;
-		}
-
-		ProcessedVertex.Add(OriginalVertexIndex);
-
-		TargetVertexIndices.Reset();
-		if (bHasOriginalPointMap)
-		{
-			OriginalPointToPoints.MultiFind(OriginalVertexIndex, TargetVertexIndices);
-		}
-		else
-		{
-			TargetVertexIndices.Add(OriginalVertexIndex);
-		}
-
-		for (const int32 TargetVertexIndex : TargetVertexIndices)
-		{
-			for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; InfluenceIndex++)
-			{
-				if (SourceWeights.InfluenceWeights[InfluenceIndex] == 0)
-				{
-					continue;
-				}
-
-				if (InBoneIndexMap.IsValidIndex(SourceWeights.InfluenceBones[InfluenceIndex]))
-				{
-					SkeletalMeshImportData::FRawBoneInfluence TargetInfluence;
-					TargetInfluence.VertexIndex = TargetVertexIndex;
-					TargetInfluence.BoneIndex = InBoneIndexMap[SourceWeights.InfluenceBones[InfluenceIndex]];
-					TargetInfluence.Weight = SourceWeights.InfluenceWeights[InfluenceIndex] / 65535.0f;
-					TargetProfileData.Influences.Add(TargetInfluence);
-				}
-			}
-		}
-	}
-}
-
-
-
-void FSkeletalMeshImportData::CleanUpUnusedMaterials()
-{
-	if (Materials.Num() <= 0)
-	{
-		return;
-	}
-
-	TArray<SkeletalMeshImportData::FMaterial> ExistingMatList = Materials;
-
-	TArray<uint8> UsedMaterialIndex;
-	// Find all material that are use by the mesh faces
-	int32 FaceNum = Faces.Num();
-	for (int32 TriangleIndex = 0; TriangleIndex < FaceNum; TriangleIndex++)
-	{
-		SkeletalMeshImportData::FTriangle& Triangle = Faces[TriangleIndex];
-		UsedMaterialIndex.AddUnique(Triangle.MatIndex);
-	}
-	//Remove any unused material.
-	if (UsedMaterialIndex.Num() < ExistingMatList.Num())
-	{
-		TArray<int32> RemapIndex;
-		TArray< SkeletalMeshImportData::FMaterial >& NewMatList = Materials;
-		NewMatList.Empty();
-		for (int32 ExistingMatIndex = 0; ExistingMatIndex < ExistingMatList.Num(); ++ExistingMatIndex)
-		{
-			if (UsedMaterialIndex.Contains((uint8)ExistingMatIndex))
-			{
-				RemapIndex.Add(NewMatList.Add(ExistingMatList[ExistingMatIndex]));
-			}
-			else
-			{
-				RemapIndex.Add(INDEX_NONE);
-			}
-		}
-		MaxMaterialIndex = 0;
-		//Remap the face material index
-		for (int32 TriangleIndex = 0; TriangleIndex < FaceNum; TriangleIndex++)
-		{
-			SkeletalMeshImportData::FTriangle& Triangle = Faces[TriangleIndex];
-			check(RemapIndex[Triangle.MatIndex] != INDEX_NONE);
-			Triangle.MatIndex = RemapIndex[Triangle.MatIndex];
-			MaxMaterialIndex = FMath::Max<uint32>(MaxMaterialIndex, Triangle.MatIndex);
-		}
-	}
-}
-
-namespace SmoothGroupHelper
-{
-	struct tFaceRecord
-	{
-		int32 FaceIndex;
-		int32 HoekIndex;
-		int32 WedgeIndex;
-		uint32 SmoothFlags;
-		uint32 FanFlags;
-	};
-
-	struct VertsFans
-	{
-		TArray<tFaceRecord> FaceRecord;
-		int32 FanGroupCount;
-	};
-
-	struct tInfluences
-	{
-		TArray<int32> RawInfIndices;
-	};
-
-	struct tWedgeList
-	{
-		TArray<int32> WedgeList;
-	};
-
-	struct tFaceSet
-	{
-		TArray<int32> Faces;
-	};
-
-	// Check whether faces have at least two vertices in common. These must be POINTS - don't care about wedges.
-	bool FacesAreSmoothlyConnected(FSkeletalMeshImportData& ImportData, int32 Face1, int32 Face2)
-	{
-
-		//if( ( Face1 >= Thing->SkinData.Faces.Num()) || ( Face2 >= Thing->SkinData.Faces.Num()) ) return false;
-
-		if (Face1 == Face2)
-		{
-			return true;
-		}
-
-		// Smoothing groups match at least one bit in binary AND ?
-		if ((ImportData.Faces[Face1].SmoothingGroups & ImportData.Faces[Face2].SmoothingGroups) == 0)
-		{
-			return false;
-		}
-
-		int32 VertMatches = 0;
-		for (int32 i = 0; i < 3; i++)
-		{
-			int32 Point1 = ImportData.Wedges[ImportData.Faces[Face1].WedgeIndex[i]].VertexIndex;
-
-			for (int32 j = 0; j < 3; j++)
-			{
-				int32 Point2 = ImportData.Wedges[ImportData.Faces[Face2].WedgeIndex[j]].VertexIndex;
-				if (Point2 == Point1)
-				{
-					VertMatches++;
-				}
-			}
-		}
-
-		return (VertMatches >= 2);
-	}
-} //namespace SmoothGroupHelper
-
-void FSkeletalMeshImportData::SplitVerticesBySmoothingGroups()
-{
-	//
-	// Connectivity: triangles with non-matching smoothing groups will be physically split.
-	//
-	// -> Splitting involves: the UV+material-containing vertex AND the 3d point.
-	//
-	// -> Tally smoothing groups for each and every (textured) vertex.
-	//
-	// -> Collapse: 
-	// -> start from a vertex and all its adjacent triangles - go over
-	// each triangle - if any connecting one (sharing more than one vertex) gives a smoothing match,
-	// accumulate it. Then IF more than one resulting section, 
-	// ensure each boundary 'vert' is split _if not already_ to give each smoothing group
-	// independence from all others.
-	//
-
-	int32 TotalSmoothMatches = 0;
-	int32 TotalConnexChex = 0;
-
-	// Link _all_ faces to vertices.	
-	TArray<SmoothGroupHelper::VertsFans>  Fans;
-	TArray<SmoothGroupHelper::tInfluences> PointInfluences;
-	TArray<SmoothGroupHelper::tWedgeList>  PointWedges;
-
-	Fans.AddZeroed(Points.Num());//Fans.AddExactZeroed(			Thing->SkinData.Points.Num() );
-	PointInfluences.AddZeroed(Points.Num());//PointInfluences.AddExactZeroed( Thing->SkinData.Points.Num() );
-	PointWedges.AddZeroed(Points.Num());//PointWedges.AddExactZeroed(	 Thing->SkinData.Points.Num() );
-
-	// Existing points map 1:1
-	PointToRawMap.AddUninitialized(Points.Num());
-	for (int32 i = 0; i < Points.Num(); i++)
-	{
-		PointToRawMap[i] = i;
-	}
-
-	for (int32 i = 0; i < Influences.Num(); i++)
-	{
-		if (PointInfluences.Num() <= Influences[i].VertexIndex)
-		{
-			PointInfluences.AddZeroed(Influences[i].VertexIndex - PointInfluences.Num() + 1);
-		}
-		PointInfluences[Influences[i].VertexIndex].RawInfIndices.Add(i);
-	}
-
-	for (int32 i = 0; i < Wedges.Num(); i++)
-	{
-		if (uint32(PointWedges.Num()) <= Wedges[i].VertexIndex)
-		{
-			PointWedges.AddZeroed(Wedges[i].VertexIndex - PointWedges.Num() + 1);
-		}
-
-		PointWedges[Wedges[i].VertexIndex].WedgeList.Add(i);
-	}
-
-	for (int32 f = 0; f < Faces.Num(); f++)
-	{
-		// For each face, add a pointer to that face into the Fans[vertex].
-		for (int32 i = 0; i < 3; i++)
-		{
-			int32 WedgeIndex = Faces[f].WedgeIndex[i];
-			int32 PointIndex = Wedges[WedgeIndex].VertexIndex;
-			SmoothGroupHelper::tFaceRecord NewFR;
-
-			NewFR.FaceIndex = f;
-			NewFR.HoekIndex = i;
-			NewFR.WedgeIndex = WedgeIndex; // This face touches the point courtesy of Wedges[Wedgeindex].
-			NewFR.SmoothFlags = Faces[f].SmoothingGroups;
-			NewFR.FanFlags = 0;
-			Fans[PointIndex].FaceRecord.Add(NewFR);
-			Fans[PointIndex].FanGroupCount = 0;
-		}
-	}
-
-	// Investigate connectivity and assign common group numbers (1..+) to the fans' individual FanFlags.
-	for (int32 p = 0; p < Fans.Num(); p++) // The fan of faces for each 3d point 'p'.
-	{
-		// All faces connecting.
-		if (Fans[p].FaceRecord.Num() > 0)
-		{
-			int32 FacesProcessed = 0;
-			TArray<SmoothGroupHelper::tFaceSet> FaceSets; // Sets with indices INTO FANS, not into face array.			
-
-			// Digest all faces connected to this vertex (p) into one or more smooth sets. only need to check 
-			// all faces MINUS one..
-			while (FacesProcessed < Fans[p].FaceRecord.Num())
-			{
-				// One loop per group. For the current ThisFaceIndex, tally all truly connected ones
-				// and put them in a new TArray. Once no more can be connected, stop.
-
-				int32 NewSetIndex = FaceSets.Num(); // 0 to start
-				FaceSets.AddZeroed(1);						// first one will be just ThisFaceIndex.
-
-				// Find the first non-processed face. There will be at least one.
-				int32 ThisFaceFanIndex = 0;
-				{
-					int32 SearchIndex = 0;
-					while (Fans[p].FaceRecord[SearchIndex].FanFlags == -1) // -1 indicates already  processed. 
-					{
-						SearchIndex++;
-					}
-					ThisFaceFanIndex = SearchIndex; //Fans[p].FaceRecord[SearchIndex].FaceIndex; 
-				}
-
-				// Initial face.
-				FaceSets[NewSetIndex].Faces.Add(ThisFaceFanIndex);   // Add the unprocessed Face index to the "local smoothing group" [NewSetIndex].
-				Fans[p].FaceRecord[ThisFaceFanIndex].FanFlags = -1;			  // Mark as processed.
-				FacesProcessed++;
-
-				// Find all faces connected to this face, and if there's any
-				// smoothing group matches, put it in current face set and mark it as processed;
-				// until no more match. 
-				int32 NewMatches = 0;
-				do
-				{
-					NewMatches = 0;
-					// Go over all current faces in this faceset and set if the FaceRecord (local smoothing groups) has any matches.
-					// there will be at least one face already in this faceset - the first face in the fan.
-					for (int32 n = 0; n < FaceSets[NewSetIndex].Faces.Num(); n++)
-					{
-						int32 HookFaceIdx = Fans[p].FaceRecord[FaceSets[NewSetIndex].Faces[n]].FaceIndex;
-
-						//Go over the fan looking for matches.
-						for (int32 s = 0; s < Fans[p].FaceRecord.Num(); s++)
-						{
-							// Skip if same face, skip if face already processed.
-							if ((HookFaceIdx != Fans[p].FaceRecord[s].FaceIndex) && (Fans[p].FaceRecord[s].FanFlags != -1))
-							{
-								TotalConnexChex++;
-								// Process if connected with more than one vertex, AND smooth..
-								if (SmoothGroupHelper::FacesAreSmoothlyConnected(*this, HookFaceIdx, Fans[p].FaceRecord[s].FaceIndex))
-								{
-									TotalSmoothMatches++;
-									Fans[p].FaceRecord[s].FanFlags = -1; // Mark as processed.
-									FacesProcessed++;
-									// Add 
-									FaceSets[NewSetIndex].Faces.Add(s); // Store FAN index of this face index into smoothing group's faces. 
-									// Tally
-									NewMatches++;
-								}
-							} // not the same...
-						}// all faces in fan
-					} // all faces in FaceSet
-				} while (NewMatches);
-
-			}// Repeat until all faces processed.
-
-			// For the new non-initialized  face sets, 
-			// Create a new point, influences, and uv-vertex(-ices) for all individual FanFlag groups with an index of 2+ and also remap
-			// the face's vertex into those new ones.
-			if (FaceSets.Num() > 1)
-			{
-				for (int32 f = 1; f < FaceSets.Num(); f++)
-				{
-					check(Points.Num() == PointToRawMap.Num());
-
-					// We duplicate the current vertex. (3d point)
-					const int32 NewPointIndex = Points.Num();
-					Points.AddUninitialized();
-					Points[NewPointIndex] = Points[p];
-
-					PointToRawMap.AddUninitialized();
-					PointToRawMap[NewPointIndex] = p;
-
-					// Duplicate all related weights.
-					for (int32 t = 0; t < PointInfluences[p].RawInfIndices.Num(); t++)
-					{
-						// Add new weight
-						int32 NewWeightIndex = Influences.Num();
-						Influences.AddUninitialized();
-						Influences[NewWeightIndex] = Influences[PointInfluences[p].RawInfIndices[t]];
-						Influences[NewWeightIndex].VertexIndex = NewPointIndex;
-					}
-
-					// Duplicate any and all Wedges associated with it; and all Faces' wedges involved.					
-					for (int32 w = 0; w < PointWedges[p].WedgeList.Num(); w++)
-					{
-						const int32 OldWedgeIndex = PointWedges[p].WedgeList[w];
-						Wedges[OldWedgeIndex].VertexIndex = NewPointIndex;
-					}
-				}
-			} //  if FaceSets.Num(). -> duplicate stuff
-		}//	while( FacesProcessed < Fans[p].FaceRecord.Num() )
-	} // Fans for each 3d point
-
-	if (!ensure(Points.Num() == PointToRawMap.Num()))
-	{
-		//TODO log a warning to the user
-
-		//Create a valid PointtoRawMap but with bad content
-		int32 PointNum = Points.Num();
-		PointToRawMap.Empty(PointNum);
-		for (int32 PointIndex = 0; PointIndex < PointNum; ++PointIndex)
-		{
-			PointToRawMap.Add(PointIndex);
-		}
-	}
-}
-
 static void CopySkinWeightsToAttribute(
-	const USkeletalMesh *InSkeletalMesh,
+	const UObject* InOwner,
 	const FName InProfileName,
 	const TArray<SkeletalMeshImportData::FRawBoneInfluence>& InInfluences,
 	const TArray<FVertexID>& InVertexIDMap,
@@ -1892,14 +1267,14 @@ static void CopySkinWeightsToAttribute(
 		// We just stop when we get to the broken set and ignore the rest.
 		if (VertexIndex >= InVertexIDMap.Num())
 		{
-			if (InSkeletalMesh)
+			if (InOwner)
 			{
 				FString ProfileDetail;
 				if (!InProfileName.IsNone())
 				{
 					ProfileDetail = FString::Printf(TEXT(" on profile '%s'"), *InProfileName.ToString());
 				}
-				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InSkeletalMesh, TEXT("Influences%s refer to non-existent vertices. Please re-import to fix."),
+				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InOwner, TEXT("Influences%s refer to non-existent vertices. Please re-import to fix."),
 					*ProfileDetail);
 			}
 			break;
@@ -1943,7 +1318,7 @@ static void CopySkinWeightsToAttribute(
 	}
 }
 
-bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletalMesh, const FSkeletalMeshBuildSettings* InBuildSettings, FMeshDescription& OutMeshDescription) const
+bool FSkeletalMeshImportData::GetMeshDescription(const UObject* InOwner, TConstArrayView<FName> InMaterialSlotNames, const FSkeletalMeshBuildSettings* InBuildSettings, FMeshDescription& OutMeshDescription) const
 {
 	using namespace UE::AnimationCore;
 	
@@ -2002,9 +1377,9 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			
 			if (MorphPoints.Num() != ModifiedPoints.Num())
 			{
-				if (InSkeletalMesh)
+				if (InOwner)
 				{
-					UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InSkeletalMesh, TEXT("Morph target '%s' has mismatched compressed and modified points. Morph target will be dropped. Re-import to fix."),
+					UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InOwner, TEXT("Morph target '%s' has mismatched compressed and modified points. Morph target will be dropped. Re-import to fix."),
 						*MorphTargetName);  
 				}
 				continue;
@@ -2013,7 +1388,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			// Ensure modified points indices are valid
 			if (Algo::AnyOf(ModifiedPoints, [this](uint32 PointIndex) { return !Points.IsValidIndex(PointIndex); }))
 			{
-				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InSkeletalMesh, TEXT("Morph target '%s' has modified points that don't exist on the base mesh. Morph target will be dropped. Re-import to fix."),
+				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InOwner, TEXT("Morph target '%s' has modified points that don't exist on the base mesh. Morph target will be dropped. Re-import to fix."),
 					*MorphTargetName);  
 				continue;
 			}
@@ -2021,7 +1396,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			if (MorphTargetNameUsed.IsEmpty())
 			{
 				MorphTargetNameUsed = TEXT("Unnamed");
-				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InSkeletalMesh, TEXT("Morph target found with no name. Renamed to 'Unnamed'."));  
+				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InOwner, TEXT("Morph target found with no name. Renamed to 'Unnamed'."));  
 			}
 
 			// Has this name been used already?
@@ -2032,7 +1407,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			}
 			if (MorphTargetNameUsed != MorphTargetNameBase)
 			{
-				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InSkeletalMesh, TEXT("Duplicate morph target '%s' found, renamed to '%s'."),
+				UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InOwner, TEXT("Duplicate morph target '%s' found, renamed to '%s'."),
 					*MorphTargetNameBase, *MorphTargetNameUsed);  
 			}
 
@@ -2059,9 +1434,9 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			// Q: Should we match on topology as well?
 			if (AlternateInfluenceMesh.Points.Num() != Points.Num())
 			{
-				if (InSkeletalMesh)
+				if (InOwner)
 				{
-					UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InSkeletalMesh, TEXT("Alternate influence profile '%s' point count is different from base mesh. Profile will be dropped since it cannot be matched to the base mesh."),
+					UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InOwner, TEXT("Alternate influence profile '%s' point count is different from base mesh. Profile will be dropped since it cannot be matched to the base mesh."),
 						*AlternateInfluenceProfileName);  
 				}
 				continue;
@@ -2101,9 +1476,9 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 				}
 				MissingBoneNames.Sort();
 				
-				if (InSkeletalMesh)
+				if (InOwner)
 				{
-					UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InSkeletalMesh, TEXT("Alternate influence profile '%s' binds to one or more bones (%s) that do not exist on base mesh's skeleton. Those bone bindings will be dropped, which may reduce visual quality."),
+					UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Display, InOwner, TEXT("Alternate influence profile '%s' binds to one or more bones (%s) that do not exist on base mesh's skeleton. Those bone bindings will be dropped, which may reduce visual quality."),
 						*AlternateInfluenceProfileName, *FString::Join(MissingBoneNames, TEXT(", ")));  
 				}
 			}
@@ -2124,7 +1499,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 		const SkeletalMeshImportData::FVertexAttribute& VertexAttribute = VertexAttributes[AttributeIndex];
 		if (VertexAttribute.AttributeValues.Num() != (Points.Num() * VertexAttribute.ComponentCount))
 		{
-			UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InSkeletalMesh, TEXT("Vertex attribute '%s' value count (%d) does not match the mesh's point count (%d)."),
+			UE_ASSET_LOG(LogSkeletalMeshLODImporterData, Warning, InOwner, TEXT("Vertex attribute '%s' value count (%d) does not match the mesh's point count (%d)."),
 				*VertexAttributeName, VertexAttribute.AttributeValues.Num() / VertexAttribute.ComponentCount, Points.Num());
 			continue;
 		}
@@ -2219,7 +1594,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 		}
 	}
 
-	CopySkinWeightsToAttribute(InSkeletalMesh, NAME_None, Influences, VertexIDMap, nullptr, VertexSkinWeights);
+	CopySkinWeightsToAttribute(InOwner, NAME_None, Influences, VertexIDMap, nullptr, VertexSkinWeights);
 
 	// Set Bone Attributes
 	for (int Idx = 0; Idx < RefBonesBinary.Num(); ++Idx)
@@ -2257,36 +1632,27 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 	if (!Materials.IsEmpty())
 	{
 		TArray<int32> MaterialSlotIndices;
-		bool bAlignWithMaterialSlots = false;
-		if (InSkeletalMesh)
+		bool bAlignWithMaterialSlots = true;
+		MaterialSlotIndices.Reserve(Materials.Num());
+		for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
 		{
-			const TArray<FSkeletalMaterial>& MeshMaterials = InSkeletalMesh->GetMaterials();
-			bAlignWithMaterialSlots = true;
-			MaterialSlotIndices.Reserve(Materials.Num());
-			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+			const FName MaterialImportName(*Materials[MaterialIndex].MaterialImportName);
+			const int32 SlotIndex = InMaterialSlotNames.IndexOfByKey(MaterialImportName);
+			if (SlotIndex == INDEX_NONE || MaterialSlotIndices.Contains(SlotIndex))
 			{
-				const FName MaterialImportName(*Materials[MaterialIndex].MaterialImportName);
-				const int32 SlotIndex = MeshMaterials.IndexOfByPredicate([MaterialImportName](const FSkeletalMaterial& InMaterial)
-				{
-					return InMaterial.ImportedMaterialSlotName == MaterialImportName;
-				});
-				if (SlotIndex == INDEX_NONE || MaterialSlotIndices.Contains(SlotIndex))
-				{
-					bAlignWithMaterialSlots = false;
-					break;
-				}
-				MaterialSlotIndices.Add(SlotIndex);
+				bAlignWithMaterialSlots = false;
+				break;
 			}
+			MaterialSlotIndices.Add(SlotIndex);
 		}
 
-		if (bAlignWithMaterialSlots && InSkeletalMesh)
+		if (bAlignWithMaterialSlots)
 		{
-			const TArray<FSkeletalMaterial>& MeshMaterials = InSkeletalMesh->GetMaterials();
-			OutMeshDescription.ReserveNewPolygonGroups(MeshMaterials.Num());
-			for (int32 SlotIndex = 0; SlotIndex < MeshMaterials.Num(); SlotIndex++)
+			OutMeshDescription.ReserveNewPolygonGroups(InMaterialSlotNames.Num());
+			for (const FName MaterialSlotName : InMaterialSlotNames)
 			{
 				const FPolygonGroupID PolygonGroupID = OutMeshDescription.CreatePolygonGroup();
-				PolygonGroupMaterialSlotNames.Set(PolygonGroupID, MeshMaterials[SlotIndex].ImportedMaterialSlotName);
+				PolygonGroupMaterialSlotNames.Set(PolygonGroupID, MaterialSlotName);
 			}
 			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
 			{
@@ -2420,7 +1786,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			continue;
 		}
 
-		CopySkinWeightsToMeshDescription(InSkeletalMesh, FName(AlternateInfluenceProfileName), AlternateInfluences[AlternateInfluenceIndex], VertexIDMap, OutMeshDescription);
+		CopySkinWeightsToMeshDescription(InOwner, FName(AlternateInfluenceProfileName), AlternateInfluences[AlternateInfluenceIndex], VertexIDMap, OutMeshDescription);
 	}
 	
 
@@ -2486,9 +1852,9 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 
 	// We don't need to do this when retrieving alt skin weights.
 	FString SkeletalMeshPath;
-	if (InSkeletalMesh)
+	if (InOwner)
 	{
-		SkeletalMeshPath = InSkeletalMesh->GetOuter()->GetPathName();		
+		SkeletalMeshPath = InOwner->GetOuter()->GetPathName();		
 	}
 	
 	FSkeletalMeshOperations::ConvertSmoothGroupToHardEdges(FaceSmoothingMasks, OutMeshDescription);
@@ -2549,8 +1915,8 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 
 
 void FSkeletalMeshImportData::CopySkinWeightsToMeshDescription(
-	const USkeletalMesh* InSkeletalMesh,
-	const FName InSkinWeightName, 
+	const UObject* InOwner,
+	const FName InSkinWeightName,
 	const FSkeletalMeshImportData& InSkinWeightMesh,
 	const TArray<FVertexID>& InVertexIDMap,
 	FMeshDescription& OutMeshDescription
@@ -2619,13 +1985,13 @@ void FSkeletalMeshImportData::CopySkinWeightsToMeshDescription(
 
 	if (bTopologySame)
 	{
-		CopySkinWeightsToAttribute(InSkeletalMesh, InSkinWeightName, InSkinWeightMesh.Influences, InVertexIDMap, &AltMeshBoneToBaseBoneMap, VertexSkinWeights);
+		CopySkinWeightsToAttribute(InOwner, InSkinWeightName, InSkinWeightMesh.Influences, InVertexIDMap, &AltMeshBoneToBaseBoneMap, VertexSkinWeights);
 		return;
 	}
 
 	// The topologies don't match, proceed as above.
 	FMeshDescription AlternateInfluenceMesh;
-	InSkinWeightMesh.GetMeshDescription(nullptr, nullptr, AlternateInfluenceMesh);
+	InSkinWeightMesh.GetMeshDescription(nullptr, {}, nullptr, AlternateInfluenceMesh);
 	
 	FSkeletalMeshOperations::CopySkinWeightAttributeFromMesh(
 	AlternateInfluenceMesh, OutMeshDescription, NAME_None, InSkinWeightName, &AltMeshBoneToBaseBoneMap);   
@@ -2771,8 +2137,7 @@ struct FCreateAndCopyAttributeValues
 		DstAttribute.AttributeValues.SetNumUninitialized(ImportData.Points.Num());
 		for (int32 VertexIndex = 0; VertexIndex < ImportData.Points.Num(); VertexIndex++)
 		{
-			// We go via the PointToRawMap because the number of points could have increased after a call to 
-			// SplitVerticesBySmoothingGroups.
+			// PointToRawMap holds the vertex each point comes from
 			FVertexID VertexID(ImportData.PointToRawMap[VertexIndex]);
 			FCopyAttributeElement<T>::CopyElement(
 				InSrcAttribute.Get(VertexID),

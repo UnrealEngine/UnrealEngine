@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "Containers/IndirectArray.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshReductionSourceData.h"
 
 class FSkeletalMeshLODModel;
 class USkeletalMesh;

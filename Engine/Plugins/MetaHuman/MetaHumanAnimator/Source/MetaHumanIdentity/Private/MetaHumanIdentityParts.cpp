@@ -27,6 +27,7 @@
 #include "SkelMeshDNAReader.h"
 
 #include "Algo/AllOf.h"
+#include "Algo/Transform.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -68,7 +69,6 @@
 #if WITH_EDITOR
 #include "ControlRigBlueprintLegacy.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "LODUtilities.h"
 #include "PackageTools.h"
 #include "AssetToolsModule.h"
 #include "Exporters/StaticMeshExporterOBJ.h"
@@ -1483,7 +1483,7 @@ void UMetaHumanIdentityFace::UpdateSourceData(USkeletalMesh* SkelMesh, IDNAReade
 		}
 		ImportData.Influences.Append(NewInfluences);
 		// Sort influences by vertex index.
-		FLODUtilities::ProcessImportMeshInfluences(ImportData.Wedges.Num(), ImportData.Influences, SkelMesh->GetPathName());
+		SkeletalMeshImportData::ProcessImportMeshInfluences(ImportData.Wedges.Num(), ImportData.Influences, SkelMesh->GetPathName());
 
 		// Update reference pose.
 		const int32 JointCount = LODModel.RequiredBones.Num();
@@ -1531,7 +1531,9 @@ void UMetaHumanIdentityFace::UpdateSourceData(USkeletalMesh* SkelMesh, IDNAReade
 			}
 		}
 
-		ImportData.GetMeshDescription(SkelMesh, &SkelMesh->GetLODInfo(LODIndex)->BuildSettings, *MeshDescription);
+		TArray<FName> MaterialSlotNames;
+		Algo::Transform(SkelMesh->GetMaterials(), MaterialSlotNames, &FSkeletalMaterial::ImportedMaterialSlotName);
+		ImportData.GetMeshDescription(SkelMesh, MaterialSlotNames, &SkelMesh->GetLODInfo(LODIndex)->BuildSettings, *MeshDescription);
 		SkelMesh->CommitMeshDescription(LODIndex);
 	}
 }

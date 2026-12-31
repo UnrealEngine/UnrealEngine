@@ -2,22 +2,25 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+
 #include "MeshDescription.h"
 
 #if WITH_EDITOR
 
-#include "Engine/EngineTypes.h"
 #include "BoneIndices.h"
-#include "Serialization/BulkData.h"
 #include "Components.h"
+#include "Containers/ArrayView.h"
 #include "Math/GenericOctree.h"
-#include "Animation/MorphTarget.h"
+#include "Serialization/BulkData.h"
 #include "Templates/DontCopy.h"
+#include "UObject/EditorObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
-struct FImportedSkinWeightProfileData;
-struct FMeshDescription;
-class FSkeletalMeshLODModel;
+#define UE_API MESHBUILD_API
 
+class UMaterialInterface;
+struct FSkeletalMeshBuildSettings;
 
 enum class ESkeletalMeshGeoImportVersions : uint8
 {
@@ -330,6 +333,16 @@ namespace SkeletalMeshImportData
 			return Ar;
 		}
 	};
+
+	/**
+	 * Sorts the influences by vertex and normalizes the weights of each vertex. Drops weights that are too small and those
+	 * over the influence limit, and binds each vertex missing between the first and the last listed one to the root bone.
+	 *
+	 * @param VertexCount The number of vertices to bind to the root bone when there are no influences at all.
+	 * @param Influences The influences to process.
+	 * @param MeshName The name of the mesh in log messages.
+	 */
+	UE_API void ProcessImportMeshInfluences(const int32 VertexCount, TArray<FRawBoneInfluence>& Influences, const FString& MeshName);
 }
 
 template <> struct TIsPODType<SkeletalMeshImportData::FMeshWedge> { enum { Value = true }; };
@@ -387,13 +400,13 @@ public:
 	/*
 	 * Copy only unnecessary array data from the structure to build the morph target (this will save a lot of memory)
 	 */
-	ENGINE_API void CopyDataNeedByMorphTargetImport(FSkeletalMeshImportData& Other) const;
+	UE_API void CopyDataNeedByMorphTargetImport(FSkeletalMeshImportData& Other) const;
 
 	/*
 	 * Remove all unnecessary array data from the structure (this will save a lot of memory)
 	 * We only need Points, Influences and RefBonesBinary arrays
 	 */
-	ENGINE_API void KeepAlternateSkinningBuildDataOnly();
+	UE_API void KeepAlternateSkinningBuildDataOnly();
 
 	/**
 	* Copy mesh data for importing a single LOD
@@ -403,14 +416,14 @@ public:
 	* @param LODFaces - triangle/ face data to static LOD level.
 	* @param LODInfluences - weights/ influences to static LOD level.
 	*/
-	ENGINE_API void CopyLODImportData(
+	UE_API void CopyLODImportData(
 		TArray<FVector3f>& LODPoints,
 		TArray<SkeletalMeshImportData::FMeshWedge>& LODWedges,
 		TArray<SkeletalMeshImportData::FMeshFace>& LODFaces,
 		TArray<SkeletalMeshImportData::FVertInfluence>& LODInfluences,
 		TArray<int32>& LODPointToRawMap) const;
 
-	static ENGINE_API FString FixupBoneName(FString InBoneName);
+	static UE_API FString FixupBoneName(FString InBoneName);
 
 	/**
 	* Removes all import data
@@ -429,128 +442,45 @@ public:
 		bHasPolygons = false;
 	}
 
-	static ENGINE_API bool ReplaceSkeletalMeshGeometryImportData(const USkeletalMesh* SkeletalMesh, FSkeletalMeshImportData* ImportData, int32 LodIndex);
-	static ENGINE_API bool ReplaceSkeletalMeshRigImportData(const USkeletalMesh* SkeletalMesh, FSkeletalMeshImportData* ImportData, int32 LodIndex);
-
 	//Fit another rig data on this one
-	ENGINE_API bool ApplyRigToGeo(FSkeletalMeshImportData& Other);
+	UE_API bool ApplyRigToGeo(FSkeletalMeshImportData& Other);
 
 	/*
 	 * Use the faces corner normals to create the face smooth groups data
 	 */
-	ENGINE_API void ComputeSmoothGroupFromNormals();
+	UE_API void ComputeSmoothGroupFromNormals();
 
-	/*
-	 * Add morph target data from UMorphTarget in case there was none on the mesh itself.
-	 */
-	ENGINE_API void AddMorphTarget(FName InMorphTargetName, const FMorphTargetLODModel& InMorphTargetModel, const TArray<uint32>& InVertexMap);
-
-	/*
-	 * Add alternate skin profile from FImportedSkinWeightProfileData
-	 */
-	ENGINE_API void AddSkinWeightProfile(FName InProfileName, const FImportedSkinWeightProfileData& InProfileData, const TArray<int32>& InVertexMap, const TArray<FBoneIndexType>& InBoneIndexMap);
-	
-	
 	/**
-	 * Returns a mesh description from the import data. If logging on failures is required, pass in a pointer 
-	 * to the owning skeletal mesh. Otherwise, leave as a \c nullptr. 
+	 * Returns a mesh description from the import data.
+	 *
+	 * @param InOwner The object log messages name, usually the skeletal mesh. If null, some of the messages aren't logged.
+	 * @param InMaterialSlotNames The imported material slot name of each of the skeletal mesh's materials. The mesh description
+	 *        gets one polygon group per slot, in this order, if each import material matches a slot of its own. Otherwise, and
+	 *        if this is empty, it gets one polygon group per import material.
+	 * @param InBuildSettings The build settings of the LOD, or null for the defaults.
+	 * @param OutMeshDescription The mesh description to fill.
+	 * @return false if there are no points or no faces.
 	 */
-	ENGINE_API bool GetMeshDescription(const USkeletalMesh* InSkeletalMesh, const FSkeletalMeshBuildSettings* InBuildSettings, FMeshDescription& OutMeshDescription) const;
+	UE_API bool GetMeshDescription(const UObject* InOwner, TConstArrayView<FName> InMaterialSlotNames, const FSkeletalMeshBuildSettings* InBuildSettings, FMeshDescription& OutMeshDescription) const;
 
 	/**
 	 * @note MeshDescription always contains color, normal and tangent data by default. Therefore, while iterating
 	 * over the vertices, we check if at least one normal/tangent vector is not a zero vector and the vertex color is
 	 * not pure white, then we set the corresponding bHasNormals/bHasTangent/bHasVertexColors flags to true.
 	 */
-	static ENGINE_API FSkeletalMeshImportData CreateFromMeshDescription(const FMeshDescription& InMeshDescription);
+	static UE_API FSkeletalMeshImportData CreateFromMeshDescription(const FMeshDescription& InMeshDescription);
 
 private:
 	void CopySkinWeightsToMeshDescription(
-		const USkeletalMesh* InSkeletalMesh,
+		const UObject* InOwner,
 		const FName InSkinWeightName,
 		const FSkeletalMeshImportData& InSkinWeightMesh,
 		const TArray<FVertexID>& InVertexIDMap,
 		FMeshDescription& OutMeshDescription
 		) const;
 
-	void CleanUpUnusedMaterials();
-	void SplitVerticesBySmoothingGroups();
-	
 	friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshImportData& RawMesh);
 };
-
-/**
-* Bulk data storage for raw ImportModel. This structure is deprecated, we now only store the original vertex and triangle count, see FInlineReductionCacheData.
-*/
-struct FReductionBaseSkeletalMeshBulkData
-{
-	/** Internally store bulk data as bytes. */
-	FByteBulkData BulkData;
-
-	//The custom version when this was load
-	FCustomVersionContainer SerializeLoadingCustomVersionContainer;
-	FPackageFileVersion UEVersion;
-	int32 LicenseeUEVersion = 0;
-	bool bUseSerializeLoadingCustomVersion = false;
-
-	uint32 CacheLODVertexNumber = MAX_uint32;
-	uint32 CacheLODTriNumber = MAX_uint32;
-
-	/*
-	 * Caching those value since this is a slow operation to load the bulk data to retrieve the original geometry information
-	 */
-	void CacheGeometryInfo(const FSkeletalMeshLODModel& SourceLODModel);
-
-public:
-	/** Default constructor. */
-	ENGINE_API FReductionBaseSkeletalMeshBulkData();
-
-	/*Static function helper to serialize an array of reduction data. */
-	ENGINE_API static void Serialize(FArchive& Ar, TArray<FReductionBaseSkeletalMeshBulkData*>& ReductionBaseSkeletalMeshDatas, UObject* Owner);
-
-	/** Serialization. */
-	ENGINE_API void Serialize(class FArchive& Ar, class UObject* Owner);
-
-	/** Store a new raw mesh in the bulk data. */
-	ENGINE_API void SaveReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner);
-
-	/** Load the raw mesh from bulk data. */
-	ENGINE_API void LoadReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner);
-
-	/** Return the number of vertices and triangles store in this bulk data. */
-	ENGINE_API void GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner);
-
-	FByteBulkData& GetBulkData() { return BulkData; }
-
-	/** Empty the bulk data. */
-	void EmptyBulkData() { BulkData.RemoveBulkData(); }
-
-	/** Returns true if no bulk data is available for this mesh. */
-	inline bool IsEmpty() const { return BulkData.GetBulkDataSize() == 0; }
-};
-
-struct FInlineReductionCacheData
-{
-	uint32 CacheLODVertexCount = MAX_uint32;
-	uint32 CacheLODTriCount = MAX_uint32;
-
-	/*
-	 * Caching those value since this is a slow operation to load the bulk data to retrieve the original geometry information
-	 */
-	ENGINE_API void SetCacheGeometryInfo(const FSkeletalMeshLODModel& SourceLODModel);
-
-	ENGINE_API void SetCacheGeometryInfo(uint32 LODVertexCount, uint32 LODTriCount);
-
-	/** Return the cache count of vertices and triangles. */
-	ENGINE_API void GetCacheGeometryInfo(uint32& LODVertexCount, uint32& LODTriCount) const;
-};
-
-inline FArchive& operator<<(FArchive& Ar, FInlineReductionCacheData& InlineReductionCacheData)
-{
-	Ar << InlineReductionCacheData.CacheLODVertexCount;
-	Ar << InlineReductionCacheData.CacheLODTriCount;
-	return Ar;
-}
 
 /**
 * Bulk data storage for raw meshes.
@@ -588,30 +518,26 @@ public:
 	ESkeletalMeshSkinningImportVersions SkinningImportVersion;
 
 	/** Default constructor. */
-	ENGINE_API FRawSkeletalMeshBulkData();
+	UE_API FRawSkeletalMeshBulkData();
 
 	/*Static function helper to serialize an array of Raw source data. */
-	ENGINE_API static void Serialize(FArchive& Ar, TArray<TSharedRef<FRawSkeletalMeshBulkData>>& RawSkeletalMeshBulkDatas, UObject* Owner);
+	UE_API static void Serialize(FArchive& Ar, TArray<TSharedRef<FRawSkeletalMeshBulkData>>& RawSkeletalMeshBulkDatas, UObject* Owner);
 	
 	/** Serialization. */
-	ENGINE_API void Serialize(class FArchive& Ar, class UObject* Owner);
+	UE_API void Serialize(class FArchive& Ar, class UObject* Owner);
 
 	/** Store a new raw mesh in the bulk data. */
-	ENGINE_API void SaveRawMesh(FSkeletalMeshImportData& InMesh);
+	UE_API void SaveRawMesh(FSkeletalMeshImportData& InMesh);
 
 	/** Load the raw mesh from bulk data. */
-	ENGINE_API void LoadRawMesh(FSkeletalMeshImportData& OutMesh);
+	UE_API void LoadRawMesh(FSkeletalMeshImportData& OutMesh);
 
 	/** Retrieve a string uniquely identifying the contents of this bulk data. */
-	ENGINE_API FString GetIdString() const;
+	UE_API FString GetIdString() const;
 
-	/** Uses a hash as the GUID, useful to prevent creating new GUIDs on load for legacy assets. */
-	ENGINE_API void UseHashAsGuid(class UObject* Owner);
+	/** The stored bytes. Only the tests use this, to load data of an older format version. */
+	UE_API FByteBulkData& GetBulkData();
 
-	ENGINE_API FByteBulkData& GetBulkData();
-	
-	ENGINE_API const FByteBulkData& GetBulkData() const;
-	
 	/** Empty the bulk data. */
 	void EmptyBulkData()
 	{
@@ -636,7 +562,7 @@ public:
 	}
 
 private:
-	ENGINE_API void UpdateRawMeshFormat();
+	void UpdateRawMeshFormat();
 };
 
 namespace FWedgePositionHelper
@@ -736,7 +662,7 @@ public:
 	* SearchPosition: The reference vertex position use to search the wedges
 	* OutNearestWedges: The nearest wedge indexes to SearchPosition
 	*/
-	ENGINE_API void FindNearestWedgeIndexes(const FVector3f& SearchPosition, TArray<FWedgeInfo>& OutNearestWedges);
+	UE_API void FindNearestWedgeIndexes(const FVector3f& SearchPosition, TArray<FWedgeInfo>& OutNearestWedges);
 private:
 	const TWedgeInfoPosOctree *WedgePosOctree;
 };
@@ -791,6 +717,6 @@ private:
 	TArray<SkeletalMeshImportData::FVertex> Wedges;
 };
 
-
+#undef UE_API
 
 #endif // WITH_EDITOR

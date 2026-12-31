@@ -14,6 +14,7 @@
 #include "ReferenceSkeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
+#include "Rendering/SkeletalMeshReductionSourceData.h"
 #include "SkeletalMeshTypes.h"
 
 class UAssetImportData;

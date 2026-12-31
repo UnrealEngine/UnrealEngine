@@ -1573,12 +1573,84 @@ bool UnFbx::FFbxImporter::FillSkeletalMeshImportData(TArray<FbxNode*>& NodeArray
 
 bool UnFbx::FFbxImporter::ReplaceSkeletalMeshGeometryImportData(const USkeletalMesh* SkeletalMesh, FSkeletalMeshImportData* ImportData, int32 LodIndex)
 {
-	return FSkeletalMeshImportData::ReplaceSkeletalMeshGeometryImportData(SkeletalMesh, ImportData, LodIndex);
+	FSkeletalMeshModel* ImportedResource = SkeletalMesh->GetImportedModel();
+	check(ImportedResource && ImportedResource->LODModels.IsValidIndex(LodIndex));
+
+	const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
+	check(LodInfo);
+
+	//Load the original skeletal mesh import data
+	FSkeletalMeshImportData OriginalSkeletalMeshImportData;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SkeletalMesh->LoadLODImportedData(LodIndex, OriginalSkeletalMeshImportData);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	//Backup the new geometry and rig to be able to apply the rig to the old geometry
+	FSkeletalMeshImportData NewGeometryAndRigData = *ImportData;
+
+	ImportData->bHasNormals = OriginalSkeletalMeshImportData.bHasNormals;
+	ImportData->bHasTangents = OriginalSkeletalMeshImportData.bHasTangents;
+	ImportData->bHasVertexColors = OriginalSkeletalMeshImportData.bHasVertexColors;
+	ImportData->bHasPolygons = OriginalSkeletalMeshImportData.bHasPolygons;
+	ImportData->NumTexCoords = OriginalSkeletalMeshImportData.NumTexCoords;
+
+	ImportData->Materials.Reset();
+	ImportData->Points.Reset();
+	ImportData->Faces.Reset();
+	ImportData->Wedges.Reset();
+	ImportData->PointToRawMap.Reset();
+	ImportData->MorphTargetNames.Reset();
+	ImportData->MorphTargets.Reset();
+	ImportData->MorphTargetModifiedPoints.Reset();
+	ImportData->MeshInfos.Reset();
+	ImportData->VertexAttributes.Reset();
+	ImportData->VertexAttributeNames.Reset();
+
+	//Material is a special case since we cannot serialize the UMaterialInstance when saving the RawSkeletalMeshBulkData
+	//So it has to be reconstructed.
+	ImportData->MaxMaterialIndex = 0;
+	for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
+	{
+		SkeletalMeshImportData::FMaterial NewMaterial;
+		NewMaterial.MaterialImportName = SkeletalMaterial.ImportedMaterialSlotName.ToString();
+		NewMaterial.Material = SkeletalMaterial.MaterialInterface;
+		// Add an entry for each unique material
+		ImportData->MaxMaterialIndex = FMath::Max(ImportData->MaxMaterialIndex, (uint32)(ImportData->Materials.Add(NewMaterial)));
+	}
+
+	ImportData->Points += OriginalSkeletalMeshImportData.Points;
+	ImportData->Faces += OriginalSkeletalMeshImportData.Faces;
+	ImportData->Wedges += OriginalSkeletalMeshImportData.Wedges;
+	ImportData->PointToRawMap += OriginalSkeletalMeshImportData.PointToRawMap;
+	ImportData->MorphTargetNames += OriginalSkeletalMeshImportData.MorphTargetNames;
+	ImportData->MorphTargets += OriginalSkeletalMeshImportData.MorphTargets;
+	ImportData->MorphTargetModifiedPoints += OriginalSkeletalMeshImportData.MorphTargetModifiedPoints;
+	ImportData->MeshInfos += OriginalSkeletalMeshImportData.MeshInfos;
+	ImportData->VertexAttributes += OriginalSkeletalMeshImportData.VertexAttributes;
+	ImportData->VertexAttributeNames += OriginalSkeletalMeshImportData.VertexAttributeNames;
+
+	return ImportData->ApplyRigToGeo(NewGeometryAndRigData);
 }
 
 bool UnFbx::FFbxImporter::ReplaceSkeletalMeshSkinningImportData(const USkeletalMesh* SkeletalMesh, FSkeletalMeshImportData* ImportData, int32 LodIndex)
 {
-	return FSkeletalMeshImportData::ReplaceSkeletalMeshRigImportData(SkeletalMesh, ImportData, LodIndex);
+	FSkeletalMeshModel* ImportedResource = SkeletalMesh->GetImportedModel();
+	check(ImportedResource && ImportedResource->LODModels.IsValidIndex(LodIndex));
+
+	const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
+	check(LodInfo);
+
+	//Load the original skeletal mesh import data
+	FSkeletalMeshImportData OriginalSkeletalMeshImportData;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SkeletalMesh->LoadLODImportedData(LodIndex, OriginalSkeletalMeshImportData);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	ImportData->RefBonesBinary.Reset();
+	ImportData->RefBonesBinary += OriginalSkeletalMeshImportData.RefBonesBinary;
+
+	//Fix the old rig to match the new geometry
+	return ImportData->ApplyRigToGeo(OriginalSkeletalMeshImportData);
 }
 
 bool UnFbx::FFbxImporter::FillSkeletalMeshImportPoints(FSkeletalMeshImportData* OutData, FbxNode* RootNode, FbxNode* Node, FbxShape* FbxShape)
@@ -2024,7 +2096,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 	}
 
 	// process bone influences from import data
-	SkeletalMeshImportUtils::ProcessImportMeshInfluences(*SkelMeshImportDataPtr, SkeletalMesh->GetPathName());
+	SkeletalMeshImportData::ProcessImportMeshInfluences(SkelMeshImportDataPtr->Points.Num(), SkelMeshImportDataPtr->Influences, SkeletalMesh->GetPathName());
 
 	// Clean out all LODs.
 	SkeletalMesh->SetNumSourceModels(0);
