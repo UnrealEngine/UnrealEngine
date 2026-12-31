@@ -11,8 +11,11 @@
 #include "UObject/ObjectMacros.h"
 #include "SkeletalMeshReductionSettings.generated.h"
 
+// The skeletal mesh's LOD info and LOD settings asset name these, and the skeletal mesh build reads them for its derived
+// data key. ScriptPackage=Engine because saved assets and config name these types by their /Script/Engine paths.
+
 /** Enum specifying the reduction type to use when simplifying skeletal meshes with internal tool */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum SkeletalMeshTerminationCriterion : int
 {
 	SMTC_NumOfTriangles UMETA(DisplayName = "Triangles", ToolTip = "Triangle count criterion will be used for simplification."),
@@ -25,7 +28,7 @@ enum SkeletalMeshTerminationCriterion : int
 };
 
 /** Enum specifying the reduction type to use when simplifying skeletal meshes with Simmplygon */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum SkeletalMeshOptimizationType : int
 {
 	SMOT_NumOfTriangles UMETA(DisplayName = "Triangles", ToolTip = "Triangle requirement will be used for simplification."),
@@ -35,7 +38,7 @@ enum SkeletalMeshOptimizationType : int
 };
 
 /** Enum specifying the importance of properties when simplifying skeletal meshes. */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum SkeletalMeshOptimizationImportance : int
 {
 	SMOI_Off UMETA(DisplayName = "Off"),
@@ -50,7 +53,7 @@ enum SkeletalMeshOptimizationImportance : int
 /**
 * FSkeletalMeshOptimizationSettings - The settings used to optimize a skeletal mesh LOD.
 */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FSkeletalMeshOptimizationSettings
 {
 	GENERATED_USTRUCT_BODY()

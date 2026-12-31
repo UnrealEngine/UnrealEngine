@@ -14,6 +14,7 @@
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/Texture.h"
 #include "ScriptPackageLowLevelTestTypes.h"
+#include "SkeletalMeshReductionSettings.h"
 #include "TestHarness.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -116,6 +117,33 @@ TEST_CASE("RenderAssets::ScriptPackage::SkeletalMeshBuildSettings", "[RenderAsse
 	CHECK(Struct->GetPathName() == TEXT("/Script/Engine.SkeletalMeshBuildSettings"));
 	CHECK(FindObject<UScriptStruct>(nullptr, TEXT("/Script/Engine.SkeletalMeshBuildSettings")) == Struct);
 	CHECK(FindObject<UScriptStruct>(nullptr, TEXT("/Script/RenderAssets.SkeletalMeshBuildSettings")) == nullptr);
+}
+
+// Saved skeletal meshes, LOD settings and property permission lists name the reduction settings by their Engine path
+TEST_CASE("RenderAssets::ScriptPackage::SkeletalMeshReductionSettings", "[RenderAssets][ScriptPackage]")
+{
+	const auto CheckEnginePath = [](const UField* Type, const TCHAR* Name)
+	{
+		REQUIRE(Type);
+		INFO(Name);
+		CHECK(Type->GetPathName() == FString::Printf(TEXT("/Script/Engine.%s"), Name));
+		CHECK(FindObject<UField>(nullptr, *FString::Printf(TEXT("/Script/Engine.%s"), Name)) == Type);
+		CHECK(FindObject<UField>(nullptr, *FString::Printf(TEXT("/Script/RenderAssets.%s"), Name)) == nullptr);
+	};
+
+	CheckEnginePath(FSkeletalMeshOptimizationSettings::StaticStruct(), TEXT("SkeletalMeshOptimizationSettings"));
+	CheckEnginePath(StaticEnum<SkeletalMeshTerminationCriterion>(), TEXT("SkeletalMeshTerminationCriterion"));
+	CheckEnginePath(StaticEnum<SkeletalMeshOptimizationType>(), TEXT("SkeletalMeshOptimizationType"));
+	CheckEnginePath(StaticEnum<SkeletalMeshOptimizationImportance>(), TEXT("SkeletalMeshOptimizationImportance"));
+
+	// The LODGroups config sets only some values; the rest keep their defaults
+	FSkeletalMeshOptimizationSettings Settings;
+	UScriptStruct* Struct = FSkeletalMeshOptimizationSettings::StaticStruct();
+	REQUIRE(Struct->ImportText(TEXT("(TerminationCriterion=SMTC_NumOfVerts,NumOfTrianglesPercentage=.25)"), &Settings, nullptr, PPF_None, GLog, Struct->GetName()));
+	CHECK(Settings.TerminationCriterion == SMTC_NumOfVerts);
+	CHECK(Settings.NumOfTrianglesPercentage == 0.25f);
+	CHECK(Settings.NumOfVertPercentage == 0.5f);
+	CHECK(Settings.SilhouetteImportance == SMOI_Normal);
 }
 
 // Saved static meshes, the components and Blueprints that refer to them, and cooked packages name the static mesh types by their Engine paths
