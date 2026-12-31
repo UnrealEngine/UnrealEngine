@@ -11,6 +11,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkinBoneInfluences.h"
 #include "Rendering/SkinBoneInfluencesConsoleVariables.h"
+#include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshTypes.h"
@@ -236,6 +237,22 @@ bool FClothBufferIndexMappingSerializeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Base vertex index"), Loaded.BaseVertexIndex, 11u);
 	TestEqual(TEXT("Mapping offset"), Loaded.MappingOffset, 22u);
 	TestEqual(TEXT("LOD bias stride"), Loaded.LODBiasStride, 33u);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOverlappingVerticesVersionRegisteredTest,
+	"System.Engine.SkinnedMesh.OverlappingVerticesVersionRegistered",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FOverlappingVerticesVersionRegisteredTest::RunTest(const FString& Parameters)
+{
+	// Saved packages refer to this GUID
+	const TOptional<FCustomVersion> Version = FCurrentCustomVersions::Get(FGuid(0x612FBE52, 0xDA53400B, 0x910D4F91, 0x9FB1857C));
+	if (TestTrue(TEXT("The version is registered"), Version.IsSet()))
+	{
+		TestEqual(TEXT("Latest version"), Version->Version, 1);
+	}
 	return true;
 }
 

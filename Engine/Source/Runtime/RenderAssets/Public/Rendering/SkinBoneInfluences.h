@@ -5,7 +5,7 @@
 
 #include "CoreTypes.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 enum GPUSkinBoneInfluenceType : int
 {

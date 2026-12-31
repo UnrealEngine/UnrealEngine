@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "GPUSkinPublicDefs.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 /** Name of vertex color channels, used by recompute tangents */
 enum class ESkinVertexColorChannel : uint8
@@ -20,12 +20,6 @@ enum class ESkinVertexColorChannel : uint8
 	// Alpha channel not used by recompute tangents
 	Alpha = 3,
 	None = Alpha
-};
-
-enum class ESkinVertexFactoryMode
-{
-	Default,
-	RayTracing
 };
 
 /**

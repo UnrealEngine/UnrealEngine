@@ -3,6 +3,34 @@
 
 #include "Rendering/SkeletalMeshLODModel.h"
 
+#include "Misc/Guid.h"
+#include "Serialization/CustomVersion.h"
+
+// custom version for overlapping vertices code
+struct FOverlappingVerticesCustomVersion
+{
+	enum Type
+	{
+		// Before any version changes were made in the plugin
+		BeforeCustomVersionWasAdded = 0,
+		// Sections store their overlapping vertices
+		DetectOVerlappingVertices = 1,
+		// -----<new versions can be added above this line>-------------------------------------------------
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	// The GUID for this custom version number
+	const static FGuid GUID;
+
+private:
+	FOverlappingVerticesCustomVersion() {}
+};
+
+// Registered in games too: loading a package warns about each version it was saved with that isn't registered
+const FGuid FOverlappingVerticesCustomVersion::GUID(0x612FBE52, 0xDA53400B, 0x910D4F91, 0x9FB1857C);
+FCustomVersionRegistration GRegisterOverlappingVerticesCustomVersion(FOverlappingVerticesCustomVersion::GUID, FOverlappingVerticesCustomVersion::LatestVersion, TEXT("OverlappingVerticeDetectionVer"));
+
 #if WITH_EDITOR
 #include "EngineLogs.h"
 #include "EngineUtils.h"

@@ -2,10 +2,10 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/SkinWeightVertexBuffer.h"
-#include "EngineLogs.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "RHICommandList.h"
 #include "RHIResourceReplace.h"
+#include "RenderAssetsLogs.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "StripDataFlags.h"

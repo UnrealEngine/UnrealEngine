@@ -12,7 +12,7 @@
 #include "StaticMeshVertexData.h"
 #include "UObject/AnimObjectVersion.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 class FStaticMeshVertexDataInterface;
 
@@ -147,8 +147,8 @@ public:
 	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
 	void GetWeightOffsetAndInfluenceCount(uint32 VertexIndex, uint32& OutWeightOffset, uint32& OutInfluenceCount) const;
 	void SetWeightOffsetAndInfluenceCount(uint32 VertexIndex, uint32 WeightOffset, uint32 InfluenceCount);
@@ -304,10 +304,10 @@ public:
 	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
-	bool IsWeightDataValid() const;
+	UE_API bool IsWeightDataValid() const;
 
 	const uint8* GetWeightData() const
 	{
@@ -392,8 +392,8 @@ public:
 
 	UE_API friend FArchive& operator<<(FArchive& Ar, FSkinWeightVertexBuffer& VertexBuffer);
 
-	void SerializeMetaData(FArchive& Ar);
-	void CopyMetaData(const FSkinWeightVertexBuffer& Other);
+	UE_API void SerializeMetaData(FArchive& Ar);
+	UE_API void CopyMetaData(const FSkinWeightVertexBuffer& Other);
 
 	/** @return number of vertices in this vertex buffer */
 	inline uint32 GetNumVertices() const
@@ -457,7 +457,7 @@ public:
 	const FSkinWeightLookupVertexBuffer* GetLookupVertexBuffer() const
 	{ return &LookupVertexBuffer; }
 
-	FSkinWeightRHIInfo CreateRHIBuffer(FRHICommandListBase& RHICmdList);
+	UE_API FSkinWeightRHIInfo CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	UE_API GPUSkinBoneInfluenceType GetBoneInfluenceType() const;
 	UE_API void GetVertexInfluenceOffsetCount(uint32 VertexIndex, uint32& VertexWeightOffset, uint32& VertexInfluenceCount) const;

@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 // Custom serialization version for SkeletalMesh types
 struct FSkeletalMeshCustomVersion
@@ -81,31 +81,10 @@ struct FRecomputeTangentCustomVersion
 	};
 	
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FRecomputeTangentCustomVersion() {}
-};
-
-// custom version for overlapping vertcies code
-struct FOverlappingVerticesCustomVersion
-{
-	enum Type
-	{
-		// Before any version changes were made in the plugin
-		BeforeCustomVersionWasAdded = 0,
-		// Converted to use HierarchicalInstancedStaticMeshComponent
-		DetectOVerlappingVertices = 1,
-		// -----<new versions can be added above this line>-------------------------------------------------
-		VersionPlusOne,
-		LatestVersion = VersionPlusOne - 1
-	};
-
-	// The GUID for this custom version number
-	const static FGuid GUID;
-
-private:
-	FOverlappingVerticesCustomVersion() {}
 };
 
 #undef UE_API

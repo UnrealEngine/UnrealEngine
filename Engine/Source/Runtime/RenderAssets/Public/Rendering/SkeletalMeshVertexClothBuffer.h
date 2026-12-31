@@ -7,7 +7,7 @@
 #include "RHIResources.h"
 #include "SkeletalMeshTypes.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 class FSkeletalMeshVertexDataInterface;
 
@@ -41,7 +41,7 @@ public:
 	/**
 	* Delete existing resources
 	*/
-	void CleanUp();
+	UE_API void CleanUp();
 
 	void ClearMetaData();
 
@@ -60,7 +60,7 @@ public:
 	*/
 	UE_API friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshVertexClothBuffer& VertexBuffer);
 
-	void SerializeMetaData(FArchive& Ar);
+	UE_API void SerializeMetaData(FArchive& Ar);
 
 	//~ Begin FRenderResource interface.
 
@@ -128,11 +128,11 @@ public:
 	}
 
 	/** Create an RHI vertex buffer with CPU data. CPU data may be discarded after creation (see TResourceArray::Discard) */
-	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
+	UE_API FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
 	UE_API void SetMetadata(const TArray<FClothBufferIndexMapping>& ClothIndexMapping, uint32 Stride, uint32 NumVertices);
 	
