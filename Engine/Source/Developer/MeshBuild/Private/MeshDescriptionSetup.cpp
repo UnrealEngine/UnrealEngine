@@ -15,9 +15,9 @@
 #include "Tasks/Task.h"
 #include "UObject/Object.h"
 
-void UE::MeshBuilderCommon::SetupRenderMeshDescription(FMeshBuildSettings& BuildSettings, UObject* Owner, FMeshDescription& RenderMeshDescription, bool bForNanite, bool bNeedTangents, FOverlappingCorners& OutOverlappingCorners)
+void UE::MeshBuild::SetupRenderMeshDescription(FMeshBuildSettings& BuildSettings, UObject* Owner, FMeshDescription& RenderMeshDescription, bool bForNanite, bool bNeedTangents, FOverlappingCorners& OutOverlappingCorners)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UE::MeshBuilderCommon::SetupRenderMeshDescription);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::MeshBuild::SetupRenderMeshDescription);
 
 	UStaticMesh* StaticMesh = Cast<UStaticMesh>(Owner);
 	check(StaticMesh);

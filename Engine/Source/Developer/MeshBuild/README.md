@@ -49,6 +49,9 @@ import data of skeletal meshes. MeshBuilder, which builds the render data, depen
 - `UE::MeshBuild::GetBuildVersionString` (StaticMeshBuildVersion.h): the static mesh build version in every static
   mesh derived data key. With Engine, the MeshUtilities module makes it once when it starts, and MeshBuilder reads it
   from there. Tests/StaticMeshBuildVersionTests.cpp pins it.
+- `UE::MeshBuild::SetupRenderMeshDescription` (MeshDescriptionSetup.h): prepares a static mesh's description for the
+  render mesh build. It computes the normals, tangents and overlapping corners and generates the lightmap UVs. MeshBuilder
+  and Landscape share it. Tests/MeshDescriptionSetupTests.cpp covers it.
 - `BuildOptimizationThirdParty::CacheOptimizeIndexBuffer` (IndexBufferOptimization.h): the post-transform cache order
   of static and skeletal mesh index buffers, and the r.TriangleOrderOptimization console variable that picks it.
 - `FUVDensityAccumulator` and `FUVDensityAccumulatorSourceMesh` (Internal/Streaming/UVChannelDensity.h): the UV

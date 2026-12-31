@@ -34,7 +34,6 @@ public class MeshUtilities : ModuleRules
 				"PropertyEditor",
 				
                 "GraphColor",
-                "MeshBuilderCommon",
                 "MeshUtilitiesCommon",
                 "MeshDescription",
 				"StaticMeshDescription",
@@ -75,7 +74,6 @@ public class MeshUtilities : ModuleRules
 
         AddEngineThirdPartyPrivateStaticDependencies(Target, "QuadricMeshReduction");
         AddEngineThirdPartyPrivateStaticDependencies(Target, "MikkTSpace");
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "nvTessLib");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree");
 	}
 }

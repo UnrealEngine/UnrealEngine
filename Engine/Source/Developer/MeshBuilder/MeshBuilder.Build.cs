@@ -31,7 +31,6 @@ namespace UnrealBuildTool.Rules
 				{
 					"CoreUObject",
 					"DerivedDataCache",
-					"MeshBuilderCommon",
 					"MeshDescription",
 					"RawMesh",
 					"RenderCore",

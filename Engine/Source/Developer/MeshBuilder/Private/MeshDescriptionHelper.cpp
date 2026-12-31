@@ -35,7 +35,7 @@ FMeshDescriptionHelper::FMeshDescriptionHelper(FMeshBuildSettings* InBuildSettin
 
 void FMeshDescriptionHelper::SetupRenderMeshDescription(UObject* Owner, FMeshDescription& RenderMeshDescription, bool bForNanite, bool bNeedTangents)
 {
-	UE::MeshBuilderCommon::SetupRenderMeshDescription(*BuildSettings, Owner, RenderMeshDescription, bForNanite, bNeedTangents, OverlappingCorners);
+	UE::MeshBuild::SetupRenderMeshDescription(*BuildSettings, Owner, RenderMeshDescription, bForNanite, bNeedTangents, OverlappingCorners);
 }
 
 void FMeshDescriptionHelper::ReduceLOD(const FMeshDescription& BaseMesh, FMeshDescription& DestMesh, const FMeshReductionSettings& ReductionSettings, const FOverlappingCorners& InOverlappingCorners, float &OutMaxDeviation)

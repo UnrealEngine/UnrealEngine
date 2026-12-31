@@ -40,7 +40,6 @@
 #include "IMeshReduction.h"
 #include "IndexBufferOptimization.h"
 #include "StaticMeshBuildVersion.h"
-#include "ThirdPartyBuildOptimizationHelper.h"
 #include "SkeletalMeshTools.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkinnedMeshComponent.h"
