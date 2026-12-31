@@ -69,6 +69,8 @@ struct FTranslation
 	bool bModifiesMeshPosition = false;
 	bool bUsesTemporalResponsiveness = false;
 	bool bUsesMotionVectorWorldOffset = false;
+	// Whether the material reads the output of a neural network.
+	bool bUsedWithNeuralNetworks = false;
 
 	bool HasError(const TCHAR* Text) const
 	{
@@ -135,6 +137,7 @@ inline FTranslation Translate(UMaterial& Material, UMaterialInstance* Instance =
 	Result.bModifiesMeshPosition = CompilationOutput.bModifiesMeshPosition;
 	Result.bUsesTemporalResponsiveness = CompilationOutput.bUsesTemporalResponsiveness;
 	Result.bUsesMotionVectorWorldOffset = CompilationOutput.bUsesMotionVectorWorldOffset;
+	Result.bUsedWithNeuralNetworks = CompilationOutput.bUsedWithNeuralNetworks;
 	for (const FString& Error : Resource.GetCompileErrors())
 	{
 		Result.Errors.AddUnique(Error);

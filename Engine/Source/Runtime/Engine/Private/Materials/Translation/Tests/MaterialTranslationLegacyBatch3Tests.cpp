@@ -58,8 +58,10 @@
 #include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "Materials/MaterialExpressionMapARPassthroughCameraUV.h"
+#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionMeshPaintTextureReplace.h"
 #include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionObjectBounds.h"
 #include "Materials/MaterialExpressionObjectLocalBounds.h"
@@ -105,6 +107,7 @@
 #include "Materials/MaterialExpressionSkyLightEnvMapSample.h"
 #include "Materials/MaterialExpressionSobol.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
+#include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionSphericalParticleOpacity.h"
 #include "Materials/MaterialExpressionTemporalSobol.h"
 #include "Materials/MaterialExpressionTextureProperty.h"
@@ -1874,6 +1877,68 @@ bool FMaterialTranslationLegacyCustomTest::RunTest(const FString& Parameters)
 		TArray<FString> Errors;
 		TranslateLegacy(*this, *Material, &Errors);
 		TestTrue(TEXT("VertexInterpolator reports a missing input"), Reports(Errors, TEXT("Input missing")));
+	}
+
+	return true;
+}
+
+// The SpeedTree, neural network and material cache field nodes compile with the legacy translator, with and without their inputs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationLegacySpeedTreeNeuralCacheTest,
+	"System.Engine.Materials.Translation.Legacy.SpeedTreeNeuralCacheExpressions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialTranslationLegacySpeedTreeNeuralCacheTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialTranslationLegacyBatch3Tests;
+
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionSpeedTree* SpeedTree = AddExpression<UMaterialExpressionSpeedTree>(*Material);
+		SpeedTree->GeometryType = STG_Frond;
+		SpeedTree->WindType = STW_Palm;
+		SpeedTree->LODType = STLOD_Smooth;
+		SpeedTree->BillboardThreshold = 0.625f;
+		Material->GetEditorOnlyData()->WorldPositionOffset.Connect(0, SpeedTree);
+		const FString Source = TranslateLegacy(*this, *Material);
+		TestTrue(TEXT("SpeedTree passes its settings, without an extra bend"), Source.Contains(TEXT("GetSpeedTreeVertexOffset(Parameters, 1.00000000f, 5.00000000f, 1.00000000f, 0.625, false, false,")));
+
+		UMaterialExpressionConstant3Vector* Bend = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
+		Bend->Constant = FLinearColor(0.421875f, 0.328125f, 0.234375f);
+		SpeedTree->ExtraBendWS.Connect(0, Bend);
+		SpeedTree->bAccurateWindVelocities = true;
+		const FString BentSource = TranslateLegacy(*this, *Material);
+		TestTrue(TEXT("SpeedTree passes the connected extra bend"), BentSource.Contains(TEXT("GetSpeedTreeVertexOffset(Parameters, 1.00000000f, 5.00000000f, 1.00000000f, 0.625, false, true,")));
+		TestTrue(TEXT("SpeedTree uses the previous wind for accurate velocities"), BentSource.Contains(TEXT("GetSpeedTreeVertexOffset(Parameters, 1.00000000f, 5.00000000f, 1.00000000f, 0.625, true, true,")));
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		Material->MaterialDomain = MD_PostProcess;
+		UMaterialExpressionNeuralNetworkOutput* Output = AddExpression<UMaterialExpressionNeuralNetworkOutput>(*Material);
+		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Output);
+		FMaterialCompilationOutput CompilationOutput;
+		TestTrue(TEXT("The neural output reads the texture"), TranslateLegacy(*this, *Material, nullptr, &CompilationOutput).Contains(TEXT("NeuralTextureOutput(Parameters,")));
+		TestTrue(TEXT("The neural output marks the material"), CompilationOutput.bUsedWithNeuralNetworks);
+		Output->NeuralIndexType = NIT_BufferIndex;
+		TestTrue(TEXT("The neural output reads the buffer"), TranslateLegacy(*this, *Material).Contains(TEXT("NeuralBufferOutput(Parameters,")));
+
+		UMaterialExpressionNeuralNetworkInput* Input = AddExpression<UMaterialExpressionNeuralNetworkInput>(*Material);
+		UMaterialExpressionConstant3Vector* Value = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
+		Value->Constant = FLinearColor(0.421875f, 0.328125f, 0.234375f);
+		Input->Input0.Connect(0, Value);
+		const FString Source = TranslateLegacy(*this, *Material);
+		for (const TCHAR* Name : { TEXT("GetNeuralInput0("), TEXT("GetNeuralInput1("), TEXT("GetNeuralInput2("), TEXT("0.421875") })
+		{
+			TestTrue(FString::Printf(TEXT("The neural input writes %s"), Name), Source.Contains(Name));
+		}
+	}
+	{
+		// Only the MaterialCache node takes a field, so another input can't convert the value it got.
+		const TStrongObjectPtr<UMaterial> Material = NewLegacyMaterial();
+		UMaterialExpressionMaterialCacheFieldParameter* Field = AddExpression<UMaterialExpressionMaterialCacheFieldParameter>(*Material);
+		Field->ParameterName = TEXT("Field");
+		Material->GetEditorOnlyData()->Roughness.Connect(0, Field);
+		TArray<FString> Errors;
+		TranslateLegacy(*this, *Material, &Errors);
+		TestTrue(TEXT("The field parameter compiles to a value that isn't numeric"), Reports(Errors, TEXT("Cannot force a cast between non-numeric types")));
 	}
 
 	return true;

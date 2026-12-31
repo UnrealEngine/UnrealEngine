@@ -18,7 +18,7 @@
 struct FPropertyChangedEvent;
 enum EMaterialSamplerType : int;
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ENeuralIndexType : int
 {
 	/** Texture index UV in 0...1 range*/
@@ -30,7 +30,7 @@ enum ENeuralIndexType : int
 };
 
 #if WITH_EDITOR
-UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
+UCLASS(MinimalAPI, collapsecategories, hidecategories=Object, Partial, ScriptPackage=Engine)
 class UMaterialExpressionNeuralNetworkInput : public UMaterialExpressionCustomOutput 
 {
 	GENERATED_UCLASS_BODY()
@@ -58,7 +58,6 @@ class UMaterialExpressionNeuralNetworkInput : public UMaterialExpressionCustomOu
 	TEnumAsByte<ENeuralIndexType> NeuralIndexType;
 	
 	virtual void Build(FMaterialEmitter& Em) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 
@@ -70,7 +69,7 @@ class UMaterialExpressionNeuralNetworkInput : public UMaterialExpressionCustomOu
 
 
 // The input node that holds the output from the neural network to the post process material 
-UCLASS(MinimalAPI, collapsecategories, hidecategories = Object)
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, Partial, ScriptPackage=Engine)
 class UMaterialExpressionNeuralNetworkOutput : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -90,7 +89,6 @@ class UMaterialExpressionNeuralNetworkOutput : public UMaterialExpression
 	TEnumAsByte<ENeuralIndexType> NeuralIndexType;
 
 	virtual void Build(FMaterialEmitter& Em) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 

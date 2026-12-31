@@ -10,7 +10,7 @@
 #endif // WITH_EDITOR
 #include "MaterialExpressionSpeedTree.generated.h"
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ESpeedTreeGeometryType : int
 {
 	STG_Branch		UMETA(DisplayName="Branch"),
@@ -20,7 +20,7 @@ enum ESpeedTreeGeometryType : int
 	STG_Billboard	UMETA(DisplayName="Billboard")
 };
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ESpeedTreeWindType : int
 {
 	STW_None		UMETA(DisplayName="None"),
@@ -32,7 +32,7 @@ enum ESpeedTreeWindType : int
 	STW_BestPlus	UMETA(DisplayName="BestPlus"),
 };
 
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ESpeedTreeLODType : int
 {
 	STLOD_Pop		UMETA(DisplayName="Pop"),
@@ -40,7 +40,7 @@ enum ESpeedTreeLODType : int
 };
 
 #if WITH_EDITOR
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, Partial, ScriptPackage=Engine)
 class UMaterialExpressionSpeedTree : public UMaterialExpression
 {
 	GENERATED_BODY()	
@@ -81,7 +81,6 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(FMaterialEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	//~ End UMaterialExpression Interface
 };

@@ -150,6 +150,7 @@
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMapARPassthroughCameraUV.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMaterialProxyReplace.h"
 #include "Materials/MaterialExpressionMax.h"
@@ -161,6 +162,7 @@
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionNaniteReplace.h"
+#include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionObjectBounds.h"
 #include "Materials/MaterialExpressionObjectLocalBounds.h"
@@ -218,6 +220,7 @@
 #include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
+#include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionSquareRoot.h"
 #include "Materials/MaterialExpressionStaticBool.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
@@ -265,9 +268,6 @@
 
 #include "Materials/MaterialExpressionDistanceFieldsRenderingSwitch.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
-#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
-#include "Materials/MaterialExpressionNeuralPostProcessNode.h"
-#include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/SubstrateExpressionTranslation.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
 #if WITH_EDITOR
@@ -6366,47 +6366,10 @@ int32 UMaterialExpressionMaterialCache::GetNumOutputs() const
 // UMaterialExpressionMaterialCacheFieldParameter
 ///////////////////////////////////////////////////////////////////////////////
 
-UMaterialExpressionMaterialCacheFieldParameter::UMaterialExpressionMaterialCacheFieldParameter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionMaterialCacheFieldParameterTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("")));
-	bShowOutputNameOnPin = false;
-}
-
-int32 UMaterialExpressionMaterialCacheFieldParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->MaterialCacheFieldParameter(ParameterName, Field);
-}
-
-void UMaterialExpressionMaterialCacheFieldParameter::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Material Cache Field Parameter"));
-	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
-}
-
-void UMaterialExpressionMaterialCacheFieldParameter::GetExpressionToolTip(TArray<FString>& OutToolTip)
-{
-	ConvertToMultilineToolTip(
-		TEXT("Names a material cache volumetric field, for the MaterialCache node's Field input"),
-		40, OutToolTip
-	);
-}
-
-FString UMaterialExpressionMaterialCacheFieldParameter::GetEditableName() const
-{
-	return ParameterName.ToString();
-}
-
-void UMaterialExpressionMaterialCacheFieldParameter::SetEditableName(const FString& NewName)
-{
-	ParameterName = *NewName;
-}
-
-void UMaterialExpressionMaterialCacheFieldParameter::ValidateParameterName(const bool bAllowDuplicateName)
-{
-	const bool bAllowDuplicateNameOverride = false;
-	ValidateParameterNameInternal(this, Material, bAllowDuplicateNameOverride);
+	UMaterialExpressionMaterialCacheFieldParameter& Parameter = GetOwner();
+	return Compiler->MaterialCacheFieldParameter(Parameter.ParameterName, Parameter.Field);
 }
 
 #endif // WITH_EDITOR
@@ -7106,67 +7069,18 @@ int32 FMaterialExpressionAtmosphericFogColorTranslation::Compile(class FMaterial
 	SpeedTree material expression.
 ------------------------------------------------------------------------------*/
 
-int32 UMaterialExpressionSpeedTree::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 FMaterialExpressionSpeedTreeTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 GeometryArg = (GeometryInput.GetTracedInput().Expression ? GeometryInput.Compile(Compiler) : Compiler->Constant(GeometryType));
-	int32 WindArg = (WindInput.GetTracedInput().Expression ? WindInput.Compile(Compiler) : Compiler->Constant(WindType));
-	int32 LODArg = (LODInput.GetTracedInput().Expression ? LODInput.Compile(Compiler) : Compiler->Constant(LODType));
-	
-	bool bExtraBend = (ExtraBendWS.GetTracedInput().Expression != nullptr);
-	int32 ExtraBendArg = (ExtraBendWS.GetTracedInput().Expression ? ExtraBendWS.Compile(Compiler) : Compiler->Constant3(0.0f, 0.0f, 0.0f));
-	 
-	return Compiler->SpeedTree(GeometryArg, WindArg, LODArg, BillboardThreshold, bAccurateWindVelocities, bExtraBend, ExtraBendArg);
-}
+	UMaterialExpressionSpeedTree& SpeedTree = GetOwner();
 
-void UMaterialExpressionSpeedTree::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("SpeedTree"));
-}
+	int32 GeometryArg = (SpeedTree.GeometryInput.GetTracedInput().Expression ? SpeedTree.GeometryInput.Compile(Compiler) : Compiler->Constant(SpeedTree.GeometryType));
+	int32 WindArg = (SpeedTree.WindInput.GetTracedInput().Expression ? SpeedTree.WindInput.Compile(Compiler) : Compiler->Constant(SpeedTree.WindType));
+	int32 LODArg = (SpeedTree.LODInput.GetTracedInput().Expression ? SpeedTree.LODInput.Compile(Compiler) : Compiler->Constant(SpeedTree.LODType));
 
-void UMaterialExpressionSpeedTree::Serialize(FStructuredArchive::FRecord Record)
-{
-	Super::Serialize(Record);
+	bool bExtraBend = (SpeedTree.ExtraBendWS.GetTracedInput().Expression != nullptr);
+	int32 ExtraBendArg = (SpeedTree.ExtraBendWS.GetTracedInput().Expression ? SpeedTree.ExtraBendWS.Compile(Compiler) : Compiler->Constant3(0.0f, 0.0f, 0.0f));
 
-	if (Record.GetUnderlyingArchive().UEVer() < VER_UE4_SPEEDTREE_WIND_V7)
-	{
-		// update wind presets for speedtree v7
-		switch (WindType)
-		{
-		case STW_Fastest:
-			WindType = STW_Better;
-			break;
-		case STW_Fast:
-			WindType = STW_Palm;
-			break;
-		case STW_Better:
-			WindType = STW_Best;
-			break;
-		default:
-			break;
-		}
-	}
-}
-
-bool UMaterialExpressionSpeedTree::CanEditChange(const FProperty* InProperty) const
-{
-	bool bIsEditable = Super::CanEditChange(InProperty);
-
-	if (GeometryType == STG_Billboard)
-	{
-		if (InProperty->GetFName() == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, LODType))
-		{
-			bIsEditable = false;
-		}
-	}
-	else
-	{
-		if (InProperty->GetFName() == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, BillboardThreshold))
-		{
-			bIsEditable = false;
-		}
-	}
-
-	return bIsEditable;
+	return Compiler->SpeedTree(GeometryArg, WindArg, LODArg, SpeedTree.BillboardThreshold, SpeedTree.bAccurateWindVelocities, bExtraBend, ExtraBendArg);
 }
 
 #endif
@@ -8101,22 +8015,18 @@ int32 FMaterialExpressionSubsurfaceMediumMaterialOutputTranslation::Compile(clas
 
 ///////////////////////////Neural network nodes
 
-UMaterialExpressionNeuralNetworkInput::UMaterialExpressionNeuralNetworkInput(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionNeuralNetworkInputTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	Outputs.Reset();
-}
+	UMaterialExpressionNeuralNetworkInput& Input = GetOwner();
 
-int32 UMaterialExpressionNeuralNetworkInput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
 	int32 CodeInput = INDEX_NONE;
-	const bool bUseTextureAsInput = NeuralIndexType == ENeuralIndexType::NIT_TextureIndex;
+	const bool bUseTextureAsInput = Input.NeuralIndexType == ENeuralIndexType::NIT_TextureIndex;
 
 	if (OutputIndex == 0)
 	{
-		if (Coordinates.IsConnected())
+		if (Input.Coordinates.IsConnected())
 		{
-			CodeInput = Coordinates.Compile(Compiler);
+			CodeInput = Input.Coordinates.Compile(Compiler);
 			if (bUseTextureAsInput)
 			{
 				CodeInput = Compiler->ComponentMask(CodeInput, false, true, true, true);
@@ -8133,101 +8043,31 @@ int32 UMaterialExpressionNeuralNetworkInput::Compile(class FMaterialCompiler* Co
 	}
 	else if (OutputIndex == 1)
 	{
-		CodeInput = Input0.IsConnected() ? Input0.Compile(Compiler) : Compiler->Constant3(0.5f, 0.5f, 0.5f);
+		CodeInput = Input.Input0.IsConnected() ? Input.Input0.Compile(Compiler) : Compiler->Constant3(0.5f, 0.5f, 0.5f);
 	}
 	else if (OutputIndex == 2)
 	{
-		CodeInput = Mask.IsConnected() ? Mask.Compile(Compiler) : Compiler->Constant(1.0f);
+		CodeInput = Input.Mask.IsConnected() ? Input.Mask.Compile(Compiler) : Compiler->Constant(1.0f);
 	}
 
-	return Compiler->CustomOutput(this, OutputIndex, CodeInput);
-}
-
-void UMaterialExpressionNeuralNetworkInput::GetCaption(TArray<FString>& OutCaptions) const
-{
-	if (NeuralIndexType == ENeuralIndexType::NIT_TextureIndex)
-	{
-		OutCaptions.Add(TEXT("Neural Input (Texture)"));
-	}
-	else if (NeuralIndexType == ENeuralIndexType::NIT_BufferIndex)
-	{
-		OutCaptions.Add(TEXT("Neural Input (Buffer)"));
-	}
-}
-
-EMaterialValueType UMaterialExpressionNeuralNetworkInput::GetInputValueType(int32 InputIndex)
-{
-
-	switch (InputIndex)
-	{
-	case 0:return MCT_Float4;
-	case 1:return MCT_Float3;
-	case 2:return MCT_Float1;
-	default: checkNoEntry(); break;
-	}
-
-	return MCT_Float1;
-}
-
-int32 UMaterialExpressionNeuralNetworkInput::GetNumOutputs() const
-{
-	return 3;
-}
-
-FString UMaterialExpressionNeuralNetworkInput::GetFunctionName() const
-{
-	return TEXT("GetNeuralInput");
+	return Compiler->CustomOutput(&Input, OutputIndex, CodeInput);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionNeuralNetworkOutput
 ///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionNeuralNetworkOutput::UMaterialExpressionNeuralNetworkOutput(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+int32 FMaterialExpressionNeuralNetworkOutputTranslation::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	bShowOutputNameOnPin = true;
+	UMaterialExpressionNeuralNetworkOutput& Output = GetOwner();
 
-	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("RGBA"), 1, 1, 1, 1, 1));
-}
-
-int32 UMaterialExpressionNeuralNetworkOutput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
 	int32 ViewportUV = INDEX_NONE;
 
-	if (Coordinates.GetTracedInput().Expression)
+	if (Output.Coordinates.GetTracedInput().Expression)
 	{
-		ViewportUV = Coordinates.Compile(Compiler);
+		ViewportUV = Output.Coordinates.Compile(Compiler);
 	}
 
-	return Compiler->NeuralOutput(ViewportUV, NeuralIndexType);
-}
-
-void UMaterialExpressionNeuralNetworkOutput::GetCaption(TArray<FString>& OutCaptions) const
-{
-	if (NeuralIndexType == ENeuralIndexType::NIT_TextureIndex)
-	{
-		OutCaptions.Add(TEXT("Neural Output (Texture)"));
-	}
-	else if (NeuralIndexType == ENeuralIndexType::NIT_BufferIndex)
-	{
-		OutCaptions.Add(TEXT("Neural Output (Buffer)"));
-	}
-}
-
-EMaterialValueType UMaterialExpressionNeuralNetworkOutput::GetInputValueType(int32 InputIndex)
-{
-	if (NeuralIndexType == ENeuralIndexType::NIT_TextureIndex)
-	{
-		return MCT_Float2;
-	}
-	else if (NeuralIndexType == ENeuralIndexType::NIT_BufferIndex)
-	{
-		return MCT_Float4;
-	}
-
-	checkNoEntry();
-	return MCT_Float2;
+	return Compiler->NeuralOutput(ViewportUV, Output.NeuralIndexType);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

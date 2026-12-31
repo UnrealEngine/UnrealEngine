@@ -80,7 +80,6 @@
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
-#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMax.h"
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
@@ -88,7 +87,6 @@
 #include "Materials/MaterialExpressionMin.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionNormalize.h"
-#include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionObjectPositionWS.h"
 #include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionPanner.h"
@@ -111,7 +109,6 @@
 #include "Materials/MaterialExpressionSobol.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
-#include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionSphereMask.h"
 #include "Materials/MaterialExpressionSRGBColorToWorkingColorSpace.h"
 #include "Materials/MaterialExpressionStep.h"
@@ -158,7 +155,6 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 
 using FValueRef = MIR::FValueRef;
-using MaterialTranslation::BuildParameterValue;
 using MaterialTranslation::GetMaterialExpressionParameterMetadata;
 
 /* Material builtin values emission */
@@ -220,11 +216,6 @@ static FValueRef EmitMaterialCacheCountedExtern(FMaterialEmitter& Em, TDefinitio
 
 // Upper bound on the number of flat-packed attributes in one tag.
 static constexpr uint32 MaxMaterialCacheMakeArgs = 16;
-
-void UMaterialExpressionMaterialCacheFieldParameter::Build(FMaterialEmitter& Em)
-{
-	Em.Output(0, BuildParameterValue(Em, this));
-}
 
 void UMaterialExpressionMaterialCache::Build(FMaterialEmitter& Em)
 {
@@ -653,97 +644,6 @@ void UMaterialExpressionEvalPhysicsScalarField::Build(FMaterialEmitter& Em)
 void UMaterialExpressionEvalPhysicsVectorField::Build(FMaterialEmitter& Em)
 {
 	Em.Output(0, EmitProcessPhysicsField(Em, &WorldPosition, WorldPositionOriginType, FieldTarget.GetValue(), false));
-}
-
-void UMaterialExpressionSpeedTree::Build(FMaterialEmitter& Em)
-{
-	FValueRef GeometryValue = Em.InputDefaultInt(&GeometryInput, GeometryType);
-	FValueRef WindValue = Em.InputDefaultInt(&WindInput, WindType);
-	FValueRef LODValue = Em.InputDefaultInt(&LODInput, LODType);
-	FValueRef ExtraBendValue = Em.TryInput(&ExtraBendWS);
-
-	// Compatibility mode: like legacy, connectivity enables the extra bend, and a connected input with no value bends by zero.
-	const bool bUseExtraBend = Em.IsCompatibilityMode() ? Em.IsInputConnected(&ExtraBendWS) : (bool)ExtraBendValue;
-	Em.Output(0, Em.SpeedTree(GeometryValue, WindValue, LODValue, BillboardThreshold, bUseExtraBend, ExtraBendValue, bAccurateWindVelocities));
-}
-
-void UMaterialExpressionNeuralNetworkInput::Build(FMaterialEmitter& Em)
-{
-	int32 CodeInput = INDEX_NONE;
-	bool bUseTextureAsInput = NeuralIndexType == ENeuralIndexType::NIT_TextureIndex;
-
-	FValueRef CoordinatesValue = Em.TryInput(&Coordinates);
-
-	// Compatibility mode: like legacy, only a disconnected input uses the viewport UV.
-	if (Em.IsCompatibilityMode() ? Em.IsInputConnected(&Coordinates) : (bool)CoordinatesValue)
-	{
-		if (bUseTextureAsInput)
-		{
-			CoordinatesValue = Em.Swizzle(CoordinatesValue, MIR::FSwizzleMask { MIR::EVectorComponent::Y, MIR::EVectorComponent::Z, MIR::EVectorComponent::W });
-			CoordinatesValue = Em.Vector4(Em.ConstantFloat(-1.0f), CoordinatesValue);
-		}
-	}
-	else
-	{
-		FValueRef ViewportUV = Em.Builtin(MaterialBuiltins::ViewportUV);
-		float     BatchIndex = bUseTextureAsInput ? -1.0f : 0.0f;
-		CoordinatesValue     = Em.Vector4(Em.ConstantFloat2({ BatchIndex, 0.0f }), ViewportUV);
-	}
-
-	FValueRef OutputValues[] =
-	{
-		CoordinatesValue, 
-		Em.CastToFloat(Em.InputDefaultFloat3(&Input0, { 0.5f, 0.5f, 0.5f }), 3), 
-		Em.CastToFloat(Em.InputDefaultFloat(&Mask, 1.0f), 1)
-	};
-
-	Em.SetCustomOutputs(TEXTVIEW("NeuralInput"), OutputValues, EMaterialOutputFrequency::PerPixel);
-}
-
-void UMaterialExpressionNeuralNetworkOutput::Build(FMaterialEmitter& Em)
-{
-	UE_MIR_CHECK(Em, Em.CheckMaterialDomainIsAnyOf({ MD_PostProcess }));
-
-	FValueRef ViewportUV = Em.CastToFloat(Em.TryInput(&Coordinates), 2);
-	UE_MIR_CHECK(Em, ViewportUV);
-
-	FValueRef BufferIndex = ViewportUV;
-
-	if (!ViewportUV)
-	{
-		ViewportUV = Em.Builtin(MaterialBuiltins::ViewportUV);
-		BufferIndex = Em.Vector(Em.ConstantFloat2({ 0.0f, 0.0f }), ViewportUV);
-	}
-
-	BufferIndex = Em.CastToFloat(BufferIndex, 4);
-
-	struct FNeuralNetworkOutputExtern
-	{
-		const TCHAR* Code;
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXT("NeuralNetworkOutputExtern"),
-				.Type = MIR::FType::MakeFloatVector(4),
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
-				.EstimatedTextureSamples = 1,
-			};
-		}
-
-		void Analyze(MIR::FExternAnalysisContext& Context)
-		{
-			FMaterialModuleData::Get(*Context.Module).CompilationOutput.bUsedWithNeuralNetworks = true;
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			Printer << Code;
-		}
-	};
-	
-	Em.Output(0, Em.Extern<FNeuralNetworkOutputExtern>({ TEXT("NeuralTextureOutput(Parameters, $0)") }, ViewportUV));
-	Em.Output(1, Em.Extern<FNeuralNetworkOutputExtern>({ TEXT("NeuralBufferOutput(Parameters, $0)") }, BufferIndex));
 }
 
 #endif // WITH_EDITOR

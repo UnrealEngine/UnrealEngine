@@ -14,12 +14,11 @@
 #include "MaterialExpressionMaterialCacheFieldParameter.generated.h"
 
 #if WITH_EDITOR
-UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Material Cache Field Parameter", Experimental)
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Material Cache Field Parameter", Experimental, Partial, ScriptPackage=Engine)
 class UMaterialExpressionMaterialCacheFieldParameter : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void Build(FMaterialEmitter& Em) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
