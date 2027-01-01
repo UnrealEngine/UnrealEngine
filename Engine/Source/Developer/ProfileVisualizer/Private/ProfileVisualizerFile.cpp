@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "ProfileVisualizerFile.h"
+
+#include "Serialization/Archive.h"
 #include "VisualizerEvents.h"
 
 #if defined( _WIN64 )
 static_assert(sizeof(FVisualizerEvent) == 88, "FVisualizerEvent size has changed. Please update the save/load functions");
 #endif
 
-TSharedPtr< FVisualizerEvent > FVisualizerEvent::LoadVisualizerEventRecursively(FArchive *Ar, TSharedPtr< FVisualizerEvent > InParentEvent)
+namespace UE::ProfileVisualizer
+{
+
+static TSharedPtr< FVisualizerEvent > LoadVisualizerEventRecursively(FArchive *Ar, TSharedPtr< FVisualizerEvent > InParentEvent)
 {
 	double Start;
 	double Duration;
@@ -41,7 +47,7 @@ TSharedPtr< FVisualizerEvent > FVisualizerEvent::LoadVisualizerEventRecursively(
 
 }
 
-TSharedPtr< FVisualizerEvent > FVisualizerEvent::LoadVisualizerEvent(FArchive *Ar)
+TSharedPtr< FVisualizerEvent > LoadVisualizerEvent(FArchive *Ar)
 {
 	//FArchive Ar;
 	// Assumption: InProfileData contains only one (root) element. Otherwise an extra FVisualizerEvent root event is required.
@@ -53,7 +59,7 @@ TSharedPtr< FVisualizerEvent > FVisualizerEvent::LoadVisualizerEvent(FArchive *A
 
 
 
-void FVisualizerEvent::SaveVisualizerEventRecursively(FArchive *Ar, TSharedPtr< FVisualizerEvent > VisualizerEvent )
+void SaveVisualizerEventRecursively(FArchive *Ar, TSharedPtr< FVisualizerEvent > VisualizerEvent )
 {
 	//Write all simple members
 	*Ar << VisualizerEvent->Start;
@@ -77,4 +83,4 @@ void FVisualizerEvent::SaveVisualizerEventRecursively(FArchive *Ar, TSharedPtr< 
 	}
 }
 
-
+} // namespace UE::ProfileVisualizer

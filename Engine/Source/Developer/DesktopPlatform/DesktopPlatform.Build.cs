@@ -12,7 +12,6 @@ public class DesktopPlatform : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"DerivedDataCache",
-				"LauncherPlatform"
 			}
 		);
 

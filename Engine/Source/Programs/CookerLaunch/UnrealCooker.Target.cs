@@ -55,7 +55,8 @@ public class UnrealCookerTarget : TargetRules
 	// with it, in any way. Also for the game targets of projects that don't use Engine.
 	public static void DisallowEngineModules(TargetRules Rules)
 	{
-		Rules.DisallowedModules.UnionWith(["Engine", "Slate", "SlateCore", "SlateFileDialogs", "SlateFontDialog", "Settings", "PhysicsCore", "Chaos"]);
+		Rules.DisallowedModules.UnionWith(["Engine", "Slate", "SlateCore", "SlateFileDialogs", "SlateFontDialog", "Settings", "PhysicsCore", "Chaos",
+			"D3D11RHI", "GeometryProcessingInterfaces", "LauncherPlatform", "ProfileVisualizer", "TargetDeviceServices"]);
 		Rules.DisallowedModuleDirectories.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Source", "Editor"));
 	}
 }

@@ -71,11 +71,6 @@ public class RHI : ModuleRules
 			}
 		}
 
-		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
-		{
-			PrivateIncludePathModuleNames.AddRange(new string[] { "ProfileVisualizer" });
-		}
-
 		if (Target.bBuildEditor == true)
 		{
 			PrivateIncludePathModuleNames.Add("TargetPlatform");

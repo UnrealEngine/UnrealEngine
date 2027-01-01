@@ -10,10 +10,8 @@
 #include "MeshDescription.h"
 
 /**
- * The CombineMeshInstances modular feature is used to provide a mechanism
- * for merging a set of instances of meshes (ie mesh + transform + materials + ...)
- * into a smaller set of meshes. Generally this involves creating simpler versions
- * of the instances and appending them into one or a small number of combined meshes.
+ * The MeshAutoUV modular feature generates UVs for a mesh that has none. A plugin registers
+ * the implementation. Automatic UVs are skipped when none is registered.
  */
 class IGeometryProcessing_MeshAutoUV : public IModularFeature
 {
