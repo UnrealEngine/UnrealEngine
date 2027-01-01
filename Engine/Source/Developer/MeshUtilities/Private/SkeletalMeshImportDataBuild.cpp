@@ -6,6 +6,8 @@
 
 #include "MeshUtilitiesPrivate.h"
 
+#include "ClothPhysicalMeshData.h"
+#include "ClothingAsset.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -37,6 +39,24 @@ public:
 		BackupBuildStringID = SkeletalMesh->GetImportedModel()->LODModels[LODIndex].BuildStringID;
 		constexpr bool bBackupUnmappedBindings = true;  // Repair the partially bound sections during the rebuild
 		FLODUtilities::UnbindClothingAndBackup(SkeletalMesh, ClothingBindings, LODIndex, bBackupUnmappedBindings);
+
+		if (IsNaniteBuildEnabled())
+		{
+			GatherNaniteClothSections();
+		}
+	}
+
+	/** Builds the LOD model and records its size, which decides whether the LOD is reduced from itself. */
+	void BuildLODModelAndRecordSize()
+	{
+		BuildLODModel();
+
+		TArray<FInlineReductionCacheData>& InlineReductionCacheDatas = SkeletalMesh->GetImportedModel()->InlineReductionCacheDatas;
+		if (!InlineReductionCacheDatas.IsValidIndex(LODIndex))
+		{
+			InlineReductionCacheDatas.SetNum(LODIndex + 1);
+		}
+		InlineReductionCacheDatas[LODIndex].SetCacheGeometryInfo(GetLODModel());
 	}
 
 	/** Runs the steps that follow the build of the LOD model and the Nanite data. */
@@ -82,6 +102,39 @@ public:
 	}
 
 private:
+	/** Finds the sim meshes of the sections that were unbound. The bindings are gone by the time Nanite is built. */
+	void GatherNaniteClothSections()
+	{
+		// Cloth domains (clothing asset indices) are build-time int8 vertex attributes
+		constexpr int32 MaxClothDomains = MAX_int8;
+
+		const TArray<TObjectPtr<UClothingAssetBase>>& MeshClothingAssets = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets();
+		for (const ClothingAssetUtils::FClothingAssetMeshBinding& Binding : ClothingBindings)
+		{
+			if (Binding.LODIndex != LODIndex || !Binding.Asset)
+			{
+				continue;
+			}
+
+			const int32 Domain = MeshClothingAssets.IndexOfByKey(Binding.Asset);
+			const UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(Binding.Asset);
+			if (Domain == INDEX_NONE || Domain >= MaxClothDomains || !ClothingAsset || ClothingAsset->LodData.IsEmpty())
+			{
+				UE_LOGF(LogSkeletalMesh, Warning, "Nanite cloth: '%ls' clothing asset '%ls' can't be used by Nanite (index %d, max %d); it renders skinned.",
+					*SkeletalMesh->GetPathName(), *GetNameSafe(Binding.Asset), Domain, MaxClothDomains);
+				continue;
+			}
+
+			// Nanite always maps onto the finest sim LOD; coarser sim LODs are upsampled to it at runtime
+			const FClothPhysicalMeshData& PhysicalMesh = ClothingAsset->LodData[0].PhysicalMeshData;
+			FSkeletalMeshNaniteClothSection& ClothSection = NaniteClothSections.AddDefaulted_GetRef();
+			ClothSection.OriginalSectionIndex = Binding.SectionIndex;
+			ClothSection.Domain = Domain;
+			ClothSection.Positions = PhysicalMesh.Vertices;
+			ClothSection.Indices = PhysicalMesh.Indices;
+		}
+	}
+
 	void RestoreClothingFromBackup()
 	{
 		FLODUtilities::RestoreClothingFromBackup(SkeletalMesh, ClothingBindings, LODIndex);
@@ -162,6 +215,9 @@ private:
 		}
 	}
 
+	/** The clothing that was bound to the mesh before the build. */
+	TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ClothingBindings;
+
 	FString BackupBuildStringID;
 };
 
@@ -180,6 +236,12 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(SkeletalMeshBuildParameters.TargetPlatform);
 	const bool bFallbackPotentiallyReduced = Nanite::IsFallbackPotentiallyReduced(SkeletalMeshBuildParameters.SkeletalMesh);
 	const bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
+
+	if (bIsAssembly)
+	{
+		// The assembly data needs the composed ref pose
+		SkeletalMeshBuildParameters.SkeletalMesh->CalculateInvRefMatrices();
+	}
 
 	// Optimization: We know that Nanite platforms do not share DDC cache with non-Nanite platforms for skeletal meshes
 	// that have unreduced fallbacks (see USkeletalMesh::BuildDerivedDataKey), so building Nanite for this mesh is
@@ -221,7 +283,7 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 			// Unbind any existing clothing assets before we reimport the geometry
 			NaniteContext.UnbindClothingAndBackup();
 
-			NaniteContext.BuildLODModel();
+			NaniteContext.BuildLODModelAndRecordSize();
 
 			if (!NaniteContext.BuildNanite(SlowTask, OutRenderData))
 			{
@@ -243,7 +305,7 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 		);
 
 		SlowTask.EnterProgressFrame(1.0f);
-		Context.BuildLODModel();
+		Context.BuildLODModelAndRecordSize();
 
 		return Context.Finalize(SlowTask);
 	}
@@ -263,7 +325,7 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 		Context.UnbindClothingAndBackup();
 
 		SlowTask.EnterProgressFrame(1.0f);
-		Context.BuildLODModel();
+		Context.BuildLODModelAndRecordSize();
 
 		if (bBuildNaniteResources)
 		{

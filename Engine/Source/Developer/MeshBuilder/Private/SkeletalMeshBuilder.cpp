@@ -7,23 +7,14 @@
 
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
-#include "Animation/AnimSequence.h"
-#include "Animation/AnimSequenceHelpers.h"
-#include "Animation/AttributesRuntime.h"
 #include "Animation/MorphTarget.h"
-#include "Animation/Skeleton.h"
-#include "AnimationRuntime.h"
 #include "Async/ParallelFor.h"
-#include "BonePose.h"
 #include "BoneWeights.h"
 #include "IMeshReduction.h"
 #include "IMeshReductionManagerModule.h"
-#include "Misc/MemStack.h"
 #include "Modules/ModuleManager.h"
-#include "MeshBoneReduction.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "MeshDescription.h"
@@ -31,8 +22,8 @@
 #include "MeshDescriptionHelper.h"
 #include "MeshBuild.h"
 #include "SkeletalMeshAttributes.h"
-#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLODBuildContext.h"
+#include "SkeletalMeshLODsBuild.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -40,10 +31,8 @@
 #include "GPUSkinVertexFactory.h"
 #include "Misc/ScopedSlowTask.h"
 #include "LODUtilities.h"
-#include "ClothingAsset.h"
 #include "MeshUtilities.h"
 #include "MeshUtilitiesCommon.h"
-#include "EditorFramework/AssetImportData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "HAL/IConsoleManager.h"
 #include "NaniteBuilder.h"
@@ -51,7 +40,6 @@
 #include "OverlappingCorners.h"
 #include "NaniteHelper.h"
 #include "SkeletalMeshOperations.h"
-#include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshOperations.h"
 #include "Tasks/Task.h"
 #include "IndexBufferOptimization.h"
@@ -2623,18 +2611,6 @@ void FSkeletalMeshLODBuildContext::BuildLODModel()
 		LODModel.NumTexCoords = GetNumTexCoords();
 	}
 
-
-	// Cache the vertex/triangle count in the InlineReductionCacheData so we can know if the LODModel need reduction or not.
-	TArray<FInlineReductionCacheData>& InlineReductionCacheDatas = SkeletalMesh->GetImportedModel()->InlineReductionCacheDatas;
-	if (!InlineReductionCacheDatas.IsValidIndex(LODIndex))
-	{
-		InlineReductionCacheDatas.AddDefaulted((LODIndex + 1) - InlineReductionCacheDatas.Num());
-	}
-	if (ensure(InlineReductionCacheDatas.IsValidIndex(LODIndex)))
-	{
-		InlineReductionCacheDatas[LODIndex].SetCacheGeometryInfo(LODModel);
-	}
-
 	AddEmptySectionsForMissingNaniteFallbackMaterials(LODModel, NaniteFallbackMeshSections);
 
 	// Re-Apply the user section changes, the UserSectionsData is map to original section and should match the built LODModel
@@ -2951,10 +2927,7 @@ void FSkeletalMeshLODBuildContext::Init(const FSkeletalMeshLODBuildContext* Pare
 
 	if (IsNaniteAssemblyBuild())
 	{
-		// Compute the composed ref pose matrices if they are in need of updating
-		SkeletalMesh->CalculateInvRefMatrices();
-
-		// The assembly data needs the skeleton's composed ref pose
+		// The assembly data needs the skeleton's composed ref pose, which the caller updated before the build
 		const uint32 NumBones = SkeletalMesh->GetRefSkeleton().GetRawBoneNum();
 		NaniteAssemblyData.ComposedRefPose.SetNumUninitialized(NumBones);
 		for (uint32 i = 0; i < NumBones; ++i)
@@ -3114,36 +3087,18 @@ void FSkeletalMeshLODBuildContext::InitNaniteBuildInput(Nanite::IBuilderModule::
 }
 
 // Tags the vertices of cloth bound sections with their cloth domain (the clothing asset index on the mesh) and passes the
-// sim meshes, so the Nanite build maps them onto the sim mesh. Clothing is unbound before the Nanite build, so the bindings
-// come from the backup taken when it was unbound (ClothingBindings).
+// sim meshes, so the Nanite build maps them onto the sim mesh. Clothing is unbound before the Nanite build, so the sections were
+// gathered when it was unbound (NaniteClothSections).
 void FSkeletalMeshLODBuildContext::InitNaniteClothInput(Nanite::IBuilderModule::FInputMeshData& InputMeshData)
 {
 	const FSkeletalMeshLODModel& LODModel = GetLODModel();
-	const TArray<TObjectPtr<UClothingAssetBase>>& MeshClothingAssets = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets();
-
-	// Cloth domains (clothing asset indices) are build-time int8 vertex attributes
-	constexpr int32 MaxClothDomains = MAX_int8;
 
 	// Per triangle, the cloth domain of its section or INDEX_NONE
 	TArray<int8> TriangleClothDomains;
 	bool bAnyCloth = false;
-	for (const ClothingAssetUtils::FClothingAssetMeshBinding& Binding : ClothingBindings)
+	for (const FSkeletalMeshNaniteClothSection& ClothSection : NaniteClothSections)
 	{
-		if (Binding.LODIndex != LODIndex || !Binding.Asset)
-		{
-			continue;
-		}
-
-		const int32 Domain = MeshClothingAssets.IndexOfByKey(Binding.Asset);
-		const UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(Binding.Asset);
-		if (Domain == INDEX_NONE || Domain >= MaxClothDomains || !ClothingAsset || ClothingAsset->LodData.IsEmpty())
-		{
-			UE_LOGF(LogSkeletalMesh, Warning, "Nanite cloth: '%ls' clothing asset '%ls' can't be used by Nanite (index %d, max %d); it renders skinned.",
-				*SkeletalMesh->GetPathName(), *GetNameSafe(Binding.Asset), Domain, MaxClothDomains);
-			continue;
-		}
-
-		// Nanite always maps onto the finest sim LOD; coarser sim LODs are upsampled to it at runtime
+		const int32 Domain = ClothSection.Domain;
 		if (InputMeshData.ClothDomains.Num() <= Domain)
 		{
 			InputMeshData.ClothDomains.SetNum(Domain + 1);
@@ -3151,14 +3106,13 @@ void FSkeletalMeshLODBuildContext::InitNaniteClothInput(Nanite::IBuilderModule::
 		Nanite::FClothDomainInput& DomainInput = InputMeshData.ClothDomains[Domain];
 		if (DomainInput.Positions.IsEmpty())
 		{
-			const FClothPhysicalMeshData& PhysicalMesh = ClothingAsset->LodData[0].PhysicalMeshData;
-			DomainInput.Positions	= PhysicalMesh.Vertices;
-			DomainInput.Indices		= PhysicalMesh.Indices;
+			DomainInput.Positions	= ClothSection.Positions;
+			DomainInput.Indices		= ClothSection.Indices;
 		}
 
 		for (const FSkelMeshSection& Section : LODModel.Sections)
 		{
-			if (Section.OriginalDataSectionIndex != Binding.SectionIndex)
+			if (Section.OriginalDataSectionIndex != ClothSection.OriginalSectionIndex)
 			{
 				continue;
 			}
@@ -3340,8 +3294,6 @@ struct FLODBuildState
 	// The bake pose of the LOD as one matrix per bone of the ref skeleton, relative to the reference pose. Empty if there is none.
 	TArray<FMatrix> BakePoseTransforms;
 
-	TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ClothingBindings;
-
 	// The sections that the LOD model of a Generated LOD had before the build.
 	TArray<FPreviousSection> PreviousSections;
 
@@ -3354,86 +3306,6 @@ static const IMeshReduction* GetSkeletalMeshReduction()
 	const IMeshReductionManagerModule& ReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface");
 	const IMeshReduction* MeshReduction = ReductionModule.GetSkeletalMeshReductionInterface();
 	return (MeshReduction && MeshReduction->IsSupported()) ? MeshReduction : nullptr;
-}
-
-// Returns the matrix of every bone of the ref skeleton that puts a mesh in the bake pose of a LOD, relative to the reference pose.
-// They are matrices and not transforms, as a non-uniformly scaled bone shears the bones below it.
-// Only the bones that the LOD removes are posed, since the pose of a bone that stays is applied again by skinning.
-// Returns nothing if the LOD has no bake pose or removes no bones.
-static TArray<FMatrix> ComputeBakePoseTransforms(USkeletalMesh& SkeletalMesh, const int32 LODIndex)
-{
-	TArray<FMatrix> RelativeToRefPoseTransforms;
-
-	const UAnimSequence* BakePoseAnim = SkeletalMesh.GetBakePose(LODIndex);
-	if (!BakePoseAnim)
-	{
-		return RelativeToRefPoseTransforms;
-	}
-
-	TMap<FBoneIndexType, FBoneIndexType> BonesToRemove;
-	IMeshBoneReduction* MeshBoneReduction = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction").GetMeshBoneReductionInterface();
-	if (!MeshBoneReduction || !MeshBoneReduction->GetBoneReductionData(&SkeletalMesh, LODIndex, BonesToRemove))
-	{
-		return RelativeToRefPoseTransforms;
-	}
-
-	FMemMark Mark(FMemStack::Get());
-
-	const FReferenceSkeleton& RefSkeleton = SkeletalMesh.GetRefSkeleton();
-	const int32 NumBones = RefSkeleton.GetNum();
-
-	// The component space retarget base pose, which is the same as the ref pose unless it was edited.
-	TArray<FTransform> ComponentSpaceRefPose;
-	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, RefSkeleton.GetRefBonePose(), ComponentSpaceRefPose);
-
-	TArray<FBoneIndexType> RequiredBoneIndices;
-	RequiredBoneIndices.SetNumUninitialized(NumBones);
-	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-	{
-		RequiredBoneIndices[BoneIndex] = static_cast<FBoneIndexType>(BoneIndex);
-	}
-
-	FBoneContainer RequiredBones(RequiredBoneIndices, UE::Anim::ECurveFilterMode::DisallowAll, SkeletalMesh);
-	RequiredBones.SetUseRAWData(true);
-
-	FCompactPose Pose;
-	Pose.SetBoneContainer(&RequiredBones);
-	Pose.ResetToRefPose();
-
-	FBlendedCurve Curve;
-	Curve.InitFrom(RequiredBones);
-	UE::Anim::FStackAttributeContainer Attributes;
-	FAnimationPoseData AnimationPoseData(Pose, Curve, Attributes);
-
-	const USkeleton* Skeleton = SkeletalMesh.GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
-	const FName RetargetSource = Skeleton->GetRetargetSourceForMesh(&SkeletalMesh);
-	UE::Anim::BuildPoseFromModel(BakePoseAnim->GetDataModel(), AnimationPoseData, 0.0, EAnimInterpolationType::Step, RetargetSource, Skeleton->GetRefLocalPoses(RetargetSource));
-
-	TArray<FMatrix> ComponentSpaceBakePose;
-	ComponentSpaceBakePose.SetNumUninitialized(NumBones);
-	RelativeToRefPoseTransforms.SetNumUninitialized(NumBones);
-	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-	{
-		const FMatrix ComponentSpaceRefMatrix = ComponentSpaceRefPose[BoneIndex].ToMatrixWithScale();
-		if (BonesToRemove.Contains(static_cast<FBoneIndexType>(BoneIndex)))
-		{
-			ComponentSpaceBakePose[BoneIndex] = Pose[FCompactPoseBoneIndex(BoneIndex)].ToMatrixWithScale();
-
-			const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
-			if (ParentIndex != INDEX_NONE)
-			{
-				ComponentSpaceBakePose[BoneIndex] *= ComponentSpaceBakePose[ParentIndex];
-			}
-		}
-		else
-		{
-			ComponentSpaceBakePose[BoneIndex] = ComponentSpaceRefMatrix;
-		}
-
-		RelativeToRefPoseTransforms[BoneIndex] = ComponentSpaceRefMatrix.Inverse() * ComponentSpaceBakePose[BoneIndex];
-	}
-
-	return RelativeToRefPoseTransforms;
 }
 
 // The bones of a mesh description don't have to be in the order of the ref skeleton, or be all of them.
@@ -3482,10 +3354,16 @@ static void UpdateInPlaceReduction(FLODBuildState& State, const int32 LODIndex, 
 }
 
 // Decides how each LOD is built and gathers what its tasks need.
-static void InitLODBuildStates(USkeletalMesh& SkeletalMesh, const ITargetPlatform* TargetPlatform, const IMeshReduction* MeshReduction, TArray<FLODBuildState>& OutStates)
+static void InitLODBuildStates(
+	USkeletalMesh& SkeletalMesh,
+	const ITargetPlatform& TargetPlatform,
+	TConstArrayView<FSkeletalMeshOptimizationSettings> ReductionSettings,
+	const IMeshReduction* MeshReduction,
+	TArray<FLODBuildState>& OutStates)
 {
 	const FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh.GetImportedModel();
 	const int32 NumLODs = SkeletalMeshModel->LODModels.Num();
+	check(ReductionSettings.Num() == NumLODs);
 	const FString PackagePath = SkeletalMesh.GetPackage()->GetPathName();
 
 	OutStates.SetNum(NumLODs);
@@ -3500,14 +3378,7 @@ static void InitLODBuildStates(USkeletalMesh& SkeletalMesh, const ITargetPlatfor
 		}
 
 		State.MeshPath = FString::Printf(TEXT("%s (LOD %d)"), *PackagePath, LODIndex);
-		State.ReductionSettings = LODInfo->ReductionSettings;
-		if (const USkeletalMeshLODSettings* LODSettings = SkeletalMesh.GetLODSettings())
-		{
-			if (LODIndex < LODSettings->GetNumberOfSettings())
-			{
-				State.ReductionSettings = LODSettings->GetSettingsForLODLevel(LODIndex).GetReductionSettings();
-			}
-		}
+		State.ReductionSettings = ReductionSettings[LODIndex];
 
 		const FMeshDescription* OwnMesh = SkeletalMesh.HasMeshDescription(LODIndex) ? SkeletalMesh.GetMeshDescription(LODIndex) : nullptr;
 
@@ -3592,10 +3463,8 @@ static void InitLODBuildStates(USkeletalMesh& SkeletalMesh, const ITargetPlatfor
 			}
 		}
 
-		State.BakePoseTransforms = ComputeBakePoseTransforms(SkeletalMesh, LODIndex);
-
 		State.BuildOptions.FillOptions(LODInfo->BuildSettings);
-		State.BuildOptions.TargetPlatform = TargetPlatform;
+		State.BuildOptions.TargetPlatform = &TargetPlatform;
 
 		// Retain polygon wireframe outlines, if any, when building the mesh
 		State.BuildOptions.bKeepPolygons = SkeletalMesh.GetBuildVersion() >= ESkeletalMeshBuildVersion::PolygonWireframe;
@@ -4110,6 +3979,7 @@ static bool BuildNaniteFromLOD0(
 	const bool bBuildNaniteResources,
 	const bool bBuildNaniteFallback,
 	FLODBuildState& InOutState,
+	TOptional<FInlineReductionCacheData>& OutReductionCacheData,
 	FMeshDescription& OutFallbackMesh,
 	Nanite::FMeshDataSectionArray& OutFallbackMeshSections)
 {
@@ -4132,6 +4002,7 @@ static bool BuildNaniteFromLOD0(
 			check(NaniteContext.IsNaniteBuildEnabled());
 
 			NaniteContext.BuildLODModel();
+			OutReductionCacheData.Emplace().SetCacheGeometryInfo(NaniteContext.GetLODModel());
 
 			if (!NaniteContext.BuildNanite(SlowTask, OutRenderData))
 			{
@@ -4217,6 +4088,7 @@ static bool BuildNaniteFromLOD0(
 		);
 
 		Context.BuildLODModel();
+		OutReductionCacheData.Emplace().SetCacheGeometryInfo(Context.GetLODModel());
 
 		if (!Context.BuildNanite(SlowTask, OutRenderData))
 		{
@@ -4239,59 +4111,35 @@ static bool BuildNaniteFromLOD0(
 	return true;
 }
 
-} // namespace UE::SkeletalMeshBuilder
-
-bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USkeletalMesh* SkeletalMesh, const ITargetPlatform* TargetPlatform)
+FLODsBuild::FLODsBuild(USkeletalMesh& InSkeletalMesh, const ITargetPlatform& InTargetPlatform, TConstArrayView<FSkeletalMeshOptimizationSettings> ReductionSettings)
+	: SkeletalMesh(InSkeletalMesh)
+	, TargetPlatform(InTargetPlatform)
+	, MeshReduction(GetSkeletalMeshReduction())
 {
-	using namespace UE::SkeletalMeshBuilder;
+	InitLODBuildStates(SkeletalMesh, TargetPlatform, ReductionSettings, MeshReduction, States);
+}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshBuilder::BuildLODs);
+FLODsBuild::~FLODsBuild() = default;
 
-	check(SkeletalMesh);
-	check(TargetPlatform);
+bool FLODsBuild::IsLODBuilt(const int32 LODIndex) const
+{
+	return States[LODIndex].Kind != ELODBuildKind::Keep;
+}
 
-	FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh->GetImportedModel();
-	check(SkeletalMeshModel);
-	const int32 NumLODs = SkeletalMeshModel->LODModels.Num();
+void FLODsBuild::SetBakePose(const int32 LODIndex, TArray<FMatrix>&& BakePoseTransforms)
+{
+	States[LODIndex].BakePoseTransforms = MoveTemp(BakePoseTransforms);
+}
 
-	const IMeshReduction* MeshReduction = GetSkeletalMeshReduction();
-
-	TArray<FLODBuildState> States;
-	InitLODBuildStates(*SkeletalMesh, TargetPlatform, MeshReduction, States);
-
-	const bool bIsAssembly = SkeletalMesh->IsNaniteAssembly();
-	const bool bFallbackPotentiallyReduced = Nanite::IsFallbackPotentiallyReduced(SkeletalMesh);
-	const bool bBuildNanite = SkeletalMesh->IsNaniteEnabled() && NumLODs > 0 && States[0].Kind == ELODBuildKind::Source;
-
-	// See FMeshUtilities::BuildSkeletalMeshLOD for when the Nanite resources can be left out.
-	const bool bBuildNaniteResources = bBuildNanite && (DoesTargetPlatformSupportNanite(TargetPlatform) || bFallbackPotentiallyReduced);
-	const bool bBuildNaniteFallback = bBuildNanite && bFallbackPotentiallyReduced;
-	const bool bRunNaniteBuilder = bBuildNaniteResources || bBuildNaniteFallback;
-
-	const float TaskTotal =
-		1.0f /* LOD models */ +
-		(bRunNaniteBuilder ? 1.0f : 0.0f) +
-		(bRunNaniteBuilder && bIsAssembly ? 1.0f : 0.0f);
-
-	FScopedSlowTask SlowTask(TaskTotal, LOCTEXT("BuildingSkeletalMeshLODs", "Building skeletal mesh LODs"));
-	SlowTask.MakeDialog();
-
-	// Prevent any PostEdit change during the build
-	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh, false, false);
-
-	// Clothing is bound to the sections that are about to be replaced, and binding it is not safe to do from the tasks.
-	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+void FLODsBuild::GatherPreviousSections()
+{
+	const FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh.GetImportedModel();
+	for (int32 LODIndex = 0; LODIndex < States.Num(); ++LODIndex)
 	{
 		FLODBuildState& State = States[LODIndex];
-		if (State.Kind != ELODBuildKind::Keep)
-		{
-			constexpr bool bBackupUnmappedBindings = true;
-			FLODUtilities::UnbindClothingAndBackup(SkeletalMesh, State.ClothingBindings, LODIndex, bBackupUnmappedBindings);
-		}
-
 		if (State.Kind == ELODBuildKind::Generated || State.bReduce)
 		{
-			const FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+			const FSkeletalMeshLODInfo* LODInfo = SkeletalMesh.GetLODInfo(LODIndex);
 			const TArray<FSkelMeshSection>& Sections = SkeletalMeshModel->LODModels[LODIndex].Sections;
 			const TArray<FSkelMeshSection>* BaseSections = (State.Kind == ELODBuildKind::Generated && SkeletalMeshModel->LODModels.IsValidIndex(State.BaseLODIndex))
 				? &SkeletalMeshModel->LODModels[State.BaseLODIndex].Sections
@@ -4395,10 +4243,38 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 			}
 		}
 	}
+}
 
-	const TConstArrayView<FName> MorphTargetNames = SkeletalMesh->GetMorphTargetNames();
-	const TConstArrayView<FSkeletalMaterial> Materials = SkeletalMesh->GetMaterials();
-	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+bool FLODsBuild::Build(FSkeletalMeshRenderData& OutRenderData, const bool bNaniteFallbackPotentiallyReduced, TArray<FLODBuildResult>& OutResults)
+{
+	FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh.GetImportedModel();
+	const int32 NumLODs = States.Num();
+	check(SkeletalMeshModel->LODModels.Num() == NumLODs);
+
+	OutResults.Reset();
+	OutResults.SetNum(NumLODs);
+
+	const bool bIsAssembly = SkeletalMesh.IsNaniteAssembly();
+	const bool bBuildNanite = SkeletalMesh.IsNaniteEnabled() && NumLODs > 0 && States[0].Kind == ELODBuildKind::Source;
+
+	// See FMeshUtilities::BuildSkeletalMeshLOD for when the Nanite resources can be left out.
+	const bool bBuildNaniteResources = bBuildNanite && (DoesTargetPlatformSupportNanite(&TargetPlatform) || bNaniteFallbackPotentiallyReduced);
+	const bool bBuildNaniteFallback = bBuildNanite && bNaniteFallbackPotentiallyReduced;
+	const bool bRunNaniteBuilder = bBuildNaniteResources || bBuildNaniteFallback;
+
+	const float TaskTotal =
+		1.0f /* LOD models */ +
+		(bRunNaniteBuilder ? 1.0f : 0.0f) +
+		(bRunNaniteBuilder && bIsAssembly ? 1.0f : 0.0f);
+
+	FScopedSlowTask SlowTask(TaskTotal, LOCTEXT("BuildingSkeletalMeshLODs", "Building skeletal mesh LODs"));
+	SlowTask.MakeDialog();
+
+	GatherPreviousSections();
+
+	const TConstArrayView<FName> MorphTargetNames = SkeletalMesh.GetMorphTargetNames();
+	const TConstArrayView<FSkeletalMaterial> Materials = SkeletalMesh.GetMaterials();
+	const FReferenceSkeleton& RefSkeleton = SkeletalMesh.GetRefSkeleton();
 
 	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("BuildingLODModels", "Building LOD models..."));
 
@@ -4416,9 +4292,9 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 			continue;
 		}
 
-		const auto BuildMesh = [StatesView = MakeArrayView(States), LODIndex, Materials, &RefSkeleton, MeshReduction]()
+		const auto BuildMesh = [StatesView = MakeArrayView(States), LODIndex, Materials, &RefSkeleton, MeshReductionPtr = MeshReduction]()
 		{
-			BuildLODMesh(StatesView, LODIndex, Materials, RefSkeleton, MeshReduction);
+			BuildLODMesh(StatesView, LODIndex, Materials, RefSkeleton, MeshReductionPtr);
 		};
 
 		if (LODIndex == 0)
@@ -4450,7 +4326,7 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 	if (bRunNaniteBuilder)
 	{
 		FLODBuildState& State = States[0];
-		bSucceeded = BuildNaniteFromLOD0(SlowTask, OutRenderData, SkeletalMesh, TargetPlatform, bBuildNaniteResources, bBuildNaniteFallback, State, NaniteFallbackMesh, NaniteFallbackMeshSections);
+		bSucceeded = BuildNaniteFromLOD0(SlowTask, OutRenderData, &SkeletalMesh, &TargetPlatform, bBuildNaniteResources, bBuildNaniteFallback, State, OutResults[0].ReductionCacheData, NaniteFallbackMesh, NaniteFallbackMeshSections);
 		if (bSucceeded)
 		{
 			// The fallback mesh is not the size of the mesh description that the reduction was decided on.
@@ -4470,16 +4346,6 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 
 	if (!bSucceeded)
 	{
-		// Restore clothing bindings that were unbound before the failed Nanite build.
-		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-		{
-			FLODBuildState& State = States[LODIndex];
-			if (State.Kind != ELODBuildKind::Keep)
-			{
-				FLODUtilities::RestoreClothingFromBackup(SkeletalMesh, State.ClothingBindings, LODIndex);
-				SkeletalMeshModel->LODModels[LODIndex].SyncronizeUserSectionsDataArray();
-			}
-		}
 		return false;
 	}
 
@@ -4496,22 +4362,6 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 
 		if (State.bLODModelBuildSucceeded)
 		{
-			const bool bSource = State.Kind == ELODBuildKind::Source;
-
-			// Cache the vertex/triangle count in the InlineReductionCacheData so we can know if the LODModel need reduction or not.
-			TArray<FInlineReductionCacheData>& InlineReductionCacheDatas = SkeletalMeshModel->InlineReductionCacheDatas;
-			if (bSource && ensure(InlineReductionCacheDatas.IsValidIndex(LODIndex)))
-			{
-				if (State.bMeshWasReduced)
-				{
-					InlineReductionCacheDatas[LODIndex].SetCacheGeometryInfo(State.SourceVertexCount, State.SourceTriangleCount);
-				}
-				else
-				{
-					InlineReductionCacheDatas[LODIndex].SetCacheGeometryInfo(LODModel);
-				}
-			}
-
 			if (LODIndex == 0)
 			{
 				AddEmptySectionsForMissingNaniteFallbackMaterials(LODModel, NaniteFallbackMeshSections);
@@ -4525,103 +4375,120 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 			// Re-Apply the user section changes, the UserSectionsData is map to original section and should match the built LODModel
 			LODModel.SyncronizeUserSectionsDataArray();
 
-			FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
-			check(LODInfo);
-			if (bSource && !State.bMeshWasReduced)
-			{
-				LODInfo->bHasBeenSimplified = false;
-			}
-			else
-			{
-				// A LOD that is generated for the first time has the sections of its base LOD, or what the reduction left of them,
-				// with the same material indices. Unless it has a material map of its own, it starts out with what the material
-				// map of that LOD has for them.
-				// If a simplified LOD already had a LODMaterialMap and is rebuilt (which can drop or reorder sections), remap its
-				// existing entries to the surviving sections by matching MaterialIndex against PreviousSections so overrides stay
-				// attached to the right sections.
-				if (!bSource && !LODInfo->bHasBeenSimplified && LODInfo->LODMaterialMap.IsEmpty())
-				{
-					const FSkeletalMeshLODInfo* BaseLODInfo = SkeletalMesh->GetLODInfo(State.BaseLODIndex);
-					const TArray<FSkelMeshSection>& BaseSections = SkeletalMeshModel->LODModels[State.BaseLODIndex].Sections;
-
-					bool bHasMaterialOverride = false;
-					LODInfo->LODMaterialMap.Init(INDEX_NONE, LODModel.Sections.Num());
-					for (int32 SectionIndex = 0; BaseLODInfo && SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
-					{
-						const int32 MaterialIndex = LODModel.Sections[SectionIndex].MaterialIndex;
-						const int32 BaseSectionIndex = BaseSections.IndexOfByPredicate([MaterialIndex](const FSkelMeshSection& BaseSection)
-							{
-								return BaseSection.MaterialIndex == MaterialIndex;
-							});
-						if (BaseLODInfo->LODMaterialMap.IsValidIndex(BaseSectionIndex))
-						{
-							LODInfo->LODMaterialMap[SectionIndex] = BaseLODInfo->LODMaterialMap[BaseSectionIndex];
-							bHasMaterialOverride |= LODInfo->LODMaterialMap[SectionIndex] != INDEX_NONE;
-						}
-					}
-					if (!bHasMaterialOverride)
-					{
-						LODInfo->LODMaterialMap.Empty();
-					}
-				}
-				else if (!LODInfo->LODMaterialMap.IsEmpty() && !State.PreviousSections.IsEmpty())
-				{
-					TArray<int32> NewMaterialMap;
-					NewMaterialMap.Init(INDEX_NONE, LODModel.Sections.Num());
-					TArray<bool> UsedPreviousSection;
-					UsedPreviousSection.Init(false, State.PreviousSections.Num());
-					bool bHasMaterialOverride = false;
-
-					for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
-					{
-						const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
-						for (int32 PrevIdx = 0; PrevIdx < State.PreviousSections.Num(); ++PrevIdx)
-						{
-							if (!UsedPreviousSection[PrevIdx] && State.PreviousSections[PrevIdx].MaterialIndex == Section.MaterialIndex)
-							{
-								UsedPreviousSection[PrevIdx] = true;
-								NewMaterialMap[SectionIndex] = State.PreviousSections[PrevIdx].MaterialMapOverride;
-								bHasMaterialOverride |= NewMaterialMap[SectionIndex] != INDEX_NONE;
-								break;
-							}
-						}
-					}
-
-					if (bHasMaterialOverride)
-					{
-						LODInfo->LODMaterialMap = MoveTemp(NewMaterialMap);
-					}
-					else
-					{
-						LODInfo->LODMaterialMap.Empty();
-					}
-				}
-				LODInfo->bHasBeenSimplified = true;
-
-#if WITH_EDITORONLY_DATA
-				if (bSource && LODIndex == 0)
-				{
-					if (const UAssetImportData* AssetImportData = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData())
-					{
-						LODInfo->SourceImportFilename = AssetImportData->GetFirstFilename();
-					}
-				}
-#endif
-			}
+			GetResult(LODIndex, OutResults, OutResults[LODIndex]);
 		}
 		else
 		{
 			UE_LOGF(LogSkeletalMeshBuilder, Error, "%ls: The LOD model could not be built.", *State.MeshPath);
 			bSucceeded = false;
 		}
-
-		// Re-apply the clothing using the UserSectionsData, this will ensure we remap correctly the cloth if the reduction has change the number of sections
-		FLODUtilities::RestoreClothingFromBackup(SkeletalMesh, State.ClothingBindings, LODIndex);
-		LODModel.SyncronizeUserSectionsDataArray();
 	}
 
 	return bSucceeded;
 }
+
+void FLODsBuild::GetResult(const int32 LODIndex, TConstArrayView<FLODBuildResult> PreviousResults, FLODBuildResult& OutResult) const
+{
+	const FLODBuildState& State = States[LODIndex];
+	const FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh.GetImportedModel();
+	const FSkeletalMeshLODModel& LODModel = SkeletalMeshModel->LODModels[LODIndex];
+	const FSkeletalMeshLODInfo* LODInfo = SkeletalMesh.GetLODInfo(LODIndex);
+	check(LODInfo);
+
+	const bool bSource = State.Kind == ELODBuildKind::Source;
+	if (bSource)
+	{
+		FInlineReductionCacheData& ReductionCacheData = OutResult.ReductionCacheData.Emplace();
+		if (State.bMeshWasReduced)
+		{
+			ReductionCacheData.SetCacheGeometryInfo(State.SourceVertexCount, State.SourceTriangleCount);
+		}
+		else
+		{
+			ReductionCacheData.SetCacheGeometryInfo(LODModel);
+		}
+	}
+
+	OutResult.bLODModelIsBuilt = true;
+	OutResult.bIsSimplified = !bSource || State.bMeshWasReduced;
+	if (!OutResult.bIsSimplified)
+	{
+		return;
+	}
+
+	// A LOD that is generated for the first time has the sections of its base LOD, or what the reduction left of them,
+	// with the same material indices. Unless it has a material map of its own, it starts out with what the material
+	// map of that LOD has for them.
+	// If a simplified LOD already had a LODMaterialMap and is rebuilt (which can drop or reorder sections), remap its
+	// existing entries to the surviving sections by matching MaterialIndex against PreviousSections so overrides stay
+	// attached to the right sections.
+	TArray<int32> NewMaterialMap;
+	if (!bSource && !LODInfo->bHasBeenSimplified && LODInfo->LODMaterialMap.IsEmpty())
+	{
+		const TArray<FSkelMeshSection>& BaseSections = SkeletalMeshModel->LODModels[State.BaseLODIndex].Sections;
+
+		// The mesh still has the map from before the build for a base LOD that is simplified as well
+		const FLODBuildResult& BaseResult = PreviousResults[State.BaseLODIndex];
+		const FSkeletalMeshLODInfo* BaseLODInfo = SkeletalMesh.GetLODInfo(State.BaseLODIndex);
+		TConstArrayView<int32> BaseMaterialMap;
+		if (BaseResult.bIsSimplified)
+		{
+			BaseMaterialMap = BaseResult.LODMaterialMap;
+		}
+		else if (BaseLODInfo)
+		{
+			BaseMaterialMap = BaseLODInfo->LODMaterialMap;
+		}
+
+		NewMaterialMap.Init(INDEX_NONE, LODModel.Sections.Num());
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		{
+			const int32 MaterialIndex = LODModel.Sections[SectionIndex].MaterialIndex;
+			const int32 BaseSectionIndex = BaseSections.IndexOfByPredicate([MaterialIndex](const FSkelMeshSection& BaseSection)
+				{
+					return BaseSection.MaterialIndex == MaterialIndex;
+				});
+			if (BaseMaterialMap.IsValidIndex(BaseSectionIndex))
+			{
+				NewMaterialMap[SectionIndex] = BaseMaterialMap[BaseSectionIndex];
+			}
+		}
+	}
+	else if (!LODInfo->LODMaterialMap.IsEmpty() && !State.PreviousSections.IsEmpty())
+	{
+		NewMaterialMap.Init(INDEX_NONE, LODModel.Sections.Num());
+		TArray<bool> UsedPreviousSection;
+		UsedPreviousSection.Init(false, State.PreviousSections.Num());
+
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		{
+			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			for (int32 PrevIdx = 0; PrevIdx < State.PreviousSections.Num(); ++PrevIdx)
+			{
+				if (!UsedPreviousSection[PrevIdx] && State.PreviousSections[PrevIdx].MaterialIndex == Section.MaterialIndex)
+				{
+					UsedPreviousSection[PrevIdx] = true;
+					NewMaterialMap[SectionIndex] = State.PreviousSections[PrevIdx].MaterialMapOverride;
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		OutResult.LODMaterialMap = LODInfo->LODMaterialMap;
+		return;
+	}
+
+	// A map that overrides nothing is left empty
+	const bool bHasMaterialOverride = NewMaterialMap.ContainsByPredicate([](const int32 MaterialIndex) { return MaterialIndex != INDEX_NONE; });
+	if (bHasMaterialOverride)
+	{
+		OutResult.LODMaterialMap = MoveTemp(NewMaterialMap);
+	}
+}
+
+} // namespace UE::SkeletalMeshBuilder
 
 #undef LOCTEXT_NAMESPACE
 

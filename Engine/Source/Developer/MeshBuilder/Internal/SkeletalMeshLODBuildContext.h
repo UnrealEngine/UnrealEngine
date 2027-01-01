@@ -5,7 +5,7 @@
 
 #if WITH_ENGINE // the skeletal mesh render data is in Engine
 
-#include "ClothingAsset.h"
+#include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Engine/MeshNaniteSettings.h"
 #include "MeshDescription.h"
@@ -24,6 +24,18 @@ class USkeletalMesh;
 struct FScopedSlowTask;
 struct FSkeletalMeshBuildParameters;
 struct FSkeletalMeshLODInfo;
+
+/** A section that clothing was bound to before the build, and the sim mesh that Nanite maps it onto. */
+struct FSkeletalMeshNaniteClothSection
+{
+	/** The original index of the section. The sections it is split into have the same one. */
+	int32 OriginalSectionIndex = INDEX_NONE;
+	/** The cloth domain, which is the index of the clothing asset on the mesh. */
+	int32 Domain = INDEX_NONE;
+	/** The sim mesh, in the clothing asset. */
+	TConstArrayView<FVector3f> Positions;
+	TConstArrayView<uint32> Indices;
+};
 
 /**
  * The build of the LOD model and the Nanite data of one LOD of a skeletal mesh. Both builds of a skeletal mesh use it: the direct build
@@ -57,6 +69,7 @@ public:
 	Nanite::FMeshDataSectionArray		NaniteFallbackMeshSections;
 	const FSkeletalMeshUnifiedBoneIndices UnifiedBoneIndices;
 
+	/** For a Nanite assembly, the caller updates the composed ref pose of the mesh first (USkeletalMesh::CalculateInvRefMatrices). */
 	UE_API FSkeletalMeshLODBuildContext(
 		const FSkeletalMeshBuildParameters& InBuildParameters,
 		const FMeshDescription* InSourceMeshDescription,
@@ -79,15 +92,18 @@ public:
 		return FMath::Max<int32>(1, ImportData.NumTexCoords);
 	}
 
-	/** Builds the LOD model, from the mesh description or from the import data: the build version of the mesh chooses. */
+	/**
+	 * Builds the LOD model, from the mesh description or from the import data: the build version of the mesh chooses. Recording its size
+	 * for the reduction of the LOD (FSkeletalMeshModel::InlineReductionCacheDatas) is up to the caller.
+	 */
 	UE_API void BuildLODModel();
 
 	/** Builds the Nanite data from the LOD model: the parts of an assembly first, then the mesh and its fallback mesh. */
 	UE_API bool BuildNanite(FScopedSlowTask& SlowTask, FSkeletalMeshRenderData& OutRenderData);
 
 protected:
-	/** The clothing that was bound to the mesh before the build. The import data build fills it in; Nanite maps the bound sections onto the sim meshes. */
-	TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ClothingBindings;
+	/** The sections that clothing was bound to before the build. Only the import data build fills it in. */
+	TArray<FSkeletalMeshNaniteClothSection> NaniteClothSections;
 
 private:
 	FSkeletalMeshLODBuildContext(const FSkeletalMeshLODBuildContext& ParentContext, USkeletalMesh& AssemblyPartMesh);

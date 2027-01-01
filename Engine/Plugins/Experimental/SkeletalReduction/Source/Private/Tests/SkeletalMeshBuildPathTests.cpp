@@ -24,6 +24,7 @@
 #include "Misc/Guid.h"
 #include "ReferenceSkeleton.h"
 #include "RenderUtils.h"
+#include "Rendering/NaniteResourceData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -311,6 +312,20 @@ namespace SkeletalSimplifier::Tests
 		return RenderData && RenderData->HasValidNaniteData();
 	}
 
+	/**
+	 * Returns whether any Nanite cluster is mapped onto a sim mesh: the hierarchy nodes above it then list a pseudo bone for cloth.
+	 * Only works right after a build, as rendering a frame moves the bone lists to the GPU.
+	 */
+	static bool HasNaniteCloth(const USkeletalMesh& Mesh)
+	{
+		// Two bone indices are packed into each entry
+		constexpr uint32 BoneIndexMask = (1u << NANITE_MAX_BONE_INDEX_BITS) - 1;
+		return HasNaniteData(Mesh) && Mesh.GetResourceForRendering()->NaniteResourcesPtr->BoneIndices.ContainsByPredicate([](const uint32 Packed)
+			{
+				return (Packed & BoneIndexMask) >= NANITE_CLOTH_NODE_BONE_FIRST || (Packed >> NANITE_MAX_BONE_INDEX_BITS) >= NANITE_CLOTH_NODE_BONE_FIRST;
+			});
+	}
+
 	static uint64 BuildAndHash(USkeletalMesh& Mesh)
 	{
 		int64 Size = 0;
@@ -420,6 +435,12 @@ bool FSkeletalMeshBuildPathDataTest::RunTest(const FString& Parameters)
 		{
 			TestBuiltData(*this, PathName + TEXT(" character mesh"), *CharacterMesh, Path);
 			TestCharacterFeatures(*this, PathName + TEXT(" character mesh"), *CharacterMesh, MorphName, ProfileName);
+
+			// The direct build doesn't pass the sim meshes to Nanite yet
+			if (Path == EMeshBuildPath::ImportData && CanBuildNanite(*this))
+			{
+				TestTrue(PathName + TEXT(" character mesh: Nanite maps the clothing onto its sim mesh"), HasNaniteCloth(*CharacterMesh));
+			}
 		}
 	}
 
@@ -449,9 +470,91 @@ bool FSkeletalMeshBuildPathDataTest::RunTest(const FString& Parameters)
 			EnableNanite(*Assembly, AssemblyData);
 			TestTrue(Name + TEXT(": is an assembly"), Assembly->IsNaniteAssembly());
 			TestBuiltData(*this, Name, *Assembly, Path);
+
+			// The LOD sizes recorded for a part belong to the builds of the part itself. No build records these numbers.
+			constexpr uint32 UnusedCount = 123456789;
+			TArray<FInlineReductionCacheData> PreviousSizes;
+			for (const TStrongObjectPtr<USkeletalMesh>& PartMesh : PartMeshes)
+			{
+				FInlineReductionCacheData& Size = PartMesh->GetImportedModel()->InlineReductionCacheDatas[0];
+				PreviousSizes.Add(Size);
+				Size.SetCacheGeometryInfo(UnusedCount, UnusedCount);
+			}
+			BuildUncached(*Assembly);
+			for (int32 PartIndex = 0; PartIndex < PartMeshes.Num(); ++PartIndex)
+			{
+				FInlineReductionCacheData& Size = PartMeshes[PartIndex]->GetImportedModel()->InlineReductionCacheDatas[0];
+				TestEqual(FString::Printf(TEXT("%s: recorded vertices of part mesh %d"), *Name, PartIndex), Size.CacheLODVertexCount, UnusedCount);
+				TestEqual(FString::Printf(TEXT("%s: recorded triangles of part mesh %d"), *Name, PartIndex), Size.CacheLODTriCount, UnusedCount);
+				Size = PreviousSizes[PartIndex];
+			}
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathNewLODMaterialMapTest, "System.SkeletalMeshReduction.BuildPaths.NewLODMaterialMap", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshBuildPathNewLODMaterialMapTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, EMeshBuildPath::Direct, TEXT("NewLODMaterialMap")));
+	if (!TestBuildPath(*this, TEXT("Mesh"), *Mesh, EMeshBuildPath::Direct))
+	{
+		return false;
+	}
+	const FName OverrideSlotName("BuildPathOverride");
+	const int32 OverrideSlot = Mesh->GetMaterials().Add(FSkeletalMaterial(nullptr, true, false, OverrideSlotName, OverrideSlotName));
+
+	constexpr int32 NumLODs = 3;
+	FLODUtilities::RegenerateLOD(Mesh.Get(), GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumLODs, /*bRegenerateEvenIfImported*/ true, /*bGenerateBaseLOD*/ false);
+	FinishMeshCompilation(*Mesh);
+	if (!TestEqual(TEXT("LOD count"), Mesh->GetLODNum(), NumLODs))
+	{
+		return false;
+	}
+	for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
+	{
+		FSkeletalMeshOptimizationSettings& Reduction = Mesh->GetLODInfo(LODIndex)->ReductionSettings;
+		Reduction.TerminationCriterion = SMTC_NumOfTriangles;
+		Reduction.NumOfTrianglesPercentage = 0.5f;
+		Reduction.BaseLOD = LODIndex - 1;
+	}
+	BuildUncached(*Mesh);
+
+	const int32 NumSourceSections = Mesh->GetImportedModel()->LODModels[0].Sections.Num();
+	if (!TestTrue(TEXT("LOD 0 has sections"), NumSourceSections > 0))
+	{
+		return false;
+	}
+
+	// Both reduced LODs look like they have never been generated. LOD 1 only gets a material map in this build, so LOD 2 can't
+	// have it from the map that LOD 1 had before.
+	FSkeletalMeshLODInfo* SourceLODInfo = Mesh->GetLODInfo(0);
+	SourceLODInfo->LODMaterialMap.Init(INDEX_NONE, NumSourceSections);
+	SourceLODInfo->LODMaterialMap[0] = OverrideSlot;
+	for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
+	{
+		FSkeletalMeshLODInfo* NewLODInfo = Mesh->GetLODInfo(LODIndex);
+		NewLODInfo->LODMaterialMap.Empty();
+		NewLODInfo->bHasBeenSimplified = false;
+	}
+	BuildUncached(*Mesh);
+
+	for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
+	{
+		const FSkeletalMeshLODInfo* NewLODInfo = Mesh->GetLODInfo(LODIndex);
+		TestTrue(FString::Printf(TEXT("LOD %d is generated"), LODIndex), NewLODInfo->bHasBeenSimplified);
+		TestTrue(FString::Printf(TEXT("LOD %d starts out with the material override of its base LOD"), LODIndex), NewLODInfo->LODMaterialMap.Contains(OverrideSlot));
+	}
 	return true;
 }
 
