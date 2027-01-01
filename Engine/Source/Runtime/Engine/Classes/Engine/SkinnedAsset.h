@@ -18,6 +18,8 @@
 #include "UObject/PerPlatformProperties.h"
 #include "SkinnedAsset.generated.h"
 
+#define UE_API ENGINE_API
+
 struct FSkeletalMaterial;
 struct FSkeletalMeshLODInfo;
 class FSkinnedAssetBuildContext;
@@ -51,8 +53,8 @@ class USkinnedAsset : public UStreamableRenderAsset, public IInterface_AsyncComp
 	GENERATED_BODY()
 
 public:
-	ENGINE_API USkinnedAsset(const FObjectInitializer& ObjectInitializer);
-	ENGINE_API virtual ~USkinnedAsset();
+	UE_API USkinnedAsset(const FObjectInitializer& ObjectInitializer);
+	UE_API virtual ~USkinnedAsset();
 
 	/** Return the reference skeleton. */
 	virtual struct FReferenceSkeleton& GetRefSkeleton()
@@ -67,10 +69,10 @@ public:
 	PURE_VIRTUAL(USkinnedAsset::GetLODInfo, return nullptr;);
 
 	/** Return if the material index is valid. */
-	ENGINE_API virtual bool IsValidMaterialIndex(int32 Index) const;
+	UE_API virtual bool IsValidMaterialIndex(int32 Index) const;
 
 	/** Return the number of materials of this mesh. */
-	ENGINE_API virtual int32 GetNumMaterials() const;
+	UE_API virtual int32 GetNumMaterials() const;
 
 	/** Return the physics asset whose shapes will be used for shadowing. */
 	virtual UPhysicsAsset* GetShadowPhysicsAsset() const
@@ -235,14 +237,14 @@ public:
 	virtual FSkinWeightProfilesData* GetSkinWeightProfilesData(int32 LODIndex) { return nullptr; }
 
 	/** Computes flags for building vertex buffers. */
-	ENGINE_API virtual ESkeletalMeshVertexFlags GetVertexBufferFlags() const;
+	UE_API virtual ESkeletalMeshVertexFlags GetVertexBufferFlags() const;
 
 	/**
 	 * Take the BoneSpaceTransforms array (translation vector, rotation quaternion and scale vector) and update the array of component-space bone transformation matrices (ComponentSpaceTransforms).
 	 * It will work down hierarchy multiplying the component-space transform of the parent by the relative transform of the child.
 	 * This code also applies any per-bone rotators etc. as part of the composition process
 	 */
-	ENGINE_API void FillComponentSpaceTransforms(const TArray<FTransform>& InBoneSpaceTransforms, const TArray<FBoneIndexType>& InFillComponentSpaceTransformsRequiredBones, TArray<FTransform>& OutComponentSpaceTransforms) const;
+	UE_API void FillComponentSpaceTransforms(const TArray<FTransform>& InBoneSpaceTransforms, const TArray<FBoneIndexType>& InFillComponentSpaceTransformsRequiredBones, TArray<FTransform>& OutComponentSpaceTransforms) const;
 
 	//~ Begin UObject Interface
 	/**
@@ -254,17 +256,17 @@ public:
 	virtual FString GetDetailedInfoInternal() const override
 	{ return GetPathName(nullptr); }
 
-	ENGINE_API virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject Interface
 		
-	ENGINE_API void GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList, USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel);
+	UE_API void GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList, USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel);
 
 	/** Helper function for resource tracking, construct a string using the skinned asset's path name and LOD index . */
-	static ENGINE_API FString GetLODPathName(const USkinnedAsset* Mesh, int32 LODIndex);
+	static FString GetLODPathName(const USkinnedAsset* Mesh, int32 LODIndex);
 
 	/** IInterface_AsyncCompilation begin*/
 #if WITH_EDITOR
-	ENGINE_API virtual bool IsCompiling() const override;
+	UE_API virtual bool IsCompiling() const override;
 #else
 	inline bool IsCompiling() const override { return false; }
 #endif
@@ -296,7 +298,7 @@ public:
 	virtual int32 GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform) const
 	PURE_VIRTUAL(USkinnedAsset::GetMaxNumOptionalLODs, return 0;);
 
-	virtual ENGINE_API int64 GetRequiredMemoryForCompile() const;
+	virtual UE_API int64 GetRequiredMemoryForCompile() const;
 	virtual bool HasCompileDependencies() const { return false; }
 	virtual bool HasAnyDependenciesCompiling() const { return false; }
 	virtual TArray<USkinnedAsset*> GetSkinnedAssetDependencies() const { return {}; }
@@ -316,23 +318,23 @@ public:
 	 *
 	 * @param bResetOverrides True if overridden values should be reset.
 	 */
-	ENGINE_API void UpdateUVChannelData(bool bResetOverrides);
+	UE_API void UpdateUVChannelData(bool bResetOverrides);
 
 protected:
 #if WITH_EDITORONLY_DATA
-	ENGINE_API virtual void UpdateMaterialUVChannelData(FMeshUVChannelInfo& UVChannelData, int32 MaterialIndex);
+	UE_API virtual void UpdateMaterialUVChannelData(FMeshUVChannelInfo& UVChannelData, int32 MaterialIndex);
 #endif
 
 	/** Lock properties that should not be modified/accessed during async build. */
-	ENGINE_API void AcquireAsyncProperty(uint64 AsyncProperties = MAX_uint64, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite);
+	UE_API void AcquireAsyncProperty(uint64 AsyncProperties = MAX_uint64, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite);
 	/** Release properties that should not be modified/accessed during async build. */
-	ENGINE_API void ReleaseAsyncProperty(uint64 AsyncProperties = MAX_uint64, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite);
+	UE_API void ReleaseAsyncProperty(uint64 AsyncProperties = MAX_uint64, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite);
 
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
 	 * A derived class may want to define its async properties as enums and cast them to uint64 when calling this function.
 	 */
-	ENGINE_API void WaitUntilAsyncPropertyReleasedInternal(uint64 AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite) const;
+	UE_API void WaitUntilAsyncPropertyReleasedInternal(uint64 AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite) const;
 
 #if WITH_EDITOR
 	/** Initial step for the building process - Can't be done in parallel. */
@@ -352,7 +354,7 @@ protected:
 	/** Try to cancel any pending async tasks.
 	 *  Returns true if there is no more async tasks pending, false otherwise.
 	 */
-	ENGINE_API virtual bool TryCancelAsyncTasks();
+	UE_API virtual bool TryCancelAsyncTasks();
 
 	/** Holds the pointer to an async task if one exists. */
 	TUniquePtr<FSkinnedAssetAsyncBuildTask> AsyncTask;
@@ -384,7 +386,9 @@ private:
 	friend class FSkinnedAssetCompilingManager;
 	friend class FSkinnedAssetAsyncBuildWorker;
 
-	static ENGINE_API TArray<FSkeletalMeshLODInfo>& GetMeshLodInfoDummyArray();
-	static ENGINE_API TArray<FSkeletalMaterial>& GetSkeletalMaterialDummyArray();
+	static UE_API TArray<FSkeletalMeshLODInfo>& GetMeshLodInfoDummyArray();
+	static UE_API TArray<FSkeletalMaterial>& GetSkeletalMaterialDummyArray();
 };
+
+#undef UE_API
 
