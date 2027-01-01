@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Math/IntVector.h"
 #include "Math/Vector2D.h"
@@ -143,6 +144,9 @@ struct FRHIGlobals
 		// Amount of VRAM (currently implemented for D3D11/D3D12).
 		uint64 DedicatedVideoMemory = 0;
 	} GpuInfo;
+
+	/** Details the active RHI registers about itself. Use FHardwareInfo to read and write them. */
+	TMap<FName, FString> HardwareInfo;
 
 	// true if the RHI supports Pixel Shader UAV
 	bool SupportsPixelShaderUAVs = true;
@@ -399,6 +403,21 @@ struct FRHIGlobals
 
 	/** Whether an intentional GPU crash has been scheduled. */
 	ERequestedGPUCrash TriggerGPUCrash = ERequestedGPUCrash::None;
+
+	/**
+	 * Called when the RHI detects a GPU crash, before the crash is reported. Can be called from any thread, and from several at once.
+	 * A plain function pointer, because a multicast delegate tracks concurrent access and could fail while the crash is being handled.
+	 */
+	void (*OnGPUCrash)() = nullptr;
+
+	/** Tells the registered handler, if there is one, that the GPU has crashed. */
+	void NotifyGPUCrash() const
+	{
+		if (void (*Handler)() = OnGPUCrash)
+		{
+			Handler();
+		}
+	}
 
 	/** Non-empty if we are performing a gpu trace. Also says where to place trace file. */
 	FString GPUTraceFileName;

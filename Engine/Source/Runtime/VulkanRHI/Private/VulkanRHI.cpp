@@ -21,6 +21,7 @@
 #include "Misc/EngineVersion.h"
 #include "GlobalShader.h"
 #include "GlobalRenderResources.h"
+#include "HardwareInfo.h"
 #include "RenderingThread.h"
 #include "RHICore.h"
 #include "VulkanResourceCollection.h"
@@ -59,7 +60,6 @@ TAtomic<uint64> GVulkanSamplerHandleIdCounter{ 0 };
 TAtomic<uint64> GVulkanDSetLayoutHandleIdCounter{ 0 };
 
 #if WITH_ENGINE
-#include "HardwareInfo.h"
 #include "IHeadMountedDisplayModule.h"
 #endif
 
@@ -1219,9 +1219,7 @@ void FVulkanDynamicRHI::InitInstance()
 			UE_LOGF(LogVulkanRHI, Display, "Wave Operations have been DISABLED (missing stages=0x%x operations=0x%x).", MissingStageFlags, MissingOperationFlags);
 		}
 
-#if WITH_ENGINE
 		FHardwareInfo::RegisterHardwareInfo(NAME_RHI, TEXT("Vulkan"));
-#endif
 
 		SavePipelineCacheCmd = IConsoleManager::Get().RegisterConsoleCommand(
 			TEXT("r.Vulkan.SavePipelineCache"),

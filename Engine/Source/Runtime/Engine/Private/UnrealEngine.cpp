@@ -344,6 +344,14 @@ void OnChangeEngineCVarRequiringRecreateRenderState(IConsoleVariable* Var)
 	FGlobalComponentRecreateRenderStateContext Context;
 }
 
+static void HandleGPUCrash()
+{
+	if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
+	{
+		GameEngine->OnGPUCrash();
+	}
+}
+
 void FEngineModule::StartupModule()
 {
 	using namespace UE::UniversalObjectLocator;
@@ -366,6 +374,7 @@ void FEngineModule::StartupModule()
 
 	SuspendTextureStreamingRenderTasks = &SuspendRenderAssetStreaming;
 	ResumeTextureStreamingRenderTasks = &ResumeRenderAssetStreaming;
+	GRHIGlobals.OnGPUCrash = &HandleGPUCrash;
 
 	InitScreenPercentage();
 	InitCustomDepth();
@@ -474,6 +483,8 @@ void FEngineModule::StartupModule()
 void FEngineModule::ShutdownModule()
 {
 	using namespace UE::Transaction;
+
+	GRHIGlobals.OnGPUCrash = nullptr;
 
 #if WITH_EDITOR
 	FReferencerFinder::SetIsObjectCompilingFunction(nullptr);

@@ -11,10 +11,6 @@ D3D12Util.h: D3D RHI utility implementation.
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RendererInterface.h"
 #include "CoreGlobals.h"
-#if WITH_ENGINE
-#include "Engine/GameEngine.h"
-#include "EngineModule.h"
-#endif
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/ExceptionHandling.h"
 #if PLATFORM_WINDOWS
@@ -1017,13 +1013,7 @@ void FD3D12DynamicRHI::TerminateOnGPUCrash(TOptional<HRESULT> D3DResult)
 	FTextBuilder ErrorMessage;
 	OutputGPUCrashReport(ErrorMessage);
 
-#if WITH_ENGINE
-	UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
-	if (GameEngine)
-	{
-		GameEngine->OnGPUCrash();
-	}
-#endif
+	GRHIGlobals.NotifyGPUCrash();
 
 	// Show message box or trace information
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

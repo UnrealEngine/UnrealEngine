@@ -23,7 +23,7 @@ public class OpenGLDrv : ModuleRules
 			"TraceLog",
 		});
 
-		if (Target.bCompileAgainstEngine)
+		if (Target.bCompileAgainstEngine && !Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			PrivateDependencyModuleNames.Add("Engine");
 		}

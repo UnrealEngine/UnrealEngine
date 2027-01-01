@@ -8,14 +8,12 @@
 
 
 #include "HardwareInfo.h"
-#include "CoreGlobals.h"
+#include "RHIGlobals.h"
 
 
-static TMap< FName, FString > HardwareDetailsMap;
-
-ENGINE_API const FName NAME_RHI( "RHI" );
-ENGINE_API const FName NAME_TextureFormat( "TextureFormat" );
-ENGINE_API const FName NAME_DeviceType( "DeviceType" );
+RHI_API const FName NAME_RHI( "RHI" );
+RHI_API const FName NAME_TextureFormat( "TextureFormat" );
+RHI_API const FName NAME_DeviceType( "DeviceType" );
 
 void FHardwareInfo::RegisterHardwareInfo( const FName SpecIdentifier, const FString& HardwareInfo )
 {
@@ -24,12 +22,12 @@ void FHardwareInfo::RegisterHardwareInfo( const FName SpecIdentifier, const FStr
 			SpecIdentifier == NAME_TextureFormat ||
 			SpecIdentifier == NAME_DeviceType );
 
-	HardwareDetailsMap.Add( SpecIdentifier, HardwareInfo );
+	GRHIGlobals.HardwareInfo.Add( SpecIdentifier, HardwareInfo );
 }
 
 FString FHardwareInfo::GetHardwareInfo(const FName SpecIdentifier)
 {
-	return HardwareDetailsMap.FindRef(SpecIdentifier);
+	return GRHIGlobals.HardwareInfo.FindRef(SpecIdentifier);
 }
 
 const FString FHardwareInfo::GetHardwareDetailsString()
@@ -38,7 +36,7 @@ const FString FHardwareInfo::GetHardwareDetailsString()
 
 	int32 DetailsAdded = 0;
 
-	for( TMap< FName, FString >::TConstIterator SpecIt( HardwareDetailsMap ); SpecIt; ++SpecIt )
+	for( TMap< FName, FString >::TConstIterator SpecIt( GRHIGlobals.HardwareInfo ); SpecIt; ++SpecIt )
 	{
 		// Separate all entries with a comma
 		if( DetailsAdded++ > 0 )

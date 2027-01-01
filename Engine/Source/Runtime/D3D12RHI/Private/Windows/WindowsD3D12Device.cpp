@@ -15,9 +15,9 @@
 #include "Modules/ModuleManager.h"
 #include "Windows/WindowsPlatformCrashContext.h"
 #include "HAL/FileManager.h"
+#include "HardwareInfo.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #if WITH_ENGINE
-#include "HardwareInfo.h"
 #include "IHeadMountedDisplayModule.h"
 #endif // WITH_ENGINE
 #include "GenericPlatform/GenericPlatformDriver.h"			// FGPUDriverInfo
@@ -2202,9 +2202,7 @@ void FD3D12DynamicRHI::Init()
 	GRHISupportsHDROutput = SetupDisplayHDRMetaData();
 	GRHIHDRDisplayOutputFormat = PF_A2B10G10R10;
 
-#if WITH_ENGINE
 	FHardwareInfo::RegisterHardwareInfo(NAME_RHI, TEXT("D3D12"));
-#endif
 
 	GRHISupportsTextureStreaming = true;
 	GRHISupportsFirstInstance = true;

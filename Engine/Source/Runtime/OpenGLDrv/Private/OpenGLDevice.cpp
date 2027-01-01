@@ -23,10 +23,7 @@
 #include "OpenGLDrv.h"
 #include "OpenGLDrvPrivate.h"
 #include "GlobalShader.h"
-
-#if WITH_ENGINE
 #include "HardwareInfo.h"
-#endif // WITH_ENGINE
 #include "OpenGLProgramBinaryFileCache.h"
 
 #if PLATFORM_WINDOWS
@@ -1371,9 +1368,7 @@ void FOpenGLDynamicRHI::Init()
 	// Profiler validates timing capability, forward this to rest of engine.
 	GSupportsTimestampRenderQueries &= Profiler.bEnabled;
 
-#if WITH_ENGINE
 	FHardwareInfo::RegisterHardwareInfo( NAME_RHI, TEXT( "OpenGL" ) );
-#endif // WITH_ENGINE
 
 	FRenderResource::InitPreRHIResources();
 	GIsRHIInitialized = true;
