@@ -10,7 +10,6 @@
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
-#include "Materials/Translation/MaterialTextureKindTranslation.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Translation/MaterialSubstrateTranslation.h"
 #include "RHIShaderPlatform.h"
@@ -157,32 +156,25 @@ inline FTranslation Translate(UMaterial& Material, UMaterialInstance* Instance =
 	return Result;
 }
 
-// Installs the default Substrate and texture kind translators for the scope, which are the ones a process without Engine has,
-// and puts back the installed ones after. When none was installed, the getter returned the default, and null is put back so the
-// default is not seen as installed.
+// Installs the default Substrate translator for the scope, which is the one a process without Engine has, and puts back the
+// installed one after. When none was installed, the getter returned the default, and null is put back so the default is not
+// seen as installed.
 struct FDefaultTranslatorsGuard
 {
 	const MaterialTranslation::ISubstrateTranslator* PreviousSubstrate = &MaterialTranslation::GetSubstrateTranslator();
-	const MaterialTranslation::ITextureKindTranslator* PreviousTextureKind = &MaterialTranslation::GetTextureKindTranslator();
 
 	FDefaultTranslatorsGuard()
 	{
 		MaterialTranslation::SetSubstrateTranslator(nullptr);
-		MaterialTranslation::SetTextureKindTranslator(nullptr);
 		if (PreviousSubstrate == &MaterialTranslation::GetSubstrateTranslator())
 		{
 			PreviousSubstrate = nullptr;
-		}
-		if (PreviousTextureKind == &MaterialTranslation::GetTextureKindTranslator())
-		{
-			PreviousTextureKind = nullptr;
 		}
 	}
 
 	~FDefaultTranslatorsGuard()
 	{
 		MaterialTranslation::SetSubstrateTranslator(PreviousSubstrate);
-		MaterialTranslation::SetTextureKindTranslator(PreviousTextureKind);
 	}
 
 	UE_NONCOPYABLE(FDefaultTranslatorsGuard);

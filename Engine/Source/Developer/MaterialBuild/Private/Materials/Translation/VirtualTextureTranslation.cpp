@@ -3,27 +3,23 @@
 
 #include "Materials/Translation/VirtualTextureTranslation.h"
 
-#if WITH_EDITORONLY_DATA
-#include "RenderCooker/TextureBuildData.h"
-#endif
-
 #if WITH_EDITOR
 
+#include "Engine/ITextureBuildHost.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
-#include "Engine/VirtualTextureCollection.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCacheDefinitions.h"
 #include "MaterialCache/MaterialCacheCodeGen.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildUtils.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MaterialSharedInternal.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/MaterialTextureKindTranslation.h"
 #include "Materials/Translation/SparseVolumeTextureTranslation.h"
-#include "Materials/MaterialSharedPrivate.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRUserData.h"
 #include "MIR/MIRValues.h"
@@ -31,7 +27,7 @@
 #include "Misc/MemStack.h"
 #include "RenderUtils.h"
 #include "RHIStrings.h"
-#include "ShaderCompiler.h"
+#include "ShaderCore.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/VirtualTextureScalability.h"
 
@@ -1456,11 +1452,10 @@ static MIR::FValueRef EmitPageTable(FMaterialEmitter& Em, MIR::FValueRef Texture
 	float AspectRatio = 1.0f;
 	if (TextureObject)
 	{
-		const int32 SizeX = TextureObject->GetPartial<FTextureBuildData>().Source.GetSizeX();
-		const int32 SizeY = TextureObject->GetPartial<FTextureBuildData>().Source.GetSizeY();
-		if (SizeX > 0 && SizeY > 0)
+		const FIntPoint SourceSize = UTexture::GetBuildHost()->GetSourceSize(*TextureObject);
+		if (SourceSize.X > 0 && SourceSize.Y > 0)
 		{
-			AspectRatio = static_cast<float>(SizeX) / static_cast<float>(SizeY);
+			AspectRatio = static_cast<float>(SourceSize.X) / static_cast<float>(SourceSize.Y);
 		}
 	}
 
@@ -2908,15 +2903,10 @@ static TArray<MIR::FValueRef> EmitMaterialCacheSampleValues(FMaterialEmitter& Em
 namespace
 {
 
-// Engine's texture kind translator: the virtual texture and material cache translation of this file.
-class FEngineTextureKindTranslator final : public ITextureKindTranslator
+// The virtual texture and material cache translation of this file, and the sparse volume texture one.
+class FTextureKindTranslator final : public ITextureKindTranslator
 {
 public:
-	FEngineTextureKindTranslator()
-	{
-		SetTextureKindTranslator(this);
-	}
-
 	virtual MIR::FType GetType(EMaterialValueType Type) const override
 	{
 		switch (Type)
@@ -3000,10 +2990,13 @@ public:
 	}
 };
 
-// Installed during Engine's static initialization, before any material translates.
-const FEngineTextureKindTranslator GEngineTextureKindTranslator;
-
 } // namespace
+
+const ITextureKindTranslator& GetTextureKindTranslator()
+{
+	static const FTextureKindTranslator Translator;
+	return Translator;
+}
 
 } // namespace MaterialTranslation
 

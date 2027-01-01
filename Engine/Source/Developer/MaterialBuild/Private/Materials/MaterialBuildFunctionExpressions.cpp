@@ -963,8 +963,7 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 		// In strict mode we error and require explicit type matching for function inputs.
 		const bool bSkipMaterialAttributesCast = Em.IsCompatibilityMode() && Em.IsMaterialAttributes(Type) && !Em.IsMaterialAttributes(OutputValue->Type);
 
-		// A virtual texture flows into a Texture2D input as is. The installed texture kind translator knows the virtual
-		// texture types; without one there are none.
+		// A virtual texture flows into a Texture2D input as is.
 		const bool bSkipVirtualTextureCast = MaterialTranslation::IsTextureKindTexture(OutputValue->Type) && Type == MIR::FType::MakeTexture2D();
 
 		if (!bSkipMaterialAttributesCast && !bSkipPolymorphicScalarCast && !bSkipVirtualTextureCast)

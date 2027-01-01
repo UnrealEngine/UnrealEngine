@@ -9,7 +9,7 @@
 
 #include "Materials/Translation/MaterialEmitter.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 namespace MaterialTranslation
 {

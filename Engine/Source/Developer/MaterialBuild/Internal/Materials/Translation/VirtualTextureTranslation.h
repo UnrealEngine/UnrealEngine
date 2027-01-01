@@ -10,7 +10,7 @@
 #include "Materials/Translation/MaterialTextureKindTranslation.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
 
-#define UE_API ENGINE_API
+#define UE_API MATERIALBUILD_API
 
 class FMaterial;
 struct FShaderCompilerEnvironment;
@@ -144,7 +144,7 @@ UE_API bool IsMaterialCacheFieldType(MIR::FType Type);
 
 // Why a tag of Layout can't be written or sampled (no layers, or missing those surface distance is reconstructed from),
 // empty if it can. Same checks as the legacy translator.
-FString GetMaterialCacheTagLayoutError(const FMaterialCacheTagLayout& Layout);
+UE_API FString GetMaterialCacheTagLayoutError(const FMaterialCacheTagLayout& Layout);
 
 // Returns the stack index, reusing the stack of an identical layout.
 UE_API int32 RegisterMaterialCacheTagStack(FMaterialEmitter& Em, const FMaterialCacheTagLayout& Layout);

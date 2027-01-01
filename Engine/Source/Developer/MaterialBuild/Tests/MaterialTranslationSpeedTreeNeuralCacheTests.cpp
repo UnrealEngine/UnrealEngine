@@ -331,10 +331,10 @@ TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::The material cache field paramet
 	CHECK(Second->GetParameterName() != Parameter->GetParameterName());
 }
 
-// Only Engine has the translator of the material caches. A cooker without it must say so, not cook another shader.
-TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::A material cache field without a translator fails with an error", "[MaterialBuild][SpeedTreeNeuralCache]")
+// A field is an input of a material cache sample. It has no value of its own, so an input that takes a number must say so,
+// not cook a shader with another value.
+TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::A material cache field connected to a number fails with an error", "[MaterialBuild][SpeedTreeNeuralCache]")
 {
-	const FDefaultTranslatorsGuard DefaultTranslators;
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionMaterialCacheFieldParameter* Parameter = AddExpression<UMaterialExpressionMaterialCacheFieldParameter>(*Material);
 	Parameter->ParameterName = TEXT("Field");
@@ -342,7 +342,8 @@ TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::A material cache field without a
 	const FTranslation Translation = Translate(*Material);
 	INFO(Translation.AllErrors());
 	CHECK_FALSE(Translation.bSucceeded);
-	CHECK(Translation.HasError(TEXT("no texture kind translator is installed")));
+	// The type of the value, which only the failed conversion names.
+	CHECK(Translation.HasError(TEXT("'FMaterialCacheField'")));
 }
 
 } // namespace UE::MaterialBuild::Tests::Translation

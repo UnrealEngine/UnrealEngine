@@ -5,7 +5,6 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "MIR/MIRExtern.h"
