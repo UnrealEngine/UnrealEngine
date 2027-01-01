@@ -6,6 +6,7 @@
 #include "Materials/Translation/MaterialSubstrateTranslation.h"
 
 #include "Engine/SubsurfaceProfile.h"
+#include "MaterialCompiler.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialShared.h"
@@ -40,12 +41,24 @@ static const TCHAR* const GSubstrateFrontMaterialOutputNames[Substrate::SCC_MAX]
 // Suffix of the pixel parameters members holding the Substrate tree and shared local bases of each compilation context.
 static const TCHAR* const GSubstrateContextSuffixes[Substrate::SCC_MAX] = { TEXT(""), TEXT("FullySimplified") };
 
+// The Substrate settings and trees of a material, reporting errors to the front end of the translation.
+struct FFrontendSubstrateTranslatorData final : Substrate::FSubstrateTranslatorData
+{
+	MIR::IFrontend* Frontend = nullptr;
+
+	virtual void Errorf(const FString& Format) override
+	{
+		// Material-fatal errors (broken Substrate topology) must never be dropped: report right away, in both profiles.
+		Frontend->ReportError(Format, nullptr, MAX_uint32);
+	}
+};
+
 // Substrate state of a material translation, kept in the build user data from emission to the end of the analysis.
 struct FSubstrateTranslation
 {
 	// The Substrate settings of the material and the operator tree of each compilation context, which the tree
 	// simplification and the compilation output shared with the legacy translator work on.
-	Substrate::FSubstrateTranslatorData TranslatorData;
+	FFrontendSubstrateTranslatorData TranslatorData;
 
 	// The node each operator of the tree was registered from, by operator index. The same in every compilation context.
 	TArray<MIR::FValue*> OperatorNodes;
@@ -113,7 +126,10 @@ void FEngineSubstrateTranslator::Initialize(FMaterialEmitter& Em, const FMateria
 	FSubstrateTranslation& Translation = GetSubstrateTranslation(Em.BuildUserData());
 
 	// SUBSTRATE_TODO: forward the FSubstrateCompilationConfig of the compilation step to make the Substrate tab simplification preview work.
-	Translation.TranslatorData.Initialize(Params.MaterialInterface, FMaterialModuleData::Get(Em.GetModule()).CompilationOutput, nullptr, &Em.GetModule(), Em.GetFrontend(), Em.GetQualityLevel());
+	FMaterialModuleData& ModuleData = FMaterialModuleData::Get(Em.GetModule());
+	check(Em.GetFrontend());
+	Translation.TranslatorData.Frontend = Em.GetFrontend();
+	Translation.TranslatorData.Initialize(Params.MaterialInterface, ModuleData.CompilationOutput, ModuleData.ShaderPlatform, Em.GetQualityLevel());
 
 	Translation.TranslatorData.InitializeMaterial(Params.GetSubstrateShadingModels(), Params.PreviewExpression, Params.bPreviewExpressionIsSubstrate, Params.PreviewOutputIndex);
 

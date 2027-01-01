@@ -55,7 +55,7 @@
 #include "Containers/HashTable.h"
 #include "Engine/Texture2D.h"
 #include "HLSLMaterialDerivativeAutogen.h"
-#include "SubstrateTranslatorCommon.h"
+#include "LegacySubstrateTranslatorData.h"
 #endif
 
 class Error;
@@ -521,7 +521,7 @@ protected:
 	struct FEnvironmentDefines;
 
 	/** Substrate data for a Translator*/
-	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
+	Substrate::FLegacySubstrateTranslatorData SubstrateTranslatorData;
 
 	/** Tracks the total number of vt samples in the shader. */
 	uint32 NumVtSamples;

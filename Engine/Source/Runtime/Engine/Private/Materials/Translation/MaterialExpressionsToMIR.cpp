@@ -148,7 +148,6 @@
 #include "Shader/Preshader2.h"
 #include "ShaderPlatformConfig.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
-#include "Materials/SubstrateTranslatorCommon.h"
 #include "TextureResource.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
