@@ -8,11 +8,21 @@
 
 #include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
+#include "MaterialCachedData.h"
 #include "MaterialParameterExpressionTestTypes.h"
 #include "MaterialTranslationTestHelpers.h"
+#include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionLoop.h"
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
+#include "Materials/MaterialExpressionShaderStageSwitch.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectFromCollection.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/Translation/MaterialTextureKindTranslation.h"
@@ -71,6 +81,34 @@ namespace
 		Sample->Texture = Texture;
 		Sample->SamplerType = SAMPLERTYPE_VirtualColor;
 		Input.Connect(0, Sample);
+	}
+
+	UMaterialExpressionConstant2Vector* AddConstant2(UMaterial& Material, float X, float Y)
+	{
+		UMaterialExpressionConstant2Vector* Constant = AddExpression<UMaterialExpressionConstant2Vector>(Material);
+		Constant->R = X;
+		Constant->G = Y;
+		return Constant;
+	}
+
+	// A sample of a new sparse volume texture at the first UV of the mesh, whose derivatives are known in the compute stage.
+	UMaterialExpressionSparseVolumeTextureSample* AddSparseVolumeSample(UMaterial& Material)
+	{
+		UMaterialExpressionAppendVector* Coordinates = AddExpression<UMaterialExpressionAppendVector>(Material);
+		Coordinates->A.Connect(0, AddExpression<UMaterialExpressionTextureCoordinate>(Material));
+		Coordinates->B.Connect(0, AddExpression<UMaterialExpressionConstant>(Material));
+		UMaterialExpressionSparseVolumeTextureSample* Sample = AddExpression<UMaterialExpressionSparseVolumeTextureSample>(Material);
+		Sample->SparseVolumeTexture = NewObject<UStaticSparseVolumeTexture>(&Material);
+		Sample->Coordinates.Connect(0, Coordinates);
+		return Sample;
+	}
+
+	// The lines of the generated code that contain Text.
+	TArray<FString> FindLines(const FString& Source, const TCHAR* Text)
+	{
+		TArray<FString> Lines;
+		Source.ParseIntoArrayLines(Lines);
+		return Lines.FilterByPredicate([Text](const FString& Line) { return Line.Contains(Text, ESearchCase::CaseSensitive); });
 	}
 }
 
@@ -174,6 +212,201 @@ TEST_CASE("MaterialBuild::VirtualTexture::A sparse volume texture sample reads i
 	INFO(Translation.AllErrors());
 	REQUIRE(Translation.bSucceeded);
 	CHECK(Translation.MaterialSource.Contains(TEXT("SparseVolumeTextureSamplePageTable(")));
+}
+
+// Catches a biased sparse volume texture sample that ignores its bias in the compute stage, where DDX can be zero.
+TEST_CASE("MaterialBuild::VirtualTexture::A biased sparse volume texture sample uses the known derivatives in the compute stage", "[MaterialBuild][VirtualTexture]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	UMaterialExpressionSparseVolumeTextureSample* Sample = AddSparseVolumeSample(*Material);
+	Sample->MipValueMode = TMVM_MipBias;
+	Sample->ConstMipValue = 2;
+	Material->GetEditorOnlyData()->Roughness.Connect(0, Sample);
+
+	const FTranslation Translation = Translate(*Material);
+	INFO(Translation.AllErrors());
+	REQUIRE(Translation.bSucceeded);
+	const TArray<FString> MipLevels = FindLines(Translation.MaterialSource, TEXT("SparseVolumeTextureCalculateMipLevel("));
+	INFO(FString::Join(MipLevels, TEXT("\n")));
+	// The pixel stage takes the derivatives of the neighboring pixels and the bias, the compute stage known derivatives.
+	const auto UsesNeighbors = [](const FString& Line) { return Line.Contains(TEXT("DDX("), ESearchCase::CaseSensitive); };
+	REQUIRE(MipLevels.Num() == 2);
+	CHECK(UsesNeighbors(MipLevels[0]) != UsesNeighbors(MipLevels[1]));
+}
+
+// Catches a texture sampled at too sharp a mip in the compute stage, because its UV comes from a sparse volume texture sample
+// whose derivatives are taken for zero.
+TEST_CASE("MaterialBuild::VirtualTexture::A sparse volume texture sample has no known derivatives", "[MaterialBuild][VirtualTexture]")
+{
+	const auto CountGradientSamples = [](bool bSparseVolumeCoordinates)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		UTexture2D* Texture = NewObject<UTexture2D>(Material.Get());
+		Texture->SRGB = false;
+		UMaterialExpressionTextureSample* Sample = AddExpression<UMaterialExpressionTextureSample>(*Material);
+		Sample->Texture = Texture;
+		Sample->SamplerType = SAMPLERTYPE_LinearColor;
+		if (bSparseVolumeCoordinates)
+		{
+			UMaterialExpressionComponentMask* Mask = AddExpression<UMaterialExpressionComponentMask>(*Material);
+			Mask->R = true;
+			Mask->G = true;
+			Mask->Input.Connect(0, AddSparseVolumeSample(*Material));
+			Sample->Coordinates.Connect(0, Mask);
+		}
+		Material->GetEditorOnlyData()->BaseColor.Connect(0, Sample);
+
+		const FTranslation Translation = Translate(*Material);
+		INFO(Translation.AllErrors());
+		REQUIRE(Translation.bSucceeded);
+		return FindLines(Translation.MaterialSource, TEXT("Texture2DSampleGrad(")).Num();
+	};
+	// The compute stage samples with gradients only when it knows them.
+	CHECK(CountGradientSamples(false) == CountGradientSamples(true) + 1);
+}
+
+// Catches a sparse volume texture sample that picks its mip from the neighboring pixels where these may not run the same code.
+TEST_CASE("MaterialBuild::VirtualTexture::A sparse volume texture sample with an automatic mip is an error in a loop with an exit condition", "[MaterialBuild][VirtualTexture]")
+{
+	for (const ETextureMipValueMode Mode : { TMVM_None, TMVM_MipBias, TMVM_MipLevel })
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		UMaterialExpressionLoop* Loop = AddExpression<UMaterialExpressionLoop>(*Material);
+		Loop->ConstCount = 4;
+		UMaterialExpressionLoopIteration* Iteration = AddExpression<UMaterialExpressionLoopIteration>(*Material);
+		Iteration->SetLoop(Loop);
+
+		// Each iteration samples at the value of the one before.
+		UMaterialExpressionComponentMask* Coordinates = AddExpression<UMaterialExpressionComponentMask>(*Material);
+		Coordinates->R = true;
+		Coordinates->G = true;
+		Coordinates->B = true;
+		Coordinates->Input.Connect(1, Iteration);
+		UMaterialExpressionSparseVolumeTextureSample* Sample = AddSparseVolumeSample(*Material);
+		Sample->Coordinates.Connect(0, Coordinates);
+		Sample->MipValueMode = Mode;
+
+		UMaterialExpressionComponentMask* Condition = AddExpression<UMaterialExpressionComponentMask>(*Material);
+		Condition->R = true;
+		Condition->Input.Connect(0, Sample);
+		Loop->Next.Connect(0, Sample);
+		Loop->Condition.Connect(0, Condition);
+		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Loop);
+
+		const FTranslation Translation = Translate(*Material);
+		INFO(int32(Mode));
+		INFO(Translation.AllErrors());
+		const bool bUsesNeighbors = Mode != TMVM_MipLevel;
+		CHECK(Translation.bSucceeded == !bUsesNeighbors);
+		CHECK(Translation.HasError(TEXT("Screen-space derivatives")) == bUsesNeighbors);
+	}
+}
+
+// Catches an assert when the texture depends on the shader stage.
+TEST_CASE("MaterialBuild::VirtualTexture::A sparse volume texture can be chosen per shader stage", "[MaterialBuild][VirtualTexture]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	const auto AddTexture = [&Material]()
+	{
+		UMaterialExpressionSparseVolumeTextureObject* Object = AddExpression<UMaterialExpressionSparseVolumeTextureObject>(*Material);
+		Object->SparseVolumeTexture = NewObject<UStaticSparseVolumeTexture>(Material.Get());
+		return Object;
+	};
+	UMaterialExpressionSparseVolumeTextureObject* PixelTexture = AddTexture();
+	UMaterialExpressionShaderStageSwitch* Switch = AddExpression<UMaterialExpressionShaderStageSwitch>(*Material);
+	Switch->PixelShader.Connect(0, PixelTexture);
+	Switch->VertexShader.Connect(0, AddTexture());
+	UMaterialExpressionSparseVolumeTextureSample* Sample = AddSparseVolumeSample(*Material);
+	Material->GetEditorOnlyData()->Roughness.Connect(0, Sample);
+
+	// The pixel and the compute stage read the texture of the pixel shader input, as if it was connected without the switch.
+	Sample->TextureObject.Connect(0, PixelTexture);
+	const FTranslation Direct = Translate(*Material);
+	INFO(Direct.AllErrors());
+	REQUIRE(Direct.bSucceeded);
+	Sample->TextureObject.Connect(0, Switch);
+	const FTranslation Switched = Translate(*Material);
+	INFO(Switched.AllErrors());
+	REQUIRE(Switched.bSucceeded);
+	const TCHAR* const PageTableRead = TEXT("SparseVolumeTextureSamplePageTable(");
+	CHECK(FindLines(Direct.MaterialSource, PageTableRead).Num() > 0);
+	CHECK(FindLines(Switched.MaterialSource, PageTableRead) == FindLines(Direct.MaterialSource, PageTableRead));
+}
+
+// Catches virtual texture samples with different gradients that share a stack: the shader then asks for the pages of both, but
+// keeps only as many requests as it has stacks, and one of the textures can stay blurry.
+TEST_CASE("MaterialBuild::VirtualTexture::Samples with different gradients have their own stacks", "[MaterialBuild][VirtualTexture]")
+{
+	const FVirtualTexturingScope VirtualTexturing(true);
+	const auto CountStacks = [](float SecondGradient)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		const auto AddSample = [&Material](FExpressionInput& Input, float Gradient)
+		{
+			AddVirtualSample(*Material, Input);
+			UMaterialExpressionTextureSample* Sample = CastChecked<UMaterialExpressionTextureSample>(Input.Expression);
+			Sample->MipValueMode = TMVM_Derivative;
+			Sample->CoordinatesDX.Connect(0, AddConstant2(*Material, Gradient, 0.0f));
+			Sample->CoordinatesDY.Connect(0, AddConstant2(*Material, 0.0f, Gradient));
+		};
+		AddSample(Material->GetEditorOnlyData()->BaseColor, 0.25f);
+		AddSample(Material->GetEditorOnlyData()->EmissiveColor, SecondGradient);
+
+		const FTranslation Translation = Translate(*Material);
+		INFO(Translation.AllErrors());
+		REQUIRE(Translation.bSucceeded);
+		return Translation.UniformTable.VTStacks.Num();
+	};
+	CHECK(CountStacks(0.25f) == 1);
+	CHECK(CountStacks(0.5f) == 2);
+}
+
+// Catches a fix of the translation that leaves the old shaders in the cache, and a key that compiles unaffected materials again.
+TEST_CASE("MaterialBuild::VirtualTexture::Only the samples whose translation was fixed change the shader map key", "[MaterialBuild][VirtualTexture]")
+{
+	const auto IsKeyed = [](UMaterial& Material, const TCHAR* Path)
+	{
+		Material.UpdateCachedExpressionData();
+		return Material.GetCachedExpressionData().EditorOnlyData->ExpressionIncludeFilePaths.Contains(Path);
+	};
+	const TCHAR* const SparseVolumePath = TEXT("/Engine/Private/SparseVolumeTexture/SparseVolumeTextureCommon.ush");
+	const TCHAR* const VirtualPath = TEXT("/Engine/Private/VirtualTextureCommon.ush");
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		AddExpression<UMaterialExpressionSparseVolumeTextureObjectParameter>(*Material);
+		CHECK_FALSE(IsKeyed(*Material, SparseVolumePath));
+		AddSparseVolumeSample(*Material);
+		CHECK(IsKeyed(*Material, SparseVolumePath));
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		AddVirtualSample(*Material, Material->GetEditorOnlyData()->BaseColor);
+		UMaterialExpressionTextureSample* Sample = CastChecked<UMaterialExpressionTextureSample>(Material->GetEditorOnlyData()->BaseColor.Expression);
+		for (const ETextureMipValueMode Mode : { TMVM_None, TMVM_MipLevel, TMVM_MipBias, TMVM_Derivative })
+		{
+			Sample->MipValueMode = Mode;
+			CHECK(IsKeyed(*Material, VirtualPath) == (Mode == TMVM_Derivative));
+		}
+		Sample->SamplerType = SAMPLERTYPE_Color;
+		CHECK_FALSE(IsKeyed(*Material, VirtualPath));
+
+		// The sampler type of a connected texture replaces the one of the sample.
+		UMaterialExpressionTextureObject* Object = AddExpression<UMaterialExpressionTextureObject>(*Material);
+		Object->SamplerType = SAMPLERTYPE_Color;
+		Sample->TextureObject.Connect(0, Object);
+		CHECK_FALSE(IsKeyed(*Material, VirtualPath));
+		Object->SamplerType = SAMPLERTYPE_VirtualColor;
+		CHECK(IsKeyed(*Material, VirtualPath));
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		UMaterialExpressionRuntimeVirtualTextureSample* Sample = AddExpression<UMaterialExpressionRuntimeVirtualTextureSample>(*Material);
+		for (const ERuntimeVirtualTextureMipValueMode Mode : { RVTMVM_None, RVTMVM_MipLevel, RVTMVM_MipBias, RVTMVM_DerivativeUV, RVTMVM_DerivativeWorld })
+		{
+			Sample->MipValueMode = Mode;
+			CHECK(IsKeyed(*Material, VirtualPath) == (Mode == RVTMVM_DerivativeUV || Mode == RVTMVM_DerivativeWorld));
+		}
+	}
 }
 
 // The emitter and the expressions tell the kinds apart by these types, so each must come back as the value type it was made for.

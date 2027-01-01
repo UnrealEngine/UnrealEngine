@@ -130,6 +130,9 @@ struct FVTStackEntry
 {
 	MIR::FValue* TexCoord{};
 	MIR::FValue* MipValue{};
+	// The gradients the material gives the samples of the stack, null for samples that get their mip another way.
+	MIR::FValue* ExplicitDdx{};
+	MIR::FValue* ExplicitDdy{};
 	MIR::FValue* SourceKey{};
 	MIR::FValue* CanonicalRead{};
 	const MIR::FValue* MaterialCacheTagOffset{};
@@ -524,6 +527,8 @@ struct FVTPageTableExtern
 	uint8 bHasDerivatives : 1;
 	uint8 bHasMipValue : 1;
 	uint8 bIsAdaptive : 1;
+	// Whether the material gives the derivatives, rather than the emitter deriving them from the coordinates.
+	uint8 bHasExplicitDerivatives : 1;
 
 	MIR::FExternInfo GetInfo() const
 	{
@@ -678,6 +683,7 @@ struct FVTPageTableExtern
 		Other.bHasDerivatives = bHasDerivatives;
 		Other.bHasMipValue = bHasMipValue;
 		Other.bIsAdaptive = bIsAdaptive;
+		Other.bHasExplicitDerivatives = bHasExplicitDerivatives;
 	}
 };
 
@@ -701,6 +707,8 @@ static int32 FindVTStack(const FTranslationData& Data, const int32 InUniformTabl
 			&& Stack.AddressV == PageTable.AddressV
 			&& Stack.MipValue == (PageTable.bHasMipValue ? Arguments[4] : nullptr)
 			&& Stack.MipValueMode == PageTable.MipValueMode
+			&& Stack.ExplicitDdx == (PageTable.bHasExplicitDerivatives ? Arguments[2] : nullptr)
+			&& Stack.ExplicitDdy == (PageTable.bHasExplicitDerivatives ? Arguments[3] : nullptr)
 			&& Stack.bIsAdaptive == PageTable.bIsAdaptive
 			&& Stack.AspectRatio == PageTable.AspectRatio
 			&& Stack.PreallocatedSourceKey == SourceAnalysis.PreallocatedSourceKey
@@ -733,6 +741,8 @@ static int32 ReserveVTStack(MIR::FExternPreAnalysisContext& Context, MIR::FExter
 	FVTStackEntry& Stack = Data.VTStacks.AddDefaulted_GetRef();
 	Stack.TexCoord = Arguments[1];
 	Stack.MipValue = PageTable.bHasMipValue ? Arguments[4] : nullptr;
+	Stack.ExplicitDdx = PageTable.bHasExplicitDerivatives ? Arguments[2] : nullptr;
+	Stack.ExplicitDdy = PageTable.bHasExplicitDerivatives ? Arguments[3] : nullptr;
 	Stack.SourceKey = SourceAnalysis->Kind == ESourceKind::IndirectCollection ? Arguments[0] : nullptr;
 	Stack.CanonicalRead = &PageTableExtern;
 	Stack.MaterialCacheTagOffset = SourceAnalysis->MaterialCacheTagOffset;
@@ -1441,7 +1451,7 @@ static void ConvertVirtualTextureCoordinates(FMaterialEmitter& Em, MIR::FValueRe
 	}
 }
 
-static MIR::FValueRef EmitPageTable(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+static MIR::FValueRef EmitPageTable(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback, bool bHasExplicitDerivatives)
 {
 	TextureAddress AddressX = TA_Wrap;
 	TextureAddress AddressY = TA_Wrap;
@@ -1475,14 +1485,15 @@ static MIR::FValueRef EmitPageTable(FMaterialEmitter& Em, MIR::FValueRef Texture
 	const FVirtualTextureType* VirtualTextureType = Texture->Type.AsUserType<FVirtualTextureType>();
 	check(VirtualTextureType);
 	const bool bAdaptive = VirtualTextureType->Kind == ESourceKind::AdaptiveRuntimeTexture;
-	return Em.Extern<FVTPageTableExtern>({ AddressX, AddressY, MipValueMode, AspectRatio, INDEX_NONE, bEnableFeedback, bHasDerivatives, bHasMipValue, bAdaptive, }, Texture, TexCoord, TexCoordDdx, TexCoordDdy, MipValue);
+	return Em.Extern<FVTPageTableExtern>({ AddressX, AddressY, MipValueMode, AspectRatio, INDEX_NONE, bEnableFeedback, bHasDerivatives, bHasMipValue, bAdaptive, bHasExplicitDerivatives, }, Texture, TexCoord, TexCoordDdx, TexCoordDdy, MipValue);
 }
 
-// A VT read is a page-table lookup followed by a physical texture sample.
-static MIR::FValueRef EmitVirtualRead(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+// A VT read is a page-table lookup followed by a physical texture sample. bHasExplicitDerivatives tells that the material gives the
+// derivatives: samples with different ones need their own stacks, so that each requests its pages.
+static MIR::FValueRef EmitVirtualRead(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, MIR::FValueRef MipValue, ETextureMipValueMode MipValueMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback, bool bHasExplicitDerivatives = false)
 {
 	// Emit the page-table lookup before normalizing the sample operands.
-	MIR::FValueRef PageTable = EmitPageTable(Em, Texture, TexCoord, TexCoordDdx, TexCoordDdy, MipValue, MipValueMode, Attributes, bEnableFeedback);
+	MIR::FValueRef PageTable = EmitPageTable(Em, Texture, TexCoord, TexCoordDdx, TexCoordDdy, MipValue, MipValueMode, Attributes, bEnableFeedback, bHasExplicitDerivatives);
 
 	// Fill absent derivatives and mip values for the fixed sample extern ABI.
 	if (!TexCoordDdx)
@@ -1675,7 +1686,7 @@ MIR::FValueRef EmitVirtualTextureSampleGrad(FMaterialEmitter& Em, MIR::FValueRef
 		TexCoordDdy = Em.Multiply(TexCoordDdy, Scale);
 	}
 
-	MIR::FValueRef Sample = EmitVirtualRead(Em, Texture, TexCoord, TexCoordDdx, TexCoordDdy, {}, TMVM_Derivative, Attributes, bEnableFeedback);
+	MIR::FValueRef Sample = EmitVirtualRead(Em, Texture, TexCoord, TexCoordDdx, TexCoordDdy, {}, TMVM_Derivative, Attributes, bEnableFeedback, /* bHasExplicitDerivatives */ true);
 	MIR::FValueRef Vertex = EmitVirtualRead(Em, Texture, TexCoord, {}, {}, Em.ConstantZero(MIR::EScalarKind::Float), TMVM_MipLevel, Attributes, bEnableFeedback);
 	return Em.StageSwitch(MIR::FType::MakeFloatVector(4), Vertex, Sample, Sample);
 }

@@ -62,7 +62,7 @@ static void PrintSVTUniforms(MIR::FExternPrinterHLSL& Printer, const MIR::FValue
 		<< MaterialTranslation::GetPackedUniform(Printer, EMaterialUniformSourceKind::SparseVolumeTexture, SVTUniform, 0, 1) << TEXT(')');
 }
 
-static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FValueRef SVTValue, MIR::FValueRef UVW, MIR::FValueRef MipValue, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, int32 AttributeSet, MIR::ETextureReadMode Mode, ESamplerSourceMode SamplerSourceMode)
+static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FValueRef InSVTValue, MIR::FValueRef UVW, MIR::FValueRef MipValue, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, int32 AttributeSet, MIR::ETextureReadMode Mode, ESamplerSourceMode SamplerSourceMode)
 {
 	using namespace MIR::PrintTokens;
 
@@ -75,8 +75,14 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 			return {
 				.Name  = TEXTVIEW("SVTMipLevel"),
 				.Type  = MIR::FType::MakeFloatScalar(),
-				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+				.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure | (UsesScreenSpaceDerivatives() ? MIR::EExternFlags::UsesScreenSpaceDerivatives : MIR::EExternFlags::None),
 			};
+		}
+
+		// Whether the mip comes from the derivatives of the coordinates across the neighboring pixels.
+		bool UsesScreenSpaceDerivatives() const
+		{
+			return Mode == MIR::ETextureReadMode::MipAuto || Mode == MIR::ETextureReadMode::MipBias;
 		}
 
 		void Analyze(MIR::FExternAnalysisContext& Context)
@@ -146,7 +152,7 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 			return {
 				.Name  = TEXTVIEW("SVTPageTableSample"),
 				.Type  = MIR::FType::MakeFloatVector(3),
-				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+				.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 				.EstimatedTextureSamples = 1, // The page table read.
 			};
 		}
@@ -199,7 +205,7 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 			return {
 				.Name  = TEXTVIEW("SVTPhysicalSample"),
 				.Type  = MIR::FType::MakeFloatVector(4),
-				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+				.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 				.EstimatedTextureSamples = 1, // The physical tile data read.
 			};
 		}
@@ -241,7 +247,7 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 			return {
 				.Name  = TEXTVIEW("SVTCombineMips"),
 				.Type  = MIR::FType::MakeFloatVector(4),
-				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+				.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -254,6 +260,14 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 			Printer << EndArgs;
 		}
 	};
+
+	// A shader stage switch can give each stage its own texture. The compute stage reads the texture of the pixel stage, and the
+	// vertex stage can't sample.
+	const MIR::FValueRef SVTValue = InSVTValue.To(InSVTValue->GetStageValue(MIR::Stage_Pixel));
+	if (!SVTValue->As<MIR::FTextureUniformRef>())
+	{
+		return Em.Error(TEXT("The pixel shader has no sparse volume texture to sample."));
+	}
 
 	TextureAddress AddrX = TA_Wrap;
 	TextureAddress AddrY = TA_Wrap;
@@ -293,12 +307,18 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 	const MIR::FValueRef PixelValue = BuildOneStage(Mode, TexCoordDdx, TexCoordDdy);
 	
 	MIR::FValueRef ComputeValue = PixelValue;
-	if (Mode == MIR::ETextureReadMode::MipAuto)
+	if (Mode == MIR::ETextureReadMode::MipAuto || Mode == MIR::ETextureReadMode::MipBias)
 	{
 		MIR::FValueRef AnalyticalDdx = Em.TryAnalyticalPartialDerivative(UVW, MIR::EDerivativeAxis::X);
 		MIR::FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? Em.TryAnalyticalPartialDerivative(UVW, MIR::EDerivativeAxis::Y) : MIR::FValueRef{};
 		if (AnalyticalDdy.IsValid())
 		{
+			if (Mode == MIR::ETextureReadMode::MipBias)
+			{
+				const MIR::FValueRef BiasScale = Em.Exponential2(Em.CastToFloatKind(MipValue));
+				AnalyticalDdx = Em.Multiply(AnalyticalDdx, BiasScale);
+				AnalyticalDdy = Em.Multiply(AnalyticalDdy, BiasScale);
+			}
 			ComputeValue = BuildOneStage(MIR::ETextureReadMode::Derivatives, AnalyticalDdx, AnalyticalDdy);
 		}
 	}
