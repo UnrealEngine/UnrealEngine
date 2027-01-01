@@ -35,8 +35,8 @@ namespace VerseContentBrowser
 	namespace Private
 	{
 		/**
-		 * Returns why the edit of EditKind cannot run on Rows, or an empty text when the edit can run. Checks each row alone, as the view
-		 * deletes the rows which can be deleted
+		 * Returns why the edit of EditKind cannot run on Rows, or an empty text when the edit can run. Checks a delete on each row alone, as the
+		 * view deletes the rows which can be deleted
 		 */
 		static FText FindEditReason(
 			const UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -46,19 +46,30 @@ namespace VerseContentBrowser
 			// The checks of sibling modules read the same parent folder, and the menu changes nothing on disk while it opens
 			const FScopedFolderQueryCache FolderQueryCache;
 			FText FirstReason;
-			for (const UE::Editor::DataStorage::RowHandle Row : Rows)
+			if (EditKind != EVerseEditKind::Delete)
 			{
-				FText Reason;
-				if (MakeVerseItemEdit(Storage, FVerseEdit{ .Kind = EditKind, .Rows = MakeArrayView(&Row, 1) }, &Reason))
+				if (MakeVerseItemEdit(Storage, FVerseEdit{ .Kind = EditKind, .Rows = Rows }, &FirstReason))
 				{
 					return FText();
 				}
-				if (FirstReason.IsEmpty())
+			}
+			else
+			{
+				for (const UE::Editor::DataStorage::RowHandle Row : Rows)
 				{
-					FirstReason = MoveTemp(Reason);
+					FText Reason;
+					if (MakeVerseItemEdit(Storage, FVerseEdit{ .Kind = EditKind, .Rows = MakeArrayView(&Row, 1) }, &Reason))
+					{
+						return FText();
+					}
+					if (FirstReason.IsEmpty())
+					{
+						FirstReason = MoveTemp(Reason);
+					}
 				}
 			}
-			return FirstReason;
+			// A check can refuse with no reason, such as the check of a Content Browser data source, or a row which a refresh removed
+			return FirstReason.IsEmpty() ? FText::Format(LOCTEXT("EditRefused", "Cannot {0} the selected items."), GetVerseEditVerb(EditKind)) : FirstReason;
 		}
 
 		/**
@@ -308,6 +319,11 @@ namespace VerseContentBrowser
 		}
 		if (!bIsFolderSelection)
 		{
+			// The Rename command takes the rows of the whole selection, as the root row selected with an item makes two rows. The checks of
+			// Rename and Delete read the same folders
+			const FScopedFolderQueryCache FolderQueryCache;
+			Private::AddEditEntry(MenuBuilder, Storage, SelectedRows, EVerseEditKind::Rename, FGenericCommands::Get().Rename,
+				LOCTEXT("Rename", "Rename"), LOCTEXT("RenameToolTip", "Rename the selected item."));
 			Private::AddEditEntry(MenuBuilder, Storage, Rows, EVerseEditKind::Delete, FGenericCommands::Get().Delete,
 				LOCTEXT("Delete", "Delete"), LOCTEXT("DeleteToolTip", "Delete the selected items."));
 			MenuBuilder.EndSection();
@@ -354,6 +370,10 @@ namespace VerseContentBrowser
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
 				FUIAction(Explore, CanRunWithPathOnDisk),
 				"Explore");
+			// The checks of Rename and Delete read the same folders
+			const FScopedFolderQueryCache FolderQueryCache;
+			Private::AddEditEntry(MenuBuilder, Storage, SelectedRows, EVerseEditKind::Rename, FGenericCommands::Get().Rename,
+				LOCTEXT("RenameModule", "Rename"), LOCTEXT("RenameModuleToolTip", "Rename the selected module."));
 			Private::AddEditEntry(MenuBuilder, Storage, Rows, EVerseEditKind::Delete, FGenericCommands::Get().Delete,
 				LOCTEXT("DeleteModule", "Delete"), LOCTEXT("DeleteModuleToolTip", "Delete the selected modules."));
 		}

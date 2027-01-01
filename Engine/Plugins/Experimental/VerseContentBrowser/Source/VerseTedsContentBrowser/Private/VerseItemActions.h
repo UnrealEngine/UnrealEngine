@@ -21,14 +21,15 @@ namespace UE::Editor::DataStorage { class ICoreProvider; }
 
 /**
  * The edits of the items of the Verse content source. An asset or a module with a folder uses the asset actions of the old Content Browser,
- * such as MakeAssetDelete. A Verse definition or an inline module uses FVerseCodeActions. An edit which changes the Verse program starts the
- * Verse build
+ * such as MakeAssetDelete. A Verse definition or an inline module uses FVerseCodeActions. After a rename, the favorites and the collection
+ * items move to the new Verse path. An edit which changes the Verse program starts the Verse build
  */
 namespace VerseContentBrowser
 {
 	/** The kinds of edit of the Verse content source, with the names of the old Content Browser */
 	enum class EVerseEditKind : uint8
 	{
+		Rename,
 		Delete,
 	};
 
@@ -37,8 +38,11 @@ namespace VerseContentBrowser
 	{
 		EVerseEditKind Kind = EVerseEditKind::Delete;
 
-		/** The rows of the items to edit, before the edit */
+		/** The rows of the items to edit, before the edit. A rename takes one row */
 		TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows;
+
+		/** The name after a rename. Empty to check the rename with no name */
+		FString NewName;
 	};
 
 	/** The run of an edit of the Verse content source, which updates Result until the edit ends */
@@ -99,6 +103,16 @@ namespace VerseContentBrowser
 		TArray<UE::Core::FVersePath> UnsavedVersePaths;
 	};
 
+	/** A Verse path before and after an edit */
+	struct FVersePathChange
+	{
+		FString OldVersePath;
+		FString NewVersePath;
+
+		/** Whether the item is a module. A change of a module also changes the paths below the module */
+		bool bIsModule = false;
+	};
+
 	/** Returns the verb of EditKind, such as delete, for the reasons of the edits */
 	FText GetVerseEditVerb(EVerseEditKind EditKind);
 
@@ -126,6 +140,12 @@ namespace VerseContentBrowser
 	TOptional<FText> FindSharedEditError(const FVerseEditItem& Item, EVerseEditKind EditKind, const FVerseEditSources& Sources);
 
 	/**
+	 * Returns why the item of Row cannot take NewName in a rename, else unset. Checks the item as FindSharedEditError does, then the name. The
+	 * checks of the item which read the disk run only in MakeVerseItemEdit, as the inline rename checks each new name as the user types it
+	 */
+	TOptional<FText> FindRenameNameError(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, const FString& NewName);
+
+	/**
 	 * Returns the items which an edit of EditKind of Items changes: drops each item which another item of Items covers, such as the variable
 	 * Rock_asset beside its class Rock, or an item inside a module of Items, and gives a module one item for each editable folder. Unset, with
 	 * the reason in OutReason, when a Verse package of such a folder has legacy .vmodule files
@@ -134,4 +154,16 @@ namespace VerseContentBrowser
 
 	/** Returns the edit of the Verse content source for Edit, or an empty function with the reason in OutReason */
 	FVerseEditRun MakeVerseItemEdit(const UE::Editor::DataStorage::ICoreProvider& Storage, const FVerseEdit& Edit, FText* OutReason);
+
+	/**
+	 * Returns VersePath after Change: the new Verse path of Change for its old Verse path, or for a path below it when Change is a module, else
+	 * an empty string. The domain matches in any case, and each other level with its case
+	 */
+	FString RenameVersePath(FStringView VersePath, const FVersePathChange& Change);
+
+	/**
+	 * Replace the old Verse path of Change with its new Verse path in each static collection which the user can edit, on the next frame. A
+	 * collection keeps a Verse path for an item with no asset, and the engine rename of an asset does not update that Verse path
+	 */
+	void RenameCollectionVersePaths(const FVersePathChange& Change);
 } // namespace VerseContentBrowser

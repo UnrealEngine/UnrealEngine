@@ -1218,6 +1218,31 @@ TSharedRef<UE::Editor::ContentBrowser::FItemEditResult> FVerseContentSource::Run
 	return Result;
 }
 
+bool FVerseContentSource::CanRenameItem(UE::Editor::DataStorage::RowHandle InRow, const FString* InNewName, FText* OutError) const
+{
+	// The inline rename checks each new name as the user types it, after a check of the item with no name. The checks of the item read the
+	// .verse files and the declarations on disk, so a name check reads only the folders of the item and of the new name, and RenameItem
+	// checks the item again
+	if (!InNewName)
+	{
+		return static_cast<bool>(MakeEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Rename, .Rows = MakeArrayView(&InRow, 1) }, OutError));
+	}
+	const UE::Editor::DataStorage::ICoreProvider* CurrentStorage =
+		UE::Editor::DataStorage::GetDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+	TOptional<FText> Error = CurrentStorage ? VerseContentBrowser::FindRenameNameError(*CurrentStorage, InRow, *InNewName)
+		: TOptional<FText>(FText::Format(LOCTEXT("NoDataStorage", "Cannot {0} items while the editor shuts down."), VerseContentBrowser::GetVerseEditVerb(VerseContentBrowser::EVerseEditKind::Rename)));
+	if (Error.IsSet() && OutError)
+	{
+		*OutError = MoveTemp(*Error);
+	}
+	return !Error.IsSet();
+}
+
+TSharedRef<UE::Editor::ContentBrowser::FItemEditResult> FVerseContentSource::RenameItem(UE::Editor::DataStorage::RowHandle InRow, const FString& InNewName) const
+{
+	return RunEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Rename, .Rows = MakeArrayView(&InRow, 1), .NewName = InNewName });
+}
+
 bool FVerseContentSource::CanDeleteItem(UE::Editor::DataStorage::RowHandle InRow, FText* OutError) const
 {
 	// The full check of the delete gives the reason of a refused row, as the view deletes the rows which pass and shows the reason of each

@@ -8,6 +8,8 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/SoftObjectPath.h"
@@ -18,8 +20,9 @@ class FAssetDeleteModel;
 class UPackage;
 
 /**
- * Deletes assets and the folders of modules as the old Content Browser does, in two steps around the delete dialog of the Verse Browser. A
- * .verse file is not an asset, therefore the delete of a folder module also deletes the .verse files of the folder
+ * Renames and deletes assets and the folders of modules as the old Content Browser does. A .verse file is not an asset, therefore the rename
+ * or the delete of a folder module also moves or deletes the .verse files of the folder. The delete runs in two steps around the delete dialog
+ * of the Verse Browser
  */
 namespace VerseContentBrowser
 {
@@ -148,4 +151,32 @@ namespace VerseContentBrowser
 	 * data source of the Content Browser refuses it
 	 */
 	TSharedPtr<FVerseAssetDelete> MakeAssetDelete(TConstArrayView<FVerseEditItem> Items, const FVerseEditSources& Sources, FText& OutReason);
+
+	/**
+	 * Returns true when the folder at the full path Folder, or a folder below it, holds an asset other than a redirector, in the asset registry
+	 * or as a package file on disk
+	 */
+	bool FolderHoldsAssets(const FString& Folder);
+
+	/** Returns true when the folder at the full path Folder, or a folder below it, holds an asset which a Verse definition can link to */
+	bool FolderHoldsReflectedAssets(const FString& Folder);
+
+	/** Returns the suffix after the asset name in the Verse name of Item, such as _asset in Rock_asset for the asset Rock */
+	FString GetAssetVerseSuffix(const FVerseEditItem& Item);
+
+	/** Returns the asset name for NewName after a rename of Item: NewName without the suffix of GetAssetVerseSuffix, such as Stone for Stone_asset */
+	FString MakeAssetName(const FVerseEditItem& Item, const FString& NewName);
+
+	/**
+	 * Returns why a rename would leave an asset or a .verse file of Folders in its folder, else unset: source control shows the file as checked
+	 * out by another user or out of date, or gives no states. Asks source control for the current states, which takes a moment
+	 */
+	TOptional<FText> FindFolderFileLockError(TConstArrayView<FString> Folders, const FText& Verb, const FString& Name);
+
+	/**
+	 * Returns the rename of the asset or of the folder of Item to NewName, or an empty function with the reason in OutReason. With an empty
+	 * NewName, only checks that Item can be renamed. The rename returns false when it failed, when the user cancelled it, or when a file of the
+	 * folder stays in the old folder
+	 */
+	TFunction<bool()> MakeAssetRename(const FVerseEditItem& Item, const FString& NewName, FText& OutReason);
 } // namespace VerseContentBrowser

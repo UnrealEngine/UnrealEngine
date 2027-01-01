@@ -26,6 +26,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Nodes/VerseCodeModelField.h"
 #include "Nodes/VerseCodeModelFunction.h"
 #include "Nodes/VerseCodeModelVerseModule.h"
@@ -36,6 +37,7 @@
 #include "VerseCodeModelSourceControl.h"
 #include "VerseCodeModelSubsystem.h"
 #include "VerseEditScope.h"
+#include "VerseFileDefinitions.h"
 
 #define LOCTEXT_NAMESPACE "VerseCodeActions"
 
@@ -466,6 +468,9 @@ namespace VerseContentBrowser
 
 			/** The offset of the brace in the line for Braces, else INDEX_NONE */
 			int32 OpenBrace = INDEX_NONE;
+
+			/** The offset of the name in the line */
+			int32 NameOffset = 0;
 		};
 
 		/**
@@ -480,6 +485,7 @@ namespace VerseContentBrowser
 			{
 				return {};
 			}
+			const int32 NameOffset = LineCode.Len() - Rest.Len();
 			Rest.RightChopInline(Name.Len());
 			// The specifiers of the name, such as <public>, and the parameters of a parametric type, such as (t:type)
 			if (!ChopBracketGroups(Rest) || !Rest.StartsWith(TEXTVIEW(":=")))
@@ -501,19 +507,19 @@ namespace VerseContentBrowser
 			// The specifiers and the parents of the kind can hold braces, such as class<scoped{/MyGame}>(base){}
 			if (!ChopBracketGroups(Code))
 			{
-				return FDeclarationBody{ .Form = EDeclarationBodyForm::Unknown };
+				return FDeclarationBody{ .Form = EDeclarationBodyForm::Unknown, .NameOffset = NameOffset };
 			}
 			if (Code.StartsWith(TEXT(':')) && Code.RightChop(1).TrimStartAndEnd().IsEmpty())
 			{
-				return FDeclarationBody{ .Form = EDeclarationBodyForm::Indented };
+				return FDeclarationBody{ .Form = EDeclarationBodyForm::Indented, .NameOffset = NameOffset };
 			}
 			if (Code.StartsWith(TEXT('{')))
 			{
 				// Code ends where LineCode ends, so its length gives the offset of the brace in LineCode
-				return FDeclarationBody{ .Form = EDeclarationBodyForm::Braces, .OpenBrace = LineCode.Len() - Code.Len() };
+				return FDeclarationBody{ .Form = EDeclarationBodyForm::Braces, .OpenBrace = LineCode.Len() - Code.Len(), .NameOffset = NameOffset };
 			}
 			// A declaration of the name which the edit cannot cut still declares it, so a delete refuses it and does not leave it behind
-			return FDeclarationBody{ .Form = Code.TrimEnd().IsEmpty() ? EDeclarationBodyForm::BracesOnNextLine : EDeclarationBodyForm::Unknown };
+			return FDeclarationBody{ .Form = Code.TrimEnd().IsEmpty() ? EDeclarationBodyForm::BracesOnNextLine : EDeclarationBodyForm::Unknown, .NameOffset = NameOffset };
 		}
 
 		/** Returns the count of the opening braces of Code less the count of its closing braces. Skips the braces of strings and character literals */
@@ -686,15 +692,11 @@ namespace VerseContentBrowser
 		}
 
 		/**
-		 * Writes Text as the file at FilePath through the Verse IDE when the Verse Code Model is loaded, so a Verse build which reads the copy
-		 * held by the Verse IDE also reads the new text
+		 * Writes Text as the file at FilePath, checked out already, through the Verse IDE when the Verse Code Model is loaded, so a Verse build
+		 * which reads the copy held by the Verse IDE also reads the new text
 		 */
-		static bool WriteVerseFile(const FString& FilePath, const FString& Text)
+		static bool WriteCheckedOutVerseFile(const FString& FilePath, const FString& Text)
 		{
-			if (!CheckOutVerseFiles({ FilePath }))
-			{
-				return false;
-			}
 			UVerseCodeModelSubsystem* CodeModelSubsystem = UVerseCodeModelSubsystem::Get();
 			// With no Verse IDE, such as before the first Verse build, the Verse Code Model writes nothing and no IDE copy can go stale. A compiler
 			// of the Verse Code Model other than the one of the editor keeps the text in memory only, so the disk is checked after the save
@@ -718,9 +720,36 @@ namespace VerseContentBrowser
 			}
 			else
 			{
+				// The Verse build reads the .verse files which the asset registry lists, and the registry lists a new file only after its directory
+				// watcher finds it, as the Verse Explorer tells the registry of each file which it adds
+				IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+				if (!bHasOldText && AssetRegistry)
+				{
+					AssetRegistry->VerseCreated(FilePath);
+				}
 				NotifyVerseFileWritten(FilePath);
 			}
 			return bIsWritten;
+		}
+
+		/**
+		 * Marks the new files at FilePaths for add in source control, in one call, so the pending changelist which deletes the old files also
+		 * holds the new ones, as the Verse Explorer does. Returns false when source control refuses, as the old files must then stay
+		 */
+		static bool MarkVerseFilesForAdd(const TArray<FString>& FilePaths)
+		{
+			if (!FilePaths.IsEmpty() && USourceControlHelpers::IsEnabled() && !USourceControlHelpers::MarkFilesForAdd(FilePaths, /*bSilent*/ true))
+			{
+				UE_LOGF(LogVerseCodeActions, Warning, "Source control could not add '%ls'.", *FString::Join(FilePaths, TEXT("', '")));
+				return false;
+			}
+			return true;
+		}
+
+		/** Checks out the file at FilePath, then writes Text as the file, as WriteCheckedOutVerseFile does */
+		static bool WriteVerseFile(const FString& FilePath, const FString& Text)
+		{
+			return CheckOutVerseFiles({ FilePath }) && WriteCheckedOutVerseFile(FilePath, Text);
 		}
 
 		/**
@@ -774,6 +803,41 @@ namespace VerseContentBrowser
 			return true;
 		}
 
+		/**
+		 * Deletes the file at FilePath, a new file written by the edit, as DeleteVerseFile does. A new file which source control refuses to
+		 * delete is in no changelist yet, so it goes from the disk and from the Verse IDE alone
+		 */
+		static bool DeleteWrittenVerseFile(const FString& FilePath)
+		{
+			if (DeleteVerseFile(FilePath))
+			{
+				return true;
+			}
+			// DeleteVerseFile gave the copy in the Verse IDE its text back. The file keeps that text when it stays on disk
+			FString OldText;
+			const bool bHasOldText = FFileHelper::LoadFileToString(OldText, *FilePath);
+			UVerseCodeModelSubsystem* CodeModelSubsystem = UVerseCodeModelSubsystem::Get();
+			if (CodeModelSubsystem && bHasOldText)
+			{
+				CodeModelSubsystem->GetMutableCodeModel().Source().SaveSourceText(FilePath, FString());
+			}
+			if (!IFileManager::Get().Delete(*FilePath, /*RequireExists=*/ false, /*EvenReadOnly=*/ true))
+			{
+				if (CodeModelSubsystem && bHasOldText)
+				{
+					RestoreVerseFile(FilePath, OldText);
+				}
+				UE_LOGF(LogVerseCodeActions, Warning, "Could not delete '%ls', a new file of the edit.", *FilePath);
+				return false;
+			}
+			if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+			{
+				AssetRegistry->VerseDeleted(FilePath);
+			}
+			NotifyVerseFileDeleted(FilePath);
+			return true;
+		}
+
 		/** Reads the file at FilePath again and finds the declaration at NamePath in it, as an earlier delete of the same edit can change the file */
 		static TOptional<FVerseDeclarationBlock> ReloadVerseDeclaration(const FString& FilePath, TConstArrayView<FString> NamePath, EVerseDeclarationKind Kind, FString& OutText)
 		{
@@ -796,14 +860,14 @@ namespace VerseContentBrowser
 		}
 
 		/**
-		 * Returns the reason why the delete of the item Name cannot change the file at FilePath now, with the Packages and the Plugins of the
-		 * edit, else an empty text. The delete runs after its dialog, and the disk can change while the dialog is open, such as a link made in
+		 * Returns the reason why the edit of Kind on the item Name cannot change the file at FilePath now, with the Packages and the Plugins of
+		 * the edit, else an empty text. A delete runs after its dialog, and the disk can change while the dialog is open, such as a link made in
 		 * the place of a folder
 		 */
-		static FText FindFileDeleteError(const FString& Name, const FString& FilePath, TConstArrayView<FVersePackagePath> Packages, TConstArrayView<FVersePackagePath> Plugins)
+		static FText FindFileEditError(EVerseEditKind EditKind, const FString& Name, const FString& FilePath, TConstArrayView<FVersePackagePath> Packages, TConstArrayView<FVersePackagePath> Plugins)
 		{
 			const FDiskEditCheck Check = CheckDiskEdit(FilePath, EDiskEditScope::Path, Packages, Plugins);
-			return Check.Block == EDiskEditBlock::None ? FText() : MakeDiskEditError(GetVerseEditVerb(EVerseEditKind::Delete), Name, Check);
+			return Check.Block == EDiskEditBlock::None ? FText() : MakeDiskEditError(GetVerseEditVerb(EditKind), Name, Check);
 		}
 
 		/** Tells the user that the edit of Kind on the item Name failed, as the reason of a failed write is in the log only */
@@ -814,17 +878,15 @@ namespace VerseContentBrowser
 		}
 
 		/**
-		 * Returns the names from the top level of the file at FilePath to the definition at VersePath, such as {"Inline", "thing"} for
-		 * /MyGame/Props/Inline/thing in a file of the folder Props. Unset when no Verse package holds the folder of the file, or when the module
-		 * of the folder is not above VersePath
+		 * Returns the Verse path of the module of the folder at the full path Folder, from the deepest package of Packages which holds it, such
+		 * as /MyGame/Props for the folder Props of the package /MyGame. Empty when no package of Packages holds the folder
 		 */
-		static TOptional<TArray<FString>> FindNamePathInFile(const FString& FilePath, FStringView VersePath)
+		static FString FindFolderVersePath(const FString& Folder, TConstArrayView<FVersePackagePath> Packages)
 		{
-			const FString Folder = FPaths::GetPath(FPaths::ConvertRelativePathToFull(FilePath));
-			const FVersePackagePath* Root = FindRootOfDiskPath(Folder, GatherVerseEditSources().Packages, {});
+			const FVersePackagePath* Root = FindRootOfDiskPath(Folder, Packages, {});
 			if (!Root)
 			{
-				return {};
+				return FString();
 			}
 			FString RootDir = FPaths::ConvertRelativePathToFull(Root->DirPath);
 			FPaths::NormalizeDirectoryName(RootDir);
@@ -834,11 +896,22 @@ namespace VerseContentBrowser
 				FString RelativeFolder = Folder;
 				if (!FPaths::MakePathRelativeTo(RelativeFolder, *(RootDir / TEXT(""))))
 				{
-					return {};
+					return FString();
 				}
 				FolderVersePath /= RelativeFolder;
 			}
-			if (!IsAtOrBelowVersePath(VersePath, FolderVersePath) || IsSameVersePath(VersePath, FolderVersePath))
+			return FolderVersePath;
+		}
+
+		/**
+		 * Returns the names from the top level of the file at FilePath to the definition at VersePath, such as {"Inline", "thing"} for
+		 * /MyGame/Props/Inline/thing in a file of the folder Props. Unset when no Verse package holds the folder of the file, or when the module
+		 * of the folder is not above VersePath
+		 */
+		static TOptional<TArray<FString>> FindNamePathInFile(const FString& FilePath, FStringView VersePath)
+		{
+			const FString FolderVersePath = FindFolderVersePath(FPaths::GetPath(FPaths::ConvertRelativePathToFull(FilePath)), GatherVerseEditSources().Packages);
+			if (FolderVersePath.IsEmpty() || !IsAtOrBelowVersePath(VersePath, FolderVersePath) || IsSameVersePath(VersePath, FolderVersePath))
 			{
 				return {};
 			}
@@ -981,12 +1054,86 @@ namespace VerseContentBrowser
 			return FilePaths;
 		}
 
+		/**
+		 * Returns the full path of each file which UE::VerseCodeModel::SaveThroughSourceControl writes for SavedPaths, with the Verse path of a
+		 * definition which the file declares: the file of a class, and the file of each changed data member and function of a module
+		 */
+		static TArray<TPair<FString, UE::Core::FVersePath>> FindSavedFiles(const FVerseCodeModel& CodeModel, TConstArrayView<UE::Core::FVersePath> SavedPaths)
+		{
+			TArray<TPair<FString, UE::Core::FVersePath>> SavedFiles;
+			auto AddSavedFile = [&SavedFiles](const FString& FilePath, const UE::Core::FVersePath& VersePath)
+			{
+				const FString FullFilePath = FilePath.IsEmpty() ? FString() : FPaths::ConvertRelativePathToFull(FilePath);
+				if (!FullFilePath.IsEmpty() && !SavedFiles.ContainsByPredicate([&FullFilePath](const TPair<FString, UE::Core::FVersePath>& SavedFile) { return SavedFile.Key == FullFilePath; }))
+				{
+					SavedFiles.Emplace(FullFilePath, VersePath);
+				}
+			};
+			// The same files as SaveThroughSourceControl
+			for (const UE::Core::FVersePath& SavedPath : SavedPaths)
+			{
+				if (CodeModel.Query().GetVersePathKind(SavedPath) != ::EVersePathKind::Module)
+				{
+					AddSavedFile(CodeModel.Source().GetClassSourceFilePath(SavedPath), SavedPath);
+					continue;
+				}
+				const TSharedPtr<FVerseCodeModelVerseModule> Module = CodeModel.FindModule(SavedPath).Pin();
+				if (!Module.IsValid())
+				{
+					continue;
+				}
+				if (Module->IsDeclarationAdded())
+				{
+					AddSavedFile(CodeModel.Source().GetSourceFilePath(SavedPath), SavedPath);
+					continue;
+				}
+				for (const TSharedRef<const FVerseCodeModelField>& Field : Module->GetFields())
+				{
+					if (Field->IsModified())
+					{
+						AddSavedFile(CodeModel.Source().GetSourceFilePath(Field->GetVersePath()), Field->GetVersePath());
+					}
+				}
+				for (const TSharedRef<const FVerseCodeModelFunction>& Function : Module->GetFunctions())
+				{
+					if (Function->IsModified())
+					{
+						AddSavedFile(CodeModel.Source().GetSourceFilePath(Function->GetVersePath(), Function->GetSignature()), Function->GetVersePath());
+					}
+				}
+			}
+			return SavedFiles;
+		}
+
 		/** Returns true when an open Verse text editor of the file at FilePath holds text which is not saved */
 		static bool HasUnsavedDocumentText(const FString& FilePath)
 		{
 			const UVerseSourceDocumentSubsystem* Documents = UVerseSourceDocumentSubsystem::Get();
 			const TSharedPtr<FVerseSourceDocument> Document = Documents ? Documents->FindDocument(FPaths::ConvertRelativePathToFull(FilePath)) : nullptr;
 			return Document.IsValid() && Document->HasUnsavedText();
+		}
+
+		/** Returns the text of an open Verse text editor of the file at FilePath when the text is not saved, else an empty string */
+		static FString FindUnsavedDocumentText(const FString& FilePath)
+		{
+			const UVerseSourceDocumentSubsystem* Documents = UVerseSourceDocumentSubsystem::Get();
+			const TSharedPtr<FVerseSourceDocument> Document = Documents ? Documents->FindDocument(FPaths::ConvertRelativePathToFull(FilePath)) : nullptr;
+			return Document.IsValid() && Document->HasUnsavedText() ? Document->GetText() : FString();
+		}
+
+		/** Returns Text, the text of the file at FilePath, with each full name of Changes rewritten by RewriteVerseFullNames */
+		static FString RewriteVerseFullNamesOfFile(const FString& Text, const FString& FilePath, TConstArrayView<FVersePackagePath> Packages,
+			TConstArrayView<FVersePathChange> Changes)
+		{
+			// The folders below the package are its modules. A file which moved with its module reads its names from its new folder, where the
+			// dotted names of the module still resolve
+			const FString ScopeVersePath = FindFolderVersePath(FPaths::GetPath(FilePath), Packages);
+			FString NewText = Text;
+			for (const FVersePathChange& Change : Changes)
+			{
+				NewText = RewriteVerseFullNames(NewText, ScopeVersePath, Change);
+			}
+			return NewText;
 		}
 
 		/**
@@ -1055,11 +1202,11 @@ namespace VerseContentBrowser
 		}
 
 		/**
-		 * Returns why the delete of Item through the Verse Code Model cannot run, when the save of the delete would also write another unsaved
+		 * Returns why the edit of Kind on Item through the Verse Code Model cannot run, when the save of the edit would also write another unsaved
 		 * edit of UnsavedPaths, such as an edit of another class of a file of FilePaths, the files of Item, in the Verse Class Editor. Unset
 		 * otherwise
 		 */
-		static TOptional<FText> FindSavedWithError(const FVerseEditItem& Item, TConstArrayView<FString> FilePaths, TConstArrayView<UE::Core::FVersePath> UnsavedPaths)
+		static TOptional<FText> FindSavedWithError(EVerseEditKind EditKind, const FVerseEditItem& Item, TConstArrayView<FString> FilePaths, TConstArrayView<UE::Core::FVersePath> UnsavedPaths)
 		{
 			const UVerseCodeModelSubsystem* CodeModelSubsystem = UVerseCodeModelSubsystem::Get();
 			UE::Core::FVersePath Path;
@@ -1080,7 +1227,7 @@ namespace VerseContentBrowser
 			{
 				return {};
 			}
-			return MakeUnsavedEditError(EVerseEditKind::Delete, Item.Name, OtherPath ? OtherPath->ToString() : FPaths::GetCleanFilename(*EditedFilePath));
+			return MakeUnsavedEditError(EditKind, Item.Name, OtherPath ? OtherPath->ToString() : FPaths::GetCleanFilename(*EditedFilePath));
 		}
 
 		/** Returns why a text edit of the file at FilePath cannot run, when HasUnsavedEdit is true for it. Unset otherwise */
@@ -1091,6 +1238,74 @@ namespace VerseContentBrowser
 				return {};
 			}
 			return MakeUnsavedEditError(EditKind, Name, FPaths::GetCleanFilename(FilePath));
+		}
+
+		/** Returns true when the character at Index of Text follows an odd count of backslashes, as in "\"" but not in "\\" */
+		static bool IsEscaped(FStringView Text, int32 Index)
+		{
+			int32 NumBackslashes = 0;
+			while (Index - NumBackslashes > 0 && Text[Index - NumBackslashes - 1] == TEXT('\\'))
+			{
+				++NumBackslashes;
+			}
+			return NumBackslashes % 2 == 1;
+		}
+
+		static FString JoinLevels(TConstArrayView<FString> Levels, int32 First, const TCHAR* Separator)
+		{
+			return FString::Join(Levels.RightChop(First), Separator);
+		}
+
+		/** The domain and the levels below it of a Verse path, such as MyGame and {Props, Rock} for /MyGame/Props/Rock */
+		struct FVersePathLevels
+		{
+			FString Domain;
+			TArray<FString> Levels;
+		};
+
+		static FVersePathLevels SplitVersePath(FStringView VersePath)
+		{
+			TArray<FString> Parts;
+			FString(VersePath).ParseIntoArray(Parts, TEXT("/"));
+			FVersePathLevels Path;
+			if (!Parts.IsEmpty())
+			{
+				Path.Domain = Parts[0];
+				Path.Levels = TArray<FString>(TConstArrayView<FString>(Parts).RightChop(1));
+			}
+			return Path;
+		}
+
+		/**
+		 * Returns the Verse paths of the `using { /path }` lines of Text at the start of a line, outside comments, as an indented `using`
+		 * belongs to an inline module. A qualified form, such as (/MyGame:)Props, gives /MyGame/Props. A form qualified by a name, such as
+		 * (Corpus:)Digest, gives no path, as only the Verse build resolves the name
+		 */
+		static TArray<FString> FindUsingPaths(FStringView Text)
+		{
+			const TArray<FTextLine> Lines = SplitTextLines(Text);
+			const FString Code = FindCommentLines(Text, Lines).Code;
+			TArray<FString> Paths;
+			for (const FTextLine& Line : Lines)
+			{
+				const FStringView LineCode = FStringView(Code).Mid(Line.Start, Line.End - Line.Start);
+				int32 Open = INDEX_NONE;
+				int32 Close = INDEX_NONE;
+				if (!LineCode.IsEmpty() && !FChar::IsWhitespace(LineCode[0]) && IsUsingLine(LineCode) && LineCode.FindChar(TEXT('{'), Open) && LineCode.FindLastChar(TEXT('}'), Close) && Close > Open)
+				{
+					const FStringView Path = LineCode.Mid(Open + 1, Close - Open - 1).TrimStartAndEnd();
+					int32 QualifierEnd = INDEX_NONE;
+					if (Path.StartsWith(TEXTVIEW("(/")) && Path.FindChar(TEXT(')'), QualifierEnd) && QualifierEnd > 1 && Path[QualifierEnd - 1] == TEXT(':'))
+					{
+						Paths.Add(FString(Path.Mid(1, QualifierEnd - 2)) / FString(Path.RightChop(QualifierEnd + 1).TrimStart()).Replace(TEXT("."), TEXT("/")));
+					}
+					else if (Path.StartsWith(TEXT('/')))
+					{
+						Paths.Add(FString(Path));
+					}
+				}
+			}
+			return Paths;
 		}
 	} // namespace Private
 
@@ -1268,6 +1483,7 @@ namespace VerseContentBrowser
 			Block.Start = Lines[StartLine].Start;
 			Block.End = Lines[LastBodyLine].Next;
 			Block.Indent = BodyIndent;
+			Block.NameStart = Lines[FoundLine].Start + FoundBody.NameOffset;
 			FirstLine = FoundLine + 1;
 			EndLine = LastBodyLine + 1;
 		}
@@ -1281,6 +1497,16 @@ namespace VerseContentBrowser
 	TOptional<FVerseDeclarationBlock> FindVerseDeclaration(FStringView Text, TConstArrayView<FString> NamePath, EVerseDeclarationKind Kind)
 	{
 		return SearchVerseDeclaration(Text, NamePath, Kind).Block;
+	}
+
+	FString RenameVerseDeclaration(FStringView Text, const FVerseDeclarationBlock& Block, FStringView NewName)
+	{
+		int32 NameEnd = Block.NameStart;
+		while (NameEnd < Text.Len() && Private::IsIdentifierChar(Text[NameEnd]))
+		{
+			++NameEnd;
+		}
+		return FString(Text.Left(Block.NameStart)) + NewName + Text.RightChop(NameEnd);
 	}
 
 	FString RemoveVerseBlock(FStringView Text, const FVerseDeclarationBlock& Block)
@@ -1342,6 +1568,208 @@ namespace VerseContentBrowser
 			}
 		}
 		return true;
+	}
+
+	bool IsDefinedInVerseFile(const FString& VersePath)
+	{
+		const UVerseCodeModelSubsystem* CodeModelSubsystem = UVerseCodeModelSubsystem::Get();
+		UE::Core::FVersePath Path;
+		if (!CodeModelSubsystem || !UE::Core::FVersePath::TryMake(Path, VersePath))
+		{
+			return false;
+		}
+		// The asset reflection compiles its definitions from a text in memory, which has no file on disk. A digest is a file of the build
+		const FString FilePath = CodeModelSubsystem->GetCodeModel().Source().GetSourceFilePath(Path);
+		return !FilePath.IsEmpty() && !FilePath.EndsWith(TEXT(".digest.verse")) && IFileManager::Get().FileExists(*FilePath);
+	}
+
+	FString RewriteVerseFullNames(FStringView Text, FStringView FileScopeVersePath, const FVersePathChange& Change)
+	{
+		using namespace Private;
+
+		const FVersePathLevels Old = SplitVersePath(Change.OldVersePath);
+		const FVersePathLevels New = SplitVersePath(Change.NewVersePath);
+		if (Old.Levels.IsEmpty() || New.Levels.IsEmpty() || IsSameVersePath(Change.OldVersePath, Change.NewVersePath))
+		{
+			return FString(Text);
+		}
+		const bool bIsSameDomain = Old.Domain.Equals(New.Domain, ESearchCase::IgnoreCase);
+		// NumSharedLevels counts the first levels which the old and the new path share. It is 0 when the domain differs
+		int32 NumSharedLevels = 0;
+		while (bIsSameDomain && NumSharedLevels < Old.Levels.Num() && NumSharedLevels < New.Levels.Num()
+			&& Old.Levels[NumSharedLevels].Equals(New.Levels[NumSharedLevels], ESearchCase::CaseSensitive))
+		{
+			++NumSharedLevels;
+		}
+
+		// The dotted forms, from the longest, such as Game.Props.Rock then Props.Rock for /MyGame/Game/Props/Rock. A dotted form resolves in
+		// the module which holds its first level. Therefore it is rewritten only in a file at or below that module, or in a file with a
+		// `using` of that module. An inline module of the file can resolve more forms, which stay as they are: the Verse build after the
+		// rename reports each use of the old name
+		struct FDottedForm
+		{
+			FString OldText;
+			FString NewText;
+			/** Whether the form is the name of a module alone, which is a full name only before the name of an item of the module, as in Props.Rock */
+			bool bNeedsItem = false;
+		};
+		TArray<FDottedForm> DottedForms;
+		const TArray<FString> UsingPaths = FindUsingPaths(Text);
+		const int32 NumForms = Change.bIsModule ? Old.Levels.Num() : Old.Levels.Num() - 1;
+		for (int32 First = 0; First < NumForms; ++First)
+		{
+			const FString ScopeVersePath = TEXT("/") + Old.Domain + (First > 0 ? TEXT("/") + JoinLevels(TConstArrayView<FString>(Old.Levels).Left(First), 0, TEXT("/")) : FString());
+			const bool bResolves = IsAtOrBelowVersePath(FileScopeVersePath, ScopeVersePath)
+				|| UsingPaths.ContainsByPredicate([&ScopeVersePath](const FString& UsingPath) { return IsSameVersePath(UsingPath, ScopeVersePath); });
+			if (bResolves)
+			{
+				DottedForms.Add({ .OldText = JoinLevels(Old.Levels, First, TEXT(".")), .bNeedsItem = First == Old.Levels.Num() - 1 });
+			}
+		}
+		const FString OldLevelsPath = TEXT("/") + JoinLevels(Old.Levels, 0, TEXT("/"));
+		const FString NewLevelsPath = TEXT("/") + JoinLevels(New.Levels, 0, TEXT("/"));
+		// The qualified forms, such as (/MyGame/Props:)Rock or (/MyGame:)Props.Rock: a module path in the parentheses, then the dotted levels
+		// below it. Each one becomes the qualified form of the new path with its last level alone
+		TArray<FString> OldQualifiedNames;
+		for (int32 NumModuleLevels = Old.Levels.Num() - 1; NumModuleLevels >= 0; --NumModuleLevels)
+		{
+			const TConstArrayView<FString> ModuleLevels = TConstArrayView<FString>(Old.Levels).Left(NumModuleLevels);
+			OldQualifiedNames.Add((ModuleLevels.IsEmpty() ? FString() : TEXT("/") + JoinLevels(ModuleLevels, 0, TEXT("/"))) + TEXT(":)")
+				+ JoinLevels(Old.Levels, NumModuleLevels, TEXT(".")));
+		}
+		const TConstArrayView<FString> NewModuleLevels = TConstArrayView<FString>(New.Levels).LeftChop(1);
+		const FString NewQualifiedName = (NewModuleLevels.IsEmpty() ? FString() : TEXT("/") + JoinLevels(NewModuleLevels, 0, TEXT("/"))) + TEXT(":)")
+			+ New.Levels.Last();
+		for (int32 First = 0; FDottedForm& Form : DottedForms)
+		{
+			while (!Form.OldText.Equals(JoinLevels(Old.Levels, First, TEXT(".")), ESearchCase::CaseSensitive))
+			{
+				++First;
+			}
+			// A form which starts below the levels shared with the new path resolves only through its old module, so it becomes the
+			// qualified form too
+			Form.NewText = (bIsSameDomain && First <= NumSharedLevels && First < New.Levels.Num()) ? JoinLevels(New.Levels, First, TEXT(".")) : TEXT("(/") + New.Domain + NewQualifiedName;
+		}
+
+		// The search reads the text with its comments blanked out, at the same offsets, so the text of a comment stays. A comment inside the
+		// interpolation of a string stays in the search, and a brace in it can end the interpolation early
+		const FString Code = FindCommentLines(Text, SplitTextLines(Text)).Code;
+		FString Result;
+		Result.Reserve(Text.Len());
+		bool bIsInString = false;
+		// The brace count of each open interpolation of a string, such as "{Props.Rock.Name}", whose text is code
+		TArray<int32, TInlineAllocator<4>> InterpolationBraces;
+		int32 Index = 0;
+		while (Index < Code.Len())
+		{
+			const TCHAR Char = Code[Index];
+			const bool bIsEscaped = IsEscaped(Code, Index);
+			// A quote in a character literal, such as '"', opens no string
+			if (!bIsInString && Char == TEXT('\''))
+			{
+				const int32 CharEnd = FMath::Max(Index + 1, SkipVerseChar(Code, Index));
+				Result += Text.Mid(Index, CharEnd - Index);
+				Index = CharEnd;
+				continue;
+			}
+			if (Char == TEXT('\n') || Char == TEXT('\r'))
+			{
+				bIsInString = false;
+				InterpolationBraces.Reset();
+			}
+			else if (Char == TEXT('"') && !bIsEscaped)
+			{
+				bIsInString = !bIsInString;
+			}
+			else if (Char == TEXT('{') && !bIsEscaped && (bIsInString || !InterpolationBraces.IsEmpty()))
+			{
+				if (bIsInString)
+				{
+					bIsInString = false;
+					InterpolationBraces.Add(0);
+				}
+				else
+				{
+					++InterpolationBraces.Last();
+				}
+			}
+			else if (Char == TEXT('}') && !bIsInString && !InterpolationBraces.IsEmpty())
+			{
+				if (InterpolationBraces.Last() == 0)
+				{
+					InterpolationBraces.Pop();
+					bIsInString = true;
+				}
+				else
+				{
+					--InterpolationBraces.Last();
+				}
+			}
+			const TCHAR Previous = Index > 0 ? Code[Index - 1] : TEXT(' ');
+			const bool bStartsName = !bIsInString && !IsIdentifierChar(Previous) && Previous != TEXT('.') && Previous != TEXT('/');
+			if (!bIsInString && Char == TEXT('(') && FStringView(Code).RightChop(Index + 1).StartsWith(TEXT('/')))
+			{
+				const FStringView Rest = FStringView(Code).RightChop(Index + 2);
+				const int32 NameStart = Old.Domain.Len();
+				const FString* OldQualifiedName = Rest.StartsWith(Old.Domain, ESearchCase::IgnoreCase) ? OldQualifiedNames.FindByPredicate([&Rest, NameStart](const FString& Candidate)
+				{
+					return Rest.RightChop(NameStart).StartsWith(Candidate, ESearchCase::CaseSensitive)
+						&& (Rest.Len() == NameStart + Candidate.Len() || !IsIdentifierChar(Rest[NameStart + Candidate.Len()]));
+				}) : nullptr;
+				if (OldQualifiedName)
+				{
+					Result += TEXT("(/");
+					Result += bIsSameDomain ? Text.Mid(Index + 2, NameStart) : FStringView(New.Domain);
+					Result += NewQualifiedName;
+					Index += 2 + NameStart + OldQualifiedName->Len();
+					continue;
+				}
+			}
+			if (bStartsName && Char == TEXT('/'))
+			{
+				// The path form: the domain in any case, then the levels with their case
+				const FStringView Rest = FStringView(Code).RightChop(Index + 1);
+				const int32 LevelsStart = Old.Domain.Len();
+				if (Rest.StartsWith(Old.Domain, ESearchCase::IgnoreCase) && Rest.RightChop(LevelsStart).StartsWith(OldLevelsPath, ESearchCase::CaseSensitive))
+				{
+					const int32 MatchLen = 1 + LevelsStart + OldLevelsPath.Len();
+					if (Index + MatchLen >= Code.Len() || !IsIdentifierChar(Code[Index + MatchLen]))
+					{
+						// The domain keeps the case of the text when it does not change
+						Result += TEXT("/");
+						Result += bIsSameDomain ? Text.Mid(Index + 1, LevelsStart) : FStringView(New.Domain);
+						Result += NewLevelsPath;
+						Index += MatchLen;
+						continue;
+					}
+				}
+			}
+			// A name after a qualifier, such as Props.Rock in (/MyGame/Sub:)Props.Rock, belongs to the module of the qualifier
+			else if (bStartsName && Previous != TEXT(')') && IsIdentifierChar(Char))
+			{
+				const FStringView Rest = FStringView(Code).RightChop(Index);
+				const FDottedForm* Form = DottedForms.FindByPredicate([&Rest](const FDottedForm& Candidate)
+				{
+					const int32 Len = Candidate.OldText.Len();
+					if (!Rest.StartsWith(Candidate.OldText, ESearchCase::CaseSensitive))
+					{
+						return false;
+					}
+					return Candidate.bNeedsItem
+						? Rest.Len() > Len + 1 && Rest[Len] == TEXT('.') && IsIdentifierChar(Rest[Len + 1])
+						: Rest.Len() == Len || !IsIdentifierChar(Rest[Len]);
+				});
+				if (Form)
+				{
+					Result += Form->NewText;
+					Index += Form->OldText.Len();
+					continue;
+				}
+			}
+			Result.AppendChar(Text[Index]);
+			++Index;
+		}
+		return Result;
 	}
 
 	FVerseCodeActions::FVerseCodeActions(const FVerseEditSources& InSources)
@@ -1564,7 +1992,7 @@ namespace VerseContentBrowser
 			bool bHasFailed = false;
 			for (const FDeclarationSource& Declaration : Declarations)
 			{
-				if (const FText DiskError = FindFileDeleteError(Name, Declaration.FilePath, Packages, Plugins); !DiskError.IsEmpty())
+				if (const FText DiskError = FindFileEditError(EVerseEditKind::Delete, Name, Declaration.FilePath, Packages, Plugins); !DiskError.IsEmpty())
 				{
 					UE_LOGF(LogVerseCodeActions, Warning, "%ls", *DiskError.ToString());
 					bHasFailed = true;
@@ -1622,6 +2050,336 @@ namespace VerseContentBrowser
 			return {};
 		}
 		return MakeDeclarationsTextDelete(Item, MoveTemp(EditableDeclarations), OutReason);
+	}
+
+	FText FVerseCodeActions::FindReadOnlyPartError(const FVerseEditItem& Item, TConstArrayView<FDeclarationSource> Declarations)
+	{
+		const FDeclarationSource* ReadOnlyDeclaration = Declarations.FindByPredicate([](const FDeclarationSource& Declaration) { return !Declaration.ReadOnlyRootName.IsEmpty(); });
+		return ReadOnlyDeclaration
+			? FText::Format(LOCTEXT("ReadOnlyRenamePart", "Cannot rename ``{0}``: a part of it belongs to ``{1}``, which the project uses but cannot edit."),
+				FText::FromString(Item.Name), FText::FromString(ReadOnlyDeclaration->ReadOnlyRootName))
+			: FText();
+	}
+
+	TFunction<FString()> FVerseCodeActions::MakeDeclarationsTextRename(const FVerseEditItem& Item, TArray<FDeclarationSource> Declarations, const FString& NewName, FText& OutReason) const
+	{
+		using namespace Private;
+
+		for (const FDeclarationSource& Declaration : Declarations)
+		{
+			if (TOptional<FText> UnsavedError = FindUnsavedEditError(EVerseEditKind::Rename, Item.Name, Declaration.FilePath, Sources.UnsavedVersePaths))
+			{
+				OutReason = MoveTemp(*UnsavedError);
+				return {};
+			}
+		}
+		// As the rename through the Verse Code Model, a class alone in the file of its name takes the file of its new name
+		const bool bMayMoveFile = Item.Kind == EVerseEditItemKind::VerseDefinition && Declarations.Num() == 1
+			&& FPaths::GetBaseFilename(Declarations[0].FilePath).Equals(Item.Name, ESearchCase::CaseSensitive);
+		if (bMayMoveFile && NewName.Equals(Item.Name, ESearchCase::IgnoreCase))
+		{
+			// Refused as in the Verse Explorer, because Windows treats two file names which differ only in case as one
+			OutReason = LOCTEXT("CaseOnlyRename", "A rename can't only change the letter case of a name.");
+			return {};
+		}
+		if (NewName.IsEmpty())
+		{
+			return [] { return FString(); };
+		}
+		// The name checks of the caller read the rows of the last good build, and the text rename can run after a failed build. A class or a
+		// module of the new name declared since would fail the next build
+		for (const EVerseEditItemKind NewKind : { EVerseEditItemKind::VerseDefinition, EVerseEditItemKind::InlineModule })
+		{
+			FVerseEditItem NewItem = Item;
+			NewItem.Kind = NewKind;
+			NewItem.Name = NewName;
+			NewItem.VersePath = FPaths::GetPath(Item.VersePath) / NewName;
+			FText NewItemReason;
+			const TOptional<TArray<FDeclarationSource>> NewDeclarations = FindDeclarationSources(NewItem, NewItemReason);
+			if (NewDeclarations.IsSet() && !NewDeclarations->IsEmpty())
+			{
+				OutReason = FText::Format(LOCTEXT("NewNameDeclared", "Cannot rename ``{0}``: a .verse file declares ``{1}`` already."), FText::FromString(Item.Name), FText::FromString(NewName));
+				return {};
+			}
+		}
+		return [Declarations = MoveTemp(Declarations), Name = Item.Name, NewName, NewVersePath = FPaths::GetPath(Item.VersePath) / NewName, bMayMoveFile,
+			Packages = Sources.Packages, Plugins = Sources.Plugins]() -> FString
+		{
+			bool bHasRenamed = false;
+			bool bHasFailed = false;
+			for (const FDeclarationSource& Declaration : Declarations)
+			{
+				if (const FText DiskError = FindFileEditError(EVerseEditKind::Rename, Name, Declaration.FilePath, Packages, Plugins); !DiskError.IsEmpty())
+				{
+					UE_LOGF(LogVerseCodeActions, Warning, "%ls", *DiskError.ToString());
+					bHasFailed = true;
+					continue;
+				}
+				FString Text;
+				const TOptional<FVerseDeclarationBlock> Block = ReloadVerseDeclaration(Declaration.FilePath, Declaration.NamePath, Declaration.Kind, Text);
+				if (!Block.IsSet())
+				{
+					bHasFailed = true;
+					continue;
+				}
+				// The text rename changes the declaration, and RewriteVerseFullNamesInPackages the full names of the item. A bare name, such as
+				// rock{} in the file, can resolve to another definition, so it stays, and the Verse build after the rename reports each such use
+				const FString NewText = RenameVerseDeclaration(Text, Block.GetValue(), NewName);
+				const FString NewFilePath = FPaths::GetPath(Declaration.FilePath) / NewName + TEXT(".verse");
+				const bool bMovesFile = bMayMoveFile && HoldsNoVerseDefinition(RemoveVerseBlock(Text, Block.GetValue())) && !IFileManager::Get().FileExists(*NewFilePath);
+				bool bIsRenamed = bMovesFile ? WriteCheckedOutVerseFile(NewFilePath, NewText) : WriteVerseFile(Declaration.FilePath, NewText);
+				// Two files which declare the class fail the Verse build, so the class keeps its old file when the new file is not added, or when the
+				// old file stays
+				if (bIsRenamed && bMovesFile && (!MarkVerseFilesForAdd({ NewFilePath }) || !DeleteVerseFile(Declaration.FilePath)))
+				{
+					bIsRenamed = DeleteWrittenVerseFile(NewFilePath) && WriteVerseFile(Declaration.FilePath, NewText);
+				}
+				bHasRenamed |= bIsRenamed;
+				bHasFailed |= !bIsRenamed;
+			}
+			if (bHasFailed)
+			{
+				OpenEditFailedDialog(EVerseEditKind::Rename, Name);
+			}
+			// A module with one declaration renamed out of two still changes the Verse program, so the edit builds Verse
+			return bHasRenamed ? NewVersePath : FString();
+		};
+	}
+
+	TFunction<FString()> FVerseCodeActions::MakeCodeModelRename(const FVerseEditItem& Item, const FString& NewName, FText& OutReason) const
+	{
+		using namespace Private;
+
+		const UVerseCodeModelSubsystem* CodeModelSubsystem = UVerseCodeModelSubsystem::Get();
+		UE::Core::FVersePath Path;
+		if (!CodeModelSubsystem || !UE::Core::FVersePath::TryMake(Path, Item.VersePath))
+		{
+			OutReason = FText::Format(LOCTEXT("NoCodeModelClass", "Cannot rename ``{0}``: the Verse Code Model does not hold it."), FText::FromString(Item.Name));
+			return {};
+		}
+		const FVerseCodeModel& CodeModel = CodeModelSubsystem->GetCodeModel();
+		// FVerseCodeModel::RenameClass refuses the name of the module of the class, as the members of a module go to the file with the name of
+		// the module
+		if (NewName.Equals(FPaths::GetCleanFilename(FPaths::GetPath(Item.VersePath)), ESearchCase::IgnoreCase))
+		{
+			OutReason = FText::Format(LOCTEXT("RenameAsModule", "Cannot rename ``{0}`` to ``{1}``: its module has that name."), FText::FromString(Item.Name), FText::FromString(NewName));
+			return {};
+		}
+		if (!CodeModel.Source().IsSourceTextEditable(Path))
+		{
+			OutReason = FText::Format(LOCTEXT("SourceNotEditable", "Cannot rename ``{0}``: the Verse Code Model cannot write its file."), FText::FromString(Item.Name));
+			return {};
+		}
+		// An empty path, as for a generated class, stays empty: a full path of it names the base directory
+		FString FilePath = CodeModel.Source().GetClassSourceFilePath(Path);
+		if (!FilePath.IsEmpty())
+		{
+			FilePath = FPaths::ConvertRelativePathToFull(FilePath);
+			// A read-only package can share the Verse path of an editable one, so the file of the class tells which package holds it
+			if (const FText DiskError = FindFileEditError(EVerseEditKind::Rename, Item.Name, FilePath, Sources.Packages, Sources.Plugins); !DiskError.IsEmpty())
+			{
+				OutReason = DiskError;
+				return {};
+			}
+			// The save of the rename writes the file from the text which the Verse Code Model holds, so a change saved on disk outside of it
+			// since the last Verse build would be lost
+			if (!IsFileAsCodeModelHolds(CodeModel, FilePath, { Path }))
+			{
+				OutReason = FText::Format(LOCTEXT("RenameFileChangedOnDisk", "Cannot rename ``{0}``: the file ``{1}`` changed on disk after the last Verse build. Build the Verse code and try again."),
+					FText::FromString(Item.Name), FText::FromString(FPaths::GetCleanFilename(FilePath)));
+				return {};
+			}
+		}
+		if (TOptional<FText> SavedWithError = FindSavedWithError(EVerseEditKind::Rename, Item, { FilePath }, Sources.UnsavedVersePaths))
+		{
+			OutReason = MoveTemp(*SavedWithError);
+			return {};
+		}
+		// The file takes the new name only when it has the name of the class and the last Verse build finds no other definition in it
+		bool bMovesFile = false;
+		if (!FilePath.IsEmpty() && FPaths::GetBaseFilename(FilePath).Equals(Item.Name, ESearchCase::CaseSensitive) && UE::Verse::HasUsableBuild())
+		{
+			TArray<FVerseFileContents> Contents;
+			FVerseFileContentsErrors Errors;
+			const bool bHasContents = UE::Verse::GetFileContents({ FVerseFileQuery{ .FilePath = FilePath, .bNamesOnly = true } }, Contents, &Errors)
+				&& Contents.Num() == 1 && (Errors.ContentErrors.IsEmpty() || Errors.ContentErrors[0].IsEmpty());
+			bMovesFile = bHasContents && Contents[0].Definitions.Num() == 1 && Contents[0].Definitions[0].Name.Equals(Item.Name, ESearchCase::CaseSensitive);
+		}
+		const FString NewFilePath = FPaths::GetPath(FilePath) / NewName + TEXT(".verse");
+		if (bMovesFile && NewName.Equals(Item.Name, ESearchCase::IgnoreCase))
+		{
+			// Refused as in the Verse Explorer, because Windows treats two file names which differ only in case as one
+			OutReason = LOCTEXT("CaseOnlyRename", "A rename can't only change the letter case of a name.");
+			return {};
+		}
+		if (bMovesFile && !NewName.IsEmpty() && IFileManager::Get().FileExists(*NewFilePath))
+		{
+			OutReason = FText::Format(LOCTEXT("RenameFileExists", "Cannot rename ``{0}``: the file ``{1}`` already exists."), FText::FromString(Item.Name), FText::FromString(NewName + TEXT(".verse")));
+			return {};
+		}
+		if (NewName.IsEmpty())
+		{
+			return [] { return FString(); };
+		}
+		return [Path, Name = Item.Name, NewName, FilePath, NewFilePath, bMovesFile, Packages = Sources.Packages, Plugins = Sources.Plugins]() -> FString
+		{
+			UVerseCodeModelSubsystem* RunSubsystem = UVerseCodeModelSubsystem::Get();
+			if (!RunSubsystem)
+			{
+				return FString();
+			}
+			FVerseCodeModel& RunCodeModel = RunSubsystem->GetMutableCodeModel();
+			const UE::Core::FVersePath NewPath = RunCodeModel.RenameClass(Path, FName(NewName));
+			if (!NewPath.IsValid())
+			{
+				// FVerseCodeModel::RenameClass writes its reason in the log only
+				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("RenameRefused", "Cannot rename ``{0}`` to ``{1}``. The Output Log gives the reason."),
+					FText::FromString(Name), FText::FromString(NewName)));
+				return FString();
+			}
+			// The save also writes each definition which the rename respelled, such as a class or a module function of another file which uses the
+			// renamed class, and the rename tells them only once it is made. Each such file takes the checks of the file of the class
+			TArray<UE::Core::FVersePath> SavedPaths;
+			RunCodeModel.Query().GatherSavedWith(NewPath, SavedPaths);
+			TArray<FString> SavedFiles;
+			if (!FilePath.IsEmpty())
+			{
+				SavedFiles.Add(FilePath);
+			}
+			FText SavedFileError;
+			for (const TPair<FString, UE::Core::FVersePath>& SavedFilePair : FindSavedFiles(RunCodeModel, SavedPaths))
+			{
+				const FString& FullSavedFile = SavedFilePair.Key;
+				const UE::Core::FVersePath& SavedPath = SavedFilePair.Value;
+				if (SavedFiles.Contains(FullSavedFile))
+				{
+					continue;
+				}
+				SavedFiles.Add(FullSavedFile);
+				if (SavedFileError.IsEmpty())
+				{
+					SavedFileError = FindFileEditError(EVerseEditKind::Rename, Name, FullSavedFile, Packages, Plugins);
+				}
+				if (SavedFileError.IsEmpty() && (HasUnsavedDocumentText(FullSavedFile) || !IsFileAsCodeModelHolds(RunCodeModel, FullSavedFile, { SavedPath })))
+				{
+					SavedFileError = FText::Format(LOCTEXT("RenameUserFileChanged", "Cannot rename ``{0}``: the file ``{1}``, which uses it, has changes which the Verse Code Model does not hold. Save them, build the Verse code, and try again."),
+						FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(FullSavedFile)));
+				}
+			}
+			// SaveThroughSourceControl checks out only a read-only file, and a workspace can leave each file writable
+			if (SavedFileError.IsEmpty() && !CheckOutVerseFiles(SavedFiles))
+			{
+				SavedFileError = FText::Format(LOCTEXT("RenameNotCheckedOut", "Cannot rename ``{0}``: source control cannot check out its files. The Output Log gives the reason."), FText::FromString(Name));
+			}
+			if (!SavedFileError.IsEmpty())
+			{
+				// No save ran, so the rename back leaves each file as it is
+				RunCodeModel.RenameClass(NewPath, FName(Name));
+				FMessageDialog::Open(EAppMsgType::Ok, SavedFileError);
+				return FString();
+			}
+			// The save writes each file alone, and a failed save can follow the write of another file, so the files get their old text back
+			TMap<FString, FString> OldTexts;
+			for (const FString& SavedFile : SavedFiles)
+			{
+				if (FString OldText; LoadVerseFile(SavedFile, OldText))
+				{
+					OldTexts.Add(SavedFile, MoveTemp(OldText));
+				}
+			}
+			if (!UE::VerseCodeModel::SaveThroughSourceControl(RunCodeModel, NewPath))
+			{
+				// The Verse Code Model keeps an edit until a save writes it, so the next save of the file would write this rename. The copy in
+				// the Verse IDE can hold the rename also when the disk does not
+				RunCodeModel.RenameClass(NewPath, FName(Name));
+				for (const TPair<FString, FString>& OldText : OldTexts)
+				{
+					RestoreVerseFile(OldText.Key, OldText.Value);
+				}
+				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("RenameNotSaved", "Cannot save the rename of ``{0}``. The Output Log gives the reason."), FText::FromString(Name)));
+				return FString();
+			}
+			// The save writes the files around their open Verse text editors, which a later save of the old text would undo
+			for (const FString& SavedFile : SavedFiles)
+			{
+				NotifyVerseFileWritten(SavedFile);
+			}
+			// The Verse Code Model takes the file of the class from the last Verse build, so a save of the class before the build after the rename
+			// would write the old file again. The rename builds Verse at once, and tells the user to build when the build does not start
+			if (bMovesFile)
+			{
+				FString Text;
+				bool bIsFileMoved = false;
+				if (LoadVerseFile(FilePath, Text) && WriteCheckedOutVerseFile(NewFilePath, Text))
+				{
+					// Two files which declare the class fail the Verse build, so the class keeps its old file when the new file is not added, or
+					// when the old file stays
+					bIsFileMoved = MarkVerseFilesForAdd({ NewFilePath }) && DeleteVerseFile(FilePath);
+					if (!bIsFileMoved && !DeleteWrittenVerseFile(NewFilePath))
+					{
+						FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("RenameFileTwice", "``{0}`` is renamed, but both ``{1}`` and ``{2}`` declare it. Delete one of them, then build the Verse code."),
+							FText::FromString(NewName), FText::FromString(FPaths::GetCleanFilename(FilePath)), FText::FromString(FPaths::GetCleanFilename(NewFilePath))));
+						return NewPath.ToString();
+					}
+				}
+				if (!bIsFileMoved)
+				{
+					FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("RenameFileKept", "``{0}`` is renamed, but its file keeps the name ``{1}``. The Output Log gives the reason."),
+						FText::FromString(NewName), FText::FromString(FPaths::GetCleanFilename(FilePath))));
+				}
+			}
+			return NewPath.ToString();
+		};
+	}
+
+	TFunction<FString()> FVerseCodeActions::MakeRename(const FVerseEditItem& Item, const FString& NewName, FText& OutReason) const
+	{
+		// The Verse Code Model refuses each change after a failed build, and does nothing before its subsystem starts, so the rename edits the
+		// text of the file then, as a delete does. The Verse Code Model has no rename of a module
+		if (Item.Kind == EVerseEditItemKind::VerseDefinition && Sources.CodeModelState == EVerseCodeModelState::Available)
+		{
+			return MakeCodeModelRename(Item, NewName, OutReason);
+		}
+		TOptional<TArray<FDeclarationSource>> Declarations = FindItemDeclarations(Item, OutReason);
+		if (!Declarations.IsSet())
+		{
+			return {};
+		}
+		// A declaration in a read-only package would keep the old name, and the module would split in two
+		if (FText ReadOnlyError = FindReadOnlyPartError(Item, *Declarations); !ReadOnlyError.IsEmpty())
+		{
+			OutReason = MoveTemp(ReadOnlyError);
+			return {};
+		}
+		return MakeDeclarationsTextRename(Item, MoveTemp(*Declarations), NewName, OutReason);
+	}
+
+	TFunction<FString()> FVerseCodeActions::MakeModuleDeclarationsRename(const FVerseEditItem& Item, const FString& NewName, FText& OutReason) const
+	{
+		TOptional<TArray<FDeclarationSource>> Declarations = FindDeclarationSources(Item, OutReason);
+		if (!Declarations.IsSet())
+		{
+			return {};
+		}
+		if (FText ReadOnlyError = FindReadOnlyPartError(Item, *Declarations); !ReadOnlyError.IsEmpty())
+		{
+			OutReason = MoveTemp(ReadOnlyError);
+			return {};
+		}
+		// A module with no editable folder above it, such as a module of a content plugin, has no declaration to rename
+		if (Declarations->IsEmpty())
+		{
+			OutReason = FText();
+			return {};
+		}
+		// While a build runs, a change of the text would not reach the build. A virtual module with no .verse file starts the build only by
+		// this rename, so the caller does not refuse it
+		if (Sources.CodeModelState == EVerseCodeModelState::Building)
+		{
+			OutReason = FText::Format(LOCTEXT("RenameBuildRuns", "Cannot rename ``{0}`` while the Verse build runs."), FText::FromString(Item.Name));
+			return {};
+		}
+		return MakeDeclarationsTextRename(Item, MoveTemp(*Declarations), NewName, OutReason);
 	}
 
 	TFunction<FString()> FVerseCodeActions::MakeDelete(const FVerseEditItem& Item, FText& OutReason) const
@@ -1687,7 +2445,7 @@ namespace VerseContentBrowser
 				return {};
 			}
 		}
-		if (TOptional<FText> SavedWithError = FindSavedWithError(Item, FilePaths, Sources.UnsavedVersePaths))
+		if (TOptional<FText> SavedWithError = FindSavedWithError(EVerseEditKind::Delete, Item, FilePaths, Sources.UnsavedVersePaths))
 		{
 			OutReason = MoveTemp(*SavedWithError);
 			return {};
@@ -1761,7 +2519,7 @@ namespace VerseContentBrowser
 			// The files are checked out before the remove, as the save refuses a read-only file
 			for (const FString& FilePath : FilePaths)
 			{
-				if (const FText DiskError = FindFileDeleteError(Name, FilePath, Packages, Plugins); !DiskError.IsEmpty())
+				if (const FText DiskError = FindFileEditError(EVerseEditKind::Delete, Name, FilePath, Packages, Plugins); !DiskError.IsEmpty())
 				{
 					FMessageDialog::Open(EAppMsgType::Ok, DiskError);
 					return FString();
@@ -1876,17 +2634,210 @@ namespace VerseContentBrowser
 		return FindFilesInFolderTree(Folder, TEXTVIEW(".verse"));
 	}
 
-	FText FVerseCodeActions::FindFolderFilesUnsavedError(const FVerseEditItem& Item) const
+	FText FVerseCodeActions::FindFolderFilesUnsavedError(EVerseEditKind EditKind, const FVerseEditItem& Item) const
 	{
 		const TArray<FString> FilePaths = Item.Folder.IsEmpty() ? TArray<FString>() : FindFolderFiles(Item.Folder);
 		for (const FString& FilePath : FilePaths)
 		{
-			if (TOptional<FText> UnsavedError = Private::FindUnsavedEditError(EVerseEditKind::Delete, Item.Name, FilePath, Sources.UnsavedVersePaths))
+			if (TOptional<FText> UnsavedError = Private::FindUnsavedEditError(EditKind, Item.Name, FilePath, Sources.UnsavedVersePaths))
 			{
 				return MoveTemp(*UnsavedError);
 			}
 		}
 		return FText();
+	}
+
+	bool FVerseCodeActions::MoveFolderFiles(const FString& OldFolder, const FString& NewFolder)
+	{
+		using namespace Private;
+
+		// Each new file is written before an old file goes, as two files which declare one definition fail the Verse build, so a failed write
+		// leaves the old files
+		TArray<FString> NewFilePaths;
+		auto DeleteWrittenFiles = [&NewFilePaths]()
+		{
+			for (const FString& WrittenFilePath : NewFilePaths)
+			{
+				DeleteWrittenVerseFile(WrittenFilePath);
+			}
+		};
+		for (const FString& OldFilePath : FindFolderFiles(OldFolder))
+		{
+			const FString NewFilePath = NewFolder / OldFilePath.RightChop(OldFolder.Len());
+			FString Text;
+			FString NewFileText;
+			// A data source of the Content Browser can move the .verse files with the folder first, so an equal file counts as moved
+			const bool bIsLoaded = LoadVerseFile(OldFilePath, Text);
+			const bool bIsMoved = bIsLoaded && IFileManager::Get().FileExists(*NewFilePath)
+				&& FFileHelper::LoadFileToString(NewFileText, *NewFilePath) && NewFileText.Equals(Text, ESearchCase::CaseSensitive);
+			if (bIsMoved)
+			{
+				continue;
+			}
+			if (!bIsLoaded || IFileManager::Get().FileExists(*NewFilePath) || !WriteCheckedOutVerseFile(NewFilePath, Text))
+			{
+				UE_LOGF(LogVerseCodeActions, Warning, "Could not move '%ls' to '%ls'.", *OldFilePath, *NewFilePath);
+				DeleteWrittenFiles();
+				return false;
+			}
+			NewFilePaths.Add(NewFilePath);
+		}
+		if (!MarkVerseFilesForAdd(NewFilePaths))
+		{
+			DeleteWrittenFiles();
+			return false;
+		}
+		// The module rename refuses first when source control shows an old file as checked out by another user or out of date, or gives no
+		// state (FindFolderFileLockError). A mark for delete which still fails takes the steps of a delete, and the caller tells the user
+		const bool bIsDone = DeleteFolderFiles(OldFolder);
+		// The engine deletes the old folder of a folder rename only when the folder is empty, and the .verse files were in it then
+		TArray<FString> LeftFiles;
+		IFileManager::Get().FindFilesRecursive(LeftFiles, *OldFolder, TEXT("*"), /*Files=*/ true, /*Directories=*/ false);
+		if (LeftFiles.IsEmpty() && IFileManager::Get().DirectoryExists(*OldFolder))
+		{
+			IFileManager::Get().DeleteDirectory(*OldFolder, /*RequireExists=*/ false, /*Tree=*/ true);
+			FString OldPackagePath;
+			IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+			if (AssetRegistry && FPackageName::TryConvertFilenameToLongPackageName(OldFolder, OldPackagePath))
+			{
+				AssetRegistry->RemovePath(OldPackagePath);
+			}
+		}
+		return bIsDone;
+	}
+
+	void FVerseCodeActions::NotifyFolderFilesMoved(TConstArrayView<FString> OldFilePaths, const FString& OldFolder, const FString& NewFolder)
+	{
+		using namespace Private;
+
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		for (const FString& OldFilePath : OldFilePaths)
+		{
+			const FString NewFilePath = NewFolder / OldFilePath.RightChop(OldFolder.Len());
+			if (IFileManager::Get().FileExists(*OldFilePath) || !IFileManager::Get().FileExists(*NewFilePath))
+			{
+				continue;
+			}
+			if (AssetRegistry)
+			{
+				AssetRegistry->VerseDeleted(OldFilePath);
+				AssetRegistry->VerseCreated(NewFilePath);
+			}
+			NotifyVerseFileDeleted(OldFilePath);
+			NotifyVerseFileWritten(NewFilePath);
+		}
+	}
+
+	FText FVerseCodeActions::FindUnsavedUseError(TConstArrayView<FVersePackagePath> Packages, TConstArrayView<FVersePathChange> Changes, const FString& Name)
+	{
+		using namespace Private;
+
+		for (const FVersePackagePath& Package : Packages)
+		{
+			if (Package.bIsReadOnly || Package.DirPath.IsEmpty())
+			{
+				continue;
+			}
+			FString PackageDir = FPaths::ConvertRelativePathToFull(Package.DirPath);
+			FPaths::NormalizeDirectoryName(PackageDir);
+			for (const FString& FilePath : FindFolderFiles(PackageDir))
+			{
+				const FString UnsavedText = FindUnsavedDocumentText(FilePath);
+				if (!UnsavedText.IsEmpty() && !RewriteVerseFullNamesOfFile(UnsavedText, FilePath, Packages, Changes).Equals(UnsavedText, ESearchCase::CaseSensitive))
+				{
+					return FText::Format(LOCTEXT("RenameUnsavedUse", "Cannot rename ``{0}``: ``{1}`` has unsaved changes which use it. Save them, then try again."),
+						FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(FilePath)));
+				}
+			}
+		}
+		return FText();
+	}
+
+	TArray<FString> FVerseCodeActions::RewriteVerseFullNamesInPackages(const FVerseEditSources& Sources, TConstArrayView<FVersePathChange> Changes)
+	{
+		using namespace Private;
+
+		TArray<FString> UnwrittenFiles;
+		if (Changes.IsEmpty())
+		{
+			return UnwrittenFiles;
+		}
+		TArray<FString> OldLastLevels;
+		for (const FVersePathChange& Change : Changes)
+		{
+			OldLastLevels.Add(FPaths::GetCleanFilename(Change.OldVersePath));
+		}
+		TSet<FString> VisitedFiles;
+		// The new text of each file to write, by full path. The files are checked out in one call, as each call waits for the server
+		TMap<FString, FString> NewTexts;
+		// The update reads each .verse file of the project, which takes a while in a large project
+		FScopedSlowTask SlowTask(static_cast<float>(Sources.Packages.Num()), LOCTEXT("UpdateNames", "Updating the Verse names..."));
+		SlowTask.MakeDialogDelayed(1.0f);
+		for (const FVersePackagePath& Package : Sources.Packages)
+		{
+			SlowTask.EnterProgressFrame();
+			if (Package.bIsReadOnly || Package.DirPath.IsEmpty())
+			{
+				continue;
+			}
+			FString PackageDir = FPaths::ConvertRelativePathToFull(Package.DirPath);
+			FPaths::NormalizeDirectoryName(PackageDir);
+			for (const FString& FilePath : FindFolderFiles(PackageDir))
+			{
+				bool bIsVisited = false;
+				VisitedFiles.Add(FilePath, &bIsVisited);
+				if (bIsVisited)
+				{
+					continue;
+				}
+				// A file which does not read can use the old name
+				FString Text;
+				if (!LoadVerseFile(FilePath, Text))
+				{
+					UnwrittenFiles.Add(FPaths::GetCleanFilename(FilePath));
+					continue;
+				}
+				// Each form of a full name holds the last level of the path, so a text without it needs no rewrite. An open Verse text editor
+				// can hold unsaved uses of the old names, which its save would write back
+				const FString UnsavedText = FindUnsavedDocumentText(FilePath);
+				if (!Algo::AnyOf(OldLastLevels, [&Text, &UnsavedText](const FString& Level) { return ContainsVerseName(Text, Level) || ContainsVerseName(UnsavedText, Level); }))
+				{
+					continue;
+				}
+				// A file of a read-only package inside the folder of this package, or of a folder which a link puts there, stays
+				if (CheckDiskEdit(FilePath, EDiskEditScope::Path, Sources.Packages, Sources.Plugins).Block != EDiskEditBlock::None)
+				{
+					continue;
+				}
+				FString NewText = RewriteVerseFullNamesOfFile(Text, FilePath, Sources.Packages, Changes);
+				const bool bUnsavedTextUsesOldNames = !UnsavedText.IsEmpty()
+					&& !RewriteVerseFullNamesOfFile(UnsavedText, FilePath, Sources.Packages, Changes).Equals(UnsavedText, ESearchCase::CaseSensitive);
+				if (NewText.Equals(Text, ESearchCase::CaseSensitive) && !bUnsavedTextUsesOldNames)
+				{
+					continue;
+				}
+				if (HasUnsavedEdit(FilePath, Sources.UnsavedVersePaths))
+				{
+					UE_LOGF(LogVerseCodeActions, Warning, "'%ls' has unsaved changes, so its Verse names stay.", *FilePath);
+					UnwrittenFiles.Add(FPaths::GetCleanFilename(FilePath));
+				}
+				else
+				{
+					NewTexts.Add(FilePath, MoveTemp(NewText));
+				}
+			}
+		}
+		TArray<FString> FilesToWrite;
+		NewTexts.GenerateKeyArray(FilesToWrite);
+		const bool bIsCheckedOut = FilesToWrite.IsEmpty() || CheckOutVerseFiles(FilesToWrite);
+		for (const TPair<FString, FString>& NewText : NewTexts)
+		{
+			if (!bIsCheckedOut || !WriteCheckedOutVerseFile(NewText.Key, NewText.Value))
+			{
+				UnwrittenFiles.Add(FPaths::GetCleanFilename(NewText.Key));
+			}
+		}
+		return UnwrittenFiles;
 	}
 
 	bool FVerseCodeActions::DeleteFolderFiles(const FString& Folder)

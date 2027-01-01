@@ -27,6 +27,9 @@
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserDataModule.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "LevelInstance/LevelInstanceLevelStreaming.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopeExit.h"
@@ -35,6 +38,8 @@
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "Settings/EditorProjectSettings.h"
+#include "SourceControlHelpers.h"
+#include "SourceControlOperations.h"
 #include "UObject/Package.h"
 #include "VerseCodeModel.h"
 #include "VerseCodeModelSubsystem.h"
@@ -143,6 +148,27 @@ namespace VerseContentBrowser
 			{
 				UContentBrowserDataSource* DataSource = ItemData.GetOwnerDataSource();
 				if (!DataSource || !DataSource->CanDeleteItem(ItemData, OutReason))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/**
+		 * Returns true when each data source of Item can rename its part of Item to NewName, else false with the reason of the first one which
+		 * cannot. A null NewName checks only the item. As for a delete, FContentBrowserItem::CanRename is true when one data source can rename
+		 * its part, and the rename of the folder then goes on with the .verse files of a folder refused by another data source
+		 */
+		static bool CanRenameEachPart(const FContentBrowserItem& Item, const FString* NewName, FText* OutReason)
+		{
+			UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+			// As in FContentBrowserItem::CanRename, a name check also checks the folders which the Content Browser hides while empty
+			const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter> HideFolderIfEmptyFilter = NewName && ContentBrowserData ? ContentBrowserData->CreateHideFolderIfEmptyFilter() : nullptr;
+			for (const FContentBrowserItemData& ItemData : Item.GetInternalItems())
+			{
+				UContentBrowserDataSource* DataSource = ItemData.GetOwnerDataSource();
+				if (!DataSource || !DataSource->CanRenameItem(ItemData, NewName, HideFolderIfEmptyFilter.Get(), OutReason))
 				{
 					return false;
 				}
@@ -842,6 +868,129 @@ namespace VerseContentBrowser
 			}
 		}
 		return MakeShared<FVerseAssetDelete>(TArray<FVerseEditItem>(Items), Sources);
+	}
+
+	bool FolderHoldsAssets(const FString& Folder)
+	{
+		return Private::HoldsAssets(Folder);
+	}
+
+	bool FolderHoldsReflectedAssets(const FString& Folder)
+	{
+		return Private::FindFolderAssets(Folder).ContainsByPredicate([](const FAssetData& Asset) { return !Asset.IsRedirector() && Private::MayChangeVerseProgram(Asset); });
+	}
+
+	FString GetAssetVerseSuffix(const FVerseEditItem& Item)
+	{
+		const FString AssetName = Item.Asset.AssetName.ToString();
+		return Item.Asset.IsValid() && Item.Name.StartsWith(AssetName, ESearchCase::CaseSensitive) ? Item.Name.RightChop(AssetName.Len()) : FString();
+	}
+
+	FString MakeAssetName(const FVerseEditItem& Item, const FString& NewName)
+	{
+		const FString VerseSuffix = GetAssetVerseSuffix(Item);
+		return !VerseSuffix.IsEmpty() && NewName.EndsWith(VerseSuffix, ESearchCase::CaseSensitive) ? NewName.LeftChop(VerseSuffix.Len()) : NewName;
+	}
+
+	TOptional<FText> FindFolderFileLockError(TConstArrayView<FString> Folders, const FText& Verb, const FString& Name)
+	{
+		if (!ISourceControlModule::Get().IsEnabled())
+		{
+			return {};
+		}
+		TSet<FString> FileSet;
+		for (const FString& Folder : Folders)
+		{
+			for (const FAssetData& Asset : Private::FindFolderAssets(Folder))
+			{
+				FileSet.Add(USourceControlHelpers::PackageFilename(Asset.PackageName.ToString()));
+			}
+			// The move of the .verse files marks the old files for delete after it writes the new ones, and a refused mark would leave the old
+			// files in the depot beside the new ones
+			FileSet.Append(FVerseCodeActions::FindFolderFiles(Folder));
+		}
+		const TArray<FString> Files = FileSet.Array();
+		if (Files.IsEmpty())
+		{
+			return {};
+		}
+		// The same rule as FAssetRenameManager, which leaves each such asset out of a rename, and fails the rename when the states cannot be read.
+		// The update runs on its own, as a GetState with ForceUpdate gives the kept states also when the update fails
+		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+		TArray<FSourceControlStateRef> States;
+		if (Provider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), Files) != ECommandResult::Succeeded
+			|| Provider.GetState(Files, States, EStateCacheUsage::Use) != ECommandResult::Succeeded)
+		{
+			return FText::Format(LOCTEXT("AssetStatesUnknown", "Cannot {0} ``{1}``: source control did not give the state of its files. Try again."), Verb, FText::FromString(Name));
+		}
+		for (const FSourceControlStateRef& State : States)
+		{
+			if (State->IsSourceControlled() && State->IsCheckedOutOther())
+			{
+				return FText::Format(LOCTEXT("AssetCheckedOutByOther", "Cannot {0} ``{1}``: ``{2}`` is checked out by another user."),
+					Verb, FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(State->GetFilename())));
+			}
+			if (State->IsSourceControlled() && !State->IsCurrent())
+			{
+				return FText::Format(LOCTEXT("AssetNotCurrent", "Cannot {0} ``{1}``: ``{2}`` is out of date. Sync it, then try again."),
+					Verb, FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(State->GetFilename())));
+			}
+		}
+		return {};
+	}
+
+	TFunction<bool()> MakeAssetRename(const FVerseEditItem& Item, const FString& NewName, FText& OutReason)
+	{
+		const FString AssetName = Item.Asset.IsValid() ? MakeAssetName(Item, NewName) : NewName;
+		const FContentBrowserItem ContentBrowserItem = Private::FindContentBrowserItem(Item, OutReason);
+		if (!ContentBrowserItem.IsValid() || !Private::CanRenameEachPart(ContentBrowserItem, NewName.IsEmpty() ? nullptr : &AssetName, &OutReason))
+		{
+			return {};
+		}
+		const FString NewFolder = (Item.Folder.IsEmpty() || NewName.IsEmpty()) ? FString() : FPaths::GetPath(Item.Folder) / NewName;
+		if (!NewFolder.IsEmpty() && IFileManager::Get().DirectoryExists(*NewFolder))
+		{
+			OutReason = FText::Format(LOCTEXT("FolderExists", "Cannot rename ``{0}``: the folder ``{1}`` already exists on disk."), FText::FromString(Item.Name), FText::FromString(NewName));
+			return {};
+		}
+		return [Item, AssetName, NewFolder]()
+		{
+			// The disk and the Content Browser can change between the check and the run, such as while the inline rename waits for a name
+			FText Reason;
+			const FContentBrowserItem CurrentItem = Private::FindContentBrowserItem(Item, Reason);
+			if (!CurrentItem.IsValid() || !Private::CanRenameEachPart(CurrentItem, &AssetName, &Reason))
+			{
+				UE_CLOGF(!Reason.IsEmpty(), LogVerseAssetActions, Warning, "%ls", *Reason.ToString());
+				return false;
+			}
+			// A data source of .verse files, such as the one of the Verse Explorer, can move them with the folder, with no word to the asset
+			// registry and the open Verse text editors
+			const TArray<FString> OldFilePaths = NewFolder.IsEmpty() ? TArray<FString>() : FVerseCodeActions::FindFolderFiles(Item.Folder);
+			const bool bIsRenamed = CurrentItem.Rename(AssetName);
+			FVerseCodeActions::NotifyFolderFilesMoved(OldFilePaths, Item.Folder, NewFolder);
+			if (!bIsRenamed)
+			{
+				// FAssetRenameManager renames the asset and fails the rename when another asset of the rename fails, such as a localized variant
+				// of the asset, and the Verse names of the asset then change as for a full rename. A name compares with its case, as an FName does
+				// not, for a rename which changes only the letter case
+				if (!NewFolder.IsEmpty() || !Item.Asset.IsValid())
+				{
+					return false;
+				}
+				const FSoftObjectPath NewAssetPath(FTopLevelAssetPath(FName(Item.Asset.PackagePath.ToString() / AssetName), FName(AssetName)));
+				const FAssetData NewAsset = IAssetRegistry::GetChecked().GetAssetByObjectPath(NewAssetPath);
+				return NewAsset.IsValid() && !NewAsset.IsRedirector() && NewAsset.AssetName.ToString().Equals(AssetName, ESearchCase::CaseSensitive);
+			}
+			// AssetViewUtils::RenameFolder returns true also when an asset stays in the old folder. Therefore the .verse files move only when the
+			// old folder holds no asset. A data source of .verse files can move them with the folder first, and the caller then tells the user
+			// that only part of the module is renamed
+			if (NewFolder.IsEmpty() || Private::HoldsAssets(Item.Folder))
+			{
+				return NewFolder.IsEmpty();
+			}
+			// The assets have their new folder already, and the caller tells the user of the .verse files which stay
+			return FVerseCodeActions::MoveFolderFiles(Item.Folder, NewFolder);
+		};
 	}
 } // namespace VerseContentBrowser
 

@@ -1672,7 +1672,7 @@ void FVerseContentSourceSpec::Define()
 			TestTrue(TEXT("The asset of the item"), DragAssetData == Storage->GetColumn<FAssetDataColumn_Experimental>(AssetRow)->AssetData);
 		});
 
-		It("Gives an extra asset Open, Delete and the path entries", [this]()
+		It("Gives an extra asset Open, Rename, Delete and the path entries", [this]()
 		{
 			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
 			AddAssetRow(GetExtraPackagePath(TEXT("")), TEXT("SM_Rock"));
@@ -1684,7 +1684,7 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			TestTrue(TEXT("A menu for the asset"), ContentSource->FillItemContextMenu(MenuBuilder, { RockItem }));
-			TestEqual(TEXT("The entries of the menu"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+			TestEqual(TEXT("The entries of the menu"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("Rename"), TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
 		It("Gives the reason of an edit which cannot run", [this]()
@@ -1709,9 +1709,14 @@ void FVerseContentSourceSpec::Define()
 			const FText NoOwnerReason = FText::Format(NSLOCTEXT("VerseItemActions", "NoOwner", "Cannot {0} ``{1}``: no Verse package or plugin of the project holds it."),
 				NSLOCTEXT("VerseItemActions", "DeleteVerb", "delete"), FText::FromString(TEXT("SM_Rock")));
 			TestEqualSensitive(TEXT("With the reason of an item which no package or plugin holds"), Reason.ToString(), NoOwnerReason.ToString());
+			FText RenameReason;
+			TestFalse(TEXT("The content source refuses the rename"), ContentSource->CanRenameItem(RockItem, /*NewName=*/ nullptr, &RenameReason));
+			const FText NoOwnerRenameReason = FText::Format(NSLOCTEXT("VerseItemActions", "NoOwner", "Cannot {0} ``{1}``: no Verse package or plugin of the project holds it."),
+				NSLOCTEXT("VerseItemActions", "RenameVerb", "rename"), FText::FromString(TEXT("SM_Rock")));
+			TestEqualSensitive(TEXT("With the same reason for a rename"), RenameReason.ToString(), NoOwnerRenameReason.ToString());
 		});
 
-		It("Gives a virtual module Delete and the path entries, and no Open", [this]()
+		It("Gives a virtual module Rename, Delete and the path entries, and no Open", [this]()
 		{
 			const RowHandle ModuleRow = FindOrAddLocationRow(ExtraMountVersePath);
 			AddAssetRow(GetExtraPackagePath(TEXT("Sub")), TEXT("SM_Rock"));
@@ -1723,7 +1728,7 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			TestTrue(TEXT("A menu for the virtual module"), ContentSource->FillItemContextMenu(MenuBuilder, { VirtualSubModule }));
-			TestEqual(TEXT("The entries of the menu"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Explore"), TEXT("Delete"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+			TestEqual(TEXT("The entries of the menu"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Explore"), TEXT("Rename"), TEXT("Delete"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
 		It("Copies the Verse paths of the extra items", [this]()
@@ -2175,7 +2180,7 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			TestTrue(TEXT("A menu for a module and a field with an asset"), ContentSource->FillItemContextMenu(MenuBuilder, { ModuleRow, FieldRow }));
-			TestEqual(TEXT("Open, Delete and the path entries"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+			TestEqual(TEXT("Open, Rename, Delete and the path entries"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("Rename"), TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
 		It("Finds the package file of the asset of an item", [this]()
@@ -2283,7 +2288,7 @@ void FVerseContentSourceSpec::Define()
 			// The view adds the Add menu of one selected folder
 			FMenuBuilder ModuleMenu(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(ModuleMenu, { ModuleRow });
-			TestEqual(TEXT("Delete and the path entries only"), ReadMenuEntryNames(ModuleMenu), TArray<FName>{ TEXT("Explore"), TEXT("Delete"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+			TestEqual(TEXT("Rename, Delete and the path entries only"), ReadMenuEntryNames(ModuleMenu), TArray<FName>{ TEXT("Explore"), TEXT("Rename"), TEXT("Delete"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
 		It("Runs the templates in a plugin which can hold Verse code and has no package", [this]()
@@ -2585,14 +2590,14 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder ClassMenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(ClassMenuBuilder, { ModuleRow, ClassRow });
-			TestEqual(TEXT("Open in Verse Class Editor, Delete and the path entries for a module and a class"), ReadMenuEntryNames(ClassMenuBuilder),
-				TArray<FName>{ TEXT("OpenInVerseClassEditor"), TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+			TestEqual(TEXT("Open in Verse Class Editor, Rename, Delete and the path entries for a module and a class"), ReadMenuEntryNames(ClassMenuBuilder),
+				TArray<FName>{ TEXT("OpenInVerseClassEditor"), TEXT("Rename"), TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 			TestEqual(TEXT("The class paths of the selection"), VerseContentBrowser::GetClassPaths(*Storage, { ModuleRow, ClassRow }),
 				TArray<FString>{ Domain + TEXT("/Mod/my_class") });
 
 			FMenuBuilder ModuleMenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(ModuleMenuBuilder, { ModuleRow });
-			TestEqual(TEXT("Delete and the path entries for a module"), ReadMenuEntryNames(ModuleMenuBuilder), TArray<FName>{ TEXT("Explore"), TEXT("Delete"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+			TestEqual(TEXT("Rename, Delete and the path entries for a module"), ReadMenuEntryNames(ModuleMenuBuilder), TArray<FName>{ TEXT("Explore"), TEXT("Rename"), TEXT("Delete"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 		});
 
 		It("OffersNoClassEntryWithoutAClassOpener", [this]()
@@ -2604,7 +2609,7 @@ void FVerseContentSourceSpec::Define()
 
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 			ContentSource->FillItemContextMenu(MenuBuilder, { ClassRow });
-			TestEqual(TEXT("Delete and the path entries"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
+			TestEqual(TEXT("Rename, Delete and the path entries"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Rename"), TEXT("Delete"), TEXT("FindInExplorer"), TEXT("CopyVersePath"), TEXT("CopyFilePath") });
 			TestTrue(TEXT("A double-click on the class opens nothing"), ContentSource->OnItemDoubleClicked(ClassRow) && TestClassOpener->OpenedPaths.IsEmpty());
 		});
 	});

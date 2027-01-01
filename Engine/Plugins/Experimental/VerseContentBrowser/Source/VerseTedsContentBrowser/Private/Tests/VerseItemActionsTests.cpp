@@ -5,6 +5,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "VerseAssetActions.h"
 #include "VerseAssetUtils.h"
 #include "VerseCodeActions.h"
 #include "VerseFileUtils.h"
@@ -13,6 +14,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "ISourceControlModule.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -26,6 +28,132 @@ END_DEFINE_SPEC(FVerseItemActionsSpec)
 void FVerseItemActionsSpec::Define()
 {
 	using namespace VerseContentBrowser;
+
+	Describe("RewriteVerseFullNames", [this]()
+	{
+		It("RewritesThePathFormsOfThePath", [this]()
+		{
+			const FString Text =
+				TEXT("using { /MyGame/Props }\n")
+				TEXT("A := /myGame/Props/Rock{}\n")
+				TEXT("B := /MyGame/Props/Rock/Inner{}\n");
+			const FString Expected =
+				TEXT("using { /MyGame/Props }\n")
+				TEXT("A := /myGame/Props/Stone{}\n")
+				TEXT("B := /MyGame/Props/Stone/Inner{}\n");
+			TestEqualSensitive(TEXT("The domain in any case keeps its case, and a path below the item follows it"),
+				RewriteVerseFullNames(Text, TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }), Expected);
+		});
+
+		It("KeepsTheNamesOfOtherPaths", [this]()
+		{
+			const FString Text =
+				TEXT("B := /MyGame/Props/RockPile{}\n")
+				TEXT("C := /MyGame/props/Rock{}\n")
+				TEXT("E := Rock{}\n")
+				TEXT("F := \"/MyGame/Props/Rock\"\n");
+			TestEqualSensitive(TEXT("A longer name, a level in another case, a bare name and a string stay"),
+				RewriteVerseFullNames(Text, TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }), Text);
+		});
+
+		It("RewritesTheQualifiedForm", [this]()
+		{
+			TestEqualSensitive(TEXT("A rename keeps the module"),
+				RewriteVerseFullNames(TEXT("A := (/MyGame/Props:)Rock{}\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }),
+				FString(TEXT("A := (/MyGame/Props:)Stone{}\n")));
+			TestEqualSensitive(TEXT("A move changes the module"),
+				RewriteVerseFullNames(TEXT("A := (/MyGame/Props:)Rock{}\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Things/Rock") }),
+				FString(TEXT("A := (/MyGame/Things:)Rock{}\n")));
+			TestEqualSensitive(TEXT("A module rename changes the path in the parentheses"),
+				RewriteVerseFullNames(TEXT("A := (/MyGame/Props:)Rock{}\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props"), .NewVersePath = TEXT("/MyGame/Things"), .bIsModule = true }),
+				FString(TEXT("A := (/MyGame/Things:)Rock{}\n")));
+		});
+
+		It("RewritesADottedNameOnlyWhereItsFirstLevelResolves", [this]()
+		{
+			const FString Text = TEXT("D := Props.Rock{}\n");
+			TestEqualSensitive(TEXT("A file outside the module of Props, with no using of it, keeps the name"),
+				RewriteVerseFullNames(Text, TEXT("/Other/Place"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }), Text);
+			TestEqualSensitive(TEXT("A using of the module rewrites it"),
+				RewriteVerseFullNames(TEXT("using { /MyGame }\n") + Text, TEXT("/Other/Place"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }),
+				FString(TEXT("using { /MyGame }\nD := Props.Stone{}\n")));
+			const FString InlineUsingText = TEXT("Inner := module:\n    using { /MyGame }\nD := Props.Rock{}\n");
+			TestEqualSensitive(TEXT("A using of an inline module does not count for the file"),
+				RewriteVerseFullNames(InlineUsingText, TEXT("/Other/Place"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }), InlineUsingText);
+		});
+
+		It("RewritesTheQualifiedFormWithAShorterModule", [this]()
+		{
+			TestEqualSensitive(TEXT("The new path takes the qualified form of its last level"),
+				RewriteVerseFullNames(TEXT("A := (/MyGame:)Props.Rock{}\n"), TEXT("/Other/Place"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Things/Rock") }),
+				FString(TEXT("A := (/MyGame/Things:)Rock{}\n")));
+		});
+
+		It("RewritesADottedNameOfAnotherDomainAsTheQualifiedForm", [this]()
+		{
+			TestEqualSensitive(TEXT("A dotted name cannot name another domain"),
+				RewriteVerseFullNames(TEXT("D := Props.Rock{}\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/Extra/Things/Rock") }),
+				FString(TEXT("D := (/Extra/Things:)Rock{}\n")));
+		});
+
+		It("RewritesADottedNameOfAUsingWhichTheNewPathLeavesAsTheQualifiedForm", [this]()
+		{
+			TestEqualSensitive(TEXT("The using of /MyGame/A does not reach /MyGame/B"),
+				RewriteVerseFullNames(TEXT("using { /MyGame/A }\nX := C.Rock{}\n"), TEXT("/Other/Place"), { .OldVersePath = TEXT("/MyGame/A/C/Rock"), .NewVersePath = TEXT("/MyGame/B/Rock") }),
+				FString(TEXT("using { /MyGame/A }\nX := (/MyGame/B:)Rock{}\n")));
+		});
+
+		It("RewritesTheCodeOfAStringInterpolationOnly", [this]()
+		{
+			TestEqualSensitive(TEXT("The text of the string stays, and the code in braces changes"),
+				RewriteVerseFullNames(TEXT("A := \"Props.Rock {Props.Rock.Name}\"\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Things/Rock") }),
+				FString(TEXT("A := \"Props.Rock {Things.Rock.Name}\"\n")));
+		});
+
+		It("Keeps the text of a comment and rewrites the code after it", [this]()
+		{
+			TestEqualSensitive(TEXT("A quote in a block comment starts no string"),
+				RewriteVerseFullNames(TEXT("<# \" /MyGame/Props/Rock #> A := /MyGame/Props/Rock{}\n"), TEXT("/MyGame/Uses"),
+					{ .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }),
+				FString(TEXT("<# \" /MyGame/Props/Rock #> A := /MyGame/Props/Stone{}\n")));
+			TestEqualSensitive(TEXT("The indented lines of a comment <#> stay"),
+				RewriteVerseFullNames(TEXT("<#> generated note\n    /MyGame/Props/Rock\n\n    more text\nA := /MyGame/Props/Rock{}\n"), TEXT("/MyGame/Uses"),
+					{ .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }),
+				FString(TEXT("<#> generated note\n    /MyGame/Props/Rock\n\n    more text\nA := /MyGame/Props/Stone{}\n")));
+		});
+
+		It("Rewrites the code after a string which ends with a backslash", [this]()
+		{
+			const FVersePathChange Change{ .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") };
+			TestEqualSensitive(TEXT("A string which ends with an escaped backslash ends at its quote"),
+				RewriteVerseFullNames(TEXT("A := \"\\\\\"; B := /MyGame/Props/Rock{}\n"), TEXT("/MyGame/Uses"), Change),
+				FString(TEXT("A := \"\\\\\"; B := /MyGame/Props/Stone{}\n")));
+		});
+
+		It("Rewrites the dotted names of the items of a module", [this]()
+		{
+			const FString Text = TEXT("A := Props.Rock{}\nB := Props{}\nC := Game.Props.Rock{}\n");
+			TestEqualSensitive(TEXT("A module of one level changes before the name of its item, and its bare name stays"),
+				RewriteVerseFullNames(Text, TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props"), .NewVersePath = TEXT("/MyGame/Things"), .bIsModule = true }),
+				FString(TEXT("A := Things.Rock{}\nB := Props{}\nC := Game.Props.Rock{}\n")));
+			TestEqualSensitive(TEXT("A module moved below another module takes its new levels"),
+				RewriteVerseFullNames(TEXT("A := Props.Rock{}\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props"), .NewVersePath = TEXT("/MyGame/Game/Props"), .bIsModule = true }),
+				FString(TEXT("A := Game.Props.Rock{}\n")));
+			TestEqualSensitive(TEXT("A module moved to another domain takes the qualified form"),
+				RewriteVerseFullNames(TEXT("A := Props.Rock{}\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props"), .NewVersePath = TEXT("/Extra/Props"), .bIsModule = true }),
+				FString(TEXT("A := (/Extra:)Props.Rock{}\n")));
+			TestEqualSensitive(TEXT("A class keeps the uses of its name before a dot"),
+				RewriteVerseFullNames(TEXT("A := Rock.Size\n"), TEXT("/MyGame/Props"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }),
+				FString(TEXT("A := Rock.Size\n")));
+		});
+
+		It("Opens no string at a quote in a character literal", [this]()
+		{
+			TestEqualSensitive(TEXT("The code after a character literal of a quote is code"),
+				RewriteVerseFullNames(TEXT("A := '\"'; B := /MyGame/Props/Rock{}\n"), TEXT("/MyGame/Uses"), { .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") }),
+				FString(TEXT("A := '\"'; B := /MyGame/Props/Stone{}\n")));
+		});
+	});
 
 	Describe("VerseDeclarations", [this]()
 	{
@@ -52,6 +180,23 @@ void FVerseItemActionsSpec::Define()
 				return;
 			}
 			TestTrue(TEXT("The block of the class enemy"), FStringView(SampleFileText).Mid(Block->Start, Block->End - Block->Start).StartsWith(TEXT("enemy<public> := class(base):\n")));
+		});
+
+		It("Renames the declaration of its name, also after an attribute on its line", [this, SampleFileText]()
+		{
+			const TOptional<FVerseDeclarationBlock> Block = FindVerseDeclaration(SampleFileText, { TEXT("enemy") }, EVerseDeclarationKind::Definition);
+			if (!TestTrue(TEXT("The class enemy, beside the class Enemy"), Block.IsSet()))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("Takes the new name and keeps the class Enemy"), RenameVerseDeclaration(SampleFileText, Block.GetValue(), TEXT("foe")),
+				SampleFileText.Replace(TEXT("enemy<public>"), TEXT("foe<public>"), ESearchCase::CaseSensitive));
+			const FString AttributeText = TEXT("@editable stone := class{}\n");
+			const TOptional<FVerseDeclarationBlock> AttributeBlock = FindVerseDeclaration(AttributeText, { TEXT("stone") }, EVerseDeclarationKind::Definition);
+			if (TestTrue(TEXT("The class stone after its attribute"), AttributeBlock.IsSet()))
+			{
+				TestEqualSensitive(TEXT("Keeps the attribute"), RenameVerseDeclaration(AttributeText, AttributeBlock.GetValue(), TEXT("rock")), FString(TEXT("@editable rock := class{}\n")));
+			}
 		});
 
 		It("FindsNoDeclarationOfAnotherName", [this, SampleFileText]()
@@ -355,6 +500,77 @@ void FVerseItemActionsSpec::Define()
 			TestTrue(TEXT("The class stone after the comment"), FindVerseDeclaration(BlockText, { TEXT("stone") }, EVerseDeclarationKind::Definition).IsSet());
 		});
 	});
+	Describe("RenameVersePath", [this]()
+	{
+		It("Gives the new path of the changed path, and of a path below a changed module only", [this]()
+		{
+			const FVersePathChange ItemChange{ .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") };
+			TestEqualSensitive(TEXT("The changed item, with its domain in another case"), RenameVersePath(TEXT("/mygame/Props/Rock"), ItemChange), FString(TEXT("/MyGame/Props/Stone")));
+			TestEqualSensitive(TEXT("No path below an item which is no module"), RenameVersePath(TEXT("/MyGame/Props/Rock/Part"), ItemChange), FString());
+			TestEqualSensitive(TEXT("No path with a level in another case"), RenameVersePath(TEXT("/MyGame/props/Rock"), ItemChange), FString());
+			const FVersePathChange ModuleChange{ .OldVersePath = TEXT("/MyGame/Props"), .NewVersePath = TEXT("/MyGame/Things"), .bIsModule = true };
+			TestEqualSensitive(TEXT("A path below the module"), RenameVersePath(TEXT("/MyGame/Props/Rock"), ModuleChange), FString(TEXT("/MyGame/Things/Rock")));
+			TestEqualSensitive(TEXT("The module"), RenameVersePath(TEXT("/MyGame/Props"), ModuleChange), FString(TEXT("/MyGame/Things")));
+			TestEqualSensitive(TEXT("No module with a longer name"), RenameVersePath(TEXT("/MyGame/PropsOld/Rock"), ModuleChange), FString());
+		});
+	});
+
+	Describe("MakeAssetName", [this]()
+	{
+		It("Takes the Verse suffix out of the name of the asset", [this]()
+		{
+			FVerseEditItem Variable{ .Kind = EVerseEditItemKind::Asset, .Name = TEXT("Rock_asset") };
+			Variable.Asset.AssetName = "Rock";
+			Variable.Asset.PackageName = "/MyGame/Props/Rock";
+			TestEqualSensitive(TEXT("The suffix of the variable"), GetAssetVerseSuffix(Variable), FString(TEXT("_asset")));
+			TestEqualSensitive(TEXT("A rename to a name with the suffix"), MakeAssetName(Variable, TEXT("Pebble_asset")), FString(TEXT("Pebble")));
+			TestEqualSensitive(TEXT("A name with no suffix"), MakeAssetName(Variable, TEXT("Pebble")), FString(TEXT("Pebble")));
+
+			FVerseEditItem Class{ .Kind = EVerseEditItemKind::Asset, .Name = TEXT("Rock") };
+			Class.Asset.AssetName = "Rock";
+			Class.Asset.PackageName = "/MyGame/Props/Rock";
+			TestEqualSensitive(TEXT("The class of the asset has no suffix"), MakeAssetName(Class, TEXT("Pebble_asset")), FString(TEXT("Pebble_asset")));
+		});
+	});
+
+	Describe("RewriteVerseFullNamesInPackages", [this]()
+	{
+		It("Rewrites the files of each editable package from the module of their folder", [this]()
+		{
+			const FString Root = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VerseEditTest"));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().DeleteDirectory(*Root, /*RequireExists=*/ false, /*Tree=*/ true);
+			};
+			const FString Text = TEXT("D := Props.Rock{}\n");
+			const FString GameFile = Root / TEXT("MyGame/Uses/A.verse");
+			const FString OtherFile = Root / TEXT("Other/Place/B.verse");
+			const FString ReadOnlyFile = Root / TEXT("MyGame/Locked/Uses/C.verse");
+			for (const FString& File : { GameFile, OtherFile, ReadOnlyFile })
+			{
+				TestTrue(TEXT("The test file is written"), FFileHelper::SaveStringToFile(Text, *File));
+			}
+			const FVerseEditSources Sources{
+				.Packages = {
+					FVersePackagePath{ .VersePath = TEXT("/MyGame"), .bIsReadOnly = false, .DirPath = Root / TEXT("MyGame"), .Name = TEXT("MyGame") },
+					FVersePackagePath{ .VersePath = TEXT("/Other"), .bIsReadOnly = false, .DirPath = Root / TEXT("Other"), .Name = TEXT("Other") },
+					FVersePackagePath{ .VersePath = TEXT("/MyGame/Locked"), .bIsReadOnly = true, .DirPath = Root / TEXT("MyGame/Locked"), .Name = TEXT("Locked") },
+				},
+			};
+			FVerseCodeActions::RewriteVerseFullNamesInPackages(Sources, { FVersePathChange{ .OldVersePath = TEXT("/MyGame/Props/Rock"), .NewVersePath = TEXT("/MyGame/Props/Stone") } });
+
+			auto ReadFile = [](const FString& File)
+			{
+				FString FileText;
+				FFileHelper::LoadFileToString(FileText, *File);
+				return FileText;
+			};
+			TestEqualSensitive(TEXT("A file in the module /MyGame/Uses reaches Props of /MyGame"), ReadFile(GameFile), FString(TEXT("D := Props.Stone{}\n")));
+			TestEqualSensitive(TEXT("A file in the module /Other/Place does not"), ReadFile(OtherFile), Text);
+			TestEqualSensitive(TEXT("A read-only package inside the folder of an editable package keeps its files"), ReadFile(ReadOnlyFile), Text);
+		});
+	});
+
 	Describe("FindSharedEditError", [this]()
 	{
 		const FVerseEditSources Sources{
@@ -618,6 +834,62 @@ void FVerseItemActionsSpec::Define()
 				{ FVerseEditItem{ .Kind = EVerseEditItemKind::FolderModule, .Name = TEXT("Guns"), .VersePath = TEXT("/MyGame/Shooter/Guns") } }, EVerseEditKind::Delete, Sources, Reason);
 			TestFalse(TEXT("The folder of the read-only package is refused"), EditedItems.IsSet());
 			TestFalse(TEXT("With a reason"), Reason.IsEmpty());
+		});
+	});
+
+	Describe("MakeRename", [this]()
+	{
+		It("Renames a class after a failed build, with its file only when the file holds the class alone", [this]()
+		{
+			// The rename marks the new file for add. Source control refuses a file of the Intermediate folder, or keeps its pending add after
+			// the cleanup deletes the file
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				AddInfo(TEXT("Skipped: the rename marks its new file for add, so the test runs with source control off."));
+				return;
+			}
+			const FString PackageFolder = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VerseEditTest"));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().DeleteDirectory(*PackageFolder, /*RequireExists=*/ false, /*Tree=*/ true);
+			};
+			TestTrue(TEXT("The folder Props exists"), IFileManager::Get().MakeDirectory(*(PackageFolder / TEXT("Props")), /*Tree=*/ true));
+			const FString RockFile = PackageFolder / TEXT("Props/rock.verse");
+			// The file of the class stone has its name, and the class pebble keeps it from a move
+			const FString StoneFile = PackageFolder / TEXT("Props/stone.verse");
+			TestTrue(TEXT("The file of the class rock"), FFileHelper::SaveStringToFile(TEXT("rock := class:\n    A:int = 0\n"), *RockFile));
+			TestTrue(TEXT("The file of two classes"), FFileHelper::SaveStringToFile(TEXT("stone := class{}\n\npebble := class{}\n"), *StoneFile));
+			const FVerseEditSources FailedBuild{
+				.Packages = { FVersePackagePath{ .VersePath = TEXT("/VerseRenameTest"), .bIsReadOnly = false, .DirPath = PackageFolder, .Name = TEXT("VerseRenameTest") } },
+				.CodeModelState = EVerseCodeModelState::LastBuildFailed,
+			};
+			auto ReadFile = [](const FString& FilePath)
+			{
+				FString Text;
+				FFileHelper::LoadFileToString(Text, *FilePath);
+				return Text;
+			};
+
+			FText Reason;
+			const TFunction<FString()> RockRename = FVerseCodeActions(FailedBuild).MakeRename(
+				FVerseEditItem{ .Kind = EVerseEditItemKind::VerseDefinition, .Name = TEXT("rock"), .VersePath = TEXT("/VerseRenameTest/Props/rock") }, TEXT("boulder"), Reason);
+			if (!TestTrue(TEXT("A text rename of the class rock"), static_cast<bool>(RockRename)))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The new Verse path of the class"), RockRename(), FString(TEXT("/VerseRenameTest/Props/boulder")));
+			TestFalse(TEXT("The old file is gone"), IFileManager::Get().FileExists(*RockFile));
+			TestEqualSensitive(TEXT("The file of the new name holds the renamed class"), ReadFile(PackageFolder / TEXT("Props/boulder.verse")), FString(TEXT("boulder := class:\n    A:int = 0\n")));
+
+			const TFunction<FString()> StoneRename = FVerseCodeActions(FailedBuild).MakeRename(
+				FVerseEditItem{ .Kind = EVerseEditItemKind::VerseDefinition, .Name = TEXT("stone"), .VersePath = TEXT("/VerseRenameTest/Props/stone") }, TEXT("slab"), Reason);
+			if (!TestTrue(TEXT("A text rename of the class stone"), static_cast<bool>(StoneRename)))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The new Verse path of the other class"), StoneRename(), FString(TEXT("/VerseRenameTest/Props/slab")));
+			TestEqualSensitive(TEXT("The file of two classes keeps its name"), ReadFile(StoneFile), FString(TEXT("slab := class{}\n\npebble := class{}\n")));
+			TestFalse(TEXT("No file of the new name"), IFileManager::Get().FileExists(*(PackageFolder / TEXT("Props/slab.verse"))));
 		});
 	});
 
