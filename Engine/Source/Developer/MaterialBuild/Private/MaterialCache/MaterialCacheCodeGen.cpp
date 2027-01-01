@@ -3,8 +3,6 @@
 
 #include "MaterialCache/MaterialCacheCodeGen.h"
 
-#if WITH_EDITOR
-
 FString GenerateMaterialCacheDerivedAttributeResolveHLSL(TConstArrayView<FMaterialCacheLayer> Layers, const FString& Postfix)
 {
 	// The shade pass supplies the facet from its own vertices, the unwrap PS from a local position footprint
@@ -16,5 +14,3 @@ FString GenerateMaterialCacheDerivedAttributeResolveHLSL(TConstArrayView<FMateri
 
 	return Out;
 }
-
-#endif // WITH_EDITOR

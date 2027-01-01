@@ -16,6 +16,7 @@
 #include "Engine/UserDefinedEnum.h"
 #include "Engine/VolumeTexture.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
+#include "MaterialCache/MaterialCacheCodeGen.h"
 #include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheVirtualTextureTag.h"
 #include "Materials/MaterialExpressionGraphData.h"

@@ -5,7 +5,6 @@
 
 #include "PixelFormat.h"
 #include "VirtualTexturingFwd.h"
-#include "MaterialValueType.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Serialization/StructuredArchive.h"
@@ -24,7 +23,7 @@ inline constexpr uint32 MaterialCacheMaxTagsPerPrimitive = 4u;
 inline constexpr bool MaterialCacheDebugUseIdentities = true;
 
 /** Attributes which each material cache texture may store */
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 enum class EMaterialCacheAttribute : uint8
 {
 	/**
@@ -57,7 +56,7 @@ enum class EMaterialCacheAttribute : uint8
 };
 
 /** Attribute identities, effectively known packing schemes */
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 enum class EMaterialCacheAttributeIdentity : uint8
 {
 	None,
@@ -69,7 +68,7 @@ enum class EMaterialCacheAttributeIdentity : uint8
 	Displacement
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, ScriptPackage=Engine)
 struct FMaterialCacheAttributeDecl
 {
 	GENERATED_BODY()
@@ -82,7 +81,7 @@ struct FMaterialCacheAttributeDecl
 	{
 	}
 
-	ENGINE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
 	UPROPERTY(EditAnywhere, Category = Attribute)
 	EMaterialCacheAttribute Attribute = EMaterialCacheAttribute::Mask;
@@ -110,30 +109,12 @@ inline FMaterialCacheAttributeDecl DefaultMaterialCacheAttributes[] = {
 	EMaterialCacheAttribute::Opacity
 };
 
-inline bool IsMaterialAttribute(EMaterialCacheAttribute Attribute)
-{
-	switch (Attribute)
-	{
-	default:
-		return false;
-	case EMaterialCacheAttribute::BaseColor:
-	case EMaterialCacheAttribute::Normal:
-	case EMaterialCacheAttribute::Roughness:
-	case EMaterialCacheAttribute::Specular:
-	case EMaterialCacheAttribute::Metallic:
-	case EMaterialCacheAttribute::Opacity:
-	case EMaterialCacheAttribute::WorldPosition:
-	case EMaterialCacheAttribute::Displacement:
-		return true;
-	}
-}
-
 inline bool IsMaterialCacheFormatSingleSource(EPixelFormat Format)
 {
 	return GPixelFormats[Format].NumComponents == 1;
 }
 
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FMaterialCacheLayer
 {
 	GENERATED_BODY()
@@ -218,40 +199,6 @@ inline uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Att
 	return 0;
 }
 
-inline EMaterialValueType GetMaterialCacheAttributeValueType(EMaterialCacheAttribute Attribute)
-{
-	switch (Attribute)
-	{
-	case EMaterialCacheAttribute::BaseColor:
-		return MCT_Float3;
-	case EMaterialCacheAttribute::Normal:
-		return MCT_Float3;
-	case EMaterialCacheAttribute::Roughness:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::Specular:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::Metallic:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::Opacity:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::WorldPosition:
-		return MCT_Float3;
-	case EMaterialCacheAttribute::WorldHeight:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::SurfaceDistance:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::Mask:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::Float:
-		return MCT_Float1;
-	case EMaterialCacheAttribute::Displacement:
-		return MCT_Float1;
-	}
-
-	checkNoEntry();
-	return MCT_Unknown;
-}
-
 inline FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attribute)
 {
 	switch (Attribute)
@@ -291,38 +238,6 @@ inline FString GetMaterialCacheAttributeDisplayName(const FMaterialCacheAttribut
 	return Declaration.Name.IsNone() ? GetMaterialCacheAttributeDecoration(Declaration.Attribute) : Declaration.Name.ToString();
 }
 
-inline FString GetMaterialCacheAttributePinSpaceSuffix(const FMaterialCacheTagLayout& Layout, FName Name)
-{
-	for (const FMaterialCacheLayer& Layer : Layout.Layers)
-	{
-		for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
-		{
-			if (Declaration.Name != Name || Declaration.Attribute != EMaterialCacheAttribute::Normal)
-			{
-				continue;
-			}
-
-			return Layer.bWorldSpaceNormals ? TEXT(" (WS)") : TEXT(" (TS)");
-		}
-	}
-
-	return FString();
-}
-
-/** Whether Layout stores a world space normal, whose layer also packs the geometric normal's plane axis */
-inline bool HasMaterialCacheGeometricNormal(const FMaterialCacheTagLayout& Layout)
-{
-	for (const FMaterialCacheLayer& Layer : Layout.Layers)
-	{
-		if (Layer.bWorldSpaceNormals && Layer.Attributes.ContainsByPredicate([](const FMaterialCacheAttributeDecl& Declaration) { return Declaration.Attribute == EMaterialCacheAttribute::Normal; }))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 inline bool IsMaterialCacheAttributeDerived(EMaterialCacheAttribute Attribute)
 {
 	switch (Attribute)
@@ -332,57 +247,6 @@ inline bool IsMaterialCacheAttributeDerived(EMaterialCacheAttribute Attribute)
 	case EMaterialCacheAttribute::SurfaceDistance:
 		return true;
 	}
-}
-
-template<typename A>
-int32 FindMaterialCacheLayersPackedAttribute(const TArray<FMaterialCacheLayer, A>& Layers, EMaterialCacheAttribute Attribute)
-{
-	int32 PackedIndex = 0;
-
-	for (const FMaterialCacheLayer& Layer : Layers)
-	{
-		for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
-		{
-			if (Declaration.Attribute == Attribute)
-			{
-				return PackedIndex;
-			}
-
-			PackedIndex++;
-		}
-	}
-
-	return INDEX_NONE;
-}
-
-template<typename A>
-FString GetMaterialCacheSurfaceDistanceError(const TArray<FMaterialCacheLayer, A>& Layers)
-{
-	if (FindMaterialCacheLayersPackedAttribute(Layers, EMaterialCacheAttribute::SurfaceDistance) == INDEX_NONE)
-	{
-		return FString();
-	}
-
-	// Must have a normal attribute
-	for (const FMaterialCacheLayer& Layer : Layers)
-	{
-		for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
-		{
-			if (Declaration.Attribute != EMaterialCacheAttribute::Normal)
-			{
-				continue;
-			}
-
-			if (!Layer.bWorldSpaceNormals)
-			{
-				return TEXT("Surface Distance reconstructs a plane from the cached normal, which must be in world space. Enable World Space Normals on the tag.");
-			}
-
-			return FString();
-		}
-	}
-
-	return TEXT("Surface Distance reconstructs a plane from the cached normal, so the tag must also declare a Normal attribute.");
 }
 
 template<typename A>

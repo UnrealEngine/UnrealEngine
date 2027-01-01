@@ -89,9 +89,9 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
-#include "MaterialCache/MaterialCacheCodeGen.h"
 
 #if WITH_EDITOR
+#include "MaterialCache/MaterialCacheCodeGen.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/SubstrateExpressionTranslation.h"
 #include "ShaderPlatformCachedIniValue.h"

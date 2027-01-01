@@ -4,8 +4,6 @@
 #include "VT/VirtualTextureScalability.h"
 
 #include "HAL/IConsoleManager.h"
-#include "VT/VirtualTexturePoolConfig.h"
-#include "VT/VirtualTextureRecreate.h"
 
 namespace VirtualTextureScalability
 {
@@ -174,38 +172,6 @@ namespace VirtualTextureScalability
 		TEXT("MaxAnisotropy setting for Virtual Texture sampling."),
 		ECVF_RenderThreadSafe | ECVF_Scalability
 	);
-
-
-	/** Track changes and apply to relevant systems. This allows us to dynamically change the scalability settings. */
-	static void OnUpdate()
-	{
-		const float MaxAnisotropy = CVarVTMaxAnisotropy.GetValueOnGameThread();
-
-		static float LastMaxAnisotropy = MaxAnisotropy;
-		static float LastTileCountBiases[3] = { GTileCountBiases[0], GTileCountBiases[1], GTileCountBiases[2] };
-
-		bool bUpdate = false;
-		if (LastMaxAnisotropy != MaxAnisotropy)
-		{
-			LastMaxAnisotropy = MaxAnisotropy;
-			bUpdate = true;
-		}
-		if (LastTileCountBiases[0] != GTileCountBiases[0] || LastTileCountBiases[1] != GTileCountBiases[1] || LastTileCountBiases[2] != GTileCountBiases[2])
-		{
-			LastTileCountBiases[0] = GTileCountBiases[0];
-			LastTileCountBiases[1] = GTileCountBiases[1];
-			LastTileCountBiases[2] = GTileCountBiases[2];
-			bUpdate = true;
-		}
-
-		if (bUpdate)
-		{
-			VirtualTexture::Recreate();
-		}
-	}
-
-	FAutoConsoleVariableSink GConsoleVariableSink(FConsoleCommandDelegate::CreateStatic(&OnUpdate));
-
 
 	int32 GetMaxUploadsPerFrame()
 	{

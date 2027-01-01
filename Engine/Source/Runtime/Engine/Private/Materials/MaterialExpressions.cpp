@@ -271,6 +271,7 @@
 #include "Materials/SubstrateExpressionTranslation.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
 #if WITH_EDITOR
+#include "MaterialCache/MaterialCacheCodeGen.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
