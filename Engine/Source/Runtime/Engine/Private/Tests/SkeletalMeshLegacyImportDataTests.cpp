@@ -17,6 +17,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkinWeightProfile.h"
+#include "Serialization/ObjectWriter.h"
 #include "SkeletalMeshAttributes.h"
 #include "UObject/Package.h"
 
@@ -73,6 +74,24 @@ static FSkeletalMeshImportData MakeTriangles(TConstArrayView<const TCHAR*> Mater
 		}
 	}
 	return Data;
+}
+
+/** A mesh with 3 LODs that only have the raw mesh of an old asset. Each has one triangle more than the LOD before it. */
+static USkeletalMesh* MakeMeshWithRawMeshes()
+{
+	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+	const TArray<const TCHAR*> SlotNames = { TEXT("Head"), TEXT("Body"), TEXT("Legs") };
+	TArray<FSkeletalMaterial> Materials;
+	for (int32 LODIndex = 0; LODIndex < SlotNames.Num(); ++LODIndex)
+	{
+		Materials.AddDefaulted_GetRef().ImportedMaterialSlotName = SlotNames[LODIndex];
+		Mesh->AddLODInfo();
+		Mesh->GetImportedModel()->LODModels.Add(new FSkeletalMeshLODModel());
+		FSkeletalMeshImportData Data = MakeTriangles(MakeConstArrayView(SlotNames).Left(LODIndex + 1));
+		FSkeletalMeshSourceModelTestAccess::SetRawMesh(Mesh->GetSourceModel(LODIndex), Data, LODIndex);
+	}
+	Mesh->SetMaterials(Materials);
+	return Mesh;
 }
 
 /** The influences as text, one for each, so that a failed test shows them. */
@@ -207,6 +226,54 @@ bool FSkeletalMeshLegacyRawMeshTest::RunTest(const FString& Parameters)
 		GroupNames.Add(Attributes.GetPolygonGroupMaterialSlotNames()[GroupID]);
 	}
 	TestTrue(TEXT("The polygon groups are in the order of the mesh's slots"), GroupNames == TArray<FName>({ TEXT("Head"), TEXT("Body") }));
+	return true;
+}
+
+// Catches: old raw meshes that stay at their old index when a LOD before them is removed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshLegacyRawMeshRemoveLODTest, "System.Engine.SkeletalMesh.LegacyImportData.RawMeshRemoveLOD", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshLegacyRawMeshRemoveLODTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkeletalMesh::LegacyImportDataTests;
+
+	USkeletalMesh* Mesh = MakeMeshWithRawMeshes();
+	ON_SCOPE_EXIT { Mesh->MarkAsGarbage(); };
+
+	Mesh->GetImportedModel()->LODModels.RemoveAt(0);
+	Mesh->RemoveSourceModel(0);
+	for (int32 LODIndex = 0; LODIndex < 2; ++LODIndex)
+	{
+		TestTrue(FString::Printf(TEXT("LOD %d keeps its raw mesh"), LODIndex), FSkeletalMeshSourceModelTestAccess::HasRawMesh(Mesh->GetSourceModel(LODIndex)));
+	}
+
+	// Only this LOD is converted: the last one would look for the LOD model at the index it had before, where there is none.
+	const FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0);
+	if (TestNotNull(TEXT("The raw mesh is converted"), MeshDescription))
+	{
+		TestEqual(TEXT("The first LOD has the triangles of the second one"), MeshDescription->Triangles().Num(), 2);
+	}
+	return true;
+}
+
+// Catches: old raw meshes that are lost when the mesh is saved before anything has used them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshLegacyRawMeshSaveTest, "System.Engine.SkeletalMesh.LegacyImportData.RawMeshSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshLegacyRawMeshSaveTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkeletalMesh::LegacyImportDataTests;
+
+	USkeletalMesh* Mesh = MakeMeshWithRawMeshes();
+	ON_SCOPE_EXIT { Mesh->MarkAsGarbage(); };
+
+	TArray<uint8> Bytes;
+	FObjectWriter(Mesh, Bytes);
+	for (int32 LODIndex = 0; LODIndex < 3; ++LODIndex)
+	{
+		const FSkeletalMeshSourceModel& SourceModel = Mesh->GetSourceModel(LODIndex);
+		TestFalse(FString::Printf(TEXT("The raw mesh of LOD %d is released"), LODIndex), FSkeletalMeshSourceModelTestAccess::HasRawMesh(SourceModel));
+		TestTrue(FString::Printf(TEXT("LOD %d has a mesh description to save"), LODIndex), SourceModel.GetMeshDescriptionBulkData() && !SourceModel.GetMeshDescriptionBulkData()->IsEmpty());
+		TestEqual(FString::Printf(TEXT("The triangles of LOD %d"), LODIndex), SourceModel.GetTriangleCountFast(), LODIndex + 1);
+	}
 	return true;
 }
 
