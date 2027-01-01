@@ -28,6 +28,7 @@
 #include "LODUtilities.h"
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Rendering/SkeletalMeshRenderDataInputs.h"
+#include "SkeletalMeshBuildData.h"
 #endif // WITH_EDITORONLY_DATA
 #include "Modules/ModuleManager.h"
 
@@ -333,7 +334,7 @@ void USkelMeshDNAUtils::UpdateMorphTargets(USkeletalMesh* InSkelMesh, IDNAReader
 			}
 		}
 
-		InSkelMesh->SetMorphTargetsForLOD(LODIndex, MoveTemp(LodMorphs), false);
+		InSkelMesh->GetPartial<FSkeletalMeshBuildData>().SetMorphTargetsForLOD(LODIndex, MoveTemp(LodMorphs));
 	}
 
 	// Preserve the mesh's registered morph name order so FDNAToSkelMeshMap indices remain stable even when a blend shape has 0 deltas.

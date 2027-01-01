@@ -43,6 +43,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "Tasks/Task.h"
 #include "UObject/GarbageCollection.h"
@@ -257,7 +258,7 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 
 		SkelMeshModel->LODModels.RemoveAt(DesiredLOD);
 		SkeletalMesh->RemoveSourceModel(DesiredLOD);
-		SkeletalMesh->RebuildMorphTargetNamesFromLODModels();
+		SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels();
 		RefreshLODChange(SkeletalMesh);
 
 		// Adjust the force LOD to point on the same one, if we are forcing a LOD greater then the one we delete, we want to continue pointing on it
@@ -1312,7 +1313,7 @@ void CreateLODMorphTarget(
 
 	if (bModifiedMorphData)
 	{
-		SkeletalMesh->RebuildMorphTargetNamesFromLODModels(SkeletalMesh->IsCompiling());
+		SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels(SkeletalMesh->IsCompiling());
 		if (IsInGameThread() && !SkeletalMesh->IsCompiling())
 		{
 			SkeletalMesh->InitMorphTargetsAndRebuildRenderData();
@@ -1332,7 +1333,7 @@ void FLODUtilities::ClearGeneratedMorphTarget(USkeletalMesh* SkeletalMesh, int32
 
 	FSkeletalMeshLODModel& TargetLODModel = SkeletalMeshResource->LODModels[TargetLOD];
 	TargetLODModel.MorphTargets.Empty();
-	SkeletalMesh->RebuildMorphTargetNamesFromLODModels(SkeletalMesh->IsCompiling());
+	SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels(SkeletalMesh->IsCompiling());
 }
 
 void FLODUtilities::ApplyMorphTargetsToLOD(USkeletalMesh* SkeletalMesh, int32 SourceLOD, int32 DestinationLOD, const FInlineReductionDataParameter& InlineReductionDataParameter)
@@ -3561,7 +3562,7 @@ static void BuildMorphTargetsInternal(
 	if (bModifiedMorphData)
 	{
 		// Keep existing morph names registered on other LODs or source models during per-LOD import/build.
-		BaseSkelMesh->RebuildMorphTargetNamesFromLODModels(true);
+		BaseSkelMesh->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels(true);
 		if (IsInGameThread() && !BaseSkelMesh->IsCompiling())
 		{
 			BaseSkelMesh->InitMorphTargetsAndRebuildRenderData();
@@ -3777,7 +3778,7 @@ bool FLODUtilities::RestoreCustomImportedMorphTargetData(USkeletalMesh* Skeletal
 					}
 				}
 
-				SkeletalMesh->RebuildMorphTargetNamesFromLODModels();
+				SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels();
 			}
 			if (FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex))
 			{

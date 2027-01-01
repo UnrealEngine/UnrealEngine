@@ -76,7 +76,6 @@
 #include "BoneWeights.h"
 #include "SkeletalMeshAttributes.h"
 #include "Algo/AnyOf.h"
-#include "Logging/StructuredLog.h"
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 #include "Animation/MeshDeformerCollection.h"
 #include "Animation/MeshDeformer.h"
@@ -106,7 +105,7 @@
 #include "Engine/RendererSettings.h"
 #include "Misc/DataValidation.h"
 #include "Hash/xxhash.h"
-#include "ScopedTransaction.h"
+#include "SkeletalMeshBuildData.h"
 #include "StaticMeshBuildDDCKey.h"
 #include "Streaming/MeshStreamingConsoleVariables.h"
 #else
@@ -1520,7 +1519,7 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		}
 
 		UpdateUVChannelData(true);
-		UpdateGenerateUpToData();
+		GetPartial<FSkeletalMeshBuildData>().UpdateGenerateUpToData();
 	}
 
 	OnMeshChanged.Broadcast();
@@ -1611,22 +1610,6 @@ void USkeletalMesh::PostEditUndo()
 	UpdateSkeletalMaterialsInfoCache(GetMaterials());
 
 	bTransacting = false;
-}
-
-void USkeletalMesh::UpdateGenerateUpToData()
-{
-	for (int32 LodIndex = 0; LodIndex < GetImportedModel()->LODModels.Num(); ++LodIndex)
-	{
-		FSkeletalMeshLODModel& LodModel = GetImportedModel()->LODModels[LodIndex];
-		for (int32 SectionIndex = 0; SectionIndex < LodModel.Sections.Num(); ++SectionIndex)
-		{
-			int32 SpecifiedLodIndex = LodModel.Sections[SectionIndex].GenerateUpToLodIndex;
-			if (SpecifiedLodIndex != -1 && SpecifiedLodIndex < LodIndex)
-			{
-				LodModel.Sections[SectionIndex].GenerateUpToLodIndex = LodIndex;
-			}
-		}
-	}
 }
 
 void USkeletalMesh::CheckForValidMinLODs(FPerQualityLevelInt& QualityLocalMinLOD, FPerPlatformInt& LocalMinLOD, int32& OutMinAvailableLOD, TArray<TPair<int32, FName>>& OutInvalidMinLODs) const
@@ -2420,7 +2403,7 @@ void USkeletalMesh::ExecuteBuildInternal(FSkinnedAssetBuildContext& Context)
 	GetSamplingInfoInternal().BuildWholeMesh(this);
 
 	UpdateUVChannelData(true);
-	UpdateGenerateUpToData();
+	GetPartial<FSkeletalMeshBuildData>().UpdateGenerateUpToData();
 }
 
 void USkeletalMesh::ApplyFinishBuildInternalData(FSkinnedAssetCompilationContext* ContextPtr)
@@ -2606,103 +2589,6 @@ void USkeletalMesh::CalculateRequiredBones(FSkeletalMeshLODModel& LODModel, cons
 	}
 
 	LODModel.RequiredBones.Shrink();	
-}
-
-void USkeletalMesh::RemoveLegacyClothingSections()
-{
-	// Remove duplicate skeletal mesh sections previously used for clothing simulation
-	if(GetLinkerCustomVersion(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::RemoveDuplicatedClothingSections)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::RemoveLegacyClothingSections);
-
-		if(FSkeletalMeshModel* Model = GetImportedModel())
-		{
-			for(FSkeletalMeshLODModel& LodModel : Model->LODModels)
-			{
-				int32 ClothingSectionCount = 0;
-				uint32 BaseVertex = MAX_uint32;
-				int32 VertexCount = 0;
-				uint32 BaseIndex = MAX_uint32;
-				int32 IndexCount = 0;
-
-				for(int32 SectionIndex = 0; SectionIndex < LodModel.Sections.Num(); ++SectionIndex)
-				{
-					FSkelMeshSection& Section = LodModel.Sections[SectionIndex];
-
-					// If the section is disabled, it could be a clothing section
-					if(Section.bLegacyClothingSection_DEPRECATED && Section.CorrespondClothSectionIndex_DEPRECATED != INDEX_NONE)
-					{
-						FSkelMeshSection& DuplicatedSection = LodModel.Sections[Section.CorrespondClothSectionIndex_DEPRECATED];
-
-						// Cache the base index for the first clothing section (will be in correct order)
-						BaseVertex = FMath::Min(DuplicatedSection.BaseVertexIndex, BaseVertex);
-						BaseIndex = FMath::Min(DuplicatedSection.BaseIndex, BaseIndex);
-
-						VertexCount += DuplicatedSection.SoftVertices.Num();
-						IndexCount += DuplicatedSection.NumTriangles * 3;
-
-						// Mapping data for clothing could be built either on the source or the
-						// duplicated section and has changed a few times, so check here for
-						// where to get our data from
-						constexpr int32 ClothLODBias = 0;  // There isn't any cloth LOD bias on legacy sections
-						if (DuplicatedSection.ClothMappingDataLODs.Num() && DuplicatedSection.ClothMappingDataLODs[ClothLODBias].Num())
-						{
-							Section.ClothingData = DuplicatedSection.ClothingData;
-							Section.ClothMappingDataLODs = DuplicatedSection.ClothMappingDataLODs;
-						}
-
-						Section.CorrespondClothAssetIndex = GetMeshClothingAssets().IndexOfByPredicate([&Section](const UClothingAssetBase* CurrAsset)
-						{
-							return CurrAsset && CurrAsset->GetAssetGuid() == Section.ClothingData.AssetGuid;
-						});
-
-						Section.BoneMap = DuplicatedSection.BoneMap;
-						Section.bLegacyClothingSection_DEPRECATED = false;
-
-						// Remove the reference index
-						Section.CorrespondClothSectionIndex_DEPRECATED = INDEX_NONE;
-
-						//Make sure the UserSectionsData is up to date
-						if (FSkelMeshSourceSectionUserData* SectionUserData = LodModel.UserSectionsData.Find(Section.OriginalDataSectionIndex))
-						{
-							SectionUserData->CorrespondClothAssetIndex = Section.CorrespondClothAssetIndex;
-							SectionUserData->ClothingData = Section.ClothingData;
-						}
-
-						ClothingSectionCount++;
-					}
-					else
-					{
-						Section.CorrespondClothAssetIndex = INDEX_NONE;
-						Section.ClothingData.AssetGuid = FGuid();
-						Section.ClothingData.AssetLodIndex = INDEX_NONE;
-						Section.ClothMappingDataLODs.Empty();
-					}
-				}
-
-				if(BaseVertex != MAX_uint32 && BaseIndex != MAX_uint32)
-				{
-					// Remove from section list
-					LodModel.Sections.RemoveAt(LodModel.Sections.Num() - ClothingSectionCount, ClothingSectionCount);
-
-					// Clean up actual geometry
-					LodModel.IndexBuffer.RemoveAt(BaseIndex, IndexCount);
-					LodModel.NumVertices -= VertexCount;
-
-					// Clean up index entries above the base we removed.
-					// Ideally this shouldn't be unnecessary as clothing was at the end of the buffer
-					// but this will always be safe to run to make sure adjacency generates correctly.
-					for(uint32& Index : LodModel.IndexBuffer)
-					{
-						if(Index >= BaseVertex)
-						{
-							Index -= VertexCount;
-						}
-					}
-				}
-			}
-		}
-	}
 }
 
 #endif
@@ -3004,13 +2890,7 @@ bool USkeletalMesh::CommitMeshDescription(
 				if (IsInGameThread())
 				{
 					const FSkinnedMeshComponentRecreateRenderStateContext RecreateContext(this);
-					for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-					{
-						if (It->GetSkeletalMeshAsset() == this)
-						{
-							It->RefreshMorphTargets();
-						}
-					}
+					RefreshComponentMorphTargets();
 				}
 			}
 		}
@@ -3363,91 +3243,6 @@ void USkeletalMesh::CreateUserSectionsDataForLegacyAssets()
 				}
 			}
 			ThisLODModel.SyncronizeUserSectionsDataArray();
-		}
-	}
-}
-
-void USkeletalMesh::ValidateAllLodMaterialIndexes()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::ValidateAllLodMaterialIndexes);
-
-	for (int32 LodIndex = 0; LodIndex < GetLODNum(); LodIndex++)
-	{
-		FSkeletalMeshLODInfo* LODInfoPtr = GetLODInfo(LodIndex);
-		if (!LODInfoPtr)
-		{
-			continue;
-		}
-		FSkeletalMeshLODModel& LODModel = GetImportedModel()->LODModels[LodIndex];
-		const int32 SectionNum = LODModel.Sections.Num();
-		const TArray<FSkeletalMaterial>& ListOfMaterials = GetMaterials();
-		//See if more then one section use the same UserSectionData
-		for (int32 SectionIndex = 0; SectionIndex < SectionNum; ++SectionIndex)
-		{
-			int32 LodMaterialMapOverride = INDEX_NONE;
-			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
-			//Validate and fix the LODMaterialMap override
-			if (LODInfoPtr->LODMaterialMap.IsValidIndex(SectionIndex) && LODInfoPtr->LODMaterialMap[SectionIndex] != INDEX_NONE)
-			{
-				LodMaterialMapOverride = LODInfoPtr->LODMaterialMap[SectionIndex];
-				if (!ListOfMaterials.IsValidIndex(LodMaterialMapOverride))
-				{
-					UE_ASSET_LOG(LogSkeletalMesh
-						, Display
-						, this
-						, TEXT("Fix LOD %d Section %d LODMaterialMap override material index from %d to INDEX_NONE. The value is not pointing on a valid Material slot index.")
-						, LodIndex
-						, SectionIndex
-						, LodMaterialMapOverride);
-					LODInfoPtr->LODMaterialMap[SectionIndex] = INDEX_NONE;
-				}
-			}
-			//Validate and fix the section material index
-			{
-				if (!ListOfMaterials.IsValidIndex(Section.MaterialIndex))
-				{
-					if (LodMaterialMapOverride != INDEX_NONE)
-					{
-						UE_ASSET_LOG(LogSkeletalMesh
-							, Display
-							, this
-							, TEXT("Fix LOD %d Section %d Material index from %d to %d. The fallback value is from the LODMaterialMap Override. The value is not pointing on a valid Material slot index.")
-							, LodIndex
-							, SectionIndex
-							, Section.MaterialIndex
-							, LodMaterialMapOverride);
-						Section.MaterialIndex = LodMaterialMapOverride;
-					}
-					else
-					{
-						//Fall back on the original section index
-						if (ListOfMaterials.IsValidIndex(Section.OriginalDataSectionIndex))
-						{
-							UE_ASSET_LOG(LogSkeletalMesh
-								, Display
-								, this
-								, TEXT("Fix LOD %d Section %d Material index from %d to %d. The fallback value is from the OriginalDataSectionIndex. The value is not pointing on a valid Material slot index.")
-								, LodIndex
-								, SectionIndex
-								, Section.MaterialIndex
-								, Section.OriginalDataSectionIndex);
-							Section.MaterialIndex = Section.OriginalDataSectionIndex;
-						}
-						else
-						{
-							UE_ASSET_LOG(LogSkeletalMesh
-								, Display
-								, this
-								, TEXT("Fix LOD %d Section %d Material index from %d to 0. The fallback value is 0. The value is not pointing on a valid Material slot index.")
-								, LodIndex
-								, SectionIndex
-								, Section.MaterialIndex);
-							//Fallback on material index 0
-							Section.MaterialIndex = 0;
-						}
-					}
-				}
-			}
 		}
 	}
 }
@@ -4559,7 +4354,7 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 			CreateUserSectionsDataForLegacyAssets();
 		}
 
-		ValidateAllLodMaterialIndexes();
+		GetPartial<FSkeletalMeshBuildData>().ValidateAllLodMaterialIndexes();
 
 		RecacheNaniteAssemblyReferences(false);
 	}
@@ -4775,9 +4570,9 @@ void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Contex
 
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
-		RemoveLegacyClothingSections();
+		GetPartial<FSkeletalMeshBuildData>().RemoveLegacyClothingSections();
 
-		UpdateGenerateUpToData();
+		GetPartial<FSkeletalMeshBuildData>().UpdateGenerateUpToData();
 
 		PostLoadValidateUserSectionData();
 
@@ -5387,13 +5182,17 @@ void USkeletalMesh::InitMorphTargetsAndRebuildRenderData()
 	if (IsInGameThread())
 	{
 		MarkPackageDirty();
-		// reset all morphtarget for all components
-		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		RefreshComponentMorphTargets();
+	}
+}
+
+void USkeletalMesh::RefreshComponentMorphTargets()
+{
+	for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+	{
+		if (It->GetSkeletalMeshAsset() == this)
 		{
-			if (It->GetSkeletalMeshAsset() == this)
-			{
-				It->RefreshMorphTargets();
-			}
+			It->RefreshMorphTargets();
 		}
 	}
 }
@@ -5511,7 +5310,7 @@ void USkeletalMesh::InitMorphTargets(bool bInKeepEmptyMorphTargets)
 #if WITH_EDITOR
 	if (GetImportedModel() != nullptr)
 	{
-		RebuildMorphTargetNamesFromLODModels(bInKeepEmptyMorphTargets);
+		GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels(bInKeepEmptyMorphTargets);
 		return;
 	}
 #endif
@@ -5520,406 +5319,14 @@ void USkeletalMesh::InitMorphTargets(bool bInKeepEmptyMorphTargets)
 }
 
 #if WITH_EDITOR
-void USkeletalMesh::RebuildMorphTargetNamesFromLODModels(bool bInKeepExistingNames)
+bool USkeletalMesh::RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh)
 {
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
-
-	TSet<FName> ValidLODModelNames;
-	TArray<FName> DiscoveredNamesInOrder;
-	if (const FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
-	{
-		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
-		{
-			TArray<FName> LodKeys;
-			for (const TPair<FName, FMorphTargetLODModel>& Pair : SkelMeshModel->LODModels[LODIndex].MorphTargets)
-			{
-				if (Pair.Key != NAME_None && (!Pair.Value.Vertices.IsEmpty() || !Pair.Value.SourceFilename.IsEmpty()))
-				{
-					LodKeys.Add(Pair.Key);
-				}
-			}
-			LodKeys.Sort(FNameLexicalLess());
-			for (const FName Key : LodKeys)
-			{
-				if (!ValidLODModelNames.Contains(Key))
-				{
-					ValidLODModelNames.Add(Key);
-					DiscoveredNamesInOrder.Add(Key);
-				}
-			}
-		}
-	}
-
-	if (!bInKeepExistingNames)
-	{
-		for (const FSkeletalMeshSourceModel& SourceModel : GetAllSourceModels())
-		{
-			ValidLODModelNames.Append(SourceModel.GetMorphTargetNames());
-		}
-		MorphTargetNames.RemoveAll([&ValidLODModelNames](FName InName)
-		{
-			return !ValidLODModelNames.Contains(InName);
-		});
-	}
-
-	TSet<FName> ExistingSet(MorphTargetNames);
-	for (const FName DiscoveredName : DiscoveredNamesInOrder)
-	{
-		if (!ExistingSet.Contains(DiscoveredName))
-		{
-			MorphTargetNames.Add(DiscoveredName);
-			ExistingSet.Add(DiscoveredName);
-		}
-	}
-
-	RebuildMorphTargetIndexMap();
-}
-
-void USkeletalMesh::SetMorphTargetsForLOD(int32 LODIndex, TMap<FName, FMorphTargetLODModel>&& InMorphTargets, bool bInRebuildRenderData)
-{
-	FSkeletalMeshModel* SkelMeshModel = GetImportedModel();
-	if (!ensure(SkelMeshModel && SkelMeshModel->LODModels.IsValidIndex(LODIndex)))
-	{
-		return;
-	}
-
-	SkelMeshModel->LODModels[LODIndex].MorphTargets = MoveTemp(InMorphTargets);
-	RebuildMorphTargetNamesFromLODModels();
-
-	if (bInRebuildRenderData)
-	{
-		if (FSkeletalMeshRenderData* CurrentRenderData = GetResourceForRendering())
-		{
-			const TOptional<FSkinnedMeshComponentRecreateRenderStateContext> RecreateContext =
-				IsInGameThread() ? TOptional<FSkinnedMeshComponentRecreateRenderStateContext>(InPlace, this) : NullOpt;
-
-			if (FApp::CanEverRender())
-			{
-				ReleaseResources();
-				ReleaseResourcesFence.Wait();
-			}
-
-			const TConstArrayView<FName> OrderedNames = GetMorphTargetNames();
-			for (int32 RenderLODIndex = 0; RenderLODIndex < CurrentRenderData->LODRenderData.Num(); ++RenderLODIndex)
-			{
-				FSkeletalMeshLODRenderData& LODData = CurrentRenderData->LODRenderData[RenderLODIndex];
-				UE::SkeletalMeshRenderData::SyncMorphTargetMetadata(LODData, *this, RenderLODIndex);
-				LODData.MorphTargetVertexInfoBuffers.ResetCPUData();
-				LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
-
-				if (!OrderedNames.IsEmpty() && SkelMeshModel->LODModels.IsValidIndex(RenderLODIndex))
-				{
-					const TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[RenderLODIndex].MorphTargets;
-					TArray<const FMorphTargetLODModel*, TInlineAllocator<64>> MorphModelPtrs;
-					MorphModelPtrs.Reserve(OrderedNames.Num());
-					for (const FName MorphName : OrderedNames)
-					{
-						const FMorphTargetLODModel* Found = LodMorphs.Find(MorphName);
-						MorphModelPtrs.Add((Found && !Found->Vertices.IsEmpty()) ? Found : nullptr);
-					}
-
-					const FSkeletalMeshLODInfo* LODInfoEntry = GetLODInfo(RenderLODIndex);
-					const float ErrorTolerance = LODInfoEntry ? LODInfoEntry->MorphTargetPositionErrorTolerance : 20.0f;
-					LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
-						GMaxRHIShaderPlatform,
-						UE::MorphTargetBuild::GetVertexRanges(LODData.RenderSections),
-						MorphModelPtrs,
-						LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
-						ErrorTolerance);
-				}
-			}
-
-			if (FApp::CanEverRender())
-			{
-				InitResources();
-			}
-		}
-
-		if (IsInGameThread())
-		{
-			MarkPackageDirty();
-			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-			{
-				if (It->GetSkeletalMeshAsset() == this)
-				{
-					It->RefreshMorphTargets();
-				}
-			}
-		}
-	}
-}
-
-bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames, bool bInRebuildRenderMesh)
-{
-	if (InMorphTargetNames.IsEmpty())
-	{
-		return false;
-	}
-
-	const TArray<FName, TInlineAllocator<16>> NamesToRemove(InMorphTargetNames);
-	FScopedTransaction Transaction(LOCTEXT("DeleteMorphTargets", "Delete Morph Targets"));
-
-	bool bRemoved = false;
-	for (const FName MorphTargetName : NamesToRemove)
-	{
-		if (FindMorphTargetIndex(MorphTargetName) != INDEX_NONE)
-		{
-			Modify();
-
-			bool bMorphTargetRemovedFromMesh = false;
-			for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); ++LODIndex)
-			{
-				if (HasMeshDescription(LODIndex))
-				{
-					FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-					if (!MeshDescription)
-					{
-						continue;
-					}
-					FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
-
-					if (MeshAttributes.GetMorphTargetNames().Contains(MorphTargetName))
-					{
-						FCommitMeshDescriptionParams CommitParams;
-						CommitParams.bUpdateMorphTargets = true;
-						CommitParams.bUpdateSkinWeightProfiles = false;
-						CommitParams.bUpdateVertexAttributes = false;
-						CommitParams.bUpdateVertexColors = false;
-
-						ModifyMeshDescription(LODIndex);
-						MeshAttributes.UnregisterMorphTargetAttribute(MorphTargetName);
-						CommitMeshDescription(LODIndex, CommitParams);
-						bMorphTargetRemovedFromMesh = true;
-					}
-				}
-			}
-
-			if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
-			{
-				for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
-				{
-					SkelMeshModel->LODModels[LODIndex].MorphTargets.Remove(MorphTargetName);
-				}
-			}
-
-			WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
-			MorphTargetNames.Remove(MorphTargetName);
-			RebuildMorphTargetIndexMap();
-
-			if (!bMorphTargetRemovedFromMesh)
-			{
-				InvalidateDeriveDataCacheGUID();
-			}
-
-			bRemoved = true;
-		}
-
-		for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
-		{
-			FSkeletalMeshLODInfo& LODInfoEntry = *GetLODInfo(LODIndex);
-			LODInfoEntry.ImportedMorphTargetSourceFilename.Remove(MorphTargetName.ToString());
-		}
-	}
-
-	if (bRemoved)
-	{
-		if (IsInGameThread())
-		{
-			MarkPackageDirty();
-			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-			{
-				if (It->GetSkeletalMeshAsset() == this)
-				{
-					It->RefreshMorphTargets();
-				}
-			}
-		}
-
-		if (bInRebuildRenderMesh)
-		{
-			PostEditChange();
-			FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
-		}
-		else if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
-		{
-			if (FSkeletalMeshRenderData* CurrentRenderData = GetResourceForRendering())
-			{
-				const TOptional<FSkinnedMeshComponentRecreateRenderStateContext> RecreateContext =
-					IsInGameThread() ? TOptional<FSkinnedMeshComponentRecreateRenderStateContext>(InPlace, this) : NullOpt;
-
-				if (FApp::CanEverRender())
-				{
-					ReleaseResources();
-					ReleaseResourcesFence.Wait();
-				}
-
-				const TConstArrayView<FName> OrderedNames = GetMorphTargetNames();
-				for (int32 RenderLODIndex = 0; RenderLODIndex < CurrentRenderData->LODRenderData.Num(); ++RenderLODIndex)
-				{
-					FSkeletalMeshLODRenderData& LODData = CurrentRenderData->LODRenderData[RenderLODIndex];
-					UE::SkeletalMeshRenderData::SyncMorphTargetMetadata(LODData, *this, RenderLODIndex);
-					LODData.MorphTargetVertexInfoBuffers.ResetCPUData();
-					LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
-
-					TArray<const FMorphTargetLODModel*, TInlineAllocator<64>> MorphModelPtrs;
-					if (!OrderedNames.IsEmpty() && SkelMeshModel->LODModels.IsValidIndex(RenderLODIndex))
-					{
-						const TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[RenderLODIndex].MorphTargets;
-						MorphModelPtrs.Reserve(OrderedNames.Num());
-						for (const FName MorphName : OrderedNames)
-						{
-							const FMorphTargetLODModel* Found = LodMorphs.Find(MorphName);
-							MorphModelPtrs.Add((Found && !Found->Vertices.IsEmpty()) ? Found : nullptr);
-						}
-					}
-
-					const FSkeletalMeshLODInfo* LODInfoEntry = GetLODInfo(RenderLODIndex);
-					const float ErrorTolerance = LODInfoEntry ? LODInfoEntry->MorphTargetPositionErrorTolerance : 20.0f;
-					LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
-						GMaxRHIShaderPlatform,
-						UE::MorphTargetBuild::GetVertexRanges(LODData.RenderSections),
-						MorphModelPtrs,
-						LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
-						ErrorTolerance);
-				}
-
-				if (FApp::CanEverRender())
-				{
-					InitResources();
-				}
-			}
-		}
-	}
-
-	return bRemoved;
+	return GetPartial<FSkeletalMeshBuildData>().RemoveMorphTargets({ InMorphTargetName }, bInRebuildRenderMesh);
 }
 
 bool USkeletalMesh::RenameMorphTarget(FName InOldName, FName InNewName)
 {
-	if (InOldName.IsNone() || InNewName.IsNone())
-	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Morph target name cannot be None.", InOldName, InNewName);
-		return false;
-	}
-
-	if (InNewName.ToString().Contains(TEXT(";")))
-	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Morph target name cannot contain ';'.", InOldName, InNewName);
-		return false;
-	}
-
-	if (FindMorphTargetIndex(InNewName) != INDEX_NONE)
-	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Destination morph target already exists.", InOldName, InNewName);
-		return false;
-	}
-
-	const int32 ExistingIndex = FindMorphTargetIndex(InOldName);
-	if (ExistingIndex == INDEX_NONE)
-	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Could not find morph target.", InOldName, InNewName);
-		return false;
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("RenameMorphTarget", "Rename Morph Target"));
-	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(this);
-
-	Modify();
-
-	if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
-	{
-		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
-		{
-			TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[LODIndex].MorphTargets;
-			FMorphTargetLODModel MovedModel;
-			if (LodMorphs.RemoveAndCopyValue(InOldName, MovedModel))
-			{
-				LodMorphs.Add(InNewName, MoveTemp(MovedModel));
-			}
-		}
-	}
-
-	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
-	MorphTargetNames[ExistingIndex] = InNewName;
-	RebuildMorphTargetIndexMap();
-
-	bool bMorphTargetRenamedOnMesh = false;
-	for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); ++LODIndex)
-	{
-		if (HasMeshDescription(LODIndex))
-		{
-			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-			if (!MeshDescription)
-			{
-				continue;
-			}
-			FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
-
-			if (MeshAttributes.GetMorphTargetNames().Contains(InOldName))
-			{
-				ModifyMeshDescription(LODIndex);
-
-				const bool bNeedNormals = MeshAttributes.GetVertexInstanceMorphNormalDelta(InOldName).IsValid();
-				if (MeshAttributes.RegisterMorphTargetAttribute(InNewName, bNeedNormals))
-				{
-					const TVertexAttributesConstRef<FVector3f> SourcePositionDelta{ MeshAttributes.GetVertexMorphPositionDelta(InOldName) };
-					TVertexAttributesRef<FVector3f> TargetPositionDelta{ MeshAttributes.GetVertexMorphPositionDelta(InNewName) };
-
-					TargetPositionDelta.Copy(SourcePositionDelta);
-
-					if (bNeedNormals)
-					{
-						const TVertexInstanceAttributesConstRef<FVector3f> SourceNormalDelta{ MeshAttributes.GetVertexInstanceMorphNormalDelta(InOldName) };
-						TVertexInstanceAttributesRef<FVector3f> TargetNormalDelta{ MeshAttributes.GetVertexInstanceMorphNormalDelta(InNewName) };
-						TargetNormalDelta.Copy(SourceNormalDelta);
-					}
-
-					MeshAttributes.UnregisterMorphTargetAttribute(InOldName);
-
-					FCommitMeshDescriptionParams CommitParams;
-					CommitParams.bUpdateMorphTargets = false;
-					CommitParams.bUpdateSkinWeightProfiles = false;
-					CommitParams.bUpdateVertexAttributes = false;
-					CommitParams.bUpdateVertexColors = false;
-					CommitMeshDescription(LODIndex, CommitParams);
-					bMorphTargetRenamedOnMesh = true;
-				}
-			}
-		}
-	}
-
-	if (!bMorphTargetRenamedOnMesh)
-	{
-		InvalidateDeriveDataCacheGUID();
-	}
-
-	for (int32 InternalLodIndex = 0; InternalLodIndex < GetLODNum(); ++InternalLodIndex)
-	{
-		FSkeletalMeshLODInfo& LODInfoEntry = *GetLODInfo(InternalLodIndex);
-		if (const FMorphTargetImportedSourceFileInfo* MorphTargetImportedSourceFileInfo = LODInfoEntry.ImportedMorphTargetSourceFilename.Find(InOldName.ToString()))
-		{
-			const FString OldFilename = MorphTargetImportedSourceFileInfo->GetSourceFilename();
-			const bool bOldIsGeneratedByEngine = MorphTargetImportedSourceFileInfo->IsGeneratedByEngine();
-			FMorphTargetImportedSourceFileInfo& NewData = LODInfoEntry.ImportedMorphTargetSourceFilename.FindOrAdd(InNewName.ToString());
-			NewData.SetSourceFilename(OldFilename);
-			NewData.SetGeneratedByEngine(bOldIsGeneratedByEngine);
-			LODInfoEntry.ImportedMorphTargetSourceFilename.Remove(InOldName.ToString());
-		}
-	}
-
-	if (IsInGameThread())
-	{
-		MarkPackageDirty();
-		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-		{
-			if (It->GetSkeletalMeshAsset() == this)
-			{
-				It->RefreshMorphTargets();
-			}
-		}
-	}
-
-	return true;
+	return GetPartial<FSkeletalMeshBuildData>().RenameMorphTarget(InOldName, InNewName);
 }
 #endif
 
@@ -5954,33 +5361,6 @@ USkeletalMeshSocket* USkeletalMesh::GetSocketByIndex(int32 Index) const
 {
 	return GetPartial<FSkeletalMeshEngineData>().GetSocketByIndex(Index);
 }
-
-TMap<FVector3f, FColor> USkeletalMesh::GetVertexColorData(const uint32 PaintingMeshLODIndex) const
-{
-	TMap<FVector3f, FColor> VertexColorData;
-#if WITH_EDITOR
-	const FSkeletalMeshModel* SkeletalMeshModel = GetImportedModel();
-	if (GetHasVertexColors() && SkeletalMeshModel && SkeletalMeshModel->LODModels.IsValidIndex(PaintingMeshLODIndex))
-	{
-		const TArray<FSkelMeshSection>& Sections = SkeletalMeshModel->LODModels[PaintingMeshLODIndex].Sections;
-
-		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
-		{
-			const TArray<FSoftSkinVertex>& SoftVertices = Sections[SectionIndex].SoftVertices;
-			
-			for (int32 VertexIndex = 0; VertexIndex < SoftVertices.Num(); ++VertexIndex)
-			{
-				const FVector3f& Position(SoftVertices[VertexIndex].Position);
-				FColor& Color = VertexColorData.FindOrAdd(Position);
-				Color = SoftVertices[VertexIndex].Color;
-			}
-		}
-	}
-#endif // #if WITH_EDITOR
-
-	return VertexColorData;
-}
-
 
 void USkeletalMesh::RebuildSocketMap()
 {
@@ -6798,56 +6178,6 @@ int32 USkeletalMesh::ValidatePreviewAttachedObjects()
 	return NumBrokenAssets;
 }
 
-void USkeletalMesh::RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex)
-{
-	// Need a mesh resource
-	if (GetImportedModel() == nullptr)
-	{
-		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, ImportedResource is invalid.");
-		return;
-	}
-
-	// Need a valid LOD
-	if (!GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
-	{
-		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, LOD%d does not exist in the mesh", InLodIndex);
-		return;
-	}
-
-	FSkeletalMeshLODModel& LodModel = GetImportedModel()->LODModels[InLodIndex];
-
-	// Need a valid section
-	if (!LodModel.Sections.IsValidIndex(InSectionIndex))
-	{
-		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, Section %d does not exist in LOD%d.", InSectionIndex, InLodIndex);
-		return;
-	}
-
-	FSkelMeshSection& SectionToDisable = LodModel.Sections[InSectionIndex];
-	
-	//Get the UserSectionData
-	FSkelMeshSourceSectionUserData& UserSectionToDisableData = LodModel.UserSectionsData.FindChecked(SectionToDisable.OriginalDataSectionIndex);
-
-	if(UserSectionToDisableData.HasClothingData())
-	{
-		// Can't remove this, clothing currently relies on it
-		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, clothing is currently bound to Lod%d Section %d, unbind clothing before removal.", InLodIndex, InSectionIndex);
-		return;
-	}
-
-	if (!UserSectionToDisableData.bDisabled || !SectionToDisable.bDisabled)
-	{
-		//Scope a post edit change
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(this);
-		// Valid to disable, dirty the mesh
-		Modify();
-		PreEditChange(nullptr);
-		//Disable the section
-		UserSectionToDisableData.bDisabled = true;
-		SectionToDisable.bDisabled = true;
-	}
-}
-
 #endif // #if WITH_EDITOR
 
 void USkeletalMesh::ReleaseCPUResources()
@@ -6983,26 +6313,6 @@ bool USkeletalMesh::IsSectionUsingCloth(int32 InSectionIndex, bool bCheckCorresp
 
 	return false;
 }
-
-#if WITH_EDITOR
-void USkeletalMesh::AddBoneToReductionSetting(int32 LODIndex, const TArray<FName>& BoneNames)
-{
-	if (FSkeletalMeshLODInfo* MeshLODInfo = GetLODInfo(LODIndex))
-	{
-		for (const FName& BoneName : BoneNames)
-		{
-			MeshLODInfo->BonesToRemove.AddUnique(BoneName);
-		}
-	}
-}
-void USkeletalMesh::AddBoneToReductionSetting(int32 LODIndex, FName BoneName)
-{
-	if (FSkeletalMeshLODInfo* MeshLODInfo = GetLODInfo(LODIndex))
-	{
-		MeshLODInfo->BonesToRemove.AddUnique(BoneName);
-	}
-}
-#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 void USkeletalMesh::ConvertLegacyLODScreenSize()
@@ -7250,175 +6560,9 @@ void USkeletalMesh::AddSkinWeightProfile(const FSkinWeightProfileInfo& Profile)
 
 #if WITH_EDITOR
 
-bool USkeletalMesh::RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileNames, bool bInRebuildRenderMesh)
+bool USkeletalMesh::RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh)
 {
-	if (Algo::NoneOf(GetSkinWeightProfiles(), [InProfileNames](const FSkinWeightProfileInfo& Profile) { return InProfileNames.Contains(Profile.Name); }))
-	{
-		return false;
-	}
-	
-	FScopedTransaction Transaction(LOCTEXT("RemoveSkinWeightProfiles", "Remove Skin Weight Profiles"));
-	
-	Modify();
-
-	// Only update skin weight profile info.
-	FCommitMeshDescriptionParams CommitParams;
-	CommitParams.bUpdateMorphTargets = false;
-	CommitParams.bUpdateVertexAttributes = false;
-	CommitParams.bUpdateVertexColors = false;
-	
-	bool bSkinWeightProfileRemovedFromMesh = false;
-	for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); LODIndex++)
-	{
-		if (HasMeshDescription(LODIndex))
-		{
-			// Remove the skin weight profile from the editable mesh. The render mesh will be generated from it.
-			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-			FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
-
-			bool bNeedsCommit = false;
-			for (const FName ProfileName: InProfileNames)
-			{
-				if (MeshAttributes.GetSkinWeightProfileNames().Contains(ProfileName))
-				{
-					if (!bNeedsCommit)
-					{
-						ModifyMeshDescription(LODIndex);
-					}
-					MeshAttributes.UnregisterSkinWeightAttribute(ProfileName);
-					bNeedsCommit = true;
-				}
-			}
-			
-			if (bNeedsCommit)
-			{
-				CommitMeshDescription(LODIndex, CommitParams);
-				bSkinWeightProfileRemovedFromMesh = true;
-			}
-		}
-	}
-	
-	if (bSkinWeightProfileRemovedFromMesh && bInRebuildRenderMesh)
-	{
-		PostEditChange();
-		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });		
-	}
-	
-	return bSkinWeightProfileRemovedFromMesh;
-}
-
-
-bool USkeletalMesh::RenameSkinWeightProfile(FName InOldName, FName InNewName, bool bInRebuildRenderMesh)
-{
-	if (!FSkeletalMeshAttributes::IsValidSkinWeightProfileName(InOldName) ||
-		!FSkeletalMeshAttributes::IsValidSkinWeightProfileName(InNewName))
-	{
-		return false;
-	}
-
-	if (InOldName == InNewName)
-	{
-		return true;
-	}
-
-	{
-		const TArray<FSkinWeightProfileInfo>& Profiles = GetSkinWeightProfiles();
-		const bool bHasOldName = Profiles.ContainsByPredicate(
-			[InOldName](const FSkinWeightProfileInfo& P) { return P.Name == InOldName; });
-		const bool bHasNewName = Profiles.ContainsByPredicate(
-			[InNewName](const FSkinWeightProfileInfo& P) { return P.Name == InNewName; });
-		if (!bHasOldName || bHasNewName)
-		{
-			return false;
-		}
-	}
-
-	// Stop before mutating if any LOD already has the new profile, which would half-rename the asset.
-	{
-		const int32 NumSourceModels = GetNumSourceModels();
-		for (int32 LODIndex = 0; LODIndex < NumSourceModels; ++LODIndex)
-		{
-			if (!HasMeshDescription(LODIndex))
-			{
-				continue;
-			}
-			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-			if (!MeshDescription)
-			{
-				continue;
-			}
-			FSkeletalMeshAttributes Attributes(*MeshDescription);
-			const TArray<FName> ProfileNames = Attributes.GetSkinWeightProfileNames(/*bInUserDefinedOnly=*/true);
-			if (ProfileNames.Contains(InOldName) && ProfileNames.Contains(InNewName))
-			{
-				return false;
-			}
-		}
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("RenameSkinWeightProfile", "Rename Skin Weight Profile"));
-	Modify();
-
-	{
-		const FSkinnedMeshComponentRecreateRenderStateContext RecreateContext(this);
-
-		for (FSkinWeightProfileInfo& ProfileInfo : GetSkinWeightProfiles())
-		{
-			if (ProfileInfo.Name == InOldName)
-			{
-				ProfileInfo.Name = InNewName;
-			}
-		}
-
-		for (FSkeletalMeshLODModel& LODModel : GetImportedModel()->LODModels)
-		{
-			FImportedSkinWeightProfileData ProfileData;
-			if (LODModel.SkinWeightProfiles.RemoveAndCopyValue(InOldName, ProfileData))
-			{
-				LODModel.SkinWeightProfiles.Add(InNewName, ProfileData);
-			}
-		}
-
-		FCommitMeshDescriptionParams CommitParams;
-		{
-			CommitParams.bUpdateMorphTargets = false;
-			CommitParams.bUpdateVertexAttributes = false;
-			CommitParams.bUpdateVertexColors = false;
-			CommitParams.bUpdateSkinWeightProfiles = true;
-		}
-
-		const int32 NumSourceModels = GetNumSourceModels();
-		for (int32 LODIndex = 0; LODIndex < NumSourceModels; ++LODIndex)
-		{
-			if (!HasMeshDescription(LODIndex))
-			{
-				continue;
-			}
-			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-			if (!MeshDescription)
-			{
-				continue;
-			}
-			FSkeletalMeshAttributes Attributes(*MeshDescription);
-			if (!Attributes.GetSkinWeightProfileNames(/*bInUserDefinedOnly=*/true).Contains(InOldName))
-			{
-				continue;
-			}
-			ModifyMeshDescription(LODIndex);
-			if (Attributes.RenameSkinWeightAttribute(InOldName, InNewName))
-			{
-				CommitMeshDescription(LODIndex, CommitParams);
-			}
-		}
-	}
-
-	if (bInRebuildRenderMesh)
-	{
-		PostEditChange();
-		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
-	}
-
-	return true;
+	return GetPartial<FSkeletalMeshBuildData>().RemoveSkinWeightProfiles({ InProfileName }, bInRebuildRenderMesh);
 }
 
 #endif

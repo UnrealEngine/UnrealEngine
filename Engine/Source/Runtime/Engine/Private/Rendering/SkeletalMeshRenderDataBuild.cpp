@@ -30,6 +30,7 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshTypes.h"
 #include "StaticMeshBuild/IStaticMeshBuildHost.h"
@@ -751,7 +752,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 			int32 MinMorphLODCount = 0;
 			if (USkeletalMesh* SkelMeshOwner = Cast<USkeletalMesh>(Owner))
 			{
-				SkelMeshOwner->RebuildMorphTargetNamesFromLODModels(true);
+				SkelMeshOwner->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels(true);
 				MinMorphLODCount = DirectConversionSkelMesh ? SkelMeshModel->LODModels.Num() : SkelMeshOwner->GetNumSourceModels();
 			}
 

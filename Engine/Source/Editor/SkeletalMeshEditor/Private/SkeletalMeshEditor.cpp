@@ -47,6 +47,7 @@
 #include "ScopedTransaction.h"
 #include "SCreateClothingSettingsPanel.h"
 #include "Settings/EditorExperimentalSettings.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshToolMenuContext.h"
 #include "SkinnedMeshComponentScopes.h"
@@ -896,7 +897,7 @@ void FSkeletalMeshEditor::OnCreateClothingAssetMenuItemClicked(FSkeletalMeshClot
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
 	
 			// User doesn't want the section anymore as a renderable, get rid of it
-			Mesh->RemoveMeshSection(Params.LodIndex, Params.SourceSection);
+			Mesh->GetPartial<FSkeletalMeshBuildData>().RemoveMeshSection(Params.LodIndex, Params.SourceSection);
 		}
 
 		// Update the skeletal mesh at the end of the scope, this time with the new clothing changes

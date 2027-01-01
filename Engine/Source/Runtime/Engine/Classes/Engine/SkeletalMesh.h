@@ -1992,14 +1992,6 @@ public:
 	/** If the given section of the specified LOD has a clothing asset, unbind it and remove it from the asset array if it is no longer used. */
 	UE_API void RemoveClothingAsset(int32 InLodIndex, int32 InSectionIndex);
 
-	/**
-	* Clothing used to require the original section to be hidden and duplicated to a new rendered
-	* section. This was mainly due to an older requirement that we use new render data so the
-	* duplicated section allowed us not to destroy the original data. This method will undo this
-	* process and restore the mesh now that this is no longer necessary.
-	*/
-	UE_API void RemoveLegacyClothingSections();
-
 	/*
 	* Handle some common preparation steps between async post load and async build. USkinnedAsset interface.
 	*/
@@ -2135,6 +2127,7 @@ protected:
 
 	friend struct FSkeletalMeshUpdateContext;
 	friend class FSkeletalMeshUpdate;
+	friend struct FSkeletalMeshBuildData;
 	friend struct FSkeletalMeshEngineData;
 
 private:
@@ -2223,13 +2216,6 @@ private:
 	 */
 	void CheckForValidMinLODs(FPerQualityLevelInt& QualityLocalMinLOD, FPerPlatformInt& LocalMinLOD, int32& OutMinAvailableLOD, TArray<TPair<int32, FName>>& OutInvalidMinLODs) const;
 
-public:
-	/*
-	 * This function will enforce valid material index in the sections and the LODMaterialMap of all LOD.
-	 */
-	UE_API void ValidateAllLodMaterialIndexes();
-	
-private:
 	//We want to avoid calling post edit change multiple time during import and build process.
 
 	/*
@@ -2271,8 +2257,6 @@ public:
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
-
-	UE_API void UpdateGenerateUpToData();
 
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
@@ -2373,14 +2357,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API USkeletalMeshSocket* GetSocketByIndex(int32 Index) const;
 
-	/**
-	 * Returns vertex color data by position.
-	 * For matching to reimported meshes that may have changed or copying vertex paint data from mesh to mesh.
-	 *
-	 *	@return	VertexColorData		Returns a map of vertex position and their associated color.
-	 */
-	UE_API TMap<FVector3f, FColor> GetVertexColorData(const uint32 PaintingMeshLODIndex = 0) const;
-
 	/** Called to rebuild an out-of-date or invalid socket map */
 	UE_API void RebuildSocketMap();
 
@@ -2422,14 +2398,6 @@ public:
 	*/
 	UE_API int32 ValidatePreviewAttachedObjects();
 
-	/**
-	 * Removes a specified section from the skeletal mesh, this is a destructive action
-	 *
-	 * @param InLodIndex Lod index to remove section from
-	 * @param InSectionIndex Section index to remove
-	 */
-	UE_API void RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex);
-
 #endif // #if WITH_EDITOR
 
 	/**
@@ -2447,9 +2415,6 @@ public:
 	UE_API void InitMorphTargets(bool bInKeepEmptyMorphTargets = false);
 
 #if WITH_EDITOR
-	/** Remove the morph targets with the specified names */
-	UE_API bool RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames, bool bInRebuildRenderMesh = false);
-
 	/**
 	 * Remove a single morph target from all LODs on this mesh.
 	 * @param InMorphTargetName The name of the morph target to remove.
@@ -2458,23 +2423,11 @@ public:
 	 * @return true if the morph target was successfully removed. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
-	bool RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh = false)
-	{
-		return RemoveMorphTargets({InMorphTargetName}, bInRebuildRenderMesh);
-	}
+	bool RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh = false);
 	
 	/** Rename the morph target named InOldName to InNewName */
 	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
-	UE_API bool RenameMorphTarget(FName InOldName, FName InNewName);
-
-	/** Rebuilds MorphTargetNames and MorphTargetIndexMap from per-LOD FSkeletalMeshLODModel::MorphTargets maps, preserving existing relative order. */
-	UE_API void RebuildMorphTargetNamesFromLODModels(bool bInKeepExistingNames = false);
-
-	/**
-	 * Replaces morph target deltas for a single LOD model and optionally refreshes render data in place from LODModel.MorphTargets.
-	 * Does not modify source MeshDescriptions; callers that want edits to persist across full mesh rebuilds should also commit to MeshDescription.
-	 */
-	UE_API void SetMorphTargetsForLOD(int32 LODIndex, TMap<FName, struct FMorphTargetLODModel>&& InMorphTargets, bool bInRebuildRenderData = true);
+	bool RenameMorphTarget(FName InOldName, FName InNewName);
 #endif
 
 	/** 
@@ -2493,8 +2446,6 @@ public:
 #if WITH_EDITOR
 	/** Trigger a physics build to ensure per poly collision is created */
 	UE_API void BuildPhysicsData();
-	UE_API void AddBoneToReductionSetting(int32 LODIndex, const TArray<FName>& BoneNames);
-	UE_API void AddBoneToReductionSetting(int32 LODIndex, FName BoneName);
 #endif
 	
 #if WITH_EDITORONLY_DATA
@@ -2758,8 +2709,6 @@ public:
 	UE_API void AddSkinWeightProfile(const FSkinWeightProfileInfo& Profile);
 	
 #if WITH_EDITOR
-	UE_API bool RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileName, bool bInRebuildRenderMesh = false);
- 	
 	/** Remove the named skin weight profile from this skeletal mesh. 
 	 *  @param InProfileName The name of the profile to remove.
 	 *  @param bInRebuildRenderMesh Set to true if rebuilding the render mesh as a part of the operation is desired. 
@@ -2767,26 +2716,7 @@ public:
 	 *  @return true if the named profile was found and removed. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
-	bool RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh = false)
-	{
-		return RemoveSkinWeightProfiles({InProfileName}, bInRebuildRenderMesh);
-	}
-
-	/** Rename a skin weight profile across this asset's stores: the top-level
-	 *  SkinWeightProfiles array, each LOD's built-model map, and each LOD's
-	 *  MeshDescription vertex attribute. Component instances currently using the
-	 *  old name are not updated by this call. Callers that care must handle them.
-	 *
-	 *  @param InOldName             An existing user-defined profile name.
-	 *  @param InNewName             New name. Must not already be in use.
-	 *  @param bInRebuildRenderMesh  Trigger PostEditChange and finish compilation on
-	 *                               success. Needed for the change to be visible in
-	 *                               the running editor.
-	 *  @return false on invalid names, missing InOldName, or already in use InNewName.
-	 *
-	 *  Not thread-safe. Game-thread only.
-	 */
-	UE_API bool RenameSkinWeightProfile(FName InOldName, FName InNewName, bool bInRebuildRenderMesh = false);
+	bool RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh = false);
 #endif
 
 	int32 GetNumSkinWeightProfiles() const 
@@ -2943,6 +2873,9 @@ private:
 
 private:
 	void RebuildMorphTargetIndexMap();
+
+	/** Makes all components that use this mesh look up their active morph targets again. */
+	void RefreshComponentMorphTargets();
 
 	/** Authoritative ordered morph target names defining morph indices across all LODs and render buffers. */
 	TArray<FName> MorphTargetNames;

@@ -36,6 +36,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "Misc/ScopedSlowTask.h"
@@ -1907,7 +1908,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 	}
 	else
 	{
-		ExistingVertexColorData = ExistingSkelMesh->GetVertexColorData();
+		ExistingVertexColorData = ExistingSkelMesh->GetPartial<FSkeletalMeshBuildData>().GetVertexColorData();
 	}
 
 	FSkeletalMeshImportData TempData;

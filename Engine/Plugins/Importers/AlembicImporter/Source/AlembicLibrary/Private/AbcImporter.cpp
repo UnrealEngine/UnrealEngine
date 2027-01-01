@@ -40,6 +40,7 @@
 #include "RenderMath.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshEditorData.h"
@@ -792,7 +793,7 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 			}
 
 			TMap<FName, FMorphTargetLODModel> BuiltLodMorphs = MoveTemp(LODModel.MorphTargets);
-			SkeletalMesh->SetMorphTargetsForLOD(0, MoveTemp(BuiltLodMorphs), false);
+			SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().SetMorphTargetsForLOD(0, MoveTemp(BuiltLodMorphs));
 
 			// Add a track for translating the RootBone by the samples centers
 			// Each mesh has the same samples centers so use the first one

@@ -57,6 +57,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkinnedAssetCompiler.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -924,7 +925,7 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 		TestTrue(TEXT("Section 1 vertex deformed by negative-weighted Blink morph"), bFoundNegativeBlinkDisplacement);
 	}
 
-	TestTrue(TEXT("RenameMorphTarget succeeds across LODs"), Mesh->RenameMorphTarget(FName("Smile"), FName("Grin")));
+	TestTrue(TEXT("RenameMorphTarget succeeds across LODs"), Mesh->GetPartial<FSkeletalMeshBuildData>().RenameMorphTarget(FName("Smile"), FName("Grin")));
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
 	TestEqual(TEXT("Old Smile index is INDEX_NONE"), Mesh->FindMorphTargetIndex(FName("Smile")), INDEX_NONE);
 	const int32 GrinIndex = Mesh->FindMorphTargetIndex(FName("Grin"));
@@ -937,7 +938,7 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 	}
 
 	const FName MorphsToRemove[] = { FName("Blink") };
-	TestTrue(TEXT("RemoveMorphTargets succeeds"), Mesh->RemoveMorphTargets(MorphsToRemove, true));
+	TestTrue(TEXT("RemoveMorphTargets succeeds"), Mesh->GetPartial<FSkeletalMeshBuildData>().RemoveMorphTargets(MorphsToRemove, true));
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
 	TestEqual(TEXT("1 morph target remains after removing Blink"), Mesh->GetNumMorphTargets(), 1);
 	TestEqual(TEXT("GetMorphTargetNames count matches"), Mesh->GetMorphTargetNames().Num(), 1);
@@ -1236,10 +1237,10 @@ bool FMorphTargetLegacyPackageMigrationAndSaveTest::RunTest(const FString& Param
 	CheckMorphDeltasMatch(TEXT("MigratedBlinkLod0"), ImportedModel->LODModels[0].MorphTargets.Find(FName("Blink")), BlinkLegacyModels[0], true);
 	TestFalse(TEXT("Migrated LOD 1 omits Blink"), ImportedModel->LODModels[1].MorphTargets.Contains(FName("Blink")));
 
-	TestFalse(TEXT("RenameMorphTarget rejects semicolon delimiter"), Mesh->RenameMorphTarget(FName("Smile"), FName("Smile;Left")));
+	TestFalse(TEXT("RenameMorphTarget rejects semicolon delimiter"), Mesh->GetPartial<FSkeletalMeshBuildData>().RenameMorphTarget(FName("Smile"), FName("Smile;Left")));
 	// Verify RenameMorphTarget accepts punctuation previously rejected by UObject::IsValidObjectName.
 	const FName PunctuatedSmileName("Smile.Left:01");
-	TestTrue(TEXT("RenameMorphTarget accepts non-UObject name"), Mesh->RenameMorphTarget(FName("Smile"), PunctuatedSmileName));
+	TestTrue(TEXT("RenameMorphTarget accepts non-UObject name"), Mesh->GetPartial<FSkeletalMeshBuildData>().RenameMorphTarget(FName("Smile"), PunctuatedSmileName));
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
 	TestEqual(TEXT("Punctuated morph target preserved index 0"), Mesh->FindMorphTargetIndex(PunctuatedSmileName), 0);
 

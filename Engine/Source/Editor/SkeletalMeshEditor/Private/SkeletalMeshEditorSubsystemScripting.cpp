@@ -48,6 +48,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScopedTransaction.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshNotifier.h"
 #include "SkeletalMeshTypes.h"
@@ -1964,7 +1965,7 @@ void USkeletalMeshEditorSubsystem::RenameMorphTarget(USkeletalMesh* SkeletalMesh
 	}
 	FScopedTransaction Transaction(LOCTEXT("RenameMorphTarget", "Rename Morph Target"));
 	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
-	if (!SkeletalMesh->RenameMorphTarget(FName(*MorphTargetName), FName(*NewName)))
+	if (!SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RenameMorphTarget(FName(*MorphTargetName), FName(*NewName)))
 	{
 		RaiseError(ErrorCode::OperationFailed, TEXT("MorphTargetName"), FString::Printf(TEXT("Could not rename morph target '%s'."), *MorphTargetName));
 	}
@@ -1989,7 +1990,7 @@ void USkeletalMeshEditorSubsystem::RemoveMorphTargets(USkeletalMesh* SkeletalMes
 	}
 	FScopedTransaction Transaction(LOCTEXT("RemoveMorphTargets", "Remove Morph Targets"));
 	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
-	SkeletalMesh->RemoveMorphTargets(Names);
+	SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RemoveMorphTargets(Names);
 }
 
 // Skin weight profiles

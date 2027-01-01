@@ -21,6 +21,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedAssetCompiler.h"
 #include "SkinnedMeshComponentScopes.h"
@@ -903,7 +904,7 @@ void SMorphTargetViewer::OnDeleteMorphTargets()
 	{
 		FScopedSkeletalMeshPostEditChange ScopePostEditChange(SkeletalMesh);
 		// Remove from mesh
-		SkeletalMesh->RemoveMorphTargets(MorphTargetNames);
+		SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RemoveMorphTargets(MorphTargetNames);
 	}
 	//Wait until the skeletal mesh compilation is done
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });

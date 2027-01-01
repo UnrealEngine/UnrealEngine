@@ -40,6 +40,7 @@
 #include "IMeshReduction.h"
 #include "IndexBufferOptimization.h"
 #include "StaticMeshBuildVersion.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshTools.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -5691,7 +5692,7 @@ void FMeshUtilities::CreateImportDataFromLODModel(USkeletalMesh* SkeletalMesh, b
 				FLODUtilities::RestoreClothingFromBackup(SkeletalMesh, ClothingBindings, LodIndex);
 
 				//Since we load the reduction LODModel we have to validate the material indexes.
-				SkeletalMesh->ValidateAllLodMaterialIndexes();
+				SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().ValidateAllLodMaterialIndexes();
 
 				for (const TPair<FString, TArray<FMorphTargetDelta>>& MorphTargetChannel : LODMorphTargetData)
 				{
@@ -5708,7 +5709,7 @@ void FMeshUtilities::CreateImportDataFromLODModel(USkeletalMesh* SkeletalMesh, b
 						UpdatedLodMorphs.Remove(MorphTargetName);
 					}
 				}
-				SkeletalMesh->SetMorphTargetsForLOD(LodIndex, MoveTemp(UpdatedLodMorphs), false);
+				SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().SetMorphTargetsForLOD(LodIndex, MoveTemp(UpdatedLodMorphs));
 			}
 			
 			// The model got pulled out of the reduction storage, don't reset the LOD reduction settings,

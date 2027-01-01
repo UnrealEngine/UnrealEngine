@@ -6,6 +6,7 @@
 #include "GPUSkinPublicDefs.h"
 #include "ReferenceSkeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -550,7 +551,7 @@ public:
 		// 2. Bone removal
 		for (const FName& BoneName : BonesToRemove)
 		{
-			SkeletalMesh->AddBoneToReductionSetting(LODIndex, BoneName);
+			SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().AddBoneToReductionSetting(LODIndex, BoneName);
 		}
 	
 		constexpr bool bCallPostEditChange = false;
@@ -560,7 +561,7 @@ public:
 			const int32 TotalLOD = SkeletalMesh->GetLODNum();
 			for (int32 Index = LODIndex + 1; Index < TotalLOD; ++Index)
 			{
-				SkeletalMesh->AddBoneToReductionSetting(Index, BonesToRemove);
+				SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().AddBoneToReductionSetting(Index, BonesToRemove);
 				ReduceBoneCounts(SkeletalMesh, Index, nullptr, bCallPostEditChange);
 			}
 		}
