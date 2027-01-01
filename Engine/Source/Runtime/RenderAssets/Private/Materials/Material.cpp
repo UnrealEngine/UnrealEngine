@@ -328,52 +328,13 @@ public:
 		const FMaterialResource* MaterialResource = Material->GetMaterialResource(Context.Material.GetShaderPlatform());
 		if (MaterialResource && MaterialResource->GetRenderingThreadShaderMap())
 		{
-			static const FName NameSubsurfaceProfile = UE::Materials::GetSubsurfaceProfileParameterName();
-			if (Type == EMaterialParameterType::Scalar && ParameterInfo.Name == NameSubsurfaceProfile)
+			if (Type == EMaterialParameterType::Scalar)
 			{
-				// When using Substrate with hidden conversion, this path can still be used. Since GetSubsurfaceProfileRT() won't be correct
-				// (it will retrieve the SSS profile override instead of the actual SSS Profile), we retrieve the SSS profile through the
-				// array version at index 0
-				if (Substrate::IsSubstrateEnabled())
+				float ProfileId = 0.0f;
+				if (GetProfileIdByParameterName(ParameterInfo, ProfileId))
 				{
-					const UE::Materials::FMaterialProfileRef SSProfileOverrideRT = GetSubsurfaceProfileRT();
-					const UE::Materials::FMaterialProfileRef SSProfileRT = NumSubsurfaceProfileRT() > 0 ? GetSubsurfaceProfileRT(0) : UE::Materials::FMaterialProfileRef();
-					// Set the root material Profile, or the profile overriden by any instances.
-					OutValue = (SSProfileOverrideRT.Profile ? SSProfileOverrideRT : SSProfileRT).GetProfileId();
+					OutValue = ProfileId;
 					return true;
-				}
-				else
-				{
-					// Legacy single SubsurfaceProfile (Substrate do not add this one in the material shader)
-					OutValue = GetSubsurfaceProfileRT().GetProfileId();
-					return true;
-				}
-			}
-			else if (Type == EMaterialParameterType::Scalar && NumSubsurfaceProfileRT() > 0)
-			{
-				const UE::Materials::FMaterialProfileRef SSProfileOverrideRT = GetSubsurfaceProfileRT();
-				// Substrate general SubsurfaceProfile
-				for (uint32 It = 0, Count = NumSubsurfaceProfileRT(); It < Count; ++It)
-				{
-					if (ParameterInfo.Name == GetSubsurfaceProfileParameterNameRT(It))
-					{
-						// Set the root material Profile, or the profile overriden by any instances.
-						OutValue = (SSProfileOverrideRT.Profile ? SSProfileOverrideRT : GetSubsurfaceProfileRT(It)).GetProfileId();
-						return true;
-					}
-				}
-			}
-			else if (Type == EMaterialParameterType::Scalar && NumSpecularProfileRT() > 0)
-			{
-				for (uint32 It = 0, Count = NumSpecularProfileRT(); It < Count; ++It)
-				{
-					if (ParameterInfo.Name == GetSpecularProfileParameterNameRT(It))
-					{
-						const UE::Materials::FMaterialProfileRef SpecularProfile = GetSpecularProfileRT(It);
-						const UE::Materials::FMaterialProfileRef SpecularProfileOverride = GetSpecularProfileOverrideRT();
-						OutValue = (SpecularProfileOverride.Profile ? SpecularProfileOverride : SpecularProfile).GetProfileId();
-						return true;
-					}
 				}
 			}
 			else if (Type == EMaterialParameterType::ToonProfile)

@@ -6,10 +6,15 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Engine/SpecularProfile.h"
+#include "Engine/SubsurfaceProfile.h"
 #include "Engine/ToonProfile.h"
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/MaterialProfileType.h"
@@ -17,6 +22,7 @@
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -130,6 +136,101 @@ bool FMaterialProxyProfileSyncTest::RunTest(const FString& Parameters)
 	UTEST_EQUAL(TEXT("The proxy has the toon profile of Engine's data"), int32(Proxy->NumToonProfileRT()), 1);
 	TestTrue(TEXT("It is the one the material's Engine data holds"), Proxy->GetToonProfileRT(0).Profile == Toon.Get());
 	TestEqual(TEXT("It has the parameter name of the entry"), Proxy->GetToonProfileParameterNameRT(0), ToonParameter);
+	return true;
+}
+
+// The shader of a Substrate material asks the material's own proxy for each profile by name. One that uses both kinds of profile gets both.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialProxyBothProfilesTest,
+	"System.Engine.Materials.ProxyProfileSync.MaterialGivesSubsurfaceAndSpecularProfiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialProxyBothProfilesTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("Skipped: compiling the shader map needs rendering."));
+		return true;
+	}
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	TStrongObjectPtr<USubsurfaceProfile> Subsurface(NewObject<USubsurfaceProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<USpecularProfile> Specular(NewObject<USpecularProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+	Subsurface->Guid = FGuid::NewGuid();
+	Specular->Guid = FGuid::NewGuid();
+
+	TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+	UMaterialExpressionSubstrateSlabBSDF* Slab = NewObject<UMaterialExpressionSubstrateSlabBSDF>(Material.Get());
+	Slab->Material = Material.Get();
+	Slab->SubsurfaceProfile = Subsurface.Get();
+	Slab->SpecularProfile = Specular.Get();
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Slab);
+	Material->GetEditorOnlyData()->FrontMaterial.Connect(0, Slab);
+	Material->PreEditChange(nullptr);
+	Material->PostEditChange();
+
+	FMaterialResource* Resource = Material->GetMaterialResource(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]);
+	UTEST_NOT_NULL(TEXT("The material has a resource for the running shader platform"), Resource);
+	if (!Resource->IsGameThreadShaderMapComplete())
+	{
+		Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::High);
+	}
+	Resource->FinishCompilation();
+	UTEST_TRUE(TEXT("The material compiled"), Resource->IsGameThreadShaderMapComplete());
+
+	struct FResult
+	{
+		const UObject* SubsurfaceProfile = nullptr;
+		const UObject* SpecularProfile = nullptr;
+		bool bHasShaderMap = false;
+		bool bFoundSubsurface = false;
+		bool bFoundSpecular = false;
+		int32 NumSubsurface = 0;
+		int32 NumSpecular = 0;
+		float SubsurfaceId = 0.0f;
+		float SpecularId = 0.0f;
+		float ExpectedSubsurfaceId = 0.0f;
+		float ExpectedSpecularId = 0.0f;
+	};
+	FResult Result;
+	ENQUEUE_RENDER_COMMAND(ReadProfileParameters)(
+		[&Result, Proxy = Material->GetRenderProxy(),
+			SubsurfaceName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Subsurface.Get()),
+			SpecularName = SpecularProfile::CreateSpecularProfileParameterName(Specular.Get())](FRHICommandListImmediate&)
+		{
+			const FMaterial* RenderMaterial = Proxy->GetMaterialNoFallback(GMaxRHIFeatureLevel);
+			Result.bHasShaderMap = RenderMaterial != nullptr;
+			Result.NumSubsurface = Proxy->NumSubsurfaceProfileRT();
+			Result.NumSpecular = Proxy->NumSpecularProfileRT();
+			if (!Result.bHasShaderMap || Result.NumSubsurface != 1 || Result.NumSpecular != 1)
+			{
+				return;
+			}
+
+			const FMaterialRenderContext Context(Proxy, *RenderMaterial, false);
+			FMaterialParameterValue Value;
+			Result.bFoundSubsurface = Proxy->GetParameterValue(EMaterialParameterType::Scalar, FHashedMaterialParameterInfo(SubsurfaceName), Value, Context);
+			Result.SubsurfaceId = Result.bFoundSubsurface ? Value.AsScalar() : 0.0f;
+			Result.bFoundSpecular = Proxy->GetParameterValue(EMaterialParameterType::Scalar, FHashedMaterialParameterInfo(SpecularName), Value, Context);
+			Result.SpecularId = Result.bFoundSpecular ? Value.AsScalar() : 0.0f;
+			Result.SubsurfaceProfile = Proxy->GetSubsurfaceProfileRT(0).Profile;
+			Result.SpecularProfile = Proxy->GetSpecularProfileRT(0).Profile;
+			Result.ExpectedSubsurfaceId = Proxy->GetSubsurfaceProfileRT(0).GetProfileId();
+			Result.ExpectedSpecularId = Proxy->GetSpecularProfileRT(0).GetProfileId();
+		});
+	FlushRenderingCommands();
+
+	UTEST_TRUE(TEXT("The material compiled a shader map"), Result.bHasShaderMap);
+	UTEST_EQUAL(TEXT("The proxy has the slab's subsurface profile"), Result.NumSubsurface, 1);
+	UTEST_EQUAL(TEXT("The proxy has the slab's specular profile"), Result.NumSpecular, 1);
+	TestTrue(TEXT("The subsurface profile is the slab's"), Result.SubsurfaceProfile == Subsurface.Get());
+	TestTrue(TEXT("The specular profile is the slab's"), Result.SpecularProfile == Specular.Get());
+	TestTrue(TEXT("The subsurface profile is found by its name"), Result.bFoundSubsurface);
+	TestEqual(TEXT("Its name gives its id"), Result.SubsurfaceId, Result.ExpectedSubsurfaceId);
+	TestTrue(TEXT("The specular profile is found by its name"), Result.bFoundSpecular);
+	TestEqual(TEXT("Its name gives its id"), Result.SpecularId, Result.ExpectedSpecularId);
 	return true;
 }
 

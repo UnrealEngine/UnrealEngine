@@ -1912,10 +1912,12 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 					Entry.ParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Entry.Profile);
 				}
 			}
-			if (Entries.IsEmpty() && GetSubsurfaceProfile_Internal() != nullptr)
+			// The shader's parameter is named after the root material's profile, so an instance's own profile is only sent as the override below.
+			const UMaterial* RootMaterial = Entries.IsEmpty() ? GetMaterial_Concurrent() : nullptr;
+			if (RootMaterial && RootMaterial->SubsurfaceProfile)
 			{
 				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				Entry.Profile = GetSubsurfaceProfile_Internal();
+				Entry.Profile = RootMaterial->SubsurfaceProfile;
 				Entry.Settings = Entry.Profile->Settings;
 				Entry.ParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Entry.Profile);
 			}

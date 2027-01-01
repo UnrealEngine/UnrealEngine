@@ -75,6 +75,39 @@ struct FProxyUpdate : public UMaterialInstance
 	}
 };
 
+/** No profile has this id: they go from -1 to 1. */
+static constexpr float NoProfileId = 2.0f;
+
+/** Makes a profile name that the proxy doesn't resolve give NoProfileId, instead of loading the default material, which these tests can't. */
+static void SetNotFoundValue(UMaterialInstance& Instance, FName Name)
+{
+	FMaterialInstanceRenderProxy* Proxy = Instance.GetInstanceRenderProxy();
+	REQUIRE(Proxy);
+	ENQUEUE_RENDER_COMMAND(SetNotFoundValue)(
+		[Proxy, Name](FRHICommandListImmediate&)
+		{
+			Proxy->RenderThread_UpdateParameter(FHashedMaterialParameterInfo(Name), NoProfileId);
+		});
+	FlushRenderingCommands();
+}
+
+/** The value a shader gets for a scalar parameter. */
+static float GetScalar(const FMaterialRenderProxy& Proxy, const FMaterialParameterInfo& Parameter)
+{
+	const FMaterialResource Resource;
+	FMaterialParameterValue Value;
+	bool bFound = false;
+	ENQUEUE_RENDER_COMMAND(GetScalar)(
+		[&](FRHICommandListImmediate&)
+		{
+			const FMaterialRenderContext Context(&Proxy, Resource, /*bInShowSelection*/ false);
+			bFound = Proxy.GetParameterValue(EMaterialParameterType::Scalar, FHashedMaterialParameterInfo(Parameter), Value, Context);
+		});
+	FlushRenderingCommands();
+	REQUIRE(bFound);
+	return Value.AsScalar();
+}
+
 TEST_CASE("RenderAssets::MaterialProfileReferences::RenderProxy", "[RenderAssets][Material][MaterialProfileReferences]")
 {
 	TStrongObjectPtr<USubsurfaceProfile> Subsurface = NewProfile<USubsurfaceProfile>();
@@ -110,11 +143,13 @@ TEST_CASE("RenderAssets::MaterialProfileReferences::RenderProxy", "[RenderAssets
 		FProxyUpdate::Run(*Instance);
 		CHECK(InstanceProxy.GetSubsurfaceProfileRT().Profile == Subsurface.Get());
 		CHECK(InstanceProxy.GetSubsurfaceProfileRT().GetProfileId() > 0.0f);
+		CHECK(GetScalar(InstanceProxy, UE::Materials::GetSubsurfaceProfileParameterName()) == InstanceProxy.GetSubsurfaceProfileRT().GetProfileId());
 
 		Instance->bOverrideSubsurfaceProfile = true;
 		Instance->SubsurfaceProfile = SubsurfaceOverride.Get();
 		FProxyUpdate::Run(*Instance);
 		CHECK(InstanceProxy.GetSubsurfaceProfileRT().Profile == SubsurfaceOverride.Get());
+		CHECK(GetScalar(InstanceProxy, UE::Materials::GetSubsurfaceProfileParameterName()) == InstanceProxy.GetSubsurfaceProfileRT().GetProfileId());
 	}
 
 	SECTION("With Substrate the proxy holds the material's profiles under the names a material build gives their parameters")
@@ -125,6 +160,7 @@ TEST_CASE("RenderAssets::MaterialProfileReferences::RenderProxy", "[RenderAssets
 		CHECK(InstanceProxy.GetSubsurfaceProfileRT(0).Profile == Subsurface.Get());
 		CHECK(InstanceProxy.GetSubsurfaceProfileParameterNameRT(0) == SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Subsurface.Get()));
 		CHECK(InstanceProxy.GetSubsurfaceProfileRT().Profile == nullptr);
+		CHECK(GetScalar(InstanceProxy, UE::Materials::GetSubsurfaceProfileParameterName()) == InstanceProxy.GetSubsurfaceProfileRT(0).GetProfileId());
 		REQUIRE(InstanceProxy.NumSpecularProfileRT() == 1);
 		CHECK(InstanceProxy.GetSpecularProfileRT(0).Profile == Specular.Get());
 		CHECK(InstanceProxy.GetSpecularProfileParameterNameRT(0) == SpecularProfile::CreateSpecularProfileParameterName(Specular.Get()));
@@ -173,6 +209,69 @@ TEST_CASE("RenderAssets::MaterialProfileReferences::RenderProxy", "[RenderAssets
 		REQUIRE(InstanceProxy.NumSubsurfaceProfileRT() == 1);
 		CHECK(InstanceProxy.GetSubsurfaceProfileRT(0).Profile == Subsurface.Get());
 	}
+
+	SECTION("With Substrate a material with both kinds of profile gives the shader the id of each")
+	{
+		FSubstrateScope Substrate(true);
+		const FName SubsurfaceName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Subsurface.Get());
+		const FName SpecularName = SpecularProfile::CreateSpecularProfileParameterName(Specular.Get());
+		SetNotFoundValue(*Instance, SubsurfaceName);
+		SetNotFoundValue(*Instance, SpecularName);
+		FProxyUpdate::Run(*Instance);
+		REQUIRE(InstanceProxy.NumSubsurfaceProfileRT() == 1);
+		REQUIRE(InstanceProxy.NumSpecularProfileRT() == 1);
+		CHECK(GetScalar(InstanceProxy, SubsurfaceName) == InstanceProxy.GetSubsurfaceProfileRT(0).GetProfileId());
+		CHECK(GetScalar(InstanceProxy, SpecularName) == InstanceProxy.GetSpecularProfileRT(0).GetProfileId());
+
+		// A node in a material layer asks with a parameter of that layer.
+		const EMaterialParameterAssociation Layer = EMaterialParameterAssociation::LayerParameter;
+		const FName DefaultName = UE::Materials::GetSubsurfaceProfileParameterName();
+		CHECK(GetScalar(InstanceProxy, FMaterialParameterInfo(DefaultName, Layer, 0)) == InstanceProxy.GetSubsurfaceProfileRT(0).GetProfileId());
+		CHECK(GetScalar(InstanceProxy, FMaterialParameterInfo(SubsurfaceName, Layer, 0)) == InstanceProxy.GetSubsurfaceProfileRT(0).GetProfileId());
+		CHECK(GetScalar(InstanceProxy, FMaterialParameterInfo(SpecularName, Layer, 0)) == InstanceProxy.GetSpecularProfileRT(0).GetProfileId());
+
+		Instance->bOverrideSubsurfaceProfile = true;
+		Instance->SubsurfaceProfile = SubsurfaceOverride.Get();
+		Instance->bOverrideSpecularProfile = true;
+		Instance->SpecularProfileOverride = SpecularOverride.Get();
+		FProxyUpdate::Run(*Instance);
+		CHECK(GetScalar(InstanceProxy, SubsurfaceName) == InstanceProxy.GetSubsurfaceProfileRT().GetProfileId());
+		CHECK(GetScalar(InstanceProxy, SpecularName) == InstanceProxy.GetSpecularProfileOverrideRT().GetProfileId());
+		CHECK(InstanceProxy.GetSubsurfaceProfileRT().GetProfileId() != InstanceProxy.GetSubsurfaceProfileRT(0).GetProfileId());
+		CHECK(InstanceProxy.GetSpecularProfileOverrideRT().GetProfileId() != InstanceProxy.GetSpecularProfileRT(0).GetProfileId());
+	}
+
+	SECTION("With Substrate an instance overrides the single profile of a material without a profile list")
+	{
+		FSubstrateScope Substrate(true);
+		Material->SubsurfaceProfiles.Empty();
+		Instance->bOverrideSubsurfaceProfile = true;
+		Instance->SubsurfaceProfile = SubsurfaceOverride.Get();
+
+		// The shader asks for the profile of the material, because that is what its parameter is named after.
+		const FName RootName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Subsurface.Get());
+		SetNotFoundValue(*Instance, RootName);
+		FProxyUpdate::Run(*Instance);
+		REQUIRE(InstanceProxy.NumSubsurfaceProfileRT() == 1);
+		CHECK(InstanceProxy.GetSubsurfaceProfileRT(0).Profile == Subsurface.Get());
+		CHECK(InstanceProxy.GetSubsurfaceProfileParameterNameRT(0) == RootName);
+		CHECK(GetScalar(InstanceProxy, RootName) == InstanceProxy.GetSubsurfaceProfileRT().GetProfileId());
+	}
+
+	SECTION("With Substrate an instance can bring the only subsurface profile")
+	{
+		FSubstrateScope Substrate(true);
+		Material->SubsurfaceProfiles.Empty();
+		Material->SubsurfaceProfile = nullptr;
+		Instance->bOverrideSubsurfaceProfile = true;
+		Instance->SubsurfaceProfile = SubsurfaceOverride.Get();
+		FProxyUpdate::Run(*Instance);
+
+		// The material has no profile to name a parameter after, and the parameter without a profile's name gives the override.
+		CHECK(InstanceProxy.NumSubsurfaceProfileRT() == 0);
+		REQUIRE(InstanceProxy.GetSubsurfaceProfileRT().Profile == SubsurfaceOverride.Get());
+		CHECK(GetScalar(InstanceProxy, UE::Materials::GetSubsurfaceProfileParameterName()) == InstanceProxy.GetSubsurfaceProfileRT().GetProfileId());
+	}
 }
 
 TEST_CASE("RenderAssets::MaterialProfileReferences::Redundancy", "[RenderAssets][Material][MaterialProfileReferences]")
@@ -191,6 +290,24 @@ TEST_CASE("RenderAssets::MaterialProfileReferences::Redundancy", "[RenderAssets]
 		Instance->bOverrideSubsurfaceProfile = true;
 		Instance->SubsurfaceProfile = Subsurface.Get();
 		CHECK_FALSE(Instance->AreRenderRelevantNonParameterOverridesRedundant());
+	}
+
+	SECTION("With Substrate an override with the material's first subsurface profile still replaces the others")
+	{
+		TStrongObjectPtr<USubsurfaceProfile> Second = NewProfile<USubsurfaceProfile>();
+		Material->SubsurfaceProfile = Subsurface.Get();
+		Material->SubsurfaceProfiles.Add(Subsurface.Get());
+		Material->SubsurfaceProfiles.Add(Second.Get());
+		Instance->bOverrideSubsurfaceProfile = true;
+		Instance->SubsurfaceProfile = Subsurface.Get();
+		{
+			FSubstrateScope Substrate(false);
+			CHECK(Instance->AreRenderRelevantNonParameterOverridesRedundant());
+		}
+		{
+			FSubstrateScope Substrate(true);
+			CHECK_FALSE(Instance->AreRenderRelevantNonParameterOverridesRedundant());
+		}
 	}
 
 	SECTION("An instance with its own specular profile does so only with Substrate, which is what renders it")
