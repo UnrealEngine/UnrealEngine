@@ -1555,6 +1555,7 @@ protected:
 	friend class FMaterialInstanceParameterUpdateContext;
 	friend struct FMaterialInstanceBuildData;
 	friend struct FMaterialInstanceConstantBuildData;
+	friend struct FMaterialInstanceEditorEvents;
 	friend struct FMaterialInstanceEngineData;
 	friend struct FMaterialInstanceEngineExtension;
 	friend struct FMaterialInstanceEngineProperties;

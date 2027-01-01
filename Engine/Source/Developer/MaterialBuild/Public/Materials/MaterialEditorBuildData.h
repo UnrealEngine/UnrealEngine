@@ -11,6 +11,7 @@
 #include "Math/Color.h"
 #include "Misc/Guid.h"
 #include "Templates/Casts.h"
+#include "Templates/Function.h"
 
 #if WITH_EDITOR
 #include "MaterialExpressionIO.h"
@@ -110,6 +111,19 @@ struct FMaterialBuildData
 	}
 
 #if WITH_EDITOR
+	/**
+	 * Visits the expressions of the material, and those of the material functions, layers and blends its expressions use. Stops
+	 * early when Predicate returns false, and then returns false.
+	 */
+	UE_API bool ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const;
+
+	/** Whether ForEachExpressionInMaterialAndFunctions visits an expression of the requested type. */
+	template<typename ExpressionType>
+	bool HasAnyExpressionsInMaterialAndFunctionsOfType() const
+	{
+		return !ForEachExpressionInMaterialAndFunctions([](UMaterialExpression* Expression) { return Cast<ExpressionType>(Expression) == nullptr; });
+	}
+
 	/** Adds the custom output expressions of the material's own graph, not those in the functions it calls. */
 	UE_API void GetAllCustomOutputExpressions(TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) const;
 

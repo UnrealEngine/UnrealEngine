@@ -238,7 +238,7 @@ bool FMaterialBuildEngineFixups::IsMaterialAlreadyConvertedToSubstrate(const UMa
 {
 	return
 		InEditorOnly->FrontMaterial.IsConnected() ||
-		InMaterial->GetPartial<FMaterialBuildEngineData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
+		InMaterial->GetPartial<FMaterialBuildData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
 }
 
 bool FMaterialBuildEngineFixups::ShouldAllowSubstrateReset(const UMaterialEditorOnlyData* EditorOnly)
@@ -566,7 +566,7 @@ bool FMaterialBuildEngineFixups::ConvertToSubstrate(UMaterial& Material, bool bA
 		UMaterialExpressionSubstrateShadingModels* ConvertNode = nullptr;
 		// Connect all the legacy pin into the conversion node
 		{
-			const bool bHasAnySubstrateNodes = Material.GetPartial<FMaterialBuildEngineData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
+			const bool bHasAnySubstrateNodes = Material.GetPartial<FMaterialBuildData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
 			if (Material.bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected() && !EditorOnly->MaterialAttributes.Expression->IsResultSubstrateMaterial(EditorOnly->MaterialAttributes.OutputIndex, {}) && !bHasAnySubstrateNodes) // M_Rifle cause issues there
 			{
 				UMaterialExpressionSubstrateConvertMaterialAttributes* ConvertAttributeNode = NewObject<UMaterialExpressionSubstrateConvertMaterialAttributes>(&Material);
@@ -1658,7 +1658,7 @@ bool FMaterialBuildEngineFixups::IsRefractionPinPluggedIn(UMaterial& Material, c
 	// The refraction input and the Make Material Attributes nodes, which MaterialBuild checks, through every function and layer.
 	if (UE::MaterialBuild::IsRefractionPinPluggedIn(*EditorOnly, [&Material](TFunctionRef<bool(UMaterialExpression*)> Predicate)
 		{
-			Material.GetPartial<FMaterialBuildEngineData>().ForEachExpressionInMaterialAndFunctions(Predicate);
+			Material.GetPartial<FMaterialBuildData>().ForEachExpressionInMaterialAndFunctions(Predicate);
 		}))
 	{
 		return true;

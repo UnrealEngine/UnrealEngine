@@ -77,9 +77,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	// UMaterial / UMaterialInstance editor-only data hooks
 	virtual void Material_AddBuildDataReferencedObjects(UMaterial& Material, FReferenceCollector& Collector) = 0;
-
-	virtual bool MaterialInstance_ConsumeLegacySavedCachedDataFlag(UMaterialInstance& Instance) = 0;
-	virtual void MaterialInstance_SerializeLegacyOverrideFlag(UMaterialInstance& Instance, FArchive& Ar) = 0;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -125,8 +122,6 @@ public:
 	virtual void Material_PostEditChangeProperty(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent) = 0;
 	virtual void Material_PreSaveEditor(UMaterial& Material, FObjectPreSaveContext ObjectSaveContext) = 0;
 
-	virtual void MaterialInstance_SerializeEditor(UMaterialInstance& Instance, FArchive& Ar) = 0;
-	virtual void MaterialInstance_SerializeLegacyStaticParameters(UMaterialInstance& Instance, FArchive& Ar) = 0;
 	virtual bool MaterialInstance_CanEditChange(const UMaterialInstance& Instance, const FProperty* InProperty) = 0;
 	virtual void MaterialInstance_PostEditChangeProperty(UMaterialInstance& Instance, FPropertyChangedEvent& PropertyChangedEvent) = 0;
 	virtual void MaterialInstance_PreEditUndo(UMaterialInstance& Instance) = 0;

@@ -36,14 +36,6 @@ struct FTranslateMaterialParams;
 enum class EMaterialParameterType : uint8;
 namespace UE::Shader { struct FValue; }
 
-/** Output expressions whose presence in a material's graph the material build checks through the host. */
-enum class EMaterialOutputExpression : uint8
-{
-	SingleLayerWater,
-	ThinTranslucent,
-	AbsorptionMedium,
-};
-
 /** The default textures that new texture expressions start with. */
 enum class EMaterialExpressionDefaultTexture : uint8
 {
@@ -98,9 +90,6 @@ public:
 
 	/** Flushes the renderer's virtual texture cache. Render thread only. */
 	virtual void FlushVirtualTextureCache() = 0;
-
-	/** Whether the graph of Material, or a material function or layer it uses, has an output expression of kind Output. */
-	virtual bool HasMaterialOutputExpression(const UMaterial& Material, EMaterialOutputExpression Output) const = 0;
 
 	/**
 	 * Called once the shader maps of Owners finished caching asynchronously: recaches the uniform expressions of Owners and of

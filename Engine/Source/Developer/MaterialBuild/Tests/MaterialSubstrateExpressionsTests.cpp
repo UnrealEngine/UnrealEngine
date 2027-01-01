@@ -100,7 +100,7 @@ namespace
 		MaterialTranslation::SetSubstrateTranslator(&Translator);
 		const FTranslation Translation = Translate(Material, Instance, Usage, bPreview ? Expression : nullptr);
 		INFO(Translation.AllErrors());
-		// Water and thin translucency need an output node of Engine's, which the translator asks for after it emitted the BSDF.
+		// Water and thin translucency need an output node, which Material lacks. The translator looks for it after it emitted the BSDF.
 		for (const FString& Error : Translation.Errors)
 		{
 			CHECK(((Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater) && Error.Contains(TEXT("SingleLayerWater materials")))

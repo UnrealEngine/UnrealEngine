@@ -134,10 +134,6 @@ TEST_CASE("RenderAssets::MaterialHostDefaults::The hosts without Engine answer n
 		CHECK_FALSE(Host.AreShaderErrorsFatal());
 		Host.FinishAllShaderCompilation();
 
-#if WITH_EDITORONLY_DATA
-		CHECK_FALSE(Host.MaterialInstance_ConsumeLegacySavedCachedDataFlag(Instance));
-#endif
-
 		UE::Materials::SetMaterialBuildHost(nullptr);
 		CHECK(&UE::Materials::GetMaterialBuildHost() == &Host);
 	}

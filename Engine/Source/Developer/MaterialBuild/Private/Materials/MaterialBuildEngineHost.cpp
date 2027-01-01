@@ -5,6 +5,7 @@
 
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildLoadFixups.h"
+#include "Materials/MaterialEditorBuildData.h"
 #include "Materials/MaterialEditorEvents.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialUpdateScope.h"
@@ -43,7 +44,6 @@ public:
 	virtual void OnMaterialUsageFlagsChanged(UMaterial&, int32) override {}
 	virtual TOptional<bool> IsUserModulePackage(const UPackage*) const override { return {}; }
 	virtual void FlushVirtualTextureCache() override {}
-	virtual bool HasMaterialOutputExpression(const UMaterial&, EMaterialOutputExpression) const override { return false; }
 	virtual void PublishToRenderState(TArrayView<UMaterialInterface*>) override {}
 	virtual void RedrawViewports() override {}
 	virtual void OnMaterialAggregateCycleCleared(const UMaterialAggregate&, FName) override {}
@@ -116,20 +116,19 @@ public:
 	}
 
 	virtual void ReorderMaterialAttributeInputs(UMaterial& Material) override { UE::MaterialBuild::ReorderMaterialAttributeInputs(Material); }
-	// Without Engine there is no Substrate conversion, and the cloud expressions are found in the material and the functions
-	// it calls; layers need Engine.
+	// Without Engine there is no Substrate conversion.
 	virtual void ApplyPostPropagateFixups(UMaterial& Material) override
 	{
 		Material.GetPartial<FMaterialEditorEvents>().UpdateUsedWithVolumetricCloud(Material.GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID),
 			[&Material](TFunctionRef<bool(UMaterialExpression*)> Predicate)
 			{
-				UE::MaterialBuild::ForEachExpressionInMaterialAndFunctionCalls(Material, Predicate);
+				Material.GetPartial<FMaterialBuildData>().ForEachExpressionInMaterialAndFunctions(Predicate);
 			});
 	}
 	virtual bool FixFeatureLevelNodesForSM6(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions) override { return UE::MaterialBuild::FixFeatureLevelNodesForSM6(Expressions); }
 
-	// Without Engine, refraction comes from the refraction input or from Make and Set Material Attributes nodes in the material and
-	// the functions it calls; layers need Engine.
+	// Refraction comes from the refraction input or from Make and Set Material Attributes nodes in the material and the functions,
+	// layers and blends it uses.
 	virtual bool IsRefractionPinPluggedIn(UMaterial& Material) override
 	{
 		const UMaterialEditorOnlyData* EditorOnly = Material.GetEditorOnlyData();
@@ -139,7 +138,7 @@ public:
 		}
 		if (UE::MaterialBuild::IsRefractionPinPluggedIn(*EditorOnly, [&Material](TFunctionRef<bool(UMaterialExpression*)> Predicate)
 			{
-				UE::MaterialBuild::ForEachExpressionInMaterialAndFunctionCalls(Material, Predicate);
+				Material.GetPartial<FMaterialBuildData>().ForEachExpressionInMaterialAndFunctions(Predicate);
 			}))
 		{
 			return true;
@@ -150,7 +149,7 @@ public:
 		if (EditorOnly->MaterialAttributes.Expression)
 		{
 			const FGuid RefractionID = FMaterialAttributeDefinitions::GetID(MP_Refraction);
-			UE::MaterialBuild::ForEachExpressionInMaterialAndFunctionCalls(Material, [&bSetsRefraction, &RefractionID](UMaterialExpression* Expression)
+			Material.GetPartial<FMaterialBuildData>().ForEachExpressionInMaterialAndFunctions([&bSetsRefraction, &RefractionID](UMaterialExpression* Expression)
 			{
 				const UMaterialExpressionSetMaterialAttributes* SetAttributes = Cast<UMaterialExpressionSetMaterialAttributes>(Expression);
 				bSetsRefraction = SetAttributes && SetAttributes->AttributeSetTypes.Contains(RefractionID);

@@ -29,7 +29,9 @@
 #include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceLegacyCachedData.h"
 #include "Materials/MaterialInstanceSupport.h"
+#include "Materials/MaterialInterfaceEditorEvents.h"
 #include "Materials/MaterialInterfaceExtension.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialRenderProxyDeferredWork.h"
@@ -4106,7 +4108,7 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		}
 	}
 
-	UE::Materials::GetMaterialBuildHost().MaterialInstance_SerializeEditor(*this, Ar);
+	GetPartial<FMaterialInterfaceEditorEvents>().SerializeEditor(Ar);
 #endif // WITH_EDITOR
 
 	bool bAllowMissingCachedData = false;
@@ -4147,8 +4149,10 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		Ar << bSavedCachedData;
 	}
 #if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() && UE::Materials::GetMaterialBuildHost().MaterialInstance_ConsumeLegacySavedCachedDataFlag(*this))
+	bool& bLegacySavedCachedData = GetPartial<FMaterialInstanceLegacyCachedData>().bSavedCachedData_DEPRECATED;
+	if (Ar.IsLoading() && bLegacySavedCachedData)
 	{
+		bLegacySavedCachedData = false;
 		bSavedCachedData = true;
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -4177,7 +4181,7 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 			if (Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::MaterialAttributeLayerParameters)
 			{
-				UE::Materials::GetMaterialBuildHost().MaterialInstance_SerializeLegacyStaticParameters(*this, Ar);
+				GetPartial<FMaterialInterfaceEditorEvents>().SerializeLegacyStaticParameters(Ar);
 			}
 			UE::Materials::GetMaterialCookHost().SerializeInlineShaderMapsForCook(*this, Ar, LoadedMaterialResources);
 #else
@@ -4214,7 +4218,8 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		if (Ar.UEVer() < VER_UE4_FIX_MATERIAL_PROPERTY_OVERRIDE_SERIALIZE)
 		{
 			// awful old native serialize of FMaterialInstanceBasePropertyOverrides UStruct
-			UE::Materials::GetMaterialBuildHost().MaterialInstance_SerializeLegacyOverrideFlag(*this, Ar);
+			bool bUnusedOverrideBaseProperties = false;
+			Ar << bUnusedOverrideBaseProperties;
 			bool bHasPropertyOverrides = false;
 			Ar << bHasPropertyOverrides;
 			if (bHasPropertyOverrides)

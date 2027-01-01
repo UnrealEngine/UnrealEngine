@@ -96,7 +96,6 @@ public:
 	virtual void OnMaterialUsageFlagsChanged(UMaterial& Material, int32 Usage) override { Inner.OnMaterialUsageFlagsChanged(Material, Usage); }
 	virtual TOptional<bool> IsUserModulePackage(const UPackage* Package) const override { return Inner.IsUserModulePackage(Package); }
 	virtual void FlushVirtualTextureCache() override { Inner.FlushVirtualTextureCache(); }
-	virtual bool HasMaterialOutputExpression(const UMaterial& Material, EMaterialOutputExpression Output) const override { return Inner.HasMaterialOutputExpression(Material, Output); }
 	virtual void PublishToRenderState(TArrayView<UMaterialInterface*> Owners) override { Inner.PublishToRenderState(Owners); }
 	virtual void RedrawViewports() override { Inner.RedrawViewports(); }
 	virtual void OnMaterialAggregateCycleCleared(const UMaterialAggregate& Aggregate, FName AttributeName) override { Inner.OnMaterialAggregateCycleCleared(Aggregate, AttributeName); }
@@ -712,7 +711,7 @@ TEST_CASE("RenderCooker::MaterialEditorLoad::A material loads through MaterialBu
 		{
 			EditorEvents.UpdateUsedWithVolumetricCloud(UE5MainVer, [Material](TFunctionRef<bool(UMaterialExpression*)> Predicate)
 			{
-				UE::MaterialBuild::ForEachExpressionInMaterialAndFunctionCalls(*Material, Predicate);
+				Material->GetPartial<FMaterialBuildData>().ForEachExpressionInMaterialAndFunctions(Predicate);
 			});
 		};
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS

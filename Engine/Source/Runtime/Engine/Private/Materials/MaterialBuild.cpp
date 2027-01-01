@@ -344,62 +344,6 @@ TOptional<UE::MaterialBuild::FLayersInterfaces> UE::MaterialBuild::GetExpression
 	return {};
 }
 
-static bool ForEachExpressionInFunction(UMaterialFunctionInterface* MaterialFunction, TFunctionRef<bool(UMaterialExpression*)> Predicate)
-{
-	if (MaterialFunction)
-	{
-		for (UMaterialFunctionInterface* Function : UE::MaterialBuild::GetDependenciesAndBaseFunction(*MaterialFunction))
-		{
-			for (UMaterialExpression* FunctionExpression : Function->GetExpressions())
-			{
-				if (!Predicate(FunctionExpression))
-				{
-					return false;
-				}
-			}
-		}
-	}
-	return true;
-}
-
-bool FMaterialBuildEngineData::ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const
-{
-	for (UMaterialExpression* Expression : GetBuildData().GetExpressions())
-	{
-		if (!Predicate(Expression))
-		{
-			return false;
-		}
-
-		if (UMaterialFunctionInterface* MaterialFunction = UE::MaterialBuild::GetExpressionFunctionPointer(Expression))
-		{
-			if (!ForEachExpressionInFunction(MaterialFunction, Predicate))
-			{
-				return false;
-			}
-		}
-		else if (TOptional<UE::MaterialBuild::FLayersInterfaces> LayersInterfaces = UE::MaterialBuild::GetExpressionLayers(Expression))
-		{
-			for (UMaterialFunctionInterface* Layer : LayersInterfaces->Layers)
-			{
-				if (Layer && !ForEachExpressionInFunction(Layer, Predicate))
-				{
-					return false;
-				}
-			}
-
-			for (UMaterialFunctionInterface* Blend : LayersInterfaces->Blends)
-			{
-				if (Blend && !ForEachExpressionInFunction(Blend, Predicate))
-				{
-					return false;
-				}
-			}
-		}
-	}
-	return true;
-}
-
 static UMaterialExpression* FindExpressionByGUIDRecursiveInternal(const FGuid& InGUID, TConstArrayView<TObjectPtr<UMaterialExpression>> InMaterialExpression, const UClass* ExpectedClass)
 {
 	auto MatchesExpectedClass = [ExpectedClass](UMaterialExpression* Expression) -> UMaterialExpression*
@@ -1435,7 +1379,7 @@ struct FMaterialBuildAccess
 
 		// Reads the material's expressions, so it runs after they are cached and converted above. The walk includes the layers
 		// and blends of material attribute layers nodes.
-		FMaterialBuildEngineData& BuildData = Material.GetPartial<FMaterialBuildEngineData>();
+		const FMaterialBuildData& BuildData = Material.GetPartial<FMaterialBuildData>();
 		Material.GetPartial<FMaterialEditorEvents>().UpdateUsedWithVolumetricCloud(Material.GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID),
 			[&BuildData](TFunctionRef<bool(UMaterialExpression*)> Predicate)
 			{

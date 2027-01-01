@@ -97,10 +97,6 @@ public:
 	virtual void OnMaterialUsageFlagsChanged(UMaterial&, int32) override { ++NumUsageChanges; }
 	virtual TOptional<bool> IsUserModulePackage(const UPackage*) const override { return false; }
 	virtual void FlushVirtualTextureCache() override {}
-	virtual bool HasMaterialOutputExpression(const UMaterial&, EMaterialOutputExpression Output) const override
-	{
-		return Output == EMaterialOutputExpression::ThinTranslucent;
-	}
 	virtual void PublishToRenderState(TArrayView<UMaterialInterface*> Owners) override { Published.Append(Owners); }
 	virtual void RedrawViewports() override { ++NumRedraws; }
 	virtual void OnMaterialAggregateCycleCleared(const UMaterialAggregate&, FName AttributeName) override

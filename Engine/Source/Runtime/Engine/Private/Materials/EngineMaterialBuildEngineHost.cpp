@@ -22,17 +22,13 @@
 #include "Materials/IMaterialBuildEngineHost.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialAggregate.h"
-#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialBuildEngineFixups.h"
 #include "Materials/MaterialBuildLoadFixups.h"
 #include "Materials/MaterialEditorBridge.h"
 #include "Materials/MaterialExpression.h"
-#include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionGraphData.h"
-#include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionTextureBase.h"
-#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialShaderMapKey.h"
@@ -171,22 +167,6 @@ public:
 	virtual void FlushVirtualTextureCache() override
 	{
 		GetRendererModule().FlushVirtualTextureCache();
-	}
-
-	virtual bool HasMaterialOutputExpression(const UMaterial& Material, EMaterialOutputExpression Output) const override
-	{
-		const FMaterialBuildEngineData& BuildData = Material.GetPartial<FMaterialBuildEngineData>();
-		switch (Output)
-		{
-		case EMaterialOutputExpression::SingleLayerWater:
-			return BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>();
-		case EMaterialOutputExpression::ThinTranslucent:
-			return BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionThinTranslucentMaterialOutput>();
-		case EMaterialOutputExpression::AbsorptionMedium:
-			return BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionAbsorptionMediumMaterialOutput>();
-		}
-		checkNoEntry();
-		return false;
 	}
 
 	virtual void PublishToRenderState(TArrayView<UMaterialInterface*> Owners) override

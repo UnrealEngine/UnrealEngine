@@ -9,6 +9,7 @@
 #include "MaterialBuildTestEngineHost.h"
 #include "MaterialTranslationTestHelpers.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialEditorBuildData.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionDynamicLayers.h"
@@ -17,6 +18,8 @@
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Misc/ScopeExit.h"
 #include "TestHarness.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -159,6 +162,37 @@ TEST_CASE("MaterialBuild::LayerExpressions::A stack translates to its blended at
 		REQUIRE(Translation.bSucceeded);
 		CHECK(Translation.GetPixelInput(TEXT("Roughness")) == TEXT("0.62500000f"));
 	}
+}
+
+// Regression: a check for a type of node misses the nodes inside the layers and blends of a material, so the material translates
+// as if it didn't have them.
+TEST_CASE("MaterialBuild::LayerExpressions::The nodes of layers and blends are found", "[MaterialBuild][LayerExpressions]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	const TStrongObjectPtr<UMaterialFunction> Background = NewLayer(TEXT("ML_TestBackground"), 0.25f);
+	const TStrongObjectPtr<UMaterialFunction> Layer = NewLayer(TEXT("ML_TestLayer"), 0.5f);
+	const TStrongObjectPtr<UMaterialFunction> Blend = NewBlend(TEXT("MLB_TestBlend"));
+	AddLayers(*Material, MakeStack(Background.Get(), Layer.Get(), Blend.Get()));
+	const FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+
+	CHECK_FALSE(BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionThinTranslucentMaterialOutput>());
+	CHECK_FALSE(BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>());
+
+	const UMaterialExpression* InLayer = AddExpression<UMaterialExpressionThinTranslucentMaterialOutput>(*Layer);
+	CHECK(BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionThinTranslucentMaterialOutput>());
+	CHECK_FALSE(BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>());
+
+	const UMaterialExpression* InBlend = AddExpression<UMaterialExpressionSingleLayerWaterMaterialOutput>(*Blend);
+	CHECK(BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>());
+
+	// The walk stops at the node the predicate returns false for.
+	TArray<const UMaterialExpression*> Visited;
+	BuildData.ForEachExpressionInMaterialAndFunctions([&Visited](UMaterialExpression* Expression) { Visited.Add(Expression); return true; });
+	CHECK(Visited.Contains(InLayer));
+	CHECK(Visited.Contains(InBlend));
+	int32 NumVisited = 0;
+	BuildData.ForEachExpressionInMaterialAndFunctions([&NumVisited, InLayer](UMaterialExpression* Expression) { ++NumVisited; return Expression != InLayer; });
+	CHECK(NumVisited == Visited.Find(InLayer) + 1);
 }
 
 // Regression: a stack that can't be used translates anyway, or fails without saying which entry is wrong.
