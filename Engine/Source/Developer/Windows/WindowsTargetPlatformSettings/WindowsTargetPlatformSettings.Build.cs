@@ -30,10 +30,8 @@ public class WindowsTargetPlatformSettings : ModuleRules
 		// compile with Engine
 		if (Target.bCompileAgainstEngine)
 		{
-			PublicIncludePathModuleNames.Add("Engine");
 			PublicDependencyModuleNames.Add("MeshBuild"); // FStaticMeshLODSettings, held and initialized in GenericWindowsTargetPlatformSettings.h
 			PrivateDependencyModuleNames.AddRange( new string[] {
-				"Engine", 
 				"RHI",
 				"CookedEditor",
 				}

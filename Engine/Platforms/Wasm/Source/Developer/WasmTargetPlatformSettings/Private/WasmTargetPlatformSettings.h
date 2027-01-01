@@ -12,7 +12,6 @@
 
 #if WITH_ENGINE
 #include "StaticMeshLODGroup.h"
-#include "StaticMeshResources.h"
 #endif // WITH_ENGINE
 
 class UTextureLODSettings;

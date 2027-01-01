@@ -39,9 +39,8 @@ public class WindowsTargetPlatformControls : ModuleRules
 		// compile with Engine
 		if (Target.bCompileAgainstEngine)
 		{
-			PublicIncludePathModuleNames.Add("Engine");
+			PublicDependencyModuleNames.Add("RenderAssets"); // GetDefaultTextureFormatNamePerLayer, called in GenericWindowsTargetPlatformControls.h
 			PrivateDependencyModuleNames.AddRange( new string[] {
-				"Engine", 
 				"RHI",
 				"CookedEditor",
 				}

@@ -38,7 +38,10 @@ public class IOSTargetPlatformControls : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.Add("Engine");
+			PrivateDependencyModuleNames.AddRange([
+				"RenderAssets", // UTexture (GetTextureFormats)
+				"RenderCooker", // FTextureBuildData (GetTextureFormats)
+			]);
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Mac)

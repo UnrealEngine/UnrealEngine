@@ -25,7 +25,6 @@ public class AndroidTargetPlatform : ModuleRules
 
         if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.Add("Engine");
             PrivateIncludePathModuleNames.Add("TextureCompressor");     //@todo android: AndroidTargetPlatform.Build
         }
 

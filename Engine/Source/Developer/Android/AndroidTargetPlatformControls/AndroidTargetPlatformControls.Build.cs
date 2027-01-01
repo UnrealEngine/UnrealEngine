@@ -37,7 +37,10 @@ public class AndroidTargetPlatformControls : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.Add("Engine");
+			PrivateDependencyModuleNames.AddRange([
+				"RenderAssets", // UTexture (GetTextureFormats)
+				"RenderCooker", // FTextureFormatSettings (GetTextureFormats)
+			]);
 			PrivateIncludePathModuleNames.Add("TextureCompressor");     //@todo android: AndroidTargetPlatform.Build
 		}
 

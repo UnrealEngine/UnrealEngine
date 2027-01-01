@@ -42,7 +42,6 @@ public class MacTargetPlatformSettings : ModuleRules
 					"RHI",
                 }
             );
-            PrivateDependencyModuleNames.Add("Engine");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 			PrivateIncludePathModuleNames.AddRange([
 				"Projects",

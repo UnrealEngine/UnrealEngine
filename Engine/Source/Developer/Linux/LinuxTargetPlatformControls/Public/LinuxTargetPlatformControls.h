@@ -18,7 +18,7 @@
 #include "LinuxTargetPlatformSettings.h"
 #include "Linux/LinuxPlatformProperties.h"
 #if WITH_ENGINE
-#include "TextureResource.h"
+#include "Engine/Texture.h"
 #endif // WITH_ENGINE
 #define LOCTEXT_NAMESPACE "TLinuxTargetPlatformControls"
 

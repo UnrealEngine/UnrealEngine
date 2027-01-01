@@ -12,7 +12,7 @@
 #include "LocalPcTargetDevice.h"
 #endif
 #if WITH_ENGINE
-#include "TextureResource.h"
+#include "Engine/Texture.h"
 #endif
 #include "SteamDeck/SteamDeckDevice.h"
 #include "GenericWindowsTargetPlatformSettings.h"

@@ -22,7 +22,6 @@
 #if WITH_ENGINE
 #include "Engine/Texture.h"
 #include "Internationalization/Text.h"
-#include "StaticMeshResources.h"
 #endif // WITH_ENGINE
 
 

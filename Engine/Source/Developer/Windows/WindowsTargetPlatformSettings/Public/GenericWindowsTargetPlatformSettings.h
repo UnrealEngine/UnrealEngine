@@ -8,7 +8,6 @@
 #include "Misc/ConfigCacheIni.h"
 #if WITH_ENGINE
 	#include "StaticMeshLODGroup.h"
-	#include "StaticMeshResources.h"
 	#include "RHI.h"
 	#include "DataDrivenShaderPlatformInfo.h"
 #endif // WITH_ENGINE

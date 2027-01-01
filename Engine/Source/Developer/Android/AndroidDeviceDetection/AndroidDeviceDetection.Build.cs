@@ -27,11 +27,6 @@ public class AndroidDeviceDetection : ModuleRules
 			}
 		);
 
-        if (Target.bCompileAgainstEngine)
-		{
-			PrivateDependencyModuleNames.Add("Engine");
-		}
-		
 		// In editor builds with Slate TcpMessaging loads a settings page that needs Engine
 		if (Target.bCompileAgainstEngine || !Target.bCompileAgainstEditor)
 		{

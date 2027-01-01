@@ -26,7 +26,6 @@ public class WasmTargetPlatform : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.Add("Engine");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");     //@todo Wasm: WasmTargetPlatform.Build
 		}
 

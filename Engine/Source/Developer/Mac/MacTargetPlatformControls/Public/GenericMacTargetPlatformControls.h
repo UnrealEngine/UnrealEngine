@@ -13,9 +13,8 @@
 #include "LocalMacTargetDevice.h"
 #include "AnalyticsEventAttribute.h"
 #if WITH_ENGINE
+#include "Engine/Texture.h"
 #include "StaticMeshLODGroup.h"
-#include "StaticMeshResources.h"
-#include "TextureResource.h"
 #endif
 #define LOCTEXT_NAMESPACE "TGenericMacTargetPlatformControls"
 

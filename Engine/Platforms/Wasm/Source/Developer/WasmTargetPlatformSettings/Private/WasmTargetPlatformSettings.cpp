@@ -9,10 +9,6 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
 #include "Misc/ScopeLock.h"
-#if WITH_ENGINE
-#include "AudioCompressionSettings.h"
-#include "Sound/SoundWave.h"
-#endif
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsPlatformMisc.h"

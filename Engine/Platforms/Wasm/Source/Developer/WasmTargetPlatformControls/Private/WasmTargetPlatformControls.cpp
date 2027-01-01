@@ -11,9 +11,6 @@
 #include "Misc/ScopeLock.h"
 #if WITH_ENGINE
 #include "Engine/Texture.h"
-#include "TextureResource.h"
-#include "AudioCompressionSettings.h"
-#include "Sound/SoundWave.h"
 #endif
 
 #if PLATFORM_WINDOWS

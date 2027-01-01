@@ -20,11 +20,9 @@
 #include "Windows/WindowsHWrapper.h"
 #endif
 #if WITH_ENGINE
+#include "AudioCompressionSettings.h"
 #include "Engine/Texture.h"
 #include "RenderCooker/TextureBuildData.h"
-#include "Sound/SoundWave.h"
-#include "TextureResource.h"
-#include "AudioCompressionSettings.h"
 #endif
 
 /* FIOSTargetPlatformControls structors

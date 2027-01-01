@@ -27,14 +27,9 @@ public class MacTargetPlatformControls : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-            PublicIncludePathModuleNames.Add("Engine");
             PublicDependencyModuleNames.Add("MeshBuild"); // FStaticMeshLODSettings, held in GenericMacTargetPlatformControls.h
-            PrivateDependencyModuleNames.AddRange(
-                new string[] {
-                    "Engine",
-                    "CookedEditor",
-                }
-            );
+            PublicDependencyModuleNames.Add("RenderAssets"); // GetDefaultTextureFormatNamePerLayer, called in GenericMacTargetPlatformControls.h
+            PrivateDependencyModuleNames.Add("CookedEditor");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 			PrivateIncludePathModuleNames.AddRange([
 				"Projects",

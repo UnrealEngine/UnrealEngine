@@ -28,7 +28,7 @@ public class WasmTargetPlatformControls : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.Add("Engine");
+			PrivateDependencyModuleNames.Add("RenderAssets"); // GetDefaultTextureFormatNamePerLayer
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}
 

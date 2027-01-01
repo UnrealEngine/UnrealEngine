@@ -32,11 +32,6 @@ public class TVOSTargetPlatformControls : ModuleRules
 		}
 		);
 
-		if (Target.bCompileAgainstEngine)
-		{
-			PrivateDependencyModuleNames.Add("Engine");
-		}
-
 		PrivateIncludePaths.AddRange(
 			new string[] {
 			"Developer/IOS/IOSTargetPlatformControls/Private"

@@ -30,12 +30,8 @@
 #include "Misc/SecureHash.h"
 #include "AnalyticsEventAttribute.h"
 
-
 #if WITH_ENGINE
-#include "AudioCompressionSettings.h"
 #include "RenderCooker/TextureBuildData.h"
-#include "Sound/SoundWave.h"
-#include "TextureResource.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "FAndroidTargetPlatformControls"

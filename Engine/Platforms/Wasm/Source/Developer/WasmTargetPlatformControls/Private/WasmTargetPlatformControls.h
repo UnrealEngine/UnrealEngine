@@ -11,10 +11,6 @@
 #include "WasmPlatformProperties.h"
 #include "WasmTargetDevice.h"
 
-#if WITH_ENGINE
-#include "StaticMeshResources.h"
-#endif // WITH_ENGINE
-
 class UTextureLODSettings;
 
 /**

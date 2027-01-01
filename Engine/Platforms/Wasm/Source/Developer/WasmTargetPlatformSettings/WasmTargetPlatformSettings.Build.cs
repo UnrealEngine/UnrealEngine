@@ -28,7 +28,6 @@ public class WasmTargetPlatformSettings : ModuleRules
 		if (Target.bCompileAgainstEngine)
 		{
 			PrivateDependencyModuleNames.Add("MeshBuild"); // FStaticMeshLODSettings, held in WasmTargetPlatformSettings.h
-			PrivateDependencyModuleNames.Add("Engine");
 		}
 
 		// We need to include a header that is in Wasm platform folder

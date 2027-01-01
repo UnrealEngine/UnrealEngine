@@ -27,8 +27,7 @@ public class LinuxTargetPlatformControls : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PublicIncludePathModuleNames.Add("Engine");
-			PrivateDependencyModuleNames.Add("Engine");
+			PublicDependencyModuleNames.Add("RenderAssets"); // GetDefaultTextureFormatNamePerLayer, called in LinuxTargetPlatformControls.h
 			PrivateDependencyModuleNames.Add("CookedEditor");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}

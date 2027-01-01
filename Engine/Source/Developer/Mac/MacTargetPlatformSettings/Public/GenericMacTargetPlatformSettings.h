@@ -12,10 +12,9 @@
 #include "Mac/MacPlatformProperties.h"
 
 #if WITH_ENGINE
+#include "DataDrivenShaderPlatformInfo.h"
 #include "RHI.h"
-#include "TextureResource.h"
 #include "StaticMeshLODGroup.h"
-#include "StaticMeshResources.h"
 #endif // WITH_ENGINE
 
 #define LOCTEXT_NAMESPACE "TGenericMacTargetPlatformSettings"

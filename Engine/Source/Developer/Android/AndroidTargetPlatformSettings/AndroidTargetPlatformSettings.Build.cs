@@ -26,7 +26,6 @@ public class AndroidTargetPlatformSettings : ModuleRules
 		if (Target.bCompileAgainstEngine)
 		{
 			PublicDependencyModuleNames.Add("MeshBuild"); // FStaticMeshLODSettings, held in AndroidTargetPlatformSettings.h
-			PrivateDependencyModuleNames.Add("Engine");
 		}
 	}
 }

@@ -11,11 +11,6 @@
 #include "Misc/Paths.h"
 #include "Misc/App.h"
 
-#if WITH_ENGINE
-#include "Engine/Texture.h"
-#include "TextureResource.h"
-#endif
-
 static bool SupportsMetal()
 {
 	// default to NOT supporting metal

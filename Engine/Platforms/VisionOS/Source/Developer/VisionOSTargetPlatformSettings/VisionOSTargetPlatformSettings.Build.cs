@@ -26,7 +26,6 @@ public class VisionOSTargetPlatformSettings : ModuleRules
 		if (Target.bCompileAgainstEngine)
 		{
 			PrivateDependencyModuleNames.Add("MeshBuild"); // FStaticMeshLODSettings, held in IOSTargetPlatformSettings.h
-			PrivateDependencyModuleNames.Add("Engine");
 		}
 
 		PrivateIncludePaths.AddRange(

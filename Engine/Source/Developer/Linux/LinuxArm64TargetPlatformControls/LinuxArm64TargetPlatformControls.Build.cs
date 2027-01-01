@@ -25,11 +25,7 @@ public class LinuxArm64TargetPlatformControls : ModuleRules
 
         if (Target.bCompileAgainstEngine)
         {
-            PrivateDependencyModuleNames.AddRange(new string[] {
-					"Engine"
-				}
-            );
-
+            PrivateDependencyModuleNames.Add("RenderAssets"); // GetDefaultTextureFormatNamePerLayer, called in LinuxTargetPlatformControls.h
             PrivateIncludePathModuleNames.Add("TextureCompressor");
         }
 

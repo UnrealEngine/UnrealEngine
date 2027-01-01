@@ -36,8 +36,6 @@ public class LinuxTargetPlatformSettings : ModuleRules
 		if (Target.bCompileAgainstEngine)
 		{
 			PublicDependencyModuleNames.Add("MeshBuild"); // FStaticMeshLODSettings, held in LinuxTargetPlatformSettings.h
-			PublicIncludePathModuleNames.Add("Engine");
-			PrivateDependencyModuleNames.Add("Engine");
 			PrivateDependencyModuleNames.Add("CookedEditor");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}
