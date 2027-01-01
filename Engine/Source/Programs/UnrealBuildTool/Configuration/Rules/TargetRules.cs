@@ -2666,6 +2666,11 @@ namespace UnrealBuildTool
 		internal List<FileReference>? _pgoProfileDataFiles;
 
 		/// <summary>
+		/// The profiles in each PGO directory that was searched. Kept when PGO is downgraded.
+		/// </summary>
+		internal List<TargetMakefilePGOProfiles> _pgoProfiles = [];
+
+		/// <summary>
 		/// Whether the target requires code coverage compilation and linking.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
