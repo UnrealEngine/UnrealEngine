@@ -30,7 +30,7 @@
 #include "Shader/ShaderTypes.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Runtime/RenderCore/Internal/ShaderCompilerDefinitions.h"
-#include "MaterialCache/MaterialCacheAttribute.h"
+#include "Runtime/RenderAssets/Internal/MaterialCache/MaterialCacheAttribute.h"
 
 #if WITH_EDITOR
 #include "MaterialCompiler.h"
