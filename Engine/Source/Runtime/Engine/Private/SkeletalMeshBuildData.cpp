@@ -240,6 +240,11 @@ bool FSkeletalMeshBuildData::RemoveMorphTargets(TConstArrayView<FName> InMorphTa
 	return bRemoved;
 }
 
+bool FSkeletalMeshBuildData::RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh)
+{
+	return RemoveMorphTargets({ InMorphTargetName }, bInRebuildRenderMesh);
+}
+
 bool FSkeletalMeshBuildData::RenameMorphTarget(FName InOldName, FName InNewName)
 {
 	if (InOldName.IsNone() || InNewName.IsNone())
@@ -419,6 +424,11 @@ bool FSkeletalMeshBuildData::RemoveSkinWeightProfiles(TConstArrayView<FName> InP
 	}
 
 	return bSkinWeightProfileRemovedFromMesh;
+}
+
+bool FSkeletalMeshBuildData::RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh)
+{
+	return RemoveSkinWeightProfiles({ InProfileName }, bInRebuildRenderMesh);
 }
 
 bool FSkeletalMeshBuildData::RenameSkinWeightProfile(FName InOldName, FName InNewName, bool bInRebuildRenderMesh)

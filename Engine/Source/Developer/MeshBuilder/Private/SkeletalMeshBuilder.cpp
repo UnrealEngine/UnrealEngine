@@ -31,6 +31,7 @@
 #include "MeshDescriptionHelper.h"
 #include "MeshBuild.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLODBuildContext.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -3118,7 +3119,7 @@ void FSkeletalMeshLODBuildContext::InitNaniteBuildInput(Nanite::IBuilderModule::
 void FSkeletalMeshLODBuildContext::InitNaniteClothInput(Nanite::IBuilderModule::FInputMeshData& InputMeshData)
 {
 	const FSkeletalMeshLODModel& LODModel = GetLODModel();
-	const TArray<TObjectPtr<UClothingAssetBase>>& MeshClothingAssets = SkeletalMesh->GetMeshClothingAssets();
+	const TArray<TObjectPtr<UClothingAssetBase>>& MeshClothingAssets = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets();
 
 	// Cloth domains (clothing asset indices) are build-time int8 vertex attributes
 	constexpr int32 MaxClothDomains = MAX_int8;
@@ -3403,7 +3404,7 @@ static TArray<FMatrix> ComputeBakePoseTransforms(USkeletalMesh& SkeletalMesh, co
 	UE::Anim::FStackAttributeContainer Attributes;
 	FAnimationPoseData AnimationPoseData(Pose, Curve, Attributes);
 
-	const USkeleton* Skeleton = SkeletalMesh.GetSkeleton();
+	const USkeleton* Skeleton = SkeletalMesh.GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 	const FName RetargetSource = Skeleton->GetRetargetSourceForMesh(&SkeletalMesh);
 	UE::Anim::BuildPoseFromModel(BakePoseAnim->GetDataModel(), AnimationPoseData, 0.0, EAnimInterpolationType::Step, RetargetSource, Skeleton->GetRefLocalPoses(RetargetSource));
 
@@ -4599,7 +4600,7 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 #if WITH_EDITORONLY_DATA
 				if (bSource && LODIndex == 0)
 				{
-					if (const UAssetImportData* AssetImportData = SkeletalMesh->GetAssetImportData())
+					if (const UAssetImportData* AssetImportData = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData())
 					{
 						LODInfo->SourceImportFilename = AssetImportData->GetFirstFilename();
 					}

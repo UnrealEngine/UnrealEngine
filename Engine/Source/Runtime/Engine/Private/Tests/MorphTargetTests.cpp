@@ -58,6 +58,7 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshBuildData.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedAssetCompiler.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -150,7 +151,7 @@ namespace UE::MorphTarget::Tests
 
 		USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
 		Mesh->PreEditChange(nullptr);
-		Mesh->SetSkeleton(Skeleton);
+		Mesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Skeleton);
 		Mesh->SetRefSkeleton(RefSkeleton);
 		Mesh->CalculateInvRefMatrices();
 		Mesh->SetMaterials(MoveTemp(Materials));
@@ -1271,7 +1272,7 @@ bool FMorphTargetLegacyPackageMigrationAndSaveTest::RunTest(const FString& Param
 
 	UPackage* SavePkg = CreatePackage(*PackagePath);
 	SavePkg->MarkAsFullyLoaded();
-	USkeleton* Skeleton = Mesh->GetSkeleton();
+	USkeleton* Skeleton = Mesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 	Skeleton->Rename(TEXT("SavedSkeleton"), SavePkg, REN_DontCreateRedirectors | REN_NonTransactional);
 	Skeleton->ClearFlags(RF_Transient);
 	Skeleton->SetFlags(RF_Public);

@@ -44,6 +44,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshBuildData.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "Tasks/Task.h"
 #include "UObject/GarbageCollection.h"
@@ -572,7 +573,7 @@ bool FLODUtilities::SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkelet
 	// If this LOD is not the base LOD, we check all bones we have sockets on are present in it.
 	if (LodIndex > 0)
 	{
-		const TArray<USkeletalMeshSocket*>& Sockets = DestinationSkeletalMesh->GetMeshOnlySocketList();
+		const TArray<USkeletalMeshSocket*>& Sockets = DestinationSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetMeshOnlySocketList();
 
 		for (int32 i = 0; i < Sockets.Num(); i++)
 		{
@@ -1618,7 +1619,7 @@ void FLODUtilities::SimplifySkeletalMeshLOD(
 
 			if (DesiredLOD == 0)
 			{
-				const UAssetImportData* AssetImportData = SkeletalMesh->GetAssetImportData();
+				const UAssetImportData* AssetImportData = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData();
 				SkeletalMesh->GetLODInfo(DesiredLOD)->SourceImportFilename = AssetImportData ? AssetImportData->GetFirstFilename() : FString();
 			}
 		}
@@ -2601,7 +2602,7 @@ static void GatherUnmappedClothingBindings(const USkeletalMesh* SkeletalMesh, TA
 			continue;
 		}
 
-		if (UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid))
+		if (UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(Section.ClothingData.AssetGuid))
 		{
 			ClothingAssetUtils::FClothingAssetMeshBinding& ClothingBinding = ClothingBindings.AddDefaulted_GetRef();
 			ClothingBinding.Asset = ClothingAsset;

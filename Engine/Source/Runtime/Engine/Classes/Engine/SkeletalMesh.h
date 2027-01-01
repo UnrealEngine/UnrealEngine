@@ -32,14 +32,9 @@
 
 #define UE_API ENGINE_API
 
-class UAnimInstance;
 class UAnimSequence;
 class UAssetUserData;
-class UBlueprint;
-class UBodySetup;
 class UClothingAssetBase;
-class UMeshDeformer;
-class UNodeMappingContainer;
 class UPhysicsAsset;
 class USkeletalMeshEditorData;
 class FSkeletalMeshImportData;
@@ -47,7 +42,6 @@ class FSkeletalMeshLODModel;
 class FSkeletalMeshLODRenderData;
 class FSkeletalMeshModel;
 class FSkeletalMeshRenderData;
-class USkeletalMeshSocket;
 class FSkeletalMeshUpdate;
 class FSkinnedAssetAsyncBuildScope;
 class FSkinnedAssetAsyncBuildWorker;
@@ -55,8 +49,6 @@ class FSkinnedAssetCompilationContext;
 class FSkinnedAssetBuildContext;
 class FSkinnedAssetPostLoadContext;
 class USkeletalMeshLODSettings;
-class USkeleton;
-class UThumbnailInfo;
 class FEvent;
 class USkeletalMesh;
 struct FMeshUVChannelInfo;
@@ -777,21 +769,9 @@ public:
 	/** Get the data to use for rendering. USkinnedAsset interface. */
 	UE_API virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
 
-	// The functions of the skeleton, sockets, physics assets, per poly collision, clothing assets, post process animation blueprint, node
-	// mappings, mesh deformers, animating rig, import data, thumbnail and preview attachments forward to FSkeletalMeshEngineData
-	// (SkeletalMeshEngineData.h), which has the data. New code uses Mesh->GetPartial<FSkeletalMeshEngineData>().
-
-	UE_API static FName GetSkeletonMemberName();
-
-	/** USkinnedAsset interface. */
-	UE_API virtual USkeleton* GetSkeleton() override;
-
-	/** USkinnedAsset interface. */
-	UFUNCTION(BlueprintGetter)
-	UE_API virtual const USkeleton* GetSkeleton() const override;
-
-	UFUNCTION(BlueprintSetter)
-	UE_API virtual void SetSkeleton(USkeleton* InSkeleton) override;
+	// The skeleton, sockets, physics assets, per poly collision, clothing assets, post process animation blueprint, node mappings, mesh
+	// deformers, animating rig, import data, thumbnail and preview attachments are in FSkeletalMeshEngineData (SkeletalMeshEngineData.h).
+	// Use Mesh->GetPartial<FSkeletalMeshEngineData>().
 
 protected:
 #if WITH_EDITORONLY_DATA
@@ -1307,8 +1287,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	UE_API static FName GetDefaultAnimatingRigMemberName();
-
 #endif // WITH_EDITORONLY_DATA
 
 	USkeletalMeshLODSettings* GetLODSettings()
@@ -1356,12 +1334,6 @@ public:
 	/* Build a LOD model for the given render data. USkinnedAsset Interface. */
 	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 #endif
-
-	UFUNCTION(BlueprintSetter)
-	UE_API void SetDefaultAnimatingRig(TSoftObjectPtr<UObject> InAnimatingRig);
-
-	UFUNCTION(BlueprintGetter)
-	UE_API TSoftObjectPtr<UObject> GetDefaultAnimatingRig() const;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetSkelMirrorAxis() or USkeletalMesh::SetSkelMirrorAxis().")
@@ -1445,13 +1417,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	UE_API bool GetAlwaysAnimateHiddenBones() const;
-	UE_API void SetAlwaysAnimateHiddenBones(bool bInAlwaysAnimateHiddenBones);
-
-	UE_API static FName GetEnablePerPolyCollisionMemberName();
-	UE_API bool GetEnablePerPolyCollision() const;
-	UE_API void SetEnablePerPolyCollision(bool bInEnablePerPolyCollision);
-
 #if WITH_EDITORONLY_DATA
 	/** The guid to compute the ddc key, it must be dirty when we change the vertex color. */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetVertexColorGuid() or USkeletalMesh::SetVertexColorGuid().")
@@ -1481,46 +1446,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-#endif
-
-	UE_API static FName GetBodySetupMemberName();
-	UE_API class UBodySetup* GetBodySetup() const;
-	UE_API void SetBodySetup(class UBodySetup* InBodySetup);
-
-	UE_API static FName GetPhysicsAssetMemberName();
-
-	/** USkinnedAsset interface. */
-	UFUNCTION(BlueprintGetter)
-	UE_API virtual class UPhysicsAsset* GetPhysicsAsset() const override;
-
-	UE_API void SetPhysicsAsset(class UPhysicsAsset* InPhysicsAsset);
-
-	UE_API static FName GetShadowPhysicsAssetMemberName();
-
-	/** USkinnedAsset interface. */
-	UFUNCTION(BlueprintGetter)
-	UE_API virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override;
-
-	UE_API void SetShadowPhysicsAsset(class UPhysicsAsset* InShadowPhysicsAsset);
-
-	UE_API static FName GetNodeMappingDataMemberName();
-
-	UE_API TArray<TObjectPtr<class UNodeMappingContainer>>& GetNodeMappingData();
-
-	UFUNCTION(BlueprintGetter)
-	UE_API const TArray<class UNodeMappingContainer*>& GetNodeMappingData() const;
-
-	UE_API void SetNodeMappingData(const TArray<class UNodeMappingContainer*>& InNodeMappingData);
-
-	UFUNCTION(BlueprintCallable, Category = "Animation")
-	UE_API class UNodeMappingContainer* GetNodeMappingContainer(class UBlueprint* SourceAsset) const;
-
-#if WITH_EDITORONLY_DATA
-
-	UE_API static FName GetAssetImportDataMemberName();
-	UE_API class UAssetImportData* GetAssetImportData() const;
-	UE_API void SetAssetImportData(class UAssetImportData* InAssetImportData);
-
 	static UE_API FText GetSourceFileLabelFromIndex(int32 SourceFileIndex);
 
 	/** Path to the resource used to construct this skeletal mesh */
@@ -1530,10 +1455,6 @@ public:
 	/** Date/Time-stamp of the file from the last import */
 	UPROPERTY()
 	FString SourceFileTimestamp_DEPRECATED;
-
-	UE_API static FName GetThumbnailInfoMemberName();
-	UE_API UThumbnailInfo* GetThumbnailInfo() const;
-	UE_API void SetThumbnailInfo(UThumbnailInfo* InThumbnailInfo);
 
 	/** Should we use a custom camera transform when viewing this mesh in the tools */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetHasCustomDefaultEditorCamera() or USkeletalMesh::SetHasCustomDefaultEditorCamera().")
@@ -1674,11 +1595,6 @@ public:
 		DefaultEditorCameraOrthoZoom = InDefaultEditorCameraOrthoZoom;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
- 
-	UE_API FPreviewAssetAttachContainer& GetPreviewAttachedAssetContainer();
-	UE_API const FPreviewAssetAttachContainer& GetPreviewAttachedAssetContainer() const;
-	UE_API void SetPreviewAttachedAssetContainer(const FPreviewAssetAttachContainer& InPreviewAttachedAssetContainer);
 
 	/**
 	 * If true on post load we need to calculate resolution independent Display Factors from the
@@ -1951,8 +1867,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	UE_API TArray<FClothingAssetData_Legacy>& GetClothingAssets_DEPRECATED();
-
 	// The visual size of the bones in the viewport (saved between sessions). This is set from the viewport Character>Bones menu
 	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use USkeletalMesh::GetBoneDrawSize() or USkeletalMesh::SetBoneDrawSize().")
 	UPROPERTY()
@@ -1973,25 +1887,7 @@ public:
 	}
 #endif
 
-	UE_DEPRECATED(5.6, "Use GetPostProcessAnimGraphLODThreshold() instead.")
-	int32 GetPostProcessAnimBPLODThreshold() const { return GetPostProcessAnimGraphLODThreshold(); }
-	UE_DEPRECATED(5.6, "Use SetPostProcessAnimGraphLODThreshold() instead.")
-	void SetPostProcessAnimBPLODThreshold(int32 InPostProcessAnimBPLODThreshold) { SetPostProcessAnimGraphLODThreshold(InPostProcessAnimBPLODThreshold); }
-	UE_DEPRECATED(5.6, "Use ShouldEvaluatePostProcessAnimGraph() instead.")
-	bool ShouldEvaluatePostProcessAnimBP(int32 LODLevel) const { return ShouldEvaluatePostProcessAnimGraph(LODLevel); }
-
-	UE_API int32 GetPostProcessAnimGraphLODThreshold() const;
-	UE_API void SetPostProcessAnimGraphLODThreshold(int32 LODThreshold);
-	UE_API bool ShouldEvaluatePostProcessAnimGraph(int32 LODLevel) const;
-
-	UE_API static FName GetPostProcessAnimBlueprintMemberName();
-	UE_API TSubclassOf<UAnimInstance> GetPostProcessAnimBlueprint() const;
-	UE_API void SetPostProcessAnimBlueprint(TSubclassOf<UAnimInstance> InPostProcessAnimBlueprint);
-
 #if WITH_EDITOR
-	/** If the given section of the specified LOD has a clothing asset, unbind it and remove it from the asset array if it is no longer used. */
-	UE_API void RemoveClothingAsset(int32 InLodIndex, int32 InSectionIndex);
-
 	/*
 	* Handle some common preparation steps between async post load and async build. USkinnedAsset interface.
 	*/
@@ -2002,33 +1898,6 @@ public:
 
 #endif // WITH_EDITOR
 
-	/**
-	 * Given an LOD and section index, retrieve a clothing asset bound to that section.
-	 * If no clothing asset is in use, returns nullptr
-	 */
-	UE_API UClothingAssetBase* GetSectionClothingAsset(int32 InLodIndex, int32 InSectionIndex);
-	UE_API const UClothingAssetBase* GetSectionClothingAsset(int32 InLodIndex, int32 InSectionIndex) const;
-
-	UE_API static FName GetMeshClothingAssetsMemberName();
-
-	UE_API TArray<TObjectPtr<UClothingAssetBase>>& GetMeshClothingAssets();
-
-	UFUNCTION(BlueprintGetter)
-	UE_API const TArray<UClothingAssetBase*>& GetMeshClothingAssets() const;
-
-	UFUNCTION(BlueprintSetter)
-	UE_API void SetMeshClothingAssets(const TArray<UClothingAssetBase*>& InMeshClothingAssets);
-
-
-	/** Get a clothing asset from its associated GUID (returns nullptr if no match is found) */
-	UE_API UClothingAssetBase* GetClothingAsset(const FGuid& InAssetGuid) const;
-
-	/* Get the index in the clothing asset array for a given asset (INDEX_NONE if InAsset isn't in the array) */
-	UE_API int32 GetClothingAssetIndex(UClothingAssetBase* InAsset) const;
-
-	/* Get the index in the clothing asset array for a given asset GUID (INDEX_NONE if there is no match) */
-	UE_API int32 GetClothingAssetIndex(const FGuid& InAssetGuid) const;
-
 	/* Get whether or not any bound clothing assets exist for this mesh **/
 	UE_API bool HasActiveClothingAssets() const;
 
@@ -2037,12 +1906,6 @@ public:
 
 	/* Compute whether or not any bound clothing assets exist for this mesh **/
 	UE_API bool ComputeActiveClothingAssets() const;
-
-	/** Populates OutClothingAssets with all clothing assets that are mapped to sections in the mesh. */
-	UE_API void GetClothingAssetsInUse(TArray<UClothingAssetBase*>& OutClothingAssets) const;
-
-	/** Adds an asset to this mesh with validation and event broadcast */
-	UE_API void AddClothingAsset(UClothingAssetBase* InNewAsset);
 
 	static FName GetSamplingInfoMemberName()
 	{
@@ -2319,46 +2182,7 @@ public:
 #if WITH_EDITOR
 	/** Calculate the required bones for a Skeletal Mesh LOD, including possible extra influences */
 	static UE_API void CalculateRequiredBones(FSkeletalMeshLODModel& LODModel, const struct FReferenceSkeleton& RefSkeleton, const TMap<FBoneIndexType, FBoneIndexType> * BonesToRemove);
-
-	/**
-	 *	Add a skeletal socket object to this SkeletalMesh, and optionally promotes it to USkeleton socket.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Animation")
-	UE_API void AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton=false);
 #endif // WITH_EDITOR
-
-	/** 
-	 *	Find a socket object in this SkeletalMesh by name. 
-	 *	Entering NAME_None will return NULL. If there are multiple sockets with the same name, will return the first one.
-	 */
-	UE_API virtual USkeletalMeshSocket* FindSocket(FName InSocketName) const override;
-
-	/**
-	*	Find a socket object in this SkeletalMesh by name.
-	*	Entering NAME_None will return NULL. If there are multiple sockets with the same name, will return the first one.
-	*   Also returns the index for the socket allowing for future fast access via GetSocketByIndex()
-	*/
-	UFUNCTION(BlueprintCallable, Category = "Animation")
-	UE_API USkeletalMeshSocket* FindSocketAndIndex(FName InSocketName, int32& OutIndex) const;
-
-	/**
-	*	Find a socket object and asscociated info in this SkeletalMesh by name.
-	*	Entering NAME_None will return NULL. If there are multiple sockets with the same name, will return the first one.
-	*	Also returns the index for the socket allowing for future fast access via GetSocketByIndex()
-	*	Also rteturns the socket loca transform and the bone index (if any)
-	*/
-	UE_API virtual USkeletalMeshSocket* FindSocketInfo(FName InSocketName, FTransform& OutTransform, int32& OutBoneIndex, int32& OutIndex) const override;
-
-	/** Returns the number of sockets available. Both on this mesh and it's skeleton. */
-	UFUNCTION(BlueprintCallable, Category = "Animation")
-	UE_API int32 NumSockets() const;
-
-	/** Returns a socket by index. Max index is NumSockets(). The meshes sockets are accessed first, then the skeletons.  */
-	UFUNCTION(BlueprintCallable, Category = "Animation")
-	UE_API USkeletalMeshSocket* GetSocketByIndex(int32 Index) const;
-
-	/** Called to rebuild an out-of-date or invalid socket map */
-	UE_API void RebuildSocketMap();
 
 	// @todo document
 	UE_API FMatrix GetRefPoseMatrix( int32 BoneIndex ) const;
@@ -2369,26 +2193,6 @@ public:
 	 */
 	UE_API virtual FMatrix GetComposedRefPoseMatrix( FName InBoneName ) const override;
 	UE_API virtual FMatrix GetComposedRefPoseMatrix( int32 InBoneIndex ) const override;
-
-
-	/**
-	 * Returns the mesh only socket list - this ignores any sockets in the skeleton
-	 * Return value is a non-const reference so the socket list can be changed
-	 */
-	UE_API TArray<TObjectPtr<USkeletalMeshSocket>>& GetMeshOnlySocketList();
-
-	/**
-	 * Const version
-	 * Returns the mesh only socket list - this ignores any sockets in the skeleton
-	 * Return value is a non-const reference so the socket list can be changed
-	 */
-	UE_API const TArray<USkeletalMeshSocket*>& GetMeshOnlySocketList() const;
-
-	/**
-	* Returns the "active" socket list - all sockets from this mesh plus all non-duplicates from the skeleton
-	* Const ref return value as this cannot be modified externally. USkinnedAsset interface.
-	*/
-	UE_API virtual TArray<USkeletalMeshSocket*> GetActiveSocketList() const override;
 
 #if WITH_EDITOR
 	/**
@@ -2414,22 +2218,6 @@ public:
 	/** Initialize MorphSets look up table : MorphTargetIndexMap */
 	UE_API void InitMorphTargets(bool bInKeepEmptyMorphTargets = false);
 
-#if WITH_EDITOR
-	/**
-	 * Remove a single morph target from all LODs on this mesh.
-	 * @param InMorphTargetName The name of the morph target to remove.
-	 * @param bInRebuildRenderMesh Set to true if rebuilding the render mesh as a part of the operation is desired. 
-	 *    This is needed if the result of the morph removal on the mesh is to be visible afterward. 
-	 * @return true if the morph target was successfully removed. 
-	 */
-	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
-	bool RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh = false);
-	
-	/** Rename the morph target named InOldName to InNewName */
-	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
-	bool RenameMorphTarget(FName InOldName, FName InNewName);
-#endif
-
 	/** 
 	 * Checks whether the provided section is using APEX cloth. if bCheckCorrespondingSections is true
 	 * disabled sections will defer to correspond sections to see if they use cloth (non-cloth sections
@@ -2441,12 +2229,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Clothing Simulation")
 	UE_API bool IsSectionUsingCloth(int32 InSectionIndex, bool bCheckCorrespondingSections = true) const;
 
-	UE_API void CreateBodySetup();
-
-#if WITH_EDITOR
-	/** Trigger a physics build to ensure per poly collision is created */
-	UE_API void BuildPhysicsData();
-#endif
 	
 #if WITH_EDITORONLY_DATA
 	/** Convert legacy screen size (based on fixed resolution) into screen size (diameter in screen units) */
@@ -2578,16 +2360,6 @@ private:
 	*/
 	UE_API bool AreAllFlagsIdentical( const TArray<bool>& BoolArray ) const;
 
-#if WITH_EDITOR
-public:
-	/** Delegates for asset editor events */
-
-	UE_API FDelegateHandle RegisterOnClothingChange(const FSimpleMulticastDelegate::FDelegate& InDelegate);
-	UE_API void UnregisterOnClothingChange(const FDelegateHandle& InHandle);
-
-private:
-#endif // WITH_EDITOR
-
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
 	 * This should be called before accessing all async accessible properties.
@@ -2707,17 +2479,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	UE_API void AddSkinWeightProfile(const FSkinWeightProfileInfo& Profile);
-	
-#if WITH_EDITOR
-	/** Remove the named skin weight profile from this skeletal mesh. 
-	 *  @param InProfileName The name of the profile to remove.
-	 *  @param bInRebuildRenderMesh Set to true if rebuilding the render mesh as a part of the operation is desired. 
-	 *    This is needed if the result of the skin weight profile removal on the mesh is to be visible afterward. 
-	 *  @return true if the named profile was found and removed. 
-	 */
-	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
-	bool RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh = false);
-#endif
 
 	int32 GetNumSkinWeightProfiles() const 
 	{ 
@@ -2762,21 +2523,6 @@ protected:
 	TEnumAsByte<EAxis::Type> ForwardAxis = EAxis::Y;
 
 public:
-	/** Set the default mesh deformer used by this mesh. A mesh deformer is used to deform the skeletal mesh at runtime.
-	 *  The default deformer can be overridden by the USkinnedMeshComponent object. */
-	UE_API void SetDefaultMeshDeformer(UMeshDeformer* InMeshDeformer);
-
-	/** Get the default mesh deformer used by this mesh. A mesh deformer is used to deform the skeletal mesh at runtime */
-	UFUNCTION(BlueprintCallable, Category="Rendering|Deformer")
-	UE_API virtual UMeshDeformer* GetDefaultMeshDeformer() const override;
-
-	/** Set the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked */
-	UE_API void SetTargetMeshDeformers(UMeshDeformerCollection* InMeshDeformerCollection);
-
-	/** Get the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked*/
-	UFUNCTION(BlueprintCallable, Category="Rendering|Deformer")
-	UE_API virtual UMeshDeformerCollection* GetTargetMeshDeformers() const override;
-
 	/** True if this mesh LOD builds the half edge buffer. USkinnedAsset interface.	*/
 	UE_API virtual bool HasHalfEdgeBuffer(int32 LODIndex)const override;
 	

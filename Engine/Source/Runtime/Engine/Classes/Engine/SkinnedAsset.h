@@ -27,10 +27,6 @@ class FSkinnedAssetPostLoadContext;
 class FSkinnedAsyncTaskContext;
 class FVertexFactoryType;
 class ITargetPlatform;
-class UMeshDeformer;
-class UMeshDeformerCollection;
-class UPhysicsAsset;
-class USkeleton;
 struct FPSOPrecacheVertexFactoryDataPerMaterialIndex;
 struct FSkinnedAssetAsyncBuildTask;
 enum class ESkeletalMeshVertexFlags : uint8;
@@ -73,10 +69,6 @@ public:
 
 	/** Return the number of materials of this mesh. */
 	UE_API virtual int32 GetNumMaterials() const;
-
-	/** Return the physics asset whose shapes will be used for shadowing. */
-	virtual UPhysicsAsset* GetShadowPhysicsAsset() const
-	PURE_VIRTUAL(USkinnedAsset::GetShadowPhysicsAsset, return nullptr;);
 
 	/** Return the component orientation of a bone or socket. */
 	virtual FMatrix GetComposedRefPoseMatrix(FName InBoneName) const
@@ -131,9 +123,6 @@ public:
 	/** Check the QualitLevel property is enabled for MinLod. */
 	virtual bool IsMinLodQualityLevelEnable() const { return false; }
 
-	virtual UPhysicsAsset* GetPhysicsAsset() const
-	PURE_VIRTUAL(USkinnedAsset::GetPhysicsAsset, return nullptr;);
-
 	virtual TArray<FSkeletalMaterial>& GetMaterials()
 	PURE_VIRTUAL(USkinnedAsset::GetMaterials, return GetSkeletalMaterialDummyArray(););
 	virtual const TArray<FSkeletalMaterial>& GetMaterials() const
@@ -148,44 +137,9 @@ public:
 	virtual FBoxSphereBounds GetBounds() const
 	PURE_VIRTUAL(USkinnedAsset::GetBounds, return FBoxSphereBounds(););
 
-	/**
-	 * Returns the "active" socket list - all sockets from this mesh plus all non-duplicates from the skeleton
-	 * Const ref return value as this cannot be modified externally
-	 */
-	virtual TArray<class USkeletalMeshSocket*> GetActiveSocketList() const
-	PURE_VIRTUAL(USkinnedAsset::GetActiveSocketList, static TArray<class USkeletalMeshSocket*> Dummy; return Dummy;);
+	// The skeleton, physics assets, sockets and mesh deformers are in FSkinnedAssetEngineFunctions (SkinnedAssetEngineFunctions.h).
+	// Use Asset->GetPartial<FSkinnedAssetEngineFunctions>().
 
-	/**
-	 * Find a socket object in this SkeletalMesh by name.
-	 * Entering NAME_None will return NULL. If there are multiple sockets with the same name, will return the first one.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Animation")
-	virtual USkeletalMeshSocket* FindSocket(FName InSocketName) const
-	PURE_VIRTUAL(USkinnedAsset::FindSocket, return nullptr;);
-
-	/**
-	 * Find a socket object and associated info in this SkeletalMesh by name.
-	 * Entering NAME_None will return NULL. If there are multiple sockets with the same name, will return the first one.
-	 * Also returns the index for the socket allowing for future fast access via GetSocketByIndex()
-	 * Also returns the socket transform and the bone index (if any)
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Animation")
-	virtual USkeletalMeshSocket* FindSocketInfo(FName InSocketName, FTransform& OutTransform, int32& OutBoneIndex, int32& OutIndex) const
-	PURE_VIRTUAL(USkinnedAsset::FindSocketInfo, return nullptr;);
-
-	virtual USkeleton* GetSkeleton()
-	PURE_VIRTUAL(USkinnedAsset::GetSkeleton, return nullptr;);
-	virtual const USkeleton* GetSkeleton() const
-	PURE_VIRTUAL(USkinnedAsset::GetSkeleton, return nullptr;);
-	virtual void SetSkeleton(USkeleton* InSkeleton)
-	PURE_VIRTUAL(USkinnedAsset::SetSkeleton,);
-
-	virtual UMeshDeformer* GetDefaultMeshDeformer() const
-	PURE_VIRTUAL(USkinnedAsset::GetDefaultMeshDeformer, return nullptr;);
-	
-	virtual UMeshDeformerCollection* GetTargetMeshDeformers() const
-	PURE_VIRTUAL(USkinnedAsset::GetTargetMeshDeformers, return nullptr;);
-	
 	virtual bool HasHalfEdgeBuffer(int32 LODIndex) const
 	PURE_VIRTUAL(USkinnedAsset::HasHalfEdgeBuffer, return false;);
 	

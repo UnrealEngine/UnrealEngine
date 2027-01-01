@@ -25,6 +25,7 @@
 #include "MeshUtilities.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
+#include "SkeletalMeshEngineData.h"
 #include "UObject/UObjectIterator.h"
 #include "Utils/ClothingMeshUtils.h"
 #endif
@@ -650,15 +651,15 @@ void UFleshAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
     
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UFleshAsset, SkeletalMesh))
 	{
-		if(SkeletalMesh && (SkeletalMesh->GetSkeleton() != Skeleton))
+		if(SkeletalMesh && (SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() != Skeleton))
 		{
-			Skeleton = SkeletalMesh->GetSkeleton();
+			Skeleton = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
 		}
 	}
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UFleshAsset, Skeleton))
 	{
-		if(SkeletalMesh && (SkeletalMesh->GetSkeleton() != Skeleton))
+		if(SkeletalMesh && (SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton() != Skeleton))
 		{
 			SkeletalMesh = nullptr;
 		}

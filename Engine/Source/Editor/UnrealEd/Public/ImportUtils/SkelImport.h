@@ -17,7 +17,10 @@
 #include "Rendering/SkeletalMeshReductionSourceData.h"
 #include "SkeletalMeshTypes.h"
 
+class UAnimInstance;
 class UAssetImportData;
+class UMeshDeformer;
+class UMeshDeformerCollection;
 class UPhysicsAsset;
 class USkeletalMeshSocket;
 class USkeleton;

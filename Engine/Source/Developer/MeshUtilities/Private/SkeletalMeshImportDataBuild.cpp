@@ -19,6 +19,7 @@
 #include "RenderUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLODBuildContext.h"
 #include "SkinnedMeshComponentScopes.h"
 
@@ -120,7 +121,7 @@ private:
 #if WITH_EDITORONLY_DATA
 				if (LODIndex == 0)
 				{
-					if (const UAssetImportData* AssetImportData = SkeletalMesh->GetAssetImportData())
+					if (const UAssetImportData* AssetImportData = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetAssetImportData())
 					{
 						SkeletalMesh->GetLODInfo(LODIndex)->SourceImportFilename = AssetImportData->GetFirstFilename();
 					}
@@ -131,7 +132,7 @@ private:
 		}
 		else
 		{
-			if (LODInfo->BonesToRemove.Num() > 0 && SkeletalMesh->GetSkeleton())
+			if (LODInfo->BonesToRemove.Num() > 0 && SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
 			{
 				TArray<FName> BonesToRemove;
 				BonesToRemove.Reserve(LODInfo->BonesToRemove.Num());

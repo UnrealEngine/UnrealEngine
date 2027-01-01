@@ -17,6 +17,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "SkinnedAssetCompiler.h"
 #include "UObject/Package.h"
@@ -62,7 +63,7 @@ namespace
 
 		USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
 		Mesh->PreEditChange(nullptr);
-		Mesh->SetSkeleton(Skeleton);
+		Mesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Skeleton);
 		Mesh->SetRefSkeleton(RefSkeleton);
 		Mesh->CalculateInvRefMatrices();
 		Mesh->SetMaterials(MoveTemp(Materials));
@@ -221,6 +222,7 @@ bool FBlueprintFunctionsTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	FSkeletalMeshBuildData& BuildData = Mesh->GetPartial<FSkeletalMeshBuildData>();
 	const FDiscardedTransaction Transaction;
 	const FName Renamed("Renamed");
 
@@ -230,16 +232,16 @@ bool FBlueprintFunctionsTest::RunTest(const FString& Parameters)
 	Component->SetMorphTarget(Renamed, 1.0f);
 	TestEqual(TEXT("No morph target is active before the rename"), Component->ActiveMorphTargets.Num(), 0);
 
-	TestTrue(TEXT("RenameMorphTarget succeeds"), Mesh->RenameMorphTarget(AuthoredMorph, Renamed));
+	TestTrue(TEXT("RenameMorphTarget succeeds"), BuildData.RenameMorphTarget(AuthoredMorph, Renamed));
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
 	TestEqual(TEXT("The morph target has the new name"), TArray<FName>(Mesh->GetMorphTargetNames()), TArray<FName>({ Renamed }));
 	TestEqual(TEXT("The renamed morph target is active on the component"), Component->ActiveMorphTargets.Num(), 1);
-	TestTrue(TEXT("RemoveMorphTarget succeeds"), Mesh->RemoveMorphTarget(Renamed));
+	TestTrue(TEXT("RemoveMorphTarget succeeds"), BuildData.RemoveMorphTarget(Renamed));
 	TestEqual(TEXT("The morph target is removed"), Mesh->GetNumMorphTargets(), 0);
 	TestEqual(TEXT("The removed morph target isn't active on the component"), Component->ActiveMorphTargets.Num(), 0);
-	TestFalse(TEXT("RemoveMorphTarget fails for a name that is gone"), Mesh->RemoveMorphTarget(Renamed));
+	TestFalse(TEXT("RemoveMorphTarget fails for a name that is gone"), BuildData.RemoveMorphTarget(Renamed));
 
-	TestTrue(TEXT("RemoveSkinWeightProfile succeeds"), Mesh->RemoveSkinWeightProfile(HeavyProfile, true));
+	TestTrue(TEXT("RemoveSkinWeightProfile succeeds"), BuildData.RemoveSkinWeightProfile(HeavyProfile, true));
 	TestEqual(TEXT("The other profile stays"), GetProfileNames(*Mesh), TArray<FName>({ LightProfile }));
 	return true;
 }

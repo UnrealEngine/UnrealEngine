@@ -75,16 +75,16 @@ void UnrootAssetUserData(const TSharedPtr<FExistingSkelMeshData>& Saved)
 	}
 }
 
-// Checks that Name is an object property of USkeletalMesh that reads Expected from Mesh.
-void TestObjectProperty(FAutomationTestBase& Test, const USkeletalMesh* Mesh, FName Name, const UObject* Expected)
+// Checks that Name is an object property of the asset's class that reads Expected from the asset.
+void TestObjectProperty(FAutomationTestBase& Test, const USkinnedAsset* Asset, FName Name, const UObject* Expected)
 {
-	const FObjectPropertyBase* Property = FindFProperty<FObjectPropertyBase>(USkeletalMesh::StaticClass(), Name);
+	const FObjectPropertyBase* Property = FindFProperty<FObjectPropertyBase>(Asset->GetClass(), Name);
 	if (!Property)
 	{
-		Test.AddError(FString::Printf(TEXT("%s is not an object property of USkeletalMesh"), *Name.ToString()));
+		Test.AddError(FString::Printf(TEXT("%s is not an object property of %s"), *Name.ToString(), *Asset->GetClass()->GetName()));
 		return;
 	}
-	Test.TestTrue(FString::Printf(TEXT("The property %s reads what its setter wrote"), *Name.ToString()), Property->GetObjectPropertyValue_InContainer(Mesh) == Expected);
+	Test.TestTrue(FString::Printf(TEXT("The property %s reads what its setter wrote"), *Name.ToString()), Property->GetObjectPropertyValue_InContainer(Asset) == Expected);
 }
 
 // The names of the properties in Order, from the one named First, as many as Num.
@@ -115,8 +115,8 @@ void TestOrder(FAutomationTestBase& Test, const TArray<FProperty*>& Order, std::
 } // namespace UE::Private::SkeletalMeshEngineDataTest
 
 /**
- * The accessors of the Engine partial, the functions of USkeletalMesh and the reflected properties of the class read and write the same
- * members, and the properties keep the names, flags, defaults and Blueprint accessors that assets, Blueprints and tools rely on.
+ * The accessors of the Engine partial and the reflected properties of USkeletalMesh read and write the same members, and the properties
+ * keep the names, flags, defaults and Blueprint accessors that assets, Blueprints and tools rely on.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshEngineDataMembersTest, "Editor.Meshes.SkeletalMesh.EngineDataMembers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FSkeletalMeshEngineDataMembersTest::RunTest(const FString& Parameters)
@@ -124,83 +124,82 @@ bool FSkeletalMeshEngineDataMembersTest::RunTest(const FString& Parameters)
 	using namespace UE::Private::SkeletalMeshEngineDataTest;
 
 	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-	const USkeletalMesh* ConstMesh = Mesh;
 	FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
+	const FSkeletalMeshEngineData& ConstData = Data;
 
-	TestEqual(TEXT("The post process LOD threshold is off by default"), Mesh->GetPostProcessAnimGraphLODThreshold(), (int32)INDEX_NONE);
-	TestFalse(TEXT("Per poly collision is off by default"), Mesh->GetEnablePerPolyCollision());
-	TestFalse(TEXT("Hidden bones aren't animated by default"), Mesh->GetAlwaysAnimateHiddenBones());
+	TestEqual(TEXT("The post process LOD threshold is off by default"), Data.GetPostProcessAnimGraphLODThreshold(), (int32)INDEX_NONE);
+	TestFalse(TEXT("Per poly collision is off by default"), Data.GetEnablePerPolyCollision());
+	TestFalse(TEXT("Hidden bones aren't animated by default"), Data.GetAlwaysAnimateHiddenBones());
 
 	USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage());
-	Mesh->SetSkeleton(Skeleton);
-	TestTrue(TEXT("Skeleton: the partial reads what the class wrote"), Data.GetSkeleton() == Skeleton && ConstMesh->GetSkeleton() == Skeleton);
-	TestObjectProperty(*this, Mesh, USkeletalMesh::GetSkeletonMemberName(), Skeleton);
+	Data.SetSkeleton(Skeleton);
+	TestTrue(TEXT("Both getters return the skeleton"), Data.GetSkeleton() == Skeleton && ConstData.GetSkeleton() == Skeleton);
+	TestObjectProperty(*this, Mesh, FSkeletalMeshEngineData::GetSkeletonMemberName(), Skeleton);
 
 	UPhysicsAsset* PhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
-	Mesh->SetPhysicsAsset(PhysicsAsset);
-	TestTrue(TEXT("PhysicsAsset: the partial reads what the class wrote"), Data.GetPhysicsAsset() == PhysicsAsset && Mesh->GetPhysicsAsset() == PhysicsAsset);
-	TestObjectProperty(*this, Mesh, USkeletalMesh::GetPhysicsAssetMemberName(), PhysicsAsset);
+	Data.SetPhysicsAsset(PhysicsAsset);
+	TestTrue(TEXT("GetPhysicsAsset returns what was set"), Data.GetPhysicsAsset() == PhysicsAsset);
+	TestObjectProperty(*this, Mesh, FSkeletalMeshEngineData::GetPhysicsAssetMemberName(), PhysicsAsset);
 
 	UPhysicsAsset* ShadowPhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
-	Mesh->SetShadowPhysicsAsset(ShadowPhysicsAsset);
-	TestTrue(TEXT("ShadowPhysicsAsset: the partial reads what the class wrote"), Data.GetShadowPhysicsAsset() == ShadowPhysicsAsset && Mesh->GetShadowPhysicsAsset() == ShadowPhysicsAsset);
-	TestObjectProperty(*this, Mesh, USkeletalMesh::GetShadowPhysicsAssetMemberName(), ShadowPhysicsAsset);
+	Data.SetShadowPhysicsAsset(ShadowPhysicsAsset);
+	TestTrue(TEXT("GetShadowPhysicsAsset returns what was set"), Data.GetShadowPhysicsAsset() == ShadowPhysicsAsset);
+	TestObjectProperty(*this, Mesh, FSkeletalMeshEngineData::GetShadowPhysicsAssetMemberName(), ShadowPhysicsAsset);
 
-	Mesh->CreateBodySetup();
-	UBodySetup* BodySetup = Mesh->GetBodySetup();
+	Data.CreateBodySetup();
+	UBodySetup* BodySetup = Data.GetBodySetup();
 	if (TestNotNull(TEXT("CreateBodySetup makes a body setup"), BodySetup) && BodySetup)
 	{
 		TestTrue(TEXT("The mesh is its outer, where it looks for triangles"), BodySetup->GetOuter() == Mesh);
 		TestTrue(TEXT("The body setup shares its cooked data"), BodySetup->bSharedCookedData);
 	}
-	Mesh->CreateBodySetup();
+	Data.CreateBodySetup();
 	TestTrue(TEXT("CreateBodySetup keeps the body setup there is"), Data.GetBodySetup() == BodySetup);
-	TestObjectProperty(*this, Mesh, USkeletalMesh::GetBodySetupMemberName(), BodySetup);
+	TestObjectProperty(*this, Mesh, FSkeletalMeshEngineData::GetBodySetupMemberName(), BodySetup);
 
 	UAssetImportData* ImportData = NewObject<UAssetImportData>(Mesh);
-	Mesh->SetAssetImportData(ImportData);
-	TestTrue(TEXT("AssetImportData: the partial reads what the class wrote"), Data.GetAssetImportData() == ImportData && Mesh->GetAssetImportData() == ImportData);
-	TestObjectProperty(*this, Mesh, USkeletalMesh::GetAssetImportDataMemberName(), ImportData);
+	Data.SetAssetImportData(ImportData);
+	TestTrue(TEXT("GetAssetImportData returns what was set"), Data.GetAssetImportData() == ImportData);
+	TestObjectProperty(*this, Mesh, FSkeletalMeshEngineData::GetAssetImportDataMemberName(), ImportData);
 
 	UThumbnailInfo* ThumbnailInfo = NewObject<USceneThumbnailInfo>(Mesh);
-	Mesh->SetThumbnailInfo(ThumbnailInfo);
-	TestTrue(TEXT("ThumbnailInfo: the partial reads what the class wrote"), Data.GetThumbnailInfo() == ThumbnailInfo && Mesh->GetThumbnailInfo() == ThumbnailInfo);
-	TestObjectProperty(*this, Mesh, USkeletalMesh::GetThumbnailInfoMemberName(), ThumbnailInfo);
+	Data.SetThumbnailInfo(ThumbnailInfo);
+	TestTrue(TEXT("GetThumbnailInfo returns what was set"), Data.GetThumbnailInfo() == ThumbnailInfo);
+	TestObjectProperty(*this, Mesh, FSkeletalMeshEngineData::GetThumbnailInfoMemberName(), ThumbnailInfo);
 
-	Mesh->SetDefaultAnimatingRig(TSoftObjectPtr<UObject>(Skeleton));
-	TestTrue(TEXT("DefaultAnimatingRig: the partial reads what the class wrote"), Data.GetDefaultAnimatingRig().Get() == Skeleton && Mesh->GetDefaultAnimatingRig().Get() == Skeleton);
-	TestNotNull(TEXT("DefaultAnimatingRig is a property"), FindFProperty<FSoftObjectProperty>(USkeletalMesh::StaticClass(), USkeletalMesh::GetDefaultAnimatingRigMemberName()));
+	Data.SetDefaultAnimatingRig(TSoftObjectPtr<UObject>(Skeleton));
+	TestTrue(TEXT("GetDefaultAnimatingRig returns what was set"), Data.GetDefaultAnimatingRig().Get() == Skeleton);
+	TestNotNull(TEXT("DefaultAnimatingRig is a property"), FindFProperty<FSoftObjectProperty>(USkeletalMesh::StaticClass(), FSkeletalMeshEngineData::GetDefaultAnimatingRigMemberName()));
 
-	Mesh->SetPostProcessAnimBlueprint(UAnimInstance::StaticClass());
-	TestTrue(TEXT("PostProcessAnimBlueprint: the partial reads what the class wrote"), Data.GetPostProcessAnimBlueprint() == UAnimInstance::StaticClass() && Mesh->GetPostProcessAnimBlueprint() == UAnimInstance::StaticClass());
-	TestObjectProperty(*this, Mesh, USkeletalMesh::GetPostProcessAnimBlueprintMemberName(), UAnimInstance::StaticClass());
+	Data.SetPostProcessAnimBlueprint(UAnimInstance::StaticClass());
+	TestTrue(TEXT("GetPostProcessAnimBlueprint returns what was set"), Data.GetPostProcessAnimBlueprint() == UAnimInstance::StaticClass());
+	TestObjectProperty(*this, Mesh, FSkeletalMeshEngineData::GetPostProcessAnimBlueprintMemberName(), UAnimInstance::StaticClass());
 
-	TestTrue(TEXT("Without a threshold every LOD evaluates the post process graph"), Mesh->ShouldEvaluatePostProcessAnimGraph(7));
-	Mesh->SetPostProcessAnimGraphLODThreshold(2);
-	TestEqual(TEXT("The partial reads the threshold"), Data.GetPostProcessAnimGraphLODThreshold(), 2);
-	TestTrue(TEXT("The threshold LOD is evaluated"), Mesh->ShouldEvaluatePostProcessAnimGraph(2));
-	TestFalse(TEXT("The LOD after it is not"), Mesh->ShouldEvaluatePostProcessAnimGraph(3));
+	TestTrue(TEXT("Without a threshold every LOD evaluates the post process graph"), Data.ShouldEvaluatePostProcessAnimGraph(7));
+	Data.SetPostProcessAnimGraphLODThreshold(2);
+	TestEqual(TEXT("GetPostProcessAnimGraphLODThreshold returns what was set"), Data.GetPostProcessAnimGraphLODThreshold(), 2);
+	TestTrue(TEXT("The threshold LOD is evaluated"), Data.ShouldEvaluatePostProcessAnimGraph(2));
+	TestFalse(TEXT("The LOD after it is not"), Data.ShouldEvaluatePostProcessAnimGraph(3));
 
-	Mesh->SetEnablePerPolyCollision(true);
-	Mesh->SetAlwaysAnimateHiddenBones(true);
-	TestTrue(TEXT("The partial reads the per poly collision flag"), Data.GetEnablePerPolyCollision() && Mesh->GetEnablePerPolyCollision());
-	TestTrue(TEXT("The partial reads the hidden bones flag"), Data.GetAlwaysAnimateHiddenBones() && Mesh->GetAlwaysAnimateHiddenBones());
-	const FBoolProperty* PerPolyProperty = FindFProperty<FBoolProperty>(USkeletalMesh::StaticClass(), USkeletalMesh::GetEnablePerPolyCollisionMemberName());
+	Data.SetEnablePerPolyCollision(true);
+	Data.SetAlwaysAnimateHiddenBones(true);
+	TestTrue(TEXT("The per poly collision flag is set"), Data.GetEnablePerPolyCollision());
+	TestTrue(TEXT("The hidden bones flag is set"), Data.GetAlwaysAnimateHiddenBones());
+	const FBoolProperty* PerPolyProperty = FindFProperty<FBoolProperty>(USkeletalMesh::StaticClass(), FSkeletalMeshEngineData::GetEnablePerPolyCollisionMemberName());
 	const FBoolProperty* HiddenBonesProperty = FindFProperty<FBoolProperty>(USkeletalMesh::StaticClass(), TEXT("bAlwaysAnimateHiddenBones"));
 	TestTrue(TEXT("The flags are properties that read what was set"), PerPolyProperty && PerPolyProperty->GetPropertyValue_InContainer(Mesh)
 		&& HiddenBonesProperty && HiddenBonesProperty->GetPropertyValue_InContainer(Mesh));
 
 	UNodeMappingContainer* Mapping = NewObject<UNodeMappingContainer>(Mesh);
-	Mesh->SetNodeMappingData({ Mapping });
-	TestTrue(TEXT("NodeMappingData: the partial reads what the class wrote"), Data.GetNodeMappingData().Num() == 1 && ConstMesh->GetNodeMappingData().Num() == 1
-		&& ConstMesh->GetNodeMappingData()[0] == Mapping);
-	TestTrue(TEXT("GetNodeMappingContainer finds the mapping by its source, none here"), Mesh->GetNodeMappingContainer(nullptr) == Mapping);
-	TestNotNull(TEXT("NodeMappingData is a property"), FindFProperty<FArrayProperty>(USkeletalMesh::StaticClass(), USkeletalMesh::GetNodeMappingDataMemberName()));
+	Data.SetNodeMappingData({ Mapping });
+	TestTrue(TEXT("Both getters return the node mapping"), Data.GetNodeMappingData().Num() == 1 && ConstData.GetNodeMappingData().Num() == 1
+		&& ConstData.GetNodeMappingData()[0] == Mapping);
+	TestTrue(TEXT("GetNodeMappingContainer finds the mapping by its source, none here"), Data.GetNodeMappingContainer(nullptr) == Mapping);
+	TestNotNull(TEXT("NodeMappingData is a property"), FindFProperty<FArrayProperty>(USkeletalMesh::StaticClass(), FSkeletalMeshEngineData::GetNodeMappingDataMemberName()));
 
 	FPreviewAssetAttachContainer PreviewAssets;
 	PreviewAssets.AddAttachedObject(Skeleton, TEXT("Bone"));
-	Mesh->SetPreviewAttachedAssetContainer(PreviewAssets);
-	TestTrue(TEXT("The preview attachments are the partial's"), &Mesh->GetPreviewAttachedAssetContainer() == &Data.GetPreviewAttachedAssetContainer());
+	Data.SetPreviewAttachedAssetContainer(PreviewAssets);
 	TestEqual(TEXT("SetPreviewAttachedAssetContainer copies the attachments"), Data.GetPreviewAttachedAssetContainer().Num(), 1);
 
 	// The names, flags and Blueprint accessors
@@ -273,19 +272,20 @@ bool FSkeletalMeshEngineDataSocketsTest::RunTest(const FString& Parameters)
 	// An own skeleton, so that the test doesn't change the asset's
 	USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient);
 	Skeleton->MergeAllBonesToBoneTree(Mesh);
-	Mesh->SetSkeleton(Skeleton);
-	Mesh->GetMeshOnlySocketList().Reset();
-	TestEqual(TEXT("No sockets at first"), Mesh->NumSockets(), 0);
+	FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
+	Data.SetSkeleton(Skeleton);
+	Data.GetMeshOnlySocketList().Reset();
+	TestEqual(TEXT("No sockets at first"), Data.NumSockets(), 0);
 
 	USkeletalMeshSocket* MeshSocket = NewObject<USkeletalMeshSocket>(Mesh);
 	MeshSocket->SocketName = TEXT("MeshSocket");
 	MeshSocket->BoneName = RefSkeleton.GetBoneName(1);
 	MeshSocket->RelativeLocation = FVector(1.0, 2.0, 3.0);
-	Mesh->AddSocket(MeshSocket);
+	Data.AddSocket(MeshSocket);
 
 	USkeletalMeshSocket* SharedSocket = NewObject<USkeletalMeshSocket>(Mesh);
 	SharedSocket->SocketName = TEXT("SharedSocket");
-	Mesh->AddSocket(SharedSocket, /*bAddToSkeleton*/ true);
+	Data.AddSocket(SharedSocket, /*bAddToSkeleton*/ true);
 	TestEqual(TEXT("A socket without a bone gets the root"), SharedSocket->BoneName, RefSkeleton.GetBoneName(0));
 	TestEqual(TEXT("The skeleton has a copy of the shared socket"), Skeleton->Sockets.Num(), 1);
 
@@ -295,28 +295,27 @@ bool FSkeletalMeshEngineDataSocketsTest::RunTest(const FString& Parameters)
 	SkeletonSocket->RelativeLocation = FVector(4.0, 5.0, 6.0);
 	Skeleton->Sockets.Add(SkeletonSocket);
 
-	const FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
-	TestEqual(TEXT("NumSockets counts both lists"), Mesh->NumSockets(), 4);
+	TestEqual(TEXT("NumSockets counts both lists"), Data.NumSockets(), 4);
 	TestEqual(TEXT("The mesh has two of them"), Data.GetMeshOnlySocketList().Num(), 2);
-	TestEqual(TEXT("The active list leaves out the skeleton's copy of a mesh socket"), Mesh->GetActiveSocketList().Num(), 3);
-	TestTrue(TEXT("FindSocket finds the mesh's socket"), Mesh->FindSocket(TEXT("MeshSocket")) == MeshSocket);
-	TestTrue(TEXT("FindSocket prefers the mesh's socket"), Mesh->FindSocket(TEXT("SharedSocket")) == SharedSocket);
+	TestEqual(TEXT("The active list leaves out the skeleton's copy of a mesh socket"), Data.GetActiveSocketList().Num(), 3);
+	TestTrue(TEXT("FindSocket finds the mesh's socket"), Data.FindSocket(TEXT("MeshSocket")) == MeshSocket);
+	TestTrue(TEXT("FindSocket prefers the mesh's socket"), Data.FindSocket(TEXT("SharedSocket")) == SharedSocket);
 	TestTrue(TEXT("FindSocket finds the skeleton's socket"), Data.FindSocket(TEXT("SkeletonSocket")) == SkeletonSocket);
-	TestNull(TEXT("NAME_None finds nothing"), Mesh->FindSocket(NAME_None));
+	TestNull(TEXT("NAME_None finds nothing"), Data.FindSocket(NAME_None));
 
 	int32 Index = 0;
-	TestTrue(TEXT("FindSocketAndIndex finds the skeleton's socket"), Mesh->FindSocketAndIndex(TEXT("SkeletonSocket"), Index) == SkeletonSocket);
+	TestTrue(TEXT("FindSocketAndIndex finds the skeleton's socket"), Data.FindSocketAndIndex(TEXT("SkeletonSocket"), Index) == SkeletonSocket);
 	TestEqual(TEXT("Its index is after the mesh's sockets"), Index, 3);
-	TestTrue(TEXT("GetSocketByIndex takes that index"), Mesh->GetSocketByIndex(3) == SkeletonSocket);
-	TestNull(TEXT("No socket after the last"), Mesh->GetSocketByIndex(4));
+	TestTrue(TEXT("GetSocketByIndex takes that index"), Data.GetSocketByIndex(3) == SkeletonSocket);
+	TestNull(TEXT("No socket after the last"), Data.GetSocketByIndex(4));
 
 	FTransform Transform;
 	int32 BoneIndex = INDEX_NONE;
-	TestTrue(TEXT("FindSocketInfo finds the skeleton's socket"), Mesh->FindSocketInfo(TEXT("SkeletonSocket"), Transform, BoneIndex, Index) == SkeletonSocket);
+	TestTrue(TEXT("FindSocketInfo finds the skeleton's socket"), Data.FindSocketInfo(TEXT("SkeletonSocket"), Transform, BoneIndex, Index) == SkeletonSocket);
 	TestEqual(TEXT("FindSocketInfo returns its transform"), Transform.GetLocation(), FVector(4.0, 5.0, 6.0));
 	TestEqual(TEXT("FindSocketInfo returns its bone"), BoneIndex, 1);
 	TestEqual(TEXT("FindSocketInfo returns its index"), Index, 3);
-	TestNull(TEXT("FindSocketInfo finds nothing for an unknown name"), Mesh->FindSocketInfo(TEXT("NoSuchSocket"), Transform, BoneIndex, Index));
+	TestNull(TEXT("FindSocketInfo finds nothing for an unknown name"), Data.FindSocketInfo(TEXT("NoSuchSocket"), Transform, BoneIndex, Index));
 	TestEqual(TEXT("and resets the index"), Index, (int32)INDEX_NONE);
 	TestEqual(TEXT("and resets the bone"), BoneIndex, (int32)INDEX_NONE);
 
@@ -325,9 +324,10 @@ bool FSkeletalMeshEngineDataSocketsTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { Copy->MarkAsGarbage(); };
 	USkinnedAsset* SkinnedAssets[] = { Copy };
 	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
-	USkeletalMeshSocket* CopiedSocket = Copy->FindSocket(TEXT("MeshSocket"));
+	const FSkeletalMeshEngineData& CopyData = Copy->GetPartial<FSkeletalMeshEngineData>();
+	USkeletalMeshSocket* CopiedSocket = CopyData.FindSocket(TEXT("MeshSocket"));
 	TestTrue(TEXT("A copy of the mesh has its own copy of the socket"), CopiedSocket && CopiedSocket != MeshSocket && CopiedSocket->GetOuter() == Copy);
-	TestTrue(TEXT("A copy of the mesh has the skeleton and the physics asset"), Copy->GetSkeleton() == Skeleton && Copy->GetPhysicsAsset() == Mesh->GetPhysicsAsset());
+	TestTrue(TEXT("A copy of the mesh has the skeleton and the physics asset"), CopyData.GetSkeleton() == Skeleton && CopyData.GetPhysicsAsset() == Data.GetPhysicsAsset());
 	return true;
 }
 
@@ -354,38 +354,38 @@ bool FSkeletalMeshEngineDataClothingTest::RunTest(const FString& Parameters)
 	}
 
 	int32 NumChanges = 0;
-	const FDelegateHandle Handle = Mesh->RegisterOnClothingChange(FSimpleMulticastDelegate::FDelegate::CreateLambda([&NumChanges]() { ++NumChanges; }));
+	FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
+	const FDelegateHandle Handle = Data.RegisterOnClothingChange(FSimpleMulticastDelegate::FDelegate::CreateLambda([&NumChanges]() { ++NumChanges; }));
 
 	const FGuid Guid(1, 2, 3, 4);
 	UClothingAssetBase* Asset = NewObject<UClothingAssetBase>(Mesh, ClothingClass);
 	*GuidProperty->ContainerPtrToValuePtr<FGuid>(Asset) = Guid;
-	Mesh->AddClothingAsset(Asset);
+	Data.AddClothingAsset(Asset);
 	TestEqual(TEXT("Adding an asset tells the listeners"), NumChanges, 1);
-	Mesh->AddClothingAsset(NewObject<UClothingAssetBase>(GetTransientPackage(), ClothingClass));
-	TestEqual(TEXT("An asset of another outer isn't added"), Mesh->GetMeshClothingAssets().Num(), 1);
+	Data.AddClothingAsset(NewObject<UClothingAssetBase>(GetTransientPackage(), ClothingClass));
+	TestEqual(TEXT("An asset of another outer isn't added"), Data.GetMeshClothingAssets().Num(), 1);
 	TestEqual(TEXT("and tells nobody"), NumChanges, 1);
 
-	const FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
-	TestTrue(TEXT("GetClothingAsset finds it by its GUID"), Mesh->GetClothingAsset(Guid) == Asset && Data.GetClothingAsset(Guid) == Asset);
-	TestNull(TEXT("An invalid GUID finds nothing"), Mesh->GetClothingAsset(FGuid()));
-	TestEqual(TEXT("GetClothingAssetIndex by asset"), Mesh->GetClothingAssetIndex(Asset), 0);
-	TestEqual(TEXT("GetClothingAssetIndex by GUID"), Mesh->GetClothingAssetIndex(Guid), 0);
-	TestEqual(TEXT("GetClothingAssetIndex of null"), Mesh->GetClothingAssetIndex((UClothingAssetBase*)nullptr), (int32)INDEX_NONE);
+	TestTrue(TEXT("GetClothingAsset finds it by its GUID"), Data.GetClothingAsset(Guid) == Asset);
+	TestNull(TEXT("An invalid GUID finds nothing"), Data.GetClothingAsset(FGuid()));
+	TestEqual(TEXT("GetClothingAssetIndex by asset"), Data.GetClothingAssetIndex(Asset), 0);
+	TestEqual(TEXT("GetClothingAssetIndex by GUID"), Data.GetClothingAssetIndex(Guid), 0);
+	TestEqual(TEXT("GetClothingAssetIndex of null"), Data.GetClothingAssetIndex((UClothingAssetBase*)nullptr), (int32)INDEX_NONE);
 
 	TArray<UClothingAssetBase*> InUse;
-	Mesh->GetClothingAssetsInUse(InUse);
+	Data.GetClothingAssetsInUse(InUse);
 	TestEqual(TEXT("No section uses it yet"), InUse.Num(), 0);
-	TestNull(TEXT("The section has no clothing yet"), Mesh->GetSectionClothingAsset(0, 0));
+	TestNull(TEXT("The section has no clothing yet"), Data.GetSectionClothingAsset(0, 0));
 
 	RenderData->LODRenderData[0].RenderSections[0].ClothingData.AssetGuid = Guid;
-	const USkeletalMesh* ConstMesh = Mesh;
-	TestTrue(TEXT("The section's clothing is found"), Mesh->GetSectionClothingAsset(0, 0) == Asset && ConstMesh->GetSectionClothingAsset(0, 0) == Asset);
-	TestNull(TEXT("A LOD that doesn't exist has none"), Mesh->GetSectionClothingAsset(100, 0));
-	TestNull(TEXT("A section that doesn't exist has none"), Mesh->GetSectionClothingAsset(0, 100));
-	Mesh->GetClothingAssetsInUse(InUse);
+	const FSkeletalMeshEngineData& ConstData = Data;
+	TestTrue(TEXT("The section's clothing is found"), Data.GetSectionClothingAsset(0, 0) == Asset && ConstData.GetSectionClothingAsset(0, 0) == Asset);
+	TestNull(TEXT("A LOD that doesn't exist has none"), Data.GetSectionClothingAsset(100, 0));
+	TestNull(TEXT("A section that doesn't exist has none"), Data.GetSectionClothingAsset(0, 100));
+	Data.GetClothingAssetsInUse(InUse);
 	TestTrue(TEXT("The asset is in use"), InUse.Num() == 1 && InUse[0] == Asset);
 
-	Mesh->RemoveClothingAsset(0, 100);
+	Data.RemoveClothingAsset(0, 100);
 	TestEqual(TEXT("Removing from a section without clothing tells nobody"), NumChanges, 1);
 
 	// Unbinding clears the section of the imported model, which the mesh is then built from again
@@ -393,28 +393,28 @@ bool FSkeletalMeshEngineDataClothingTest::RunTest(const FString& Parameters)
 	if (!Model || Model->LODModels.IsEmpty() || Model->LODModels[0].Sections.IsEmpty())
 	{
 		AddError(TEXT("The mesh has no imported sections"));
-		Mesh->UnregisterOnClothingChange(Handle);
+		Data.UnregisterOnClothingChange(Handle);
 		return false;
 	}
 	FSkelMeshSection& BoundSection = Model->LODModels[0].Sections[0];
 	BoundSection.ClothingData.AssetGuid = Guid;
 	BoundSection.ClothMappingDataLODs.SetNum(1);
 	BoundSection.ClothMappingDataLODs[0].AddDefaulted();
-	Mesh->RemoveClothingAsset(0, 0);
+	Data.RemoveClothingAsset(0, 0);
 	TestEqual(TEXT("Removing it tells the listeners"), NumChanges, 2);
 	USkinnedAsset* SkinnedAssets[] = { Mesh };
 	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
 	Model = Mesh->GetImportedModel();
 	TestTrue(TEXT("The imported section has no clothing"), Model && !Model->LODModels.IsEmpty() && !Model->LODModels[0].Sections.IsEmpty()
 		&& !Model->LODModels[0].Sections[0].HasClothingData() && !Model->LODModels[0].Sections[0].ClothingData.AssetGuid.IsValid());
-	TestNull(TEXT("The rebuilt section has no clothing"), Mesh->GetSectionClothingAsset(0, 0));
-	TestEqual(TEXT("An asset no section uses is removed from the mesh"), Mesh->GetMeshClothingAssets().Num(), 0);
+	TestNull(TEXT("The rebuilt section has no clothing"), Data.GetSectionClothingAsset(0, 0));
+	TestEqual(TEXT("An asset no section uses is removed from the mesh"), Data.GetMeshClothingAssets().Num(), 0);
 
-	Mesh->UnregisterOnClothingChange(Handle);
-	Mesh->AddClothingAsset(NewObject<UClothingAssetBase>(Mesh, ClothingClass));
+	Data.UnregisterOnClothingChange(Handle);
+	Data.AddClothingAsset(NewObject<UClothingAssetBase>(Mesh, ClothingClass));
 	TestEqual(TEXT("After unregistering, the listener isn't called"), NumChanges, 2);
 
-	Mesh->SetMeshClothingAssets({ Asset });
+	Data.SetMeshClothingAssets({ Asset });
 	TestTrue(TEXT("SetMeshClothingAssets replaces the assets"), Data.GetMeshClothingAssets().Num() == 1 && Data.GetMeshClothingAssets()[0] == Asset);
 	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
 	return true;
@@ -445,12 +445,13 @@ bool FSkeletalMeshEngineDataInterfacesTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	Mesh->SetEnablePerPolyCollision(false);
+	FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
+	Data.SetEnablePerPolyCollision(false);
 	FTriMeshCollisionData NoTriangles;
 	TestFalse(TEXT("No triangles without per poly collision"), Collision->ContainsPhysicsTriMeshData(true));
 	TestFalse(TEXT("GetPhysicsTriMeshData fails without per poly collision"), Collision->GetPhysicsTriMeshData(&NoTriangles, true));
 
-	Mesh->SetEnablePerPolyCollision(true);
+	Data.SetEnablePerPolyCollision(true);
 	const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
 	if (!RenderData || RenderData->LODRenderData.IsEmpty())
 	{
@@ -480,9 +481,9 @@ bool FSkeletalMeshEngineDataInterfacesTest::RunTest(const FString& Parameters)
 	Collision->GetMeshId(MeshId);
 	TestEqual(TEXT("The mesh id"), MeshId, FString(TEXT("659304F7CF5D4F31BCC54A9FBB0B49E0")));
 
-	Mesh->SetBodySetup(nullptr);
-	Mesh->BuildPhysicsData();
-	const UBodySetup* BodySetup = Mesh->GetBodySetup();
+	Data.SetBodySetup(nullptr);
+	Data.BuildPhysicsData();
+	const UBodySetup* BodySetup = Data.GetBodySetup();
 	TestTrue(TEXT("BuildPhysicsData creates the body setup and its triangle mesh"), BodySetup && BodySetup->bCreatedPhysicsMeshes && BodySetup->TriMeshGeometries.Num() == 1);
 
 	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
@@ -524,26 +525,43 @@ bool FSkinnedAssetEngineFunctionsTest::RunTest(const FString& Parameters)
 	USkinnedAsset* SkinnedAsset = Mesh;
 	FSkinnedAssetEngineFunctions& Functions = SkinnedAsset->GetPartial<FSkinnedAssetEngineFunctions>();
 	const FSkinnedAssetEngineFunctions& ConstFunctions = Functions;
+	FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
 	Functions.SetSkeleton(Skeleton);
-	TestTrue(TEXT("SetSkeleton sets the mesh's skeleton"), Mesh->GetSkeleton() == Skeleton);
+	TestTrue(TEXT("SetSkeleton sets the mesh's skeleton"), Data.GetSkeleton() == Skeleton);
 	TestTrue(TEXT("GetSkeleton returns it"), Functions.GetSkeleton() == Skeleton && ConstFunctions.GetSkeleton() == Skeleton);
 
 	UPhysicsAsset* PhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
 	UPhysicsAsset* ShadowPhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
-	Mesh->SetPhysicsAsset(PhysicsAsset);
-	Mesh->SetShadowPhysicsAsset(ShadowPhysicsAsset);
+	Data.SetPhysicsAsset(PhysicsAsset);
+	Data.SetShadowPhysicsAsset(ShadowPhysicsAsset);
 	TestTrue(TEXT("The physics assets are the mesh's"), Functions.GetPhysicsAsset() == PhysicsAsset && Functions.GetShadowPhysicsAsset() == ShadowPhysicsAsset);
 
 	USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(Mesh);
 	Socket->SocketName = TEXT("Socket");
-	Mesh->GetMeshOnlySocketList().Add(Socket);
+	Data.GetMeshOnlySocketList().Add(Socket);
 	TestTrue(TEXT("The sockets are the mesh's"), Functions.FindSocket(TEXT("Socket")) == Socket && Functions.GetActiveSocketList().Num() == 1
 		&& Functions.FindSocketInfo(TEXT("Socket"), Transform, BoneIndex, Index) == Socket && Index == 0);
 
 	UMeshDeformerCollection* Deformers = NewObject<UMeshDeformerCollection>(GetTransientPackage());
-	Mesh->SetTargetMeshDeformers(Deformers);
-	TestTrue(TEXT("The target deformers are the mesh's"), Functions.GetTargetMeshDeformers() == Deformers && Mesh->GetTargetMeshDeformers() == Deformers);
+	Data.SetTargetMeshDeformers(Deformers);
+	TestTrue(TEXT("The target deformers are the mesh's"), Functions.GetTargetMeshDeformers() == Deformers);
 	TestNull(TEXT("The mesh has no default deformer"), Functions.GetDefaultMeshDeformer());
+
+	// The base class of the cloth and deformable assets, in a plugin. It has no skeleton and no physics asset of its own.
+	UClass* DeformableBaseClass = LoadClass<USkinnedAsset>(nullptr, TEXT("/Script/ChaosDeformableBaseEngine.ChaosDeformableAssetBase"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (DeformableBaseClass)
+	{
+		FSkinnedAssetEngineFunctions& BaseFunctions = DeformableBaseClass->GetDefaultObject<USkinnedAsset>()->GetPartial<FSkinnedAssetEngineFunctions>();
+		const FSkinnedAssetEngineFunctions& ConstBaseFunctions = BaseFunctions;
+		TestTrue(TEXT("The base class has no skeleton or physics assets"), !BaseFunctions.GetSkeleton() && !ConstBaseFunctions.GetSkeleton()
+			&& !BaseFunctions.GetPhysicsAsset() && !BaseFunctions.GetShadowPhysicsAsset());
+		BaseFunctions.SetSkeleton(Skeleton);
+		TestTrue(TEXT("SetSkeleton does nothing on the base class"), !BaseFunctions.GetSkeleton() && !ConstBaseFunctions.GetSkeleton());
+	}
+	else
+	{
+		AddInfo(TEXT("The deformable base plugin isn't enabled, so its partial isn't checked."));
+	}
 
 	// A cloth asset, whose class has its own partial in a plugin
 	UClass* ClothClass = LoadClass<USkinnedAsset>(nullptr, TEXT("/Script/ChaosClothAssetEngine.ChaosClothAsset"), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -554,9 +572,9 @@ bool FSkinnedAssetEngineFunctionsTest::RunTest(const FString& Parameters)
 	}
 	USkinnedAsset* ClothAsset = NewObject<USkinnedAsset>(GetTransientPackage(), ClothClass, NAME_None, RF_Transient);
 	FSkinnedAssetEngineFunctions& ClothFunctions = ClothAsset->GetPartial<FSkinnedAssetEngineFunctions>();
-	TestTrue(TEXT("A cloth asset's skeleton is the one its class returns"), ClothFunctions.GetSkeleton() == ClothAsset->GetSkeleton());
 	ClothFunctions.SetSkeleton(Skeleton);
-	TestTrue(TEXT("SetSkeleton sets the cloth asset's skeleton"), ClothAsset->GetSkeleton() == Skeleton && ClothFunctions.GetSkeleton() == Skeleton);
+	TestTrue(TEXT("SetSkeleton sets the cloth asset's skeleton"), ClothFunctions.GetSkeleton() == Skeleton);
+	TestObjectProperty(*this, ClothAsset, TEXT("Skeleton"), Skeleton);
 	UPhysicsAsset* ClothPhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
 	UPhysicsAsset* ClothShadowPhysicsAsset = NewObject<UPhysicsAsset>(GetTransientPackage());
 	const FObjectPropertyBase* ClothPhysicsAssetProperty = FindFProperty<FObjectPropertyBase>(ClothClass, TEXT("PhysicsAsset"));

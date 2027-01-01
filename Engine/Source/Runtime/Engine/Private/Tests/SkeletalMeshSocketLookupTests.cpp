@@ -65,7 +65,7 @@ bool FSkeletalMeshSocketLookupTest::RunTest(const FString& Parameters)
 	for (const FExpected& Expected : ExpectedSockets)
 	{
 		const FString Name = Expected.Name.ToString();
-		TestTrue(FString::Printf(TEXT("FindSocket %s"), *Name), Data.FindSocket(Expected.Name) == Expected.Socket && Mesh->FindSocket(Expected.Name) == Expected.Socket);
+		TestTrue(FString::Printf(TEXT("FindSocket %s"), *Name), Data.FindSocket(Expected.Name) == Expected.Socket);
 
 		int32 Index = 100;
 		TestTrue(FString::Printf(TEXT("FindSocketAndIndex %s"), *Name), Data.FindSocketAndIndex(Expected.Name, Index) == Expected.Socket);

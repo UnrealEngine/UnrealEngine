@@ -47,12 +47,14 @@ struct FSkinnedAssetEngineFunctions
 	UE_API virtual TArray<USkeletalMeshSocket*> GetActiveSocketList() const;
 
 	/** The first socket with the name, of the asset or else of its skeleton. Null for NAME_None. */
+	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API virtual USkeletalMeshSocket* FindSocket(FName InSocketName) const;
 
 	/**
 	 * FindSocket that also returns the socket's local transform, the index of its bone in the asset's reference skeleton and its index
 	 * among the sockets of the asset followed by those of the skeleton. They are the identity and INDEX_NONE without a socket.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API virtual USkeletalMeshSocket* FindSocketInfo(FName InSocketName, FTransform& OutTransform, int32& OutBoneIndex, int32& OutIndex) const;
 
 	/** The deformer that components use unless they have their own. */

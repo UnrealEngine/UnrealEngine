@@ -17,6 +17,7 @@
 #include "Modules/ModuleManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
@@ -268,7 +269,7 @@ void UChaosDeformableAssetBase::OnPropertyChanged(const bool bReregisterComponen
 		{
 			if (Component->GetSkeletalMeshAsset())
 			{
-				for (const TObjectPtr<UClothingAssetBase>& ClothingAsset : Component->GetSkeletalMeshAsset()->GetMeshClothingAssets())
+				for (const TObjectPtr<UClothingAssetBase>& ClothingAsset : Component->GetSkeletalMeshAsset()->GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets())
 				{
 					if (const UDeformableSKMClothingAssetBase* const SKMClothingAsset = Cast<UDeformableSKMClothingAssetBase>(ClothingAsset))
 					{

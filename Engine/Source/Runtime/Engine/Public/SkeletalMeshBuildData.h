@@ -31,7 +31,16 @@ struct FSkeletalMeshBuildData
 	 */
 	UE_API bool RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames, bool bInRebuildRenderMesh = false);
 
+	/**
+	 * Removes a morph target from all LODs.
+	 * @param bInRebuildRenderMesh True to build the render mesh again. Otherwise only its morph targets are updated.
+	 * @return true if the mesh had the morph target.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta = (DevelopmentOnly))
+	bool RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh = false);
+
 	/** Renames a morph target in all LODs. Returns false if it doesn't exist, or if the new name is invalid or in use. */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta = (DevelopmentOnly))
 	UE_API bool RenameMorphTarget(FName InOldName, FName InNewName);
 
 	/**
@@ -54,6 +63,14 @@ struct FSkeletalMeshBuildData
 	 * @return true if a mesh description had at least one of them.
 	 */
 	UE_API bool RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileNames, bool bInRebuildRenderMesh = false);
+
+	/**
+	 * Removes a skin weight profile from the mesh descriptions of all LODs.
+	 * @param bInRebuildRenderMesh True to build the render mesh again, which is needed for the change to be visible.
+	 * @return true if a mesh description had the profile.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta = (DevelopmentOnly))
+	bool RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh = false);
 
 	/**
 	 * Renames a skin weight profile in the mesh's list of profiles, and in the imported model and mesh description of each LOD.

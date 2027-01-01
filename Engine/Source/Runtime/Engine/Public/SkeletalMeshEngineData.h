@@ -52,14 +52,18 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	virtual ~FSkeletalMeshEngineData();
 
 	UE_API USkeleton* GetSkeleton();
+	UFUNCTION(BlueprintGetter)
 	UE_API const USkeleton* GetSkeleton() const;
+	UFUNCTION(BlueprintSetter)
 	UE_API void SetSkeleton(USkeleton* InSkeleton);
 	UE_API static FName GetSkeletonMemberName();
 
+	UFUNCTION(BlueprintGetter)
 	UE_API UPhysicsAsset* GetPhysicsAsset() const;
 	UE_API void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
 	UE_API static FName GetPhysicsAssetMemberName();
 
+	UFUNCTION(BlueprintGetter)
 	UE_API UPhysicsAsset* GetShadowPhysicsAsset() const;
 	UE_API void SetShadowPhysicsAsset(UPhysicsAsset* InShadowPhysicsAsset);
 	UE_API static FName GetShadowPhysicsAssetMemberName();
@@ -84,11 +88,13 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	UE_API void SetAlwaysAnimateHiddenBones(bool bInAlwaysAnimateHiddenBones);
 
 	UE_API TArray<TObjectPtr<UNodeMappingContainer>>& GetNodeMappingData();
+	UFUNCTION(BlueprintGetter)
 	UE_API const TArray<UNodeMappingContainer*>& GetNodeMappingData() const;
 	UE_API void SetNodeMappingData(const TArray<UNodeMappingContainer*>& InNodeMappingData);
 	UE_API static FName GetNodeMappingDataMemberName();
 
 	/** The node mapping whose source is the asset. */
+	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API UNodeMappingContainer* GetNodeMappingContainer(UBlueprint* SourceAsset) const;
 
 	UE_API TSubclassOf<UAnimInstance> GetPostProcessAnimBlueprint() const;
@@ -100,9 +106,13 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	UE_API void SetPostProcessAnimGraphLODThreshold(int32 LODThreshold);
 	UE_API bool ShouldEvaluatePostProcessAnimGraph(int32 LODLevel) const;
 
+	/** The deformer that components of the mesh use unless they have their own. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Deformer")
 	UE_API UMeshDeformer* GetDefaultMeshDeformer() const;
 	UE_API void SetDefaultMeshDeformer(UMeshDeformer* InMeshDeformer);
 
+	/** More deformers that components of the mesh may use at runtime, so that the cook adds the data they need. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Deformer")
 	UE_API UMeshDeformerCollection* GetTargetMeshDeformers() const;
 	UE_API void SetTargetMeshDeformers(UMeshDeformerCollection* InMeshDeformerCollection);
 
@@ -110,6 +120,7 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 
 #if WITH_EDITOR
 	/** Adds a socket to the mesh, and with bAddToSkeleton a copy of it to the skeleton if that has none with the name. */
+	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API void AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton = false);
 #endif
 
@@ -117,13 +128,18 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	UE_API USkeletalMeshSocket* FindSocket(FName InSocketName) const;
 
 	/** FindSocket that also returns the index that GetSocketByIndex takes. */
+	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API USkeletalMeshSocket* FindSocketAndIndex(FName InSocketName, int32& OutIndex) const;
 
 	/** FindSocketAndIndex that also returns the socket's local transform and the index of its bone. */
 	UE_API USkeletalMeshSocket* FindSocketInfo(FName InSocketName, FTransform& OutTransform, int32& OutBoneIndex, int32& OutIndex) const;
 
 	/** The number of sockets of the mesh and its skeleton together. */
+	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API int32 NumSockets() const;
+
+	/** The socket with the index, or null. The sockets of the mesh come first, then those of its skeleton. */
+	UFUNCTION(BlueprintCallable, Category = "Animation")
 	UE_API USkeletalMeshSocket* GetSocketByIndex(int32 Index) const;
 
 	/** The sockets of the mesh without those of its skeleton. */
@@ -139,7 +155,9 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	// Clothing
 
 	UE_API TArray<TObjectPtr<UClothingAssetBase>>& GetMeshClothingAssets();
+	UFUNCTION(BlueprintGetter)
 	UE_API const TArray<UClothingAssetBase*>& GetMeshClothingAssets() const;
+	UFUNCTION(BlueprintSetter)
 	UE_API void SetMeshClothingAssets(const TArray<UClothingAssetBase*>& InMeshClothingAssets);
 	UE_API static FName GetMeshClothingAssetsMemberName();
 
@@ -170,7 +188,9 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 #endif
 
 	/** Null without editor-only data. */
+	UFUNCTION(BlueprintGetter)
 	UE_API TSoftObjectPtr<UObject> GetDefaultAnimatingRig() const;
+	UFUNCTION(BlueprintSetter)
 	UE_API void SetDefaultAnimatingRig(TSoftObjectPtr<UObject> InAnimatingRig);
 
 #if WITH_EDITORONLY_DATA

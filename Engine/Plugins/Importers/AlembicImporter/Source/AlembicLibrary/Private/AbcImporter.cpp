@@ -41,6 +41,7 @@
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshBuildData.h"
+#include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshEditorData.h"
@@ -666,7 +667,7 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 		const FMeshBoneInfo BoneInfo(FName(TEXT("RootBone"), FNAME_Add), TEXT("RootBone_Export"), INDEX_NONE);
 		const FTransform BoneTransform;
 		{
-			FReferenceSkeletonModifier RefSkelModifier(SkeletalMesh->GetRefSkeleton(), SkeletalMesh->GetSkeleton());
+			FReferenceSkeletonModifier RefSkelModifier(SkeletalMesh->GetRefSkeleton(), SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 			if (RefSkelModifier.FindBoneIndex(BoneInfo.Name) == INDEX_NONE)
 			{
 				RefSkelModifier.Add(BoneInfo, BoneTransform);
@@ -713,9 +714,10 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 		// Merge bones to the selected skeleton
 		ensure(Skeleton->MergeAllBonesToBoneTree(SkeletalMesh));
 		Skeleton->MarkPackageDirty();
-		if (SkeletalMesh->GetSkeleton() != Skeleton)
+		FSkeletalMeshEngineData& EngineData = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>();
+		if (EngineData.GetSkeleton() != Skeleton)
 		{
-			SkeletalMesh->SetSkeleton(Skeleton);
+			EngineData.SetSkeleton(Skeleton);
 			SkeletalMesh->MarkPackageDirty();
 		}
 
