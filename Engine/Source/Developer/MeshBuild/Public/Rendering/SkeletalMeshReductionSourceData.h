@@ -8,7 +8,7 @@
 #include "Rendering/MorphTargetData.h"
 #include "Serialization/BulkData.h"
 
-#define UE_API ENGINE_API
+#define UE_API MESHBUILD_API
 
 class FSkeletalMeshLODModel;
 
@@ -35,10 +35,10 @@ struct FReductionBaseSkeletalMeshBulkData
 	void CacheGeometryInfo(const FSkeletalMeshLODModel& SourceLODModel);
 
 public:
-	/** Default constructor. */
+	/** Default constructor. Exported for the tests in Engine. */
 	UE_API FReductionBaseSkeletalMeshBulkData();
 
-	/*Static function helper to serialize an array of reduction data. */
+	/* Static function helper to serialize an array of reduction data. Exported for the tests in Engine. */
 	UE_API static void Serialize(FArchive& Ar, TArray<FReductionBaseSkeletalMeshBulkData*>& ReductionBaseSkeletalMeshDatas, UObject* Owner, bool bOwnerHasVertexColors);
 
 	/** Serialization. */
@@ -51,7 +51,7 @@ public:
 	UE_API void LoadReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner, bool bOwnerHasVertexColors);
 
 	/** Return the number of vertices and triangles store in this bulk data. */
-	UE_API void GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner, bool bOwnerHasVertexColors);
+	void GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner, bool bOwnerHasVertexColors);
 
 	FByteBulkData& GetBulkData() { return BulkData; }
 

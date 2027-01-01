@@ -19,7 +19,7 @@
 #include "Serialization/BulkData.h"
 #include "SkeletalMeshTypes.h"
 
-#define UE_API ENGINE_API
+#define UE_API MESHBUILD_API
 
 struct FReferenceSkeleton;
 
@@ -216,12 +216,12 @@ struct FSkelMeshSection
 	}
 
 	/**
-	 * Serializes the section.
+	 * Serializes the section. Exported for the tests in Engine.
 	 *
 	 * @param bDerivedDataHasWireframe Whether derived data has the wireframe, which depends on the version the asset is built with.
 	 *                                 Unset for other data, where the archive's version decides.
 	 */
-	void Serialize(FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe = {});
+	UE_API void Serialize(FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe = {});
 	friend FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 	{
 		S.Serialize(Ar);
@@ -229,7 +229,7 @@ struct FSkelMeshSection
 	}
 
 	/** Serializes the section count and the sections of derived data, in the format of a serialized TArray. */
-	static void SerializeDerivedData(FArchive& Ar, TArray<FSkelMeshSection>& Sections, bool bHasWireframe);
+	static UE_API void SerializeDerivedData(FArchive& Ar, TArray<FSkelMeshSection>& Sections, bool bHasWireframe);
 
 	static void DeclareCustomVersions(FArchive& Ar);
 };
@@ -546,8 +546,8 @@ public:
 	* @param	Owner	UObject this structure is serialized within
 	* @param	bOwnerHasVertexColors	Whether the owner has vertex colors. Only used to load data from before the render data was split from the model
 	*/
-	void Serialize(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors);
-	static void DeclareCustomVersions(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors);
+	static UE_API void DeclareCustomVersions(FArchive& Ar);
 
 	/**
 	* Fill array with vertex position and tangent data from skel mesh chunks.
@@ -561,7 +561,7 @@ public:
 	*
 	* @param MappingData Array to fill.
 	*/
-	void GetClothMappingData(TArray<FMeshToMeshVertData>& MappingData, TArray<FClothBufferIndexMapping>& OutClothIndexMapping) const;
+	UE_API void GetClothMappingData(TArray<FMeshToMeshVertData>& MappingData, TArray<FClothBufferIndexMapping>& OutClothIndexMapping) const;
 
 
 
@@ -664,7 +664,7 @@ public:
 	* This function will update the chunked information for each section. Only old data before the 
 	* skeletal mesh build refactor should need to call this function.
 	*/
-	void UpdateChunkedSectionInfo(const FString& SkeletalMeshName);
+	UE_API void UpdateChunkedSectionInfo(const FString& SkeletalMeshName);
 
 	/**
 	* Copy one structure to the other, make sure all bulk data is unlock and the data can be read before copying.
@@ -693,7 +693,7 @@ public:
 	 * @param MaterialSlotNames  The imported slot name of each material of the mesh, used for the polygon groups.
 	 * @param bHasVertexColors   Whether the mesh has vertex colors.
 	 */
-	void GetMeshDescription(TConstArrayView<FName> MorphTargetNames, const FReferenceSkeleton& RefSkeleton, TConstArrayView<FName> MaterialSlotNames, bool bHasVertexColors, FMeshDescription& OutMeshDescription) const;
+	UE_API void GetMeshDescription(TConstArrayView<FName> MorphTargetNames, const FReferenceSkeleton& RefSkeleton, TConstArrayView<FName> MaterialSlotNames, bool bHasVertexColors, FMeshDescription& OutMeshDescription) const;
 };
 
 #undef UE_API

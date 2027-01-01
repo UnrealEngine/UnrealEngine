@@ -3,7 +3,7 @@
 
 #include "Rendering/SkinWeightProfileImportData.h"
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "UObject/AnimObjectVersion.h"
@@ -70,4 +70,4 @@ FArchive& operator<<(FArchive& Ar, FRawSkinWeight& OverrideEntry)
 	return Ar;
 }
 
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR

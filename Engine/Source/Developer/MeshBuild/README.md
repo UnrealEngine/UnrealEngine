@@ -1,7 +1,7 @@
 # MeshBuild
 
-The mesh build without Engine, for the editor and for cookers that don't link Engine. It covers static meshes and the
-import data of skeletal meshes. MeshBuilder, which builds the render data, depends on it.
+The mesh build without Engine, for the editor and for cookers that don't link Engine. It covers static meshes, and the
+import data and imported model of skeletal meshes. MeshBuilder, which builds the render data, depends on it.
 
 ## What it holds
 - `FStaticMeshSourceModel` (Public/Engine/StaticMeshSourceData.h) and `FStaticMeshEditorData` (StaticMeshEditorData.h,
@@ -17,9 +17,15 @@ import data of skeletal meshes. MeshBuilder, which builds the render data, depen
   bones, influences, morph targets and skin weight profiles of one skeletal mesh LOD, their conversion to and from a mesh
   description, and `FRawSkeletalMeshBulkData`, which stores them in meshes saved before mesh descriptions.
   `SkeletalMeshImportData::ProcessImportMeshInfluences` sorts and normalizes the influences. The build settings the
-  conversion reads, `FSkeletalMeshBuildSettings`, are in RenderAssets, because cooked meshes and games name them. The
-  reduction data that holds an Engine LOD model is in Engine (Rendering/SkeletalMeshReductionSourceData.h).
+  conversion reads, `FSkeletalMeshBuildSettings`, are in RenderAssets, because cooked meshes and games name them.
   MeshBuilder's Tests/SkeletalMeshImportDataTests.cpp covers it, because this module's own tests build without editor code.
+- `FSkeletalMeshModel` (Rendering/SkeletalMeshModel.h, editor only): the imported model of a skeletal mesh, which its
+  render data is built from. It has an `FSkeletalMeshLODModel` (SkeletalMeshLODModel.h) for each LOD, with the sections,
+  their `FSoftSkinVertex` vertices (SoftSkinVertex.h) and the imported skin weight profiles
+  (SkinWeightProfileImportData.h). SkeletalMeshReductionSourceData.h has the vertex and triangle counts that reduction
+  starts from, and reads the source models that old meshes saved instead. MeshBuilder's Tests/SkeletalMeshModelTests.cpp
+  covers saving and loading. Engine's SkeletalMeshBuildDataTests.cpp and SoftSkinVertexTests.cpp cover the rest,
+  including old versions.
 - `UE::StaticMesh::PutMeshDescriptionCacheRecord` (StaticMeshDescriptionCache.h, editor only): the content-addressed
   cache record of a source model's committed mesh description, and the r.StaticMesh.PutMeshDescriptionInDDC console
   variable that turns it on.

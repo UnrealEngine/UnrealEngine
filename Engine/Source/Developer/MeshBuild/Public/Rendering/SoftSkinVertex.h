@@ -13,7 +13,7 @@
 #include "Math/Vector4.h"
 #include "MeshUVChannelInfo.h"
 
-#define UE_API ENGINE_API
+#define UE_API MESHBUILD_API
 
 class FArchive;
 class FSkeletalMeshUnifiedBoneIndices;
@@ -50,13 +50,13 @@ struct FSoftSkinVertex
 	UE_API void RemapToUnifiedBones(TConstArrayView<uint16> BoneMap, const FSkeletalMeshUnifiedBoneIndices& UnifiedBoneIndices);
 
 	/**
-	* Serializer
+	* Serializer. Exported for the tests in Engine
 	*
 	* @param Ar - archive to serialize with
 	* @param V - vertex to serialize
 	* @return archive that was used
 	*/
-	friend FArchive& operator<<(FArchive& Ar, FSoftSkinVertex& V);
+	friend UE_API FArchive& operator<<(FArchive& Ar, FSoftSkinVertex& V);
 };
 
 #undef UE_API

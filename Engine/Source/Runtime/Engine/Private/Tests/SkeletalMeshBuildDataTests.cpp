@@ -16,6 +16,8 @@
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshVertexBuffer.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "ScopedTransaction.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -580,6 +582,130 @@ bool FLegacyReductionDataTest::RunTest(const FString& Parameters)
 	};
 	TestCounts({ true, false }, TEXT("LOD 0 simplified"));
 	TestCounts({ false }, TEXT("LOD 1 without info"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLegacyVertexBufferTest, "System.Engine.SkeletalMeshBuildData.LegacyVertexBuffer", TestFlags)
+bool FLegacyVertexBufferTest::RunTest(const FString& Parameters)
+{
+	// Old versions saved the GPU skin vertices in the LOD model. Loading must read past them
+	class FOldVersionWriter : public FMemoryWriter
+	{
+	public:
+		FOldVersionWriter(TArray<uint8>& Bytes, int32 SkeletalMeshVersion) : FMemoryWriter(Bytes, /*bIsPersistent=*/ true)
+		{
+			FCustomVersionContainer Versions = FCurrentCustomVersions::GetAll();
+			Versions.SetVersion(FSkeletalMeshCustomVersion::GUID, SkeletalMeshVersion, TEXT("Old"));
+			SetCustomVersions(Versions);
+		}
+		virtual void UsingCustomVersion(const FGuid&) override {}
+	};
+
+	const auto TestVersion = [this](int32 Version, bool bFullPrecisionUVs, bool bStripVertices, TOptional<int32> BrokenVertexCount = {})
+	{
+		const FString What = FString::Printf(TEXT("Version %d, full precision %d, stripped %d, broken count %d"), Version, bFullPrecisionUVs, bStripVertices, BrokenVertexCount.Get(0));
+		TArray<uint8> Saved;
+		FOldVersionWriter Writer(Saved, Version);
+
+		int32 Empty = 0;
+		uint8 IndexSize = sizeof(uint16);
+		int32 IndexElementSize = sizeof(uint16);
+		uint32 NumVertices = 3;
+		uint32 NumTexCoords = 2;
+		FString BulkDataID(TEXT("ID"));
+		bool bIsBuildDataAvailable = true;
+		bool bIsBulkDataEmpty = true;
+		int32 MaxImportVertex = 7;
+		{
+			FStripDataFlags ModelStripFlags(Writer);
+			Writer << Empty; // Sections
+			Writer << Empty; // User section data
+			Writer << IndexSize << IndexElementSize << Empty; // Index buffer
+			Writer << Empty; // Active bones
+			Writer << Empty; // Imported mesh infos
+			Writer << Empty; // Legacy size
+			Writer << NumVertices;
+			Writer << Empty; // Required bones
+			Writer << Empty; // Raw point indices
+			Writer << BulkDataID << bIsBuildDataAvailable << bIsBulkDataEmpty;
+			Writer << Empty; // Mesh to import vertex map
+			Writer << MaxImportVertex;
+			Writer << NumTexCoords;
+		}
+		{
+			// The format of FStripDataFlags, which only takes flags from the caller when cooking
+			uint8 GlobalStripFlags = bStripVertices ? static_cast<uint8>(FStripDataFlags::EStrippedData::AudioVisual) : 0;
+			uint8 ClassStripFlags = 0;
+			Writer << GlobalStripFlags << ClassStripFlags;
+			Writer << NumTexCoords << bFullPrecisionUVs;
+			if (Version < FSkeletalMeshCustomVersion::UseSeparateSkinWeightBuffer)
+			{
+				bool bExtraBoneInfluences = true;
+				Writer << bExtraBoneInfluences;
+			}
+			FVector MeshExtension(1.0);
+			FVector MeshOrigin(2.0);
+			Writer << MeshExtension << MeshOrigin;
+
+			const auto WriteVertices = [&Writer, NumVertices]<typename VertexType>(VertexType Vertex)
+			{
+				Vertex.Position = FVector3f(1.0f, 2.0f, 3.0f);
+				TArray<VertexType> Vertices;
+				Vertices.Init(Vertex, NumVertices);
+				Vertices.BulkSerialize(Writer);
+			};
+			if (BrokenVertexCount)
+			{
+				int32 VertexSize = sizeof(TGPUSkinVertexFloat16Uvs<2>);
+				Writer << VertexSize << *BrokenVertexCount;
+			}
+			else if (!bStripVertices && bFullPrecisionUVs)
+			{
+				WriteVertices(TGPUSkinVertexFloat32Uvs<2>{});
+			}
+			else if (!bStripVertices)
+			{
+				WriteVertices(TGPUSkinVertexFloat16Uvs<2>{});
+			}
+		}
+		if (Version >= FSkeletalMeshCustomVersion::UseSeparateSkinWeightBuffer)
+		{
+			FSkinWeightVertexBuffer SkinWeights;
+			Writer << SkinWeights;
+		}
+		Writer << IndexSize << IndexElementSize << Empty; // Adjacency index buffer
+		Writer << Empty; // Morph targets
+		int32 Marker = 0x12345678;
+		Writer << Marker;
+
+		FSkeletalMeshLODModel Loaded;
+		FMemoryReader Reader(Saved, /*bIsPersistent=*/ true);
+		Reader.SetCustomVersions(Writer.GetCustomVersions());
+		Loaded.Serialize(Reader, GetTransientPackage(), /*bOwnerHasVertexColors=*/ false);
+		if (BrokenVertexCount)
+		{
+			TestTrue(What + TEXT(": loading gives an error"), Reader.IsError());
+			return;
+		}
+		int32 LoadedMarker = 0;
+		Reader << LoadedMarker;
+		TestEqual(What + TEXT(": the data after the model"), LoadedMarker, Marker);
+		TestTrue(What + TEXT(": loading reads all that was saved"), !Reader.IsError() && Reader.AtEnd());
+		TestEqual(What + TEXT(": number of vertices"), Loaded.NumVertices, NumVertices);
+		TestEqual(What + TEXT(": number of texture coordinates"), Loaded.NumTexCoords, NumTexCoords);
+		TestEqual(What + TEXT(": highest imported vertex"), Loaded.MaxImportVertex, MaxImportVertex);
+	};
+	for (const int32 Version : { FSkeletalMeshCustomVersion::UseSharedColorBufferFormat, FSkeletalMeshCustomVersion::RemoveSourceData })
+	{
+		TestVersion(Version, /*bFullPrecisionUVs=*/ false, /*bStripVertices=*/ false);
+		TestVersion(Version, /*bFullPrecisionUVs=*/ true, /*bStripVertices=*/ false);
+		TestVersion(Version, /*bFullPrecisionUVs=*/ false, /*bStripVertices=*/ true);
+	}
+
+	AddExpectedError(TEXT("The legacy vertex buffer in .* is invalid"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestVersion(FSkeletalMeshCustomVersion::RemoveSourceData, /*bFullPrecisionUVs=*/ false, /*bStripVertices=*/ false, /*BrokenVertexCount=*/ -1);
+	// More vertices than there is data
+	TestVersion(FSkeletalMeshCustomVersion::RemoveSourceData, /*bFullPrecisionUVs=*/ false, /*bStripVertices=*/ false, /*BrokenVertexCount=*/ MAX_int32);
 	return true;
 }
 

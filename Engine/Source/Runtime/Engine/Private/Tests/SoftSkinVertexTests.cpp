@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "Rendering/SoftSkinVertex.h"
-
 #include "GPUSkinVertexFactory.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/AutomationTest.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Rendering/SkinBoneInfluences.h"
@@ -20,6 +17,8 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SoftSkinVertex.h"
 
 namespace UE::SoftSkinVertex::Tests
 {

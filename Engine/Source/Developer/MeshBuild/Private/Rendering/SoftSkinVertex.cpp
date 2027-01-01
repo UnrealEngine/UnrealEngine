@@ -6,8 +6,8 @@
 #if WITH_EDITOR
 
 #include "BoneIndices.h"
-#include "EngineLogs.h"
 #include "PackedNormal.h"
+#include "RenderAssetsLogs.h"
 #include "Serialization/Archive.h"
 #include "SkeletalMeshTypes.h"
 #include "UObject/AnimObjectVersion.h"

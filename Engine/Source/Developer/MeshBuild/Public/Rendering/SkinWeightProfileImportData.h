@@ -5,7 +5,7 @@
 
 #include "CoreTypes.h"
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 
 #include "BoneIndices.h"
 #include "Containers/Array.h"
@@ -38,4 +38,4 @@ struct FImportedSkinWeightProfileData
 	friend FArchive& operator<<(FArchive& Ar, FImportedSkinWeightProfileData& ProfileData);
 };
 
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR

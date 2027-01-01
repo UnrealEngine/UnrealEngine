@@ -10,7 +10,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshReductionSourceData.h"
 
-#define UE_API ENGINE_API
+#define UE_API MESHBUILD_API
 
 class FSkeletalMeshLODModel;
 class FArchive;
@@ -50,7 +50,7 @@ public:
 	 *	Util to regenerate a GUID for this Model based on hashing its data 
 	 *	Used by old content, rather than a random new GUID.
 	 */
-	void GenerateGUIDFromHash(UObject* Owner);
+	UE_API void GenerateGUIDFromHash(UObject* Owner);
 
 	/** Get current GUID Id as a string, for DDC key */
 	UE_API FString GetIdString() const;

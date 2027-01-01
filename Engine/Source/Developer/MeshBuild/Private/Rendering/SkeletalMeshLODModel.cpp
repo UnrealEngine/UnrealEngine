@@ -4,22 +4,21 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 
 #if WITH_EDITOR
-#include "EngineLogs.h"
-#include "EngineUtils.h"
 #include "OverlappingVerticesCustomVersion.h"
-#include "Rendering/MultiSizeIndexContainer.h"
-#include "Rendering/SkeletalMeshLODRenderData.h"
-#include "Rendering/SkeletalMeshRenderDataBuild.h"
-#include "Rendering/SkeletalMeshVertexBuffer.h"
-#include "Rendering/ColorVertexBuffer.h"
-#include "Rendering/SkinWeightVertexBuffer.h"
-#include "SkeletalMeshLegacyCustomVersions.h"
-#include "UObject/RenderingObjectVersion.h"
-#include "Serialization/MemoryWriter.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
-#include "SkeletalMeshAttributes.h"
 #include "ReferenceSkeleton.h"
-
+#include "RenderAssetsLogs.h"
+#include "Rendering/ColorVertexBuffer.h"
+#include "Rendering/MultiSizeIndexContainer.h"
+#include "Rendering/SkeletalMeshVertexData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
+#include "RenderMath.h"
+#include "Serialization/MemoryWriter.h"
+#include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshLegacyCustomVersions.h"
+#include "StripDataFlags.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/RenderingObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 /** Legacy 'rigid' skin vertex */
 struct FLegacyRigidSkinVertex
@@ -612,6 +611,51 @@ struct FLegacySkelMeshChunk
 	}
 };
 
+/** Reads past the GPU skin vertices that old versions saved with the model. They are derived data now */
+static void SkipLegacyVertexBuffer(FArchive& Ar)
+{
+	FStripDataFlags StripFlags(Ar, 0, FPackageFileVersion::CreateUE4Version(VER_UE4_STATIC_SKELETAL_MESH_SERIALIZATION_FIX));
+
+	uint32 NumTexCoords = 0;
+	bool bUseFullPrecisionUVs = false;
+	Ar << NumTexCoords;
+	Ar << bUseFullPrecisionUVs;
+
+	if (Ar.UEVer() >= VER_UE4_SUPPORT_GPUSKINNING_8_BONE_INFLUENCES && Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::UseSeparateSkinWeightBuffer)
+	{
+		bool bExtraBoneInfluences = false;
+		Ar << bExtraBoneInfluences;
+	}
+
+	FVector MeshExtension;
+	FVector MeshOrigin;
+	Ar << MeshExtension << MeshOrigin;
+
+	if (!StripFlags.IsAudioVisualDataStripped())
+	{
+		// The format of TArray::BulkSerialize
+		int32 VertexSize = 0;
+		int32 NumVertices = 0;
+		Ar << VertexSize;
+		Ar << NumVertices;
+		if (VertexSize < 0 || NumVertices < 0)
+		{
+			UE_LOGF(LogSkeletalMesh, Error, "The legacy vertex buffer in %ls is invalid: %d vertices of %d bytes.", *Ar.GetArchiveName(), NumVertices, VertexSize);
+			Ar.SetError();
+			return;
+		}
+
+		// A small buffer, so that a broken size can't cause a huge allocation
+		uint8 Bytes[4096];
+		for (int64 NumBytesLeft = static_cast<int64>(VertexSize) * NumVertices; NumBytesLeft > 0 && !Ar.IsError();)
+		{
+			const int64 NumBytes = FMath::Min<int64>(NumBytesLeft, sizeof(Bytes));
+			Ar.Serialize(Bytes, NumBytes);
+			NumBytesLeft -= NumBytes;
+		}
+	}
+}
+
 void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FSkeletalMeshLODModel::Serialize"), STAT_SkeletalMeshLODModel_Serialize, STATGROUP_LoadTime);
@@ -805,8 +849,11 @@ void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, bool bOwnerH
 		// All this data has now moved to derived data, but need to handle loading older LOD Models where it was serialized with asset
 		if (Ar.IsLoading() && Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::SplitModelAndRenderData)
 		{
-			FDummySkeletalMeshVertexBuffer DummyVertexBuffer;
-			Ar << DummyVertexBuffer;
+			SkipLegacyVertexBuffer(Ar);
+			if (Ar.IsError())
+			{
+				return;
+			}
 
 			if (Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) >= FSkeletalMeshCustomVersion::UseSeparateSkinWeightBuffer)
 			{

@@ -5,10 +5,10 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
-#include "EngineUtils.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
+#include "StripDataFlags.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 FSkeletalMeshModel::FSkeletalMeshModel()
