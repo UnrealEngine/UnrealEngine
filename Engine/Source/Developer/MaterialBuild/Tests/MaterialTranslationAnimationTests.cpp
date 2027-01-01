@@ -101,8 +101,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::The editor captions", "[Material
 // A material that animates reads the view's time. Without the time extern the material would be frozen at its first frame.
 TEST_CASE("MaterialBuild::AnimationExpressions::Time reads the view's game time or real time", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		const FString Roughness = TranslateRoughness(*Material, AddExpression<UMaterialExpressionTime>(*Material));
@@ -122,8 +120,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::Time reads the view's game time 
 
 TEST_CASE("MaterialBuild::AnimationExpressions::Time wraps around its period", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// A period of zero stops the time.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -145,8 +141,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::Time wraps around its period", "
 
 TEST_CASE("MaterialBuild::AnimationExpressions::Sine and Cosine take their input scaled by the period", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// Without a period the input is in radians: cos(0) is 1 and sin(0) is 0.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -174,8 +168,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::Sine and Cosine take their input
 
 TEST_CASE("MaterialBuild::AnimationExpressions::Sine and Cosine fail without an input", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	for (const bool bSine : { true, false })
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -188,8 +180,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::Sine and Cosine fail without an 
 
 TEST_CASE("MaterialBuild::AnimationExpressions::Max, Min, Step and SmoothStep use their constants for inputs that are not connected", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		UMaterialExpressionMax* Max = AddExpression<UMaterialExpressionMax>(*Material);
@@ -248,8 +238,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::Max, Min, Step and SmoothStep us
 // A scrolling texture coordinate needs the time: a panner without a connected time scrolls with the view's game time.
 TEST_CASE("MaterialBuild::AnimationExpressions::Panner scrolls with the game time unless a time is connected", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	auto TranslatePannerX = [](UMaterialExpressionConstant* Time, const TStrongObjectPtr<UMaterial>& Material)
 	{
 		UMaterialExpressionPanner* Panner = AddExpression<UMaterialExpressionPanner>(*Material);
@@ -298,8 +286,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::The shading vector classes keep 
 
 TEST_CASE("MaterialBuild::AnimationExpressions::Normalize scales a vector to unit length", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// (3, 0, 4) has length 5, so its first component is 0.6.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -331,8 +317,6 @@ TEST_CASE("MaterialBuild::AnimationExpressions::Normalize scales a vector to uni
 // leave the material flat.
 TEST_CASE("MaterialBuild::AnimationExpressions::Fresnel reads the pixel normal and its exponent", "[MaterialBuild][AnimationExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionFresnel* Fresnel = AddExpression<UMaterialExpressionFresnel>(*Material);
 	Fresnel->Exponent = 3.f;

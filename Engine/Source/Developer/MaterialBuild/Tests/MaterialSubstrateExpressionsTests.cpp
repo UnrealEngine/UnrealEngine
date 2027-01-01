@@ -2,8 +2,8 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The Substrate shading models, material attributes conversion, slab and eye expressions, which a cooker without Engine loads and builds: their editor
-// information, and the BSDF each emits. The Substrate tree the BSDFs are placed in is Engine's, so the cases install a
-// Substrate translator that hands the BSDF of the front material to the test instead of placing it.
+// information, and the BSDF each emits. The cases connect the BSDF to a probe that hands it to the test, as they don't test the
+// Substrate tree of a material.
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION && WITH_EDITOR
 
@@ -12,6 +12,7 @@
 #include "MaterialBuildTestEngineHost.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "MaterialSubstrateExpressionTestTypes.h"
 #include "MaterialTranslationTestHelpers.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitions.h"
@@ -47,58 +48,31 @@ namespace
 {
 	using FInspectBSDF = TFunctionRef<void(FMaterialEmitter& Em, const FSubstrateBSDFExtern& BSDF, TConstArrayView<MIR::FValue*> Arguments)>;
 
-	const MIR::FNamedUserType GTestSubstrateDataType{ TEXTVIEW("FSubstrateData") };
-
-	// Hands the BSDF connected to the front material to the test, and translates the rest of the material without Substrate.
-	class FInspectingSubstrateTranslator final : public MaterialTranslation::ISubstrateTranslator
-	{
-	public:
-		explicit FInspectingSubstrateTranslator(FInspectBSDF InInspect)
-			: Inspect(InInspect)
-		{
-		}
-
-		virtual MIR::FType GetDataType() const override { return MIR::FType::MakeUserType(&GTestSubstrateDataType); }
-		virtual bool IsData(const MIR::FType& Type) const override { return Type.AsUserType() == &GTestSubstrateDataType; }
-		virtual MIR::FValueRef EmitDefaultSlab(MIR::FEmitter& Em) const override { return Em.Extern<FSubstrateDefaultSlabExtern>({}); }
-		virtual void Initialize(FMaterialEmitter&, const FMaterialModuleParams&) const override {}
-		virtual void GetFrontMaterialInputs(FMaterialEmitter& Em, TArray<const FExpressionInput*>& OutInputs) const override
-		{
-			OutInputs.Add(&Em.GetBaseMaterial()->GetEditorOnlyData()->FrontMaterial);
-		}
-		virtual MIR::FValueRef EmitFrontMaterial(FMaterialEmitter& Em, MIR::FValueRef) const override
-		{
-			const MIR::FValueRef FrontMaterial = Em.Input(&Em.GetBaseMaterial()->GetEditorOnlyData()->FrontMaterial);
-			const FSubstrateBSDFExtern* BSDF = FrontMaterial.IsValid() ? FrontMaterial->AsExternDefinition<FSubstrateBSDFExtern>() : nullptr;
-			if (BSDF)
-			{
-				++NumInspected;
-				Inspect(Em, *BSDF, FrontMaterial->As<MIR::FExtern>()->GetArguments());
-			}
-			// The BSDF is placed in no tree, so the material must not read it.
-			return {};
-		}
-		virtual MIR::FValueRef EmitPreviewColor(FMaterialEmitter& Em) const override { return Em.ConstantFloat3(FVector3f::ZeroVector); }
-		virtual void GenerateOutputAndDefines(MIR::FModule&, MIR::FUserData&, const FMaterialModuleParams&) const override {}
-		virtual void UpdateAnisotropy(MIR::FUserData&, bool) const override {}
-		virtual void SetShadingModelOverriddenToDefaultLit(FMaterialEmitter&) const override {}
-
-		mutable int32 NumInspected = 0;
-
-	private:
-		FInspectBSDF Inspect;
-	};
-
 	// Translates the material with Expression as its front material and calls Inspect with the BSDF the expression emitted.
+	// Substrate is off, so the translation doesn't read the front material: a probe connected to a customized UV reads it. Every
+	// domain and shading model has those, and no expression here reads them from the root node, which would be a loop.
 	void InspectBSDF(UMaterial& Material, UMaterialExpression* Expression, FInspectBSDF Inspect,
 		UMaterialInstance* Instance = nullptr, EMaterialShaderMapUsage::Type Usage = EMaterialShaderMapUsage::Default, bool bPreview = false)
 	{
 		Material.GetEditorOnlyData()->FrontMaterial.Connect(0, Expression);
 
-		const FDefaultTranslatorsGuard Guard;
-		const FInspectingSubstrateTranslator Translator(Inspect);
-		MaterialTranslation::SetSubstrateTranslator(&Translator);
-		const FTranslation Translation = Translate(Material, Instance, Usage, bPreview ? Expression : nullptr);
+		int32 NumInspected = 0;
+		UMaterialBuildTestProbeExpression* Probe = AddExpression<UMaterialBuildTestProbeExpression>(Material);
+		Probe->Input.Connect(0, Expression);
+		Probe->Inspect = [&NumInspected, Inspect](FMaterialEmitter& Em, MIR::FValueRef Value)
+		{
+			if (const FSubstrateBSDFExtern* BSDF = Value.IsValid() ? Value->AsExternDefinition<FSubstrateBSDFExtern>() : nullptr)
+			{
+				++NumInspected;
+				Inspect(Em, *BSDF, Value->As<MIR::FExtern>()->GetArguments());
+			}
+		};
+		// The probe outlives this call in the material, and what it captures doesn't.
+		ON_SCOPE_EXIT { Probe->Inspect.Reset(); };
+		Material.NumCustomizedUVs = 1;
+		Material.GetEditorOnlyData()->CustomizedUVs[0].Connect(0, Probe);
+
+		const FTranslation Translation = Translate(Material, Instance, Usage, bPreview ? Probe : nullptr);
 		INFO(Translation.AllErrors());
 		// Water and thin translucency need an output node, which Material lacks. The translator looks for it after it emitted the BSDF.
 		for (const FString& Error : Translation.Errors)
@@ -106,7 +80,7 @@ namespace
 			CHECK(((Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater) && Error.Contains(TEXT("SingleLayerWater materials")))
 				|| (Material.GetShadingModels().HasShadingModel(MSM_ThinTranslucent) && Error.Contains(TEXT("ThinTranslucent materials")))));
 		}
-		REQUIRE(Translator.NumInspected == 1);
+		REQUIRE(NumInspected == 1);
 	}
 
 	// An instance of the material that overrides its shading model.

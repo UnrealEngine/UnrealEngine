@@ -15,6 +15,7 @@
 #include "HAL/IConsoleManager.h"
 #include "MaterialAsyncCacheTracker.h"
 #include "MaterialShaderType.h"
+#include "Materials/MaterialBuildEngineHostPrivate.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialShaderMapKey.h"
 #include "Materials/Translation/MaterialTranslator_MIR.h"
@@ -171,11 +172,11 @@ static FIoHash ComputeMIRTranslationDDCKeyHash(const FMaterialShaderMapId& Shade
 	MirKeyBuilder << GetMaterialShaderMapKeyString(ShaderMapId, ShaderParameters, ShaderPlatform, false);
 	MirKeyBuilder << UTF8TEXTVIEW("_MIR_");
 	GMaterialIRTranslationDDCVersion.AppendString(MirKeyBuilder, EGuidFormats::Digits);
-	// Translations with the default Substrate translator can produce different results, so they get their own keys. Keys
-	// of translations with an installed translator have no suffix.
-	if (Private::IsUsingDefaultSubstrateTranslator())
+	// Without Engine, materials miss some of the data Engine derives on load, so their translations can differ and get their own
+	// keys. Keys of translations with Engine have no suffix.
+	if (!UE::MaterialBuild::Private::HasEngineHost())
 	{
-		MirKeyBuilder << UTF8TEXTVIEW("_DefaultSubstrateTranslator");
+		MirKeyBuilder << UTF8TEXTVIEW("_NoEngine");
 	}
 	return FIoHash::HashBuffer(MakeMemoryView(MirKeyBuilder));
 }

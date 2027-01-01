@@ -978,8 +978,8 @@ bool FMaterialAsyncCacheTranslationKeyReuseTest::RunTest(const FString& Paramete
 	return true;
 }
 
-// With Engine's Substrate translator installed, the MIR DDC key is the shader map key, the MIR suffix and the MIR
-// translation version, with nothing added: only translations with the default Substrate translator get their own keys.
+// With Engine, the MIR DDC key is the shader map key, the MIR suffix and the MIR translation version, with nothing added:
+// only translations without Engine get their own keys.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationKeyWithEngineTranslatorsTest,
 	"System.Engine.Materials.AsyncCacheRecovery.TranslationKeyWithEngineTranslators",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -999,7 +999,7 @@ bool FMaterialTranslationKeyWithEngineTranslatorsTest::RunTest(const FString& Pa
 	ExpectedKey << UTF8TEXTVIEW("_MIR_");
 	GMaterialIRTranslationDDCVersion.AppendString(ExpectedKey, EGuidFormats::Digits);
 
-	UTEST_TRUE(TEXT("The key has nothing added for the default Substrate translator"),
+	UTEST_TRUE(TEXT("The key has nothing added for a translation without Engine"),
 		MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(Resource, ShaderMapId) == FIoHash::HashBuffer(MakeMemoryView(ExpectedKey)));
 	return true;
 }

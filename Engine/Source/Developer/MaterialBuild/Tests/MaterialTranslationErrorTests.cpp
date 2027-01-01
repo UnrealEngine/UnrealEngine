@@ -36,8 +36,6 @@ namespace
 
 TEST_CASE("MaterialBuild::TranslationErrors::A function output that nothing feeds fails the translation", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewFunction(TEXT("MF_TestUnconnectedOutput"));
 	AddFunctionOutput(*Function);
 
@@ -54,8 +52,6 @@ TEST_CASE("MaterialBuild::TranslationErrors::A function output that nothing feed
 
 TEST_CASE("MaterialBuild::TranslationErrors::A function cannot call itself", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewFunction(TEXT("MF_TestSelfCall"));
 	UMaterialExpressionFunctionOutput* Output = AddFunctionOutput(*Function);
 	UMaterialExpressionMaterialFunctionCall* Inner = AddExpression<UMaterialExpressionMaterialFunctionCall>(*Function);
@@ -77,8 +73,6 @@ TEST_CASE("MaterialBuild::TranslationErrors::A function cannot call itself", "[M
 // Regression: without Engine, a water or thin translucent material fails for a node it has, or an absorption medium node is not checked.
 TEST_CASE("MaterialBuild::TranslationErrors::Shading models need their output node", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	static const TCHAR* const WaterError = TEXT("requires the use of SingleLayerWaterMaterial output node");
 	static const TCHAR* const ThinTranslucentError = TEXT("requires the use of ThinTranslucentMaterial output node");
 	static const TCHAR* const AbsorptionError = TEXT("AbsorptionMedium custom output requires Default Lit shading model");
@@ -127,8 +121,6 @@ TEST_CASE("MaterialBuild::TranslationErrors::Shading models need their output no
 
 TEST_CASE("MaterialBuild::TranslationFunctionInputs::An open function input reads its preview value", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewFunction(TEXT("MF_TestPreviewDefault"));
 	UMaterialExpressionFunctionInput* Input = AddExpression<UMaterialExpressionFunctionInput>(*Function);
 	Input->InputName = TEXT("In");
@@ -149,8 +141,6 @@ TEST_CASE("MaterialBuild::TranslationFunctionInputs::An open function input read
 
 TEST_CASE("MaterialBuild::TranslationErrors::A failed translation is reported again when repeated", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewFunction(TEXT("MF_TestRepeatFailure"));
 	AddFunctionOutput(*Function);
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();

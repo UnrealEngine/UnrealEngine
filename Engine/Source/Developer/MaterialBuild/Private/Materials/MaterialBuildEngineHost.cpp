@@ -15,11 +15,17 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureCube.h"
 #include "Engine/VolumeTexture.h"
+#include "MaterialDomain.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialAttributeDefinitions.h"
+#include "Materials/MaterialBuildEngineHostPrivate.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
+#include "Materials/MaterialExpressionShadingModel.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/Translation/MaterialTranslator.h"
+#include "RenderUtils.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 
@@ -116,9 +122,16 @@ public:
 	}
 
 	virtual void ReorderMaterialAttributeInputs(UMaterial& Material) override { UE::MaterialBuild::ReorderMaterialAttributeInputs(Material); }
-	// Without Engine there is no Substrate conversion.
+
+	// Without Engine there is no Substrate conversion, so a material that needs one is an error: it would cook wrong.
 	virtual void ApplyPostPropagateFixups(UMaterial& Material) override
 	{
+		const FString Error = Private::GetMissingSubstrateStepsError(Material);
+		if (!Error.IsEmpty())
+		{
+			UE_LOGF(LogMaterial, Error, "%ls: %ls", *Material.GetPathName(), *Error);
+		}
+
 		Material.GetPartial<FMaterialEditorEvents>().UpdateUsedWithVolumetricCloud(Material.GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID),
 			[&Material](TFunctionRef<bool(UMaterialExpression*)> Predicate)
 			{
@@ -202,6 +215,57 @@ IMaterialBuildEngineHost& GetEngineHost()
 void SetEngineHost(IMaterialBuildEngineHost* Host)
 {
 	GEngineHost = Host;
+}
+
+bool Private::HasEngineHost()
+{
+	return GEngineHost != nullptr;
+}
+
+FString Private::GetMissingSubstrateStepsError(const UMaterial& Material)
+{
+	const UMaterialEditorOnlyData* EditorOnly = Material.GetEditorOnlyData();
+	if (!Substrate::IsSubstrateEnabled() || !EditorOnly)
+	{
+		return FString();
+	}
+	if (EditorOnly->FrontMaterial.IsConnected())
+	{
+		return TEXT("The material uses the Front Material input. Engine derives its settings from the Substrate graph, so a process without Engine can't build it.");
+	}
+	const FMaterialBuildData& BuildData = Material.GetPartial<FMaterialBuildData>();
+	// Engine collects the shading models again on load, so the saved ones can be older than a function or layer the material uses.
+	if (Material.IsShadingModelFromMaterialExpression() && (Material.MaterialDomain == MD_Surface || Material.MaterialDomain == MD_Volume))
+	{
+		FMaterialShadingModelField GraphShadingModels;
+		BuildData.ForEachExpressionInMaterialAndFunctions([&GraphShadingModels](UMaterialExpression* Expression)
+		{
+			const UMaterialExpressionShadingModel* ShadingModel = Cast<UMaterialExpressionShadingModel>(Expression);
+			if (ShadingModel && ShadingModel->ShadingModel < MSM_NUM)
+			{
+				GraphShadingModels.AddShadingModel(ShadingModel->ShadingModel);
+			}
+			return true;
+		});
+		// Like Engine, a graph without a shading model is default lit.
+		if (!GraphShadingModels.IsValid())
+		{
+			GraphShadingModels.AddShadingModel(MSM_DefaultLit);
+		}
+		if (GraphShadingModels != Material.GetShadingModels())
+		{
+			return TEXT("The material was saved with other shading models than its graph has now, and Engine updates them on load. Load and save the material in the editor to build it in a process without Engine.");
+		}
+	}
+	if (Material.GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddMaterialSubstrateSubsurfaceType)
+	{
+		return FString();
+	}
+	if (!BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateSlabBSDF>())
+	{
+		return FString();
+	}
+	return TEXT("The material has a Substrate slab saved before slabs had a subsurface type, which Engine converts on load. Load and save the material in the editor to build it in a process without Engine.");
 }
 
 } // namespace UE::MaterialBuild

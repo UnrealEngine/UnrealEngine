@@ -125,8 +125,6 @@ TEST_CASE("MaterialBuild::LayerExpressions::Saved names", "[MaterialBuild][Layer
 // Regression: a material with layers fails to translate without Engine, or blends the wrong layers.
 TEST_CASE("MaterialBuild::LayerExpressions::A stack translates to its blended attributes", "[MaterialBuild][LayerExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Background = NewLayer(TEXT("ML_TestBackground"), 0.25f);
 	const TStrongObjectPtr<UMaterialFunction> Top = NewLayer(TEXT("ML_TestTop"), 0.75f);
 	const TStrongObjectPtr<UMaterialFunction> Blend = NewBlend(TEXT("MLB_TestBlend"));
@@ -198,8 +196,6 @@ TEST_CASE("MaterialBuild::LayerExpressions::The nodes of layers and blends are f
 // Regression: a stack that can't be used translates anyway, or fails without saying which entry is wrong.
 TEST_CASE("MaterialBuild::LayerExpressions::Invalid stacks fail with the entry in the error", "[MaterialBuild][LayerExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Layer = NewLayer(TEXT("ML_TestValid"), 0.25f);
 	const TStrongObjectPtr<UMaterialFunction> Blend = NewBlend(TEXT("MLB_TestValid"));
 	const TStrongObjectPtr<UMaterialFunction> OneInputBlend = NewFunction(TEXT("MLB_TestOneInput"));
@@ -244,8 +240,6 @@ TEST_CASE("MaterialBuild::LayerExpressions::Invalid stacks fail with the entry i
 // Regression: a saved Layer Stack loses its input pins, or translates instead of asking for its replacement.
 TEST_CASE("MaterialBuild::LayerExpressions::A removed Layer Stack keeps its pins and fails with an error", "[MaterialBuild][LayerExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	Material->bUseMaterialAttributes = true;
 	UMaterialExpressionLayerStack* Stack = AddExpression<UMaterialExpressionLayerStack>(*Material);
@@ -285,8 +279,6 @@ TEST_CASE("MaterialBuild::LayerExpressions::A removed Layer Stack keeps its pins
 // Regression: layers in a material function, or two layer nodes, translate to a wrong result instead of an error.
 TEST_CASE("MaterialBuild::LayerExpressions::One node per material and none in functions", "[MaterialBuild][LayerExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	Material->bUseMaterialAttributes = true;
 
@@ -335,8 +327,6 @@ TEST_CASE("MaterialBuild::LayerExpressions::One node per material and none in fu
 // Regression: Dynamic Layers fails to translate without Engine, drops its input, or runs with a profile it doesn't support.
 TEST_CASE("MaterialBuild::LayerExpressions::Dynamic Layers without a palette passes its input through", "[MaterialBuild][LayerExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	Material->bUseMaterialAttributes = true;
 	Material->bMaterialTranslatorProfileOverridden = true;

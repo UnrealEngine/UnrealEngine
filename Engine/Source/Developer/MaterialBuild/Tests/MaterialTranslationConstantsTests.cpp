@@ -14,8 +14,6 @@ namespace UE::MaterialBuild::Tests::Translation
 // What the pixel inputs of a material with nothing connected are, which every other translation test builds on.
 TEST_CASE("MaterialBuild::TranslationConstants::An empty material translates to the default inputs", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	const FTranslation Translation = Translate(*Material);
 	INFO(Translation.AllErrors());
@@ -34,8 +32,6 @@ TEST_CASE("MaterialBuild::TranslationConstants::An empty material translates to 
 
 TEST_CASE("MaterialBuild::TranslationConstants::A scalar constant is written as a literal", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant* Constant = AddExpression<UMaterialExpressionConstant>(*Material);
 	Constant->R = 0.75f;
@@ -54,8 +50,6 @@ TEST_CASE("MaterialBuild::TranslationConstants::A scalar constant is written as 
 
 TEST_CASE("MaterialBuild::TranslationConstants::A negative constant keeps its sign", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant* Constant = AddExpression<UMaterialExpressionConstant>(*Material);
 	Constant->R = -1.5f;
@@ -68,8 +62,6 @@ TEST_CASE("MaterialBuild::TranslationConstants::A negative constant keeps its si
 
 TEST_CASE("MaterialBuild::TranslationConstants::A vector constant is written as a vector literal", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant3Vector* Constant = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
 	Constant->Constant = FLinearColor(0.25f, 0.5f, 0.75f);
@@ -86,8 +78,6 @@ TEST_CASE("MaterialBuild::TranslationConstants::A vector constant is written as 
 
 TEST_CASE("MaterialBuild::TranslationConstants::The red output of a vector constant is a single channel", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant3Vector* Constant = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
 	Constant->Constant = FLinearColor(0.25f, 0.5f, 0.75f);
@@ -100,8 +90,6 @@ TEST_CASE("MaterialBuild::TranslationConstants::The red output of a vector const
 
 TEST_CASE("MaterialBuild::TranslationConstants::A constant that nothing reads does not change the result", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Empty = NewMaterial();
 	const FTranslation EmptyTranslation = Translate(*Empty);
 

@@ -82,7 +82,6 @@ TEST_CASE("MaterialBuild::TextureExpressions::A texture parameter is named after
 
 TEST_CASE("MaterialBuild::TextureExpressions::A texture parameter reads its texture from the material's parameters", "[MaterialBuild][TextureExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
 	const TStrongObjectPtr<UTexture2D> Texture = NewColorTexture();
 
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -175,8 +174,6 @@ TEST_CASE("MaterialBuild::TextureExpressions::A legacy sampler type follows the 
 
 TEST_CASE("MaterialBuild::TextureExpressions::A texture coordinate reads its channel, tiled", "[MaterialBuild][TextureExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionTextureCoordinate* Coordinate = AddExpression<UMaterialExpressionTextureCoordinate>(*Material);
 	Coordinate->CoordinateIndex = 1;
@@ -199,8 +196,6 @@ TEST_CASE("MaterialBuild::TextureExpressions::A texture coordinate reads its cha
 
 TEST_CASE("MaterialBuild::TextureExpressions::Unmirroring a texture coordinate reads the mirroring sign", "[MaterialBuild][TextureExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionTextureCoordinate* Coordinate = AddExpression<UMaterialExpressionTextureCoordinate>(*Material);
 	Material->GetEditorOnlyData()->Normal.Connect(0, Coordinate);
@@ -221,7 +216,6 @@ TEST_CASE("MaterialBuild::TextureExpressions::Unmirroring a texture coordinate r
 
 TEST_CASE("MaterialBuild::TextureExpressions::A texture sample reads its texture at its coordinates", "[MaterialBuild][TextureExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
 	const TStrongObjectPtr<UTexture2D> Texture = NewColorTexture();
 
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -250,8 +244,6 @@ TEST_CASE("MaterialBuild::TextureExpressions::A texture sample reads its texture
 
 TEST_CASE("MaterialBuild::TextureExpressions::A texture sample without a texture fails", "[MaterialBuild][TextureExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	Material->GetEditorOnlyData()->BaseColor.Connect(0, AddSample(*Material, nullptr));
 
@@ -263,7 +255,6 @@ TEST_CASE("MaterialBuild::TextureExpressions::A texture sample without a texture
 
 TEST_CASE("MaterialBuild::TextureExpressions::A texture sample reads the mip level it is given", "[MaterialBuild][TextureExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
 	const TStrongObjectPtr<UTexture2D> Texture = NewColorTexture();
 
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -288,7 +279,6 @@ TEST_CASE("MaterialBuild::TextureExpressions::A texture sample reads the mip lev
 
 TEST_CASE("MaterialBuild::TextureExpressions::A normal sampler unpacks its normal map", "[MaterialBuild][TextureExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
 	const TStrongObjectPtr<UTexture2D> Texture(NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient));
 	Texture->SRGB = false;
 	Texture->CompressionSettings = TC_Normalmap;

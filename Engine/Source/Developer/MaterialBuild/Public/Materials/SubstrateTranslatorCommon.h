@@ -13,6 +13,7 @@
 #include "Materials/Translation/SubstrateMaterialComplexity.h"
 #include "SubstrateDefinitions.h"
 
+#define UE_API MATERIALBUILD_API
 
 struct FEnvironmentDefines;
 class UMaterialExpression;
@@ -22,9 +23,9 @@ class UMaterialExpression;
 
 FString GetSubstrateBSDFName(uint8 BSDFType);
 
-void AssignOperatorIndexIfNotNull(int32& NextOperatorPin, FSubstrateOperator* Operator);
+UE_API void AssignOperatorIndexIfNotNull(int32& NextOperatorPin, FSubstrateOperator* Operator);
 
-void CombineFlagForParameterBlending(FSubstrateOperator& DstOp, FSubstrateOperator* OpA, FSubstrateOperator* OpB = nullptr);
+UE_API void CombineFlagForParameterBlending(FSubstrateOperator& DstOp, FSubstrateOperator* OpA, FSubstrateOperator* OpB = nullptr);
 
 namespace Substrate
 {
@@ -39,12 +40,12 @@ enum ESubstrateCompilationContext : uint8
 };
 
 
-FString GetParametersSharedLocalBasesName(ESubstrateCompilationContext CompilationContextIndex);
-FString GetParametersSubstrateTreeName(ESubstrateCompilationContext CompilationContextIndex);
-FString GetSubstrateSharedLocalBasisIndexMacroInner(const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, uint32 Mode);
+UE_API FString GetParametersSharedLocalBasesName(ESubstrateCompilationContext CompilationContextIndex);
+UE_API FString GetParametersSubstrateTreeName(ESubstrateCompilationContext CompilationContextIndex);
+UE_API FString GetSubstrateSharedLocalBasisIndexMacroInner(const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, uint32 Mode);
 
 // Returns the index of the BSDF a metallic correction applies to in the Substrate tree, or INDEX_NONE if it cannot be found.
-int32 GetMetallicCorrectionBSDFIndex(TFunctionRef<const FSubstrateOperator*(int32)> GetOperator, const FSubstrateOperator& MetallicCorrection);
+UE_API int32 GetMetallicCorrectionBSDFIndex(TFunctionRef<const FSubstrateOperator*(int32)> GetOperator, const FSubstrateOperator& MetallicCorrection);
 
 
 /** Describe the simplification status.Once the material has been compiled, it can be used to understand if and how it has been simplified. */
@@ -102,7 +103,7 @@ struct FSubstrateCompilationContext
 {
 	FSubstrateCompilationContext();
 
-	FSubstrateCompilationContext(ESubstrateCompilationContext InCompilationContext);
+	UE_API FSubstrateCompilationContext(ESubstrateCompilationContext InCompilationContext);
 
 	ESubstrateCompilationContext CompilationContextIndex;
 
@@ -130,7 +131,7 @@ struct FSubstrateCompilationContext
 
 	FSubstrateSimplificationStatus SubstrateSimplificationStatus;
 
-	bool SubstrateGenerateDerivedMaterialOperatorData(FSubstrateTranslatorData& TranslatorData);
+	UE_API bool SubstrateGenerateDerivedMaterialOperatorData(FSubstrateTranslatorData& TranslatorData);
 
 	void SubstrateEvaluateSharedLocalBases(uint8& RequestedSharedLocalBasesCount, FSubstrateDefines* OutSubstrateDefines);
 
@@ -204,11 +205,11 @@ struct FSubstrateTranslatorData
 
 	UMaterialExpression* FrontMaterialExpr;
 
-	FSubstrateTranslatorData();
-	virtual ~FSubstrateTranslatorData();
+	UE_API FSubstrateTranslatorData();
+	UE_API virtual ~FSubstrateTranslatorData();
 
 	/** Sets what the material is translated for. Each translator calls this before InitializeMaterial. */
-	void Initialize(
+	UE_API void Initialize(
 		UMaterialInterface* MaterialInterface,
 		FMaterialCompilationOutput& MaterialCompilationOutput,
 		EShaderPlatform ShaderPlatform,
@@ -229,21 +230,21 @@ struct FSubstrateTranslatorData
 	 * bExpressionToPreviewIsSubstrate is what ExpressionToPreview answers to IsResultSubstrateMaterial for the previewed
 	 * output. The caller asks, because the query is only safe on the game thread and this function also runs on workers.
 	 */
-	int32 InitializeMaterial(const FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool bExpressionToPreviewIsSubstrate, int32 ExpressionPreviewOutputIndex = 0);
+	UE_API int32 InitializeMaterial(const FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool bExpressionToPreviewIsSubstrate, int32 ExpressionPreviewOutputIndex = 0);
 
-	bool GenerateSubstrateTreeHLSLCode(bool bSubstrateFrontMaterialProvided);
+	UE_API bool GenerateSubstrateTreeHLSLCode(bool bSubstrateFrontMaterialProvided);
 
-	void GeneratePixelMemberDeclarationHLSLCode(FString& OutHLSLCode, const FString& FrontMaterialSubstrateDataHLSLType);
-	void GeneratePixelNormalInitializerHLSLCode(FString& OutHLSLCode);
+	UE_API void GeneratePixelMemberDeclarationHLSLCode(FString& OutHLSLCode, const FString& FrontMaterialSubstrateDataHLSLType);
+	UE_API void GeneratePixelNormalInitializerHLSLCode(FString& OutHLSLCode);
 
-	void GenerateMaterialCompilationOutputAndDefines(
+	UE_API void GenerateMaterialCompilationOutputAndDefines(
 		bool bOpacityPropertyIsUsed,
 		int32 MaterialExportType, int32 MaterialExportContext, int32 MaterialExportLegacyBlendMode,
 		FString& DescriptionStringCommentForDebug,
 		FSubstrateDefines* OutSubstrateDefines
 	);
 
-	void EnableAnisotropy(bool bUsesAnisotropy);
+	UE_API void EnableAnisotropy(bool bUsesAnisotropy);
 
 	FExpressionInput* GetThinTranslucentTransmittanceColor()	{ return ThinTranslucentTransmittanceColor; }
 	FExpressionInput* GetThinTranslucentSurfaceCoverage()		{ return ThinTranslucentSurfaceCoverage; }
@@ -288,5 +289,7 @@ private:
 
 
 }; // namespace Substrate
+
+#undef UE_API
 
 #endif // WITH_EDITOR

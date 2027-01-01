@@ -164,8 +164,6 @@ TEST_CASE("MaterialBuild::CompositeExpressions::Pins", "[MaterialBuild][Composit
 // Regression: a material with collapsed nodes fails to translate without Engine, or to a different result.
 TEST_CASE("MaterialBuild::CompositeExpressions::Collapsed nodes translate like the nodes in them", "[MaterialBuild][CompositeExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionComposite* Outer = AddComposite(*Material, { TEXT("In") }, { TEXT("Out") });
 	Outer->GetInput(0)->Connect(0, AddConstant(*Material, 0.5f));

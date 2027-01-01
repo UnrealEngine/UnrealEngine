@@ -8,6 +8,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
@@ -34,13 +35,16 @@ static TOptional<MainLoop::FLoop> GLoop;
 
 // Jobs compile in process, unattended keeps a failed compile from prompting, and a memory-only cache keeps the global
 // shader map from coming out of a shared one. The -DDC graph has no other node; -DDC-ForceMemoryCache is only a fallback
-// for when no graph can be built, so the default graph with its local and shared caches would still be used.
+// for when no graph can be built, so the default graph with its local and shared caches would still be used. The arguments
+// after --extra-args come last: a test that needs other settings at startup runs another test in a process with them.
 GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
 	using namespace UE::MainLoop;
 	using namespace UE::MaterialBuild::Tests;
 
-	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory))"));
+	// Not set with --no-global-setup.
+	const TCHAR* ExtraArguments = FCommandLine::IsInitialized() ? FCommandLine::Get() : TEXT("");
+	GContext.Emplace(FString(TEXT("-unattended -noshaderworker -DDC=(Memory(Type=Memory)) ")) + ExtraArguments);
 	GLoop.Emplace(*GContext);
 	GLoop->Add(GetProcessSteps());
 	GLoop->Add(GetCoreSteps());

@@ -77,8 +77,6 @@ namespace
 // Regression: the call drops the value wired to a function input and the function reads its preview value instead.
 TEST_CASE("MaterialBuild::TranslationFunctions::A function input receives the value wired to it", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewIdentityFunction(TEXT("MF_TestIdentity"), 0.375f);
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	Material->GetEditorOnlyData()->Roughness.Connect(0, AddFunctionCall(*Material, *Function, AddScalar(*Material, 0.625f)));
@@ -92,8 +90,6 @@ TEST_CASE("MaterialBuild::TranslationFunctions::A function input receives the va
 // Regression: the result of a call is cached per function, so a second call with another value returns the first call's value.
 TEST_CASE("MaterialBuild::TranslationFunctions::Two calls of one function keep their own values", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewIdentityFunction(TEXT("MF_TestIdentityTwice"), 0.375f);
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	Material->GetEditorOnlyData()->Roughness.Connect(0, AddFunctionCall(*Material, *Function, AddScalar(*Material, 0.625f)));
@@ -109,8 +105,6 @@ TEST_CASE("MaterialBuild::TranslationFunctions::Two calls of one function keep t
 // Regression: the inputs of the calling function are lost when a function calls another one, so the inner call reads its preview value.
 TEST_CASE("MaterialBuild::TranslationFunctions::A value passes through two levels of functions", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Inner = NewIdentityFunction(TEXT("MF_TestInner"), 0.125f);
 
 	const TStrongObjectPtr<UMaterialFunction> Outer = NewFunction(TEXT("MF_TestOuter"));
@@ -130,8 +124,6 @@ TEST_CASE("MaterialBuild::TranslationFunctions::A value passes through two level
 // Regression: the output index of a call is off by one, so a function with two outputs hands out the wrong one.
 TEST_CASE("MaterialBuild::TranslationFunctions::Each output of a function is its own value", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewFunction(TEXT("MF_TestTwoOutputs"));
 	AddNamedFunctionOutput(*Function, TEXT("First"), 0, AddScalar(*Function, 0.25f));
 	AddNamedFunctionOutput(*Function, TEXT("Second"), 1, AddScalar(*Function, 0.75f));
@@ -153,8 +145,6 @@ TEST_CASE("MaterialBuild::TranslationFunctions::Each output of a function is its
 // Regression: a parameter passed into a function is turned into a constant, so changing the parameter on an instance has no effect.
 TEST_CASE("MaterialBuild::TranslationFunctions::A parameter passed through a function stays a parameter", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewIdentityFunction(TEXT("MF_TestIdentityParameter"), 0.375f);
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionScalarParameter* Parameter = AddExpression<UMaterialExpressionScalarParameter>(*Material);
@@ -177,8 +167,6 @@ TEST_CASE("MaterialBuild::TranslationFunctions::A parameter passed through a fun
 // cannot tell a per-call copy that is merged by name from a single parameter.
 TEST_CASE("MaterialBuild::TranslationFunctions::Two calls of a function read the same parameter slot", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterialFunction> Function = NewFunction(TEXT("MF_TestOwnParameter"));
 	UMaterialExpressionScalarParameter* Parameter = AddExpression<UMaterialExpressionScalarParameter>(*Function);
 	Parameter->ParameterName = TEXT("Inner");

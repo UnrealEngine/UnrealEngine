@@ -141,7 +141,6 @@ TEST_CASE("MaterialBuild::ExternalCodeExpression::A material resource hashes the
 // gets its declaration's code.
 TEST_CASE("MaterialBuild::ExternalCodeExpression::One identifier is read by every output", "[MaterialBuild][Translation][ExternalCode]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
 	REQUIRE(MaterialExternalCodeRegistry::Get().FindExternalCode(TEXT("DeltaTime")));
 
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -160,7 +159,6 @@ TEST_CASE("MaterialBuild::ExternalCodeExpression::One identifier is read by ever
 // With several identifiers, output N reads identifier N and no other.
 TEST_CASE("MaterialBuild::ExternalCodeExpression::Several identifiers are read one per output", "[MaterialBuild][Translation][ExternalCode]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
 	REQUIRE(MaterialExternalCodeRegistry::Get().FindExternalCode(TEXT("DeltaTime")));
 	REQUIRE(MaterialExternalCodeRegistry::Get().FindExternalCode(TEXT("EyeAdaptation")));
 
@@ -185,8 +183,6 @@ TEST_CASE("MaterialBuild::ExternalCodeExpression::Several identifiers are read o
 // An expression whose identifiers and outputs disagree would read past one of them, so it fails to translate instead.
 TEST_CASE("MaterialBuild::ExternalCodeExpression::Identifiers that do not match the outputs are an error", "[MaterialBuild][Translation][ExternalCode]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialBuildTestExternalCodeExpression* Expression = AddExternalCode(*Material, { TEXT("DeltaTime"), TEXT("EyeAdaptation") });
 	Material->GetEditorOnlyData()->Roughness.Connect(0, Expression);

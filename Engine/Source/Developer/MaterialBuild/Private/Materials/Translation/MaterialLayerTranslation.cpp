@@ -594,11 +594,6 @@ static void OutputLayerAttributes(FMaterialEmitter& InOutEm, const int32 InEntry
 // outputs. Returns whether the module is still valid.
 static bool BuildLayerModule(Private::FTranslation& T, UMaterialFunctionInterface& InLayerRoot, Private::FMaterialLayerBody& OutBody)
 {
-	if (!Private::CanInitializeEmitter(T))
-	{
-		return false;
-	}
-
 	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
@@ -611,7 +606,7 @@ static bool BuildLayerModule(Private::FTranslation& T, UMaterialFunctionInterfac
 	};
 
 	Private::InitializeBuild(T);
-	MaterialTranslation::GetSubstrateTranslator().Initialize(T.Emitter, T.Params);
+	MaterialTranslation::FSubstrateTranslator::Initialize(T.Emitter, T.Params);
 
 	if (!Private::BuildMaterialLayerBody(T.Emitter, InLayerRoot, TEXTVIEW("MaterialLayer"), OutBody))
 	{

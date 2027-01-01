@@ -8,8 +8,8 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "CoreMinimal.h"
+#include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/SubstrateTranslatorDataInterface.h"
-#include "SubstrateTranslatorCommon.h"
 
 class FMaterialCompiler;
 class UMaterialExpression;

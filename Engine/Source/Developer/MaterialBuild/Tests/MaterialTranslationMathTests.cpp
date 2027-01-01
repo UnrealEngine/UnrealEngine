@@ -116,8 +116,6 @@ TEST_CASE("MaterialBuild::MathExpressions::The editor captions", "[MaterialBuild
 
 TEST_CASE("MaterialBuild::MathExpressions::Binary operators use their constants for inputs that are not connected", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		UMaterialExpressionAdd* Add = AddExpression<UMaterialExpressionAdd>(*Material);
@@ -143,8 +141,6 @@ TEST_CASE("MaterialBuild::MathExpressions::Binary operators use their constants 
 
 TEST_CASE("MaterialBuild::MathExpressions::Connected inputs replace the constants and keep their order", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		UMaterialExpressionSubtract* Subtract = AddExpression<UMaterialExpressionSubtract>(*Material);
@@ -172,8 +168,6 @@ TEST_CASE("MaterialBuild::MathExpressions::Connected inputs replace the constant
 
 TEST_CASE("MaterialBuild::MathExpressions::Unary operators", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	struct FCase
 	{
 		const TCHAR* Name;
@@ -198,8 +192,6 @@ TEST_CASE("MaterialBuild::MathExpressions::Unary operators", "[MaterialBuild][Ma
 
 TEST_CASE("MaterialBuild::MathExpressions::Unary operators fail without an input", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TFunction<UMaterialExpression*(UMaterial&)> Makers[] = {
 		[](UMaterial& M) -> UMaterialExpression* { return AddExpression<UMaterialExpressionAbs>(M); },
 		[](UMaterial& M) -> UMaterialExpression* { return AddExpression<UMaterialExpressionFloor>(M); },
@@ -232,8 +224,6 @@ TEST_CASE("MaterialBuild::MathExpressions::Unary operators fail without an input
 
 TEST_CASE("MaterialBuild::MathExpressions::Power raises the base to the exponent", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		UMaterialExpressionPower* Power = AddExpression<UMaterialExpressionPower>(*Material);
@@ -262,8 +252,6 @@ TEST_CASE("MaterialBuild::MathExpressions::Power raises the base to the exponent
 
 TEST_CASE("MaterialBuild::MathExpressions::Clamp follows its mode", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	struct FCase
 	{
 		EClampMode Mode;
@@ -299,8 +287,6 @@ TEST_CASE("MaterialBuild::MathExpressions::Clamp follows its mode", "[MaterialBu
 
 TEST_CASE("MaterialBuild::MathExpressions::Lerp blends its inputs by alpha", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		UMaterialExpressionLinearInterpolate* Lerp = AddExpression<UMaterialExpressionLinearInterpolate>(*Material);
@@ -321,8 +307,6 @@ TEST_CASE("MaterialBuild::MathExpressions::Lerp blends its inputs by alpha", "[M
 
 TEST_CASE("MaterialBuild::MathExpressions::Vector expressions", "[MaterialBuild][MathExpressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		UMaterialExpressionDotProduct* Dot = AddExpression<UMaterialExpressionDotProduct>(*Material);

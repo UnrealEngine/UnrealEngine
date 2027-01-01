@@ -16,11 +16,11 @@
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "SubstrateMaterial.h"
-#include "SubstrateTranslatorCommon.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
+#include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialSubstrateBSDF.h"
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"

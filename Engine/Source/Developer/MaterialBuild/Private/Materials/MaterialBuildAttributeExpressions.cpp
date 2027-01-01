@@ -649,7 +649,7 @@ static FValueRef Blend(FMaterialEmitter& Em, EMaterialExpressionBlendMode PixelA
 	else if (MaterialTranslation::IsSubstrateData(A->Type))
 	{
 		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
-		return MaterialTranslation::GetSubstrateTranslator().EmitDefaultSlab(Em);
+		return MaterialTranslation::FSubstrateTranslator::EmitDefaultSlab(Em);
 	}
 	else
 	{
@@ -740,7 +740,7 @@ FValueRef EmitMaterialAttributeTypeDefault(FMaterialEmitter& Em, int32 Attribute
 	const MIR::FAggregateAttribute& Attribute = Em.GetMaterialAttributesAggregate()->Attributes[AttributeIndex];
 	if (MaterialTranslation::IsSubstrateData(Attribute.Type))
 	{
-		return MaterialTranslation::GetSubstrateTranslator().EmitDefaultSlab(Em);
+		return MaterialTranslation::FSubstrateTranslator::EmitDefaultSlab(Em);
 	}
 	if (const MIR::FAggregate* NestedAggregate = Attribute.Type.AsAggregate())
 	{

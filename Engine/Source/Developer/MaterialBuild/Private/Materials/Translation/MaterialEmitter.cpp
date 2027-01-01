@@ -1231,7 +1231,7 @@ MIR::FType FMaterialEmitter::TypeFromMaterialValue(EMaterialValueType Type)
 		case MCT_Float3x3: return MIR::FType::MakeFloat(3, 3);
 		case MCT_Float4x4: return MIR::FType::MakeFloat(4, 4);
 		case MCT_LWCMatrix: return MIR::FType::MakeDouble(4, 4);
-		case MCT_Substrate: return MaterialTranslation::GetSubstrateTranslator().GetDataType();
+		case MCT_Substrate: return MaterialTranslation::FSubstrateTranslator::GetDataType();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -1304,16 +1304,7 @@ static MIR::FType GetAggregateAttributeType(FMaterialEmitter& Em, const UMateria
 		case EMaterialAggregateAttributeType::Float3: return MIR::FType::MakeFloatVector(3);
 		case EMaterialAggregateAttributeType::Float4: return MIR::FType::MakeFloatVector(4);
 		case EMaterialAggregateAttributeType::MaterialAttributes: return Em.GetMaterialAttributesType();
-		case EMaterialAggregateAttributeType::SubstrateData:
-		{
-			// The default Substrate translator, as in a process without Engine, has no Substrate data type.
-			const MIR::FType Type = MaterialTranslation::GetSubstrateTranslator().GetDataType();
-			if (Type.IsPoison())
-			{
-				OutError = Em.Errorf(TEXT("Material aggregate '%s' attribute '%s' holds Substrate data, but Substrate is not available: no Substrate translator is installed."), *Aggregate->GetName(), *Attribute.Name.ToString());
-			}
-			return Type;
-		}
+		case EMaterialAggregateAttributeType::SubstrateData: return MaterialTranslation::FSubstrateTranslator::GetDataType();
 		case EMaterialAggregateAttributeType::Aggregate:
 		{
 			if (!Attribute.Aggregate)
@@ -2445,7 +2436,7 @@ MIR::FValueRef FMaterialEmitter::ShadingModel(EMaterialShadingModel Model)
 	// A shading model the platform masks out falls back to the default lit one.
 	if ((GetPlatformShadingModelsMask(GetShaderPlatform()) & (1u << (uint32)Model)) == 0)
 	{
-		MaterialTranslation::GetSubstrateTranslator().SetShadingModelOverriddenToDefaultLit(*this);
+		MaterialTranslation::FSubstrateTranslator::SetShadingModelOverriddenToDefaultLit(*this);
 		Model = MSM_DefaultLit;
 	}
 	return Extern<MaterialTranslation::Private::FShadingModelExtern>({ Model });

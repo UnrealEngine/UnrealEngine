@@ -46,8 +46,6 @@ namespace
 // Regression: a reroute in the chain is dropped or evaluated as a constant, so the pin behind it is lost.
 TEST_CASE("MaterialBuild::TranslationReroutes::A chain of reroutes passes the value through", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpression* Previous = AddRerouteSourceScalar(*Material, 0.625f);
 	for (int32 Index = 0; Index < 3; ++Index)
@@ -67,8 +65,6 @@ TEST_CASE("MaterialBuild::TranslationReroutes::A chain of reroutes passes the va
 // Regression: a named reroute usage reads its declaration's value, not a constant or the wrong declaration.
 TEST_CASE("MaterialBuild::TranslationReroutes::A named reroute usage reads its declaration", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionNamedRerouteDeclaration* Wanted = AddDeclaration(*Material, TEXT("Wanted"), AddRerouteSourceScalar(*Material, 0.625f));
 	UMaterialExpressionNamedRerouteDeclaration* Other = AddDeclaration(*Material, TEXT("Other"), AddRerouteSourceScalar(*Material, 0.875f));
@@ -86,8 +82,6 @@ TEST_CASE("MaterialBuild::TranslationReroutes::A named reroute usage reads its d
 // Regression: a second usage of one declaration is evaluated empty because the declaration is consumed by the first.
 TEST_CASE("MaterialBuild::TranslationReroutes::Several usages of one declaration all get the value", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionNamedRerouteDeclaration* Declaration = AddDeclaration(*Material, TEXT("Shared"), AddRerouteSourceScalar(*Material, 0.625f));
 	Material->GetEditorOnlyData()->Roughness.Connect(0, AddUsage(*Material, Declaration));
@@ -105,8 +99,6 @@ TEST_CASE("MaterialBuild::TranslationReroutes::Several usages of one declaration
 // behaviour of treating a broken usage as an open input does not apply.
 TEST_CASE("MaterialBuild::TranslationReroutes::A usage without a declaration reports an error", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionNamedRerouteUsage* Usage = AddUsage(*Material, nullptr);
 	Usage->DeclarationGuid = FGuid::NewGuid();

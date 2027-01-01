@@ -24,7 +24,7 @@ struct FExpressionInput;
 struct FScalarMaterialInput;
 
 // Substrate BSDF and operator nodes shared by the expressions emitting them and the Substrate translation, which places
-// them in the tree of the material. The expressions are in MaterialBuild, the translation is in Engine.
+// them in the tree of the material.
 
 /*------------------------------------------------------------------------------------------------------------------*/
 /*                                                Substrate externs                                                 */
@@ -53,7 +53,7 @@ struct FSubstrateDefaultSlabExtern
 		return
 			{
 				.Name = TEXTVIEW("SubstrateDefaultSlab"),
-				.Type = MaterialTranslation::GetSubstrateTranslator().GetDataType(),
+				.Type = MaterialTranslation::FSubstrateTranslator::GetDataType(),
 				.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 			};
 	}
@@ -101,7 +101,7 @@ struct FSubstrateBSDFExtern
 		return
 			{
 				.Name = TEXTVIEW("SubstrateBSDF"),
-				.Type = MaterialTranslation::GetSubstrateTranslator().GetDataType(),
+				.Type = MaterialTranslation::FSubstrateTranslator::GetDataType(),
 				.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 			};
 	}
@@ -163,7 +163,7 @@ struct FSubstrateOperatorExtern
 		return
 			{
 				.Name = TEXTVIEW("SubstrateOperator"),
-				.Type = MaterialTranslation::GetSubstrateTranslator().GetDataType(),
+				.Type = MaterialTranslation::FSubstrateTranslator::GetDataType(),
 				.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 			};
 	}

@@ -63,8 +63,6 @@ namespace
 
 TEST_CASE("MaterialBuild::TranslationDeterminism::Translating twice gives the same source", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = BuildGraph(false);
 	const FTranslation First = Translate(*Material);
 	const FTranslation Second = Translate(*Material);
@@ -77,8 +75,6 @@ TEST_CASE("MaterialBuild::TranslationDeterminism::Translating twice gives the sa
 
 TEST_CASE("MaterialBuild::TranslationDeterminism::Two equal graphs give the same source", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> MaterialA = BuildGraph(false);
 	const TStrongObjectPtr<UMaterial> MaterialB = BuildGraph(false);
 	const FTranslation A = Translate(*MaterialA);
@@ -91,8 +87,6 @@ TEST_CASE("MaterialBuild::TranslationDeterminism::Two equal graphs give the same
 
 TEST_CASE("MaterialBuild::TranslationDeterminism::The order expressions were created in does not change the source", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Forward = BuildGraph(false);
 	const TStrongObjectPtr<UMaterial> Reverse = BuildGraph(true);
 	const FTranslation A = Translate(*Forward);
@@ -109,8 +103,6 @@ TEST_CASE("MaterialBuild::TranslationDeterminism::The order expressions were cre
 
 TEST_CASE("MaterialBuild::TranslationDeterminism::An expression nothing reads does not change the source", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = BuildGraph(false);
 	const FTranslation Before = Translate(*Material);
 
@@ -125,8 +117,6 @@ TEST_CASE("MaterialBuild::TranslationDeterminism::An expression nothing reads do
 
 TEST_CASE("MaterialBuild::TranslationDeterminism::A different constant changes the source", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant* Constant = AddExpression<UMaterialExpressionConstant>(*Material);
 	Material->GetEditorOnlyData()->Roughness.Connect(0, Constant);

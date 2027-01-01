@@ -1006,7 +1006,7 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 
 			case FunctionInput_Substrate:
 				// Legacy also sets the slab emissive to the preview value, which the default slab does not carry.
-				OutputValue = MaterialTranslation::GetSubstrateTranslator().EmitDefaultSlab(Em);
+				OutputValue = MaterialTranslation::FSubstrateTranslator::EmitDefaultSlab(Em);
 				break;
 
 			case FunctionInput_Texture2D:

@@ -27,8 +27,6 @@ namespace
 
 TEST_CASE("MaterialBuild::TranslationMultiply::Constants multiply into a constant", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant* Two = AddExpression<UMaterialExpressionConstant>(*Material);
 	Two->R = 2.f;
@@ -48,8 +46,6 @@ TEST_CASE("MaterialBuild::TranslationMultiply::Constants multiply into a constan
 
 TEST_CASE("MaterialBuild::TranslationMultiply::An input that is not connected is the constant on the expression", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionMultiply* Product = AddExpression<UMaterialExpressionMultiply>(*Material);
 	Product->ConstA = 2.f;
@@ -63,8 +59,6 @@ TEST_CASE("MaterialBuild::TranslationMultiply::An input that is not connected is
 
 TEST_CASE("MaterialBuild::TranslationMultiply::A vector and a scalar multiply channel by channel in either order", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant3Vector* Vector = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
 	Vector->Constant = FLinearColor(1.f, 2.f, 3.f);
@@ -91,8 +85,6 @@ TEST_CASE("MaterialBuild::TranslationMultiply::A vector and a scalar multiply ch
 
 TEST_CASE("MaterialBuild::TranslationMultiply::Two vectors multiply channel by channel", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant3Vector* First = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
 	First->Constant = FLinearColor(1.f, 2.f, 3.f);
@@ -107,8 +99,6 @@ TEST_CASE("MaterialBuild::TranslationMultiply::Two vectors multiply channel by c
 
 TEST_CASE("MaterialBuild::TranslationMultiply::A parameter product is read from the uniform buffer, not as a literal", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionConstant* Constant = AddExpression<UMaterialExpressionConstant>(*Material);
 	Constant->R = 3.f;
@@ -132,8 +122,6 @@ TEST_CASE("MaterialBuild::TranslationMultiply::A parameter product is read from 
 
 TEST_CASE("MaterialBuild::TranslationMultiply::A vector parameter keeps its channels", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionVectorParameter* Tint = AddExpression<UMaterialExpressionVectorParameter>(*Material);
 	Tint->ParameterName = TEXT("Tint");

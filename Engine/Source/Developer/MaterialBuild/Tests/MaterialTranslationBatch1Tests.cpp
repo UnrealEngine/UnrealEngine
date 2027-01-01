@@ -354,8 +354,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::The editor captions", "[MaterialBui
 // The inverse trigonometric functions each fold to their own angle: an arcsine built as an arccosine would give pi/2 minus it.
 TEST_CASE("MaterialBuild::Batch1Expressions::Inverse trigonometric expressions build their own function", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	// acos(0.5) is pi/3 and asin(0.5) is pi/6; atan(1) is pi/4.
 	CHECK(B1Folds(B1Unary<UMaterialExpressionArccosine>(0.5f), 1.0471976f));
 	CHECK(B1Folds(B1Unary<UMaterialExpressionArcsine>(0.5f), 0.5235988f));
@@ -377,8 +375,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Inverse trigonometric expressions b
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Tangent scales its input by the period", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// Without a period the input is in radians.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -399,8 +395,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Tangent scales its input by the per
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Cross product is perpendicular to both inputs in order", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionCrossProduct* Cross = AddExpression<UMaterialExpressionCrossProduct>(*Material);
 	Cross->A.Connect(0, B1Vector3(*Material, 1.f, 0.f, 0.f));
@@ -412,8 +406,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Cross product is perpendicular to b
 // A 3-4-5 triangle: a node that returned a component or a sum instead of the Euclidean norm would not give 5.
 TEST_CASE("MaterialBuild::Batch1Expressions::Distance and Length give the Euclidean norm", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		UMaterialExpressionDistance* Distance = AddExpression<UMaterialExpressionDistance>(*Material);
@@ -432,8 +424,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Distance and Length give the Euclid
 // The derivative of the texture coordinate is a function of the screen: a folded constant would flatten the derivative to zero.
 TEST_CASE("MaterialBuild::Batch1Expressions::DDX and DDY take the screen space derivative of their input", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	for (const bool bX : { true, false })
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -458,8 +448,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::DDX and DDY take the screen space d
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Rounding expressions pick their own integer", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	// Ceil goes up, even for the negative; floor would give 1 and -2.
 	CHECK(B1Folds(B1Unary<UMaterialExpressionCeil>(1.2f), 2.f));
 	CHECK(B1Folds(B1Unary<UMaterialExpressionCeil>(-1.2f), -1.f));
@@ -477,8 +465,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Rounding expressions pick their own
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Modulo keeps the sign of the dividend", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionModulo* Modulo = AddExpression<UMaterialExpressionModulo>(*Material);
 	Modulo->A.Connect(0, B1Scalar(*Material, 7.5f));
@@ -495,8 +481,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Modulo keeps the sign of the divide
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Exponential and logarithmic expressions use their base", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	CHECK(B1Folds(B1Unary<UMaterialExpressionExponential>(1.f), 2.7182817f));
 	CHECK(B1Folds(B1Unary<UMaterialExpressionExponential2>(3.f), 8.f));
 	CHECK(B1Folds(B1Unary<UMaterialExpressionLogarithm>(7.3890561f), 2.f));
@@ -519,8 +503,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Exponential and logarithmic express
 
 TEST_CASE("MaterialBuild::Batch1Expressions::InverseLinearInterpolate finds where the value lies between A and B", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// 3 is a quarter of the way from 2 to 6.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -561,8 +543,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::InverseLinearInterpolate finds wher
 // A pixel discard only runs in a masked or translucent material, and the cooker must know the material discards.
 TEST_CASE("MaterialBuild::Batch1Expressions::Clip discards pixels and needs a masked or translucent material", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		Material->BlendMode = BLEND_Masked;
@@ -589,8 +569,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Clip discards pixels and needs a ma
 
 TEST_CASE("MaterialBuild::Batch1Expressions::The vector constants output their components", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// Output 3 is blue and output 5 is RGB, without the alpha.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -627,8 +605,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::The vector constants output their c
 
 TEST_CASE("MaterialBuild::Batch1Expressions::FloatToUInt truncates and UIntToFloat converts back", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionFloatToUInt* ToUInt = AddExpression<UMaterialExpressionFloatToUInt>(*Material);
 	ToUInt->Input.Connect(0, B1Scalar(*Material, 2.7f));
@@ -639,8 +615,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::FloatToUInt truncates and UIntToFlo
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Hue conversions rebuild the color", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// Hue one half is cyan, at half value.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -683,8 +657,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Hue conversions rebuild the color",
 
 TEST_CASE("MaterialBuild::Batch1Expressions::DeriveNormalZ completes a unit normal", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	// With x 0.3 and y 0.4, z is sqrt(1 - 0.09 - 0.16).
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionDeriveNormalZ* DeriveZ = AddExpression<UMaterialExpressionDeriveNormalZ>(*Material);
@@ -695,8 +667,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::DeriveNormalZ completes a unit norm
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Rotators turn around their center or axis", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		// A quarter turn (time pi/2 at speed 1) about (0.5, 0.5) takes (1, 2) to (-1, 1): U' = -(V - 0.5) + 0.5, V' = (U - 0.5) + 0.5.
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -728,8 +698,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Rotators turn around their center o
 
 TEST_CASE("MaterialBuild::Batch1Expressions::SphereMask falls off with the distance over the radius and hardness", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	auto TranslateMask = [](float Hardness, float BX, float BY)
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -751,8 +719,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::SphereMask falls off with the dista
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Transforms between the same basis keep the vector", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const float Expected[] = { 1.f, 2.f, 3.f };
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
@@ -777,8 +743,6 @@ TEST_CASE("MaterialBuild::Batch1Expressions::Transforms between the same basis k
 
 TEST_CASE("MaterialBuild::Batch1Expressions::Screen dependent expressions read the screen", "[MaterialBuild][Batch1Expressions][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 		const FString Source = B1Source(*Material, AddExpression<UMaterialExpressionScalarBlueNoise>(*Material));

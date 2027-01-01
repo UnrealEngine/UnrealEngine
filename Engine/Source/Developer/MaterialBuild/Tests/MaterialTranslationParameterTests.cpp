@@ -45,8 +45,6 @@ namespace
 
 TEST_CASE("MaterialBuild::TranslationParameters::A scalar parameter is read from the uniform buffer", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	Material->GetEditorOnlyData()->Roughness.Connect(0, AddScalarParameter(*Material, TEXT("Rough"), 0.1f));
 
@@ -60,8 +58,6 @@ TEST_CASE("MaterialBuild::TranslationParameters::A scalar parameter is read from
 
 TEST_CASE("MaterialBuild::TranslationParameters::The default value of a parameter is not part of the shader", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionScalarParameter* Parameter = AddScalarParameter(*Material, TEXT("Rough"), 0.1f);
 	Material->GetEditorOnlyData()->Roughness.Connect(0, Parameter);
@@ -78,8 +74,6 @@ TEST_CASE("MaterialBuild::TranslationParameters::The default value of a paramete
 
 TEST_CASE("MaterialBuild::TranslationParameters::Parameters of different names get different slots", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionScalarParameter* First = AddScalarParameter(*Material, TEXT("First"), 0.1f);
 	UMaterialExpressionScalarParameter* Second = AddScalarParameter(*Material, TEXT("Second"), 0.2f);
@@ -100,8 +94,6 @@ TEST_CASE("MaterialBuild::TranslationParameters::Parameters of different names g
 
 TEST_CASE("MaterialBuild::TranslationParameters::One parameter read twice is the same slot", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionScalarParameter* Parameter = AddScalarParameter(*Material, TEXT("Shared"), 0.1f);
 	Material->GetEditorOnlyData()->Roughness.Connect(0, Parameter);
@@ -117,8 +109,6 @@ TEST_CASE("MaterialBuild::TranslationParameters::One parameter read twice is the
 
 TEST_CASE("MaterialBuild::TranslationParameters::A vector parameter is read from the uniform buffer", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionVectorParameter* Parameter = AddExpression<UMaterialExpressionVectorParameter>(*Material);
 	Parameter->ParameterName = TEXT("Tint");
@@ -145,8 +135,6 @@ TEST_CASE("MaterialBuild::TranslationParameters::A vector parameter is read from
 
 TEST_CASE("MaterialBuild::TranslationParameters::A scalar parameter default is stored in the table under its name", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionScalarParameter* Parameter = AddScalarParameter(*Material, TEXT("Rough"), 0.25f);
 	Material->GetEditorOnlyData()->Roughness.Connect(0, Parameter);
@@ -166,8 +154,6 @@ TEST_CASE("MaterialBuild::TranslationParameters::A scalar parameter default is s
 
 TEST_CASE("MaterialBuild::TranslationParameters::A vector parameter default keeps all four channels", "[MaterialBuild][Translation]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 	UMaterialExpressionVectorParameter* Parameter = AddExpression<UMaterialExpressionVectorParameter>(*Material);
 	Parameter->ParameterName = TEXT("Tint");

@@ -11,7 +11,6 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
 #include "Materials/Translation/MaterialTranslator.h"
-#include "Materials/Translation/MaterialSubstrateTranslation.h"
 #include "RHIShaderPlatform.h"
 #include "StaticParameterSet.h"
 #include "UObject/Package.h"
@@ -155,30 +154,6 @@ inline FTranslation Translate(UMaterial& Material, UMaterialInstance* Instance =
 	}
 	return Result;
 }
-
-// Installs the default Substrate translator for the scope, which is the one a process without Engine has, and puts back the
-// installed one after. When none was installed, the getter returned the default, and null is put back so the default is not
-// seen as installed.
-struct FDefaultTranslatorsGuard
-{
-	const MaterialTranslation::ISubstrateTranslator* PreviousSubstrate = &MaterialTranslation::GetSubstrateTranslator();
-
-	FDefaultTranslatorsGuard()
-	{
-		MaterialTranslation::SetSubstrateTranslator(nullptr);
-		if (PreviousSubstrate == &MaterialTranslation::GetSubstrateTranslator())
-		{
-			PreviousSubstrate = nullptr;
-		}
-	}
-
-	~FDefaultTranslatorsGuard()
-	{
-		MaterialTranslation::SetSubstrateTranslator(PreviousSubstrate);
-	}
-
-	UE_NONCOPYABLE(FDefaultTranslatorsGuard);
-};
 
 } // namespace UE::MaterialBuild::Tests::Translation
 

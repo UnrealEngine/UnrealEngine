@@ -71,8 +71,6 @@ static bool PropertyReferencesTexture(const MIR::FModule& Module, EMaterialPrope
 
 TEST_CASE("MaterialBuild::ModuleWalker::Single build answers queries for pixel and vertex properties", "[MaterialBuild][ModuleWalker]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UTexture2D> BaseColorTex = NewWalkerTestTexture();
 	const TStrongObjectPtr<UTexture2D> EmissiveTex = NewWalkerTestTexture();
 	const TStrongObjectPtr<UTexture2D> WpoTex = NewWalkerTestTexture();
@@ -111,8 +109,6 @@ TEST_CASE("MaterialBuild::ModuleWalker::Single build answers queries for pixel a
 
 TEST_CASE("MaterialBuild::ModuleWalker::Walks through material functions and dynamic branches", "[MaterialBuild][ModuleWalker]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UTexture2D> FuncTex = NewWalkerTestTexture();
 	const TStrongObjectPtr<UTexture2D> BranchTexA = NewWalkerTestTexture();
 	const TStrongObjectPtr<UTexture2D> BranchTexB = NewWalkerTestTexture();
@@ -153,8 +149,6 @@ TEST_CASE("MaterialBuild::ModuleWalker::Walks through material functions and dyn
 
 TEST_CASE("MaterialBuild::ModuleWalker::Stops early and tolerates empty modules", "[MaterialBuild][ModuleWalker]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	MIR::FModule EmptyModule;
 	CHECK(MaterialTranslation::FindPropertyOutput(EmptyModule, MP_BaseColor) == nullptr);
 	CHECK_FALSE(PropertyReferencesTexture(EmptyModule, MP_BaseColor, nullptr));
@@ -181,8 +175,6 @@ TEST_CASE("MaterialBuild::ModuleWalker::Stops early and tolerates empty modules"
 
 TEST_CASE("MaterialBuild::ModuleAnalysis::Reports texcoords, texture samples, runtime switches, and transforms", "[MaterialBuild][ModuleWalker][ModuleAnalysis]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UTexture2D> Texture = NewWalkerTestTexture();
 	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
 
@@ -255,8 +247,6 @@ TEST_CASE("MaterialBuild::ModuleAnalysis::Reports texcoords, texture samples, ru
 
 TEST_CASE("MaterialBuild::ModuleWalker::Walks loop init and body dependencies", "[MaterialBuild][ModuleWalker][ModuleAnalysis]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	const TStrongObjectPtr<UTexture2D> InitTex = NewWalkerTestTexture();
 	const TStrongObjectPtr<UTexture2D> BodyTex = NewWalkerTestTexture();
 	const TStrongObjectPtr<UTexture2D> UnusedTex = NewWalkerTestTexture();
@@ -299,8 +289,6 @@ TEST_CASE("MaterialBuild::ModuleWalker::Walks loop init and body dependencies", 
 
 TEST_CASE("MaterialBuild::ModuleAnalysis::Handles LocalPosition, CustomizedUV, and MaterialAttributes", "[MaterialBuild][ModuleWalker][ModuleAnalysis]")
 {
-	FDefaultTranslatorsGuard DefaultTranslators;
-
 	// 1. Default LocalPosition (IncludeOffsets) and CustomizedUV0 driven by LocalPosition.
 	{
 		const TStrongObjectPtr<UMaterial> Material = NewMaterial();

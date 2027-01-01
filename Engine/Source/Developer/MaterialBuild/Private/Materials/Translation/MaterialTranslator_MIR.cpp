@@ -26,6 +26,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitions.h"
 #include "Materials/MaterialAttributesAggregate.h"
+#include "Materials/MaterialBuildEngineHostPrivate.h"
 #include "Materials/MaterialEditorBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
@@ -58,7 +59,6 @@
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
-#include "RenderUtils.h"
 #include "ShaderCompileJobManager.h"
 #include "ShaderPlatformConfig.h"
 
@@ -100,22 +100,6 @@ static FMaterialModuleParams MakeMaterialModuleParams(const FTranslateMaterialPa
 	};
 	Material->GatherCustomOutputExpressions(ModuleParams.CustomOutputExpressions);
 	return ModuleParams;
-}
-
-bool Private::CanInitializeEmitter(Private::FTranslation& T)
-{
-	if (!MaterialTranslation::GetSubstrateTranslator().GetDataType().IsPoison())
-	{
-		return true;
-	}
-
-	// With Substrate enabled, MaterialAttributes holds the Substrate data, which needs the Substrate translator.
-	if (Substrate::IsSubstrateEnabled())
-	{
-		T.Frontend.AddError(nullptr, TEXT("Substrate is not available: no Substrate translator is installed."));
-		return false;
-	}
-	return true;
 }
 
 // Sets up the module, the emitter and the builder auxiliary data, everything the expression graph traversal needs.
@@ -847,7 +831,7 @@ static bool EmitSetMaterialPropertyInstructions(Private::FTranslation& T)
 
 	// The front material of a material translating with Substrate is its Substrate tree, which reads its own inputs.
 	TArray<const FExpressionInput*> SubstrateInputs;
-	MaterialTranslation::GetSubstrateTranslator().GetFrontMaterialInputs(T.Emitter, SubstrateInputs);
+	MaterialTranslation::FSubstrateTranslator::GetFrontMaterialInputs(T.Emitter, SubstrateInputs);
 	BuildRootInputs(T, SubstrateInputs);
 	if (T.Frontend.HasErrors())
 	{
@@ -860,7 +844,7 @@ static bool EmitSetMaterialPropertyInstructions(Private::FTranslation& T)
 		return false;
 	}
 
-	MIR::FValue* const SubstrateFrontMaterial = MaterialTranslation::GetSubstrateTranslator().EmitFrontMaterial(T.Emitter, MaterialAttributesValue);
+	MIR::FValue* const SubstrateFrontMaterial = MaterialTranslation::FSubstrateTranslator::EmitFrontMaterial(T.Emitter, MaterialAttributesValue);
 
 	for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 	{
@@ -934,7 +918,7 @@ static bool EmitSetMaterialPropertyInstructions(Private::FTranslation& T)
 			{
 				if (MaterialTranslation::IsSubstrateData(PropertyValue->Type))
 				{
-					PropertyValue = MaterialTranslation::GetSubstrateTranslator().EmitPreviewColor(T.Emitter);
+					PropertyValue = MaterialTranslation::FSubstrateTranslator::EmitPreviewColor(T.Emitter);
 				}
 
 				MIR::FValue* Zero = T.Emitter.ConstantZero(MIR::EScalarKind::Float);
@@ -1087,9 +1071,16 @@ static bool BuildMaterialModule(Private::FTranslation& T)
 	// call expressions nested in those functions are refreshed here.
 	Private::UpdateMaterialLayerFunctions(T.Params);
 
-	if (!Private::CanInitializeEmitter(T))
+	// The shader map of a material translated without the load steps it needs would be wrong, and processes with Engine would
+	// get it from the cache, as the shader map key doesn't tell the two apart.
+	if (!UE::MaterialBuild::Private::HasEngineHost())
 	{
-		return false;
+		const FString Error = UE::MaterialBuild::Private::GetMissingSubstrateStepsError(*T.Params.MaterialInterface->GetMaterial());
+		if (!Error.IsEmpty())
+		{
+			T.Frontend.AddError(nullptr, Error);
+			return false;
+		}
 	}
 
 	T.Emitter.Initialize(T.Params, T.BuildUserData);
@@ -1104,7 +1095,7 @@ static bool BuildMaterialModule(Private::FTranslation& T)
 	};
 
 	Private::InitializeBuild(T);
-	MaterialTranslation::GetSubstrateTranslator().Initialize(T.Emitter, T.Params);
+	MaterialTranslation::FSubstrateTranslator::Initialize(T.Emitter, T.Params);
 
 	if (!BuildMaterialExpressionsToIRGraph(T))
 	{
@@ -1279,7 +1270,7 @@ static void FinishSetupMaterialCompilationOutput(Private::FTranslation& T, const
 	const bool bPixelDepthOffsetAllowed = AllowPixelDepthOffset(T.Params.ShaderPlatform) && T.Params.bAllowPixelDepthOffset;
 	CompilationOutput.bUsesPixelDepthOffset = bPixelDepthOffsetAllowed && MaterialPropertyHasNonZeroValue(T, MP_PixelDepthOffset);
 
-	MaterialTranslation::GetSubstrateTranslator().UpdateAnisotropy(T.BuildUserData, CompilationOutput.bUsesAnisotropy);
+	MaterialTranslation::FSubstrateTranslator::UpdateAnisotropy(T.BuildUserData, CompilationOutput.bUsesAnisotropy);
 
 	// Check if displacement is actually used (disable if it was left at the default, out-of-range negative sentinel).
 	// An unconnected pin resolves to the negative sentinel emitted by EmitMaterialAttributeDefaultValue, while any
@@ -1349,7 +1340,7 @@ static bool CompleteMaterialData(Private::FTranslation& T, const MIR::FModuleAna
 	}
 
 	// Generate specific code and define.
-	MaterialTranslation::GetSubstrateTranslator().GenerateOutputAndDefines(*T.Module, T.BuildUserData, T.Params);
+	MaterialTranslation::FSubstrateTranslator::GenerateOutputAndDefines(*T.Module, T.BuildUserData, T.Params);
 
 	// Validate environment defines
 	ValidateEnvironmentDefines(T);

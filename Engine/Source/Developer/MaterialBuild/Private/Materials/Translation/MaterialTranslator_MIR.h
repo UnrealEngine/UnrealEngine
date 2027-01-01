@@ -112,11 +112,6 @@ inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
 	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;
 }
 
-// Returns whether the emitter can be initialized; reports an error when it can't. With Substrate enabled, the
-// MaterialAttributes aggregate holds the Substrate data type, which only an installed Substrate translator has; the
-// default one, as in a process without Engine, has none.
-bool CanInitializeEmitter(FTranslation& T);
-
 // Sets up the module, the emitter and the builder auxiliary data, everything the expression graph traversal needs.
 // T.Graph must have been created.
 void InitializeBuild(FTranslation& T);
@@ -139,10 +134,6 @@ void PublishTranslationFeedback(FTranslationFeedback&& Feedback, const FMaterial
 // Params.bForceDisableTranslationDDC is set. bOutWasCacheHit tells whether the DDC served the result. A cancelled
 // translation is not stored in the DDC.
 EMaterialTranslationResult TranslateMaterialToHLSL_MIR(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment, bool& bOutWasCacheHit);
-
-// Whether the default Substrate translator stands in for a missing one, as in a process without Engine. Such translations
-// can differ from those with an installed translator, so they are cached under their own DDC keys.
-bool IsUsingDefaultSubstrateTranslator();
 
 // Brings the function call expressions nested in the layer and blend functions of the material up to date with the
 // functions they call, as the layers expression builds those functions without a call expression of its own that would.

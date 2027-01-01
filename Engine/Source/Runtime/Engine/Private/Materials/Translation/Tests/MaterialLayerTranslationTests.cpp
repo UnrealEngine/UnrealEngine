@@ -42,7 +42,6 @@
 #include "Materials/Translation/MaterialLayerTranslation.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialUniforms.h"
-#include "Materials/Translation/MaterialSubstrateTranslation.h"
 #include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRModule.h"
@@ -516,36 +515,6 @@ bool FMaterialLayerTranslationInvalidRootTest::RunTest(const FString& Parameters
 	FMaterialLayerTest Test;
 	UTEST_FALSE(TEXT("The translation fails"), Test.Translate(*Function));
 	UTEST_TRUE(TEXT("The output type is reported"), Test.HasError(TEXT("is not a MaterialAttributes value")));
-
-	return true;
-}
-
-// With Substrate enabled, a layer's MaterialAttributes value holds the Substrate data, so without a Substrate translator
-// the layer translation reports that Substrate is not available instead of building the attributes without it.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationNoSubstrateTranslatorTest, "System.Engine.Materials.LayerTranslation.NoSubstrateTranslator", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMaterialLayerTranslationNoSubstrateTranslatorTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MaterialLayerTranslationTests;
-
-	// The MaterialAttributes layout is built from r.Substrate once per process, so the setting is not changed here.
-	if (!Substrate::IsSubstrateEnabled())
-	{
-		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
-		return true;
-	}
-
-	// Swapped on the game thread for the length of this synchronous translation.
-	const MaterialTranslation::ISubstrateTranslator* const EngineTranslator = &MaterialTranslation::GetSubstrateTranslator();
-	MaterialTranslation::SetSubstrateTranslator(nullptr);
-	ON_SCOPE_EXIT { MaterialTranslation::SetSubstrateTranslator(EngineTranslator); };
-
-	const TStrongObjectPtr<UMaterialFunction> Function = NewLayerFunction();
-	AddLayerOutput(*Function, AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Function));
-
-	FMaterialLayerTest Test;
-	UTEST_FALSE(TEXT("The translation fails"), Test.Translate(*Function));
-	UTEST_TRUE(TEXT("The missing translator is reported"), Test.HasError(TEXT("Substrate is not available: no Substrate translator is installed.")));
 
 	return true;
 }

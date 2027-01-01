@@ -34,6 +34,17 @@
 namespace MaterialTranslation
 {
 
+const TCHAR* GetVTAddressMode(TextureAddress Address)
+{
+	switch (Address)
+	{
+		case TA_Wrap: return TEXT("VTADDRESSMODE_WRAP");
+		case TA_Clamp: return TEXT("VTADDRESSMODE_CLAMP");
+		case TA_Mirror: return TEXT("VTADDRESSMODE_MIRROR");
+		default: checkNoEntry(); return nullptr;
+	}
+}
+
 // Named, not anonymous: the MIR type tokens of the types here hash their names (see MIR::GetTypeToken).
 namespace VirtualTextureTranslationPrivate
 {

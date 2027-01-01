@@ -15,6 +15,7 @@
 #include "RenderCooker/ShaderCookStepIds.h"
 #include "ShaderCore.h"
 #include "TestRunner.h"
+#include "UObject/GCObject.h"
 
 #include <catch2/catch_test_macros.hpp>
 #define UE_MAINLOOP_PROJECT_STEPS 0
@@ -65,6 +66,9 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	GLoop->AddRegistered();
 	GLoop->Require({ Steps::FileSystem, Steps::Config, Steps::Threads, Steps::ConsoleVariables, Steps::UObjectRegistration });
 	verify(GLoop->Init());
+	// The first FGCObject creates an object, which asserts inside a garbage collection. The tests run in random order, so the
+	// first collection can come before any FGCObject.
+	FGCObject::StaticInit();
 	PRIVATE_GIsRunningCookCommandlet = true;
 }
 

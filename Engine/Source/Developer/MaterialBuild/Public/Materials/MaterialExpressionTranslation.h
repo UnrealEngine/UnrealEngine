@@ -30,8 +30,8 @@ struct FSubstrateTranslatorDataInterface;
  * Every expression object in editor builds carries it: one vtable pointer, whether or not its class overrides Compile and Build.
  *
  * The Engine overrides are a stopgap. Once the emitter is in MaterialBuild, each class overrides Build itself next to its
- * other members, and once the legacy compiler and the Substrate translator are below Engine, the other members too. This partial is then removed, and its defaults
- * become the bodies of UMaterialExpression::Compile and Build.
+ * other members, and once the legacy compiler is below Engine, the other members too. This partial is then removed, and its
+ * defaults become the bodies of UMaterialExpression::Compile and Build.
  */
 UPARTIAL(UMaterialExpression)
 struct FMaterialExpressionTranslation
