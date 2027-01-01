@@ -380,8 +380,10 @@ bool FVerseCodeModelMessageRuntimeTest::RunTest(const FString& Parameters)
 	const TStrongObjectPtr<UObject> Instance(NewObject<UObject>(GetTransientPackage(), GeneratedClass));
 
 	int32 InstanceEditNum = 0;
-	const FDelegateHandle EditHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
-		[&InstanceEditNum, &Instance](UObject* Object, FPropertyChangedEvent&)
+	// Every write of a runtime value ends in PostEditChangeChainProperty, which broadcasts this delegate. OnObjectPropertyChanged
+	// cannot be bound here: it is transactionally safe, and this module is not instrumented for AutoRTFM.
+	const FDelegateHandle EditHandle = FCoreUObjectDelegates::OnPostObjectPropertyChanged.AddLambda(
+		[&InstanceEditNum, &Instance](UObject* Object, const FPropertyChangedChainEvent&)
 		{
 			InstanceEditNum += Object == Instance.Get() ? 1 : 0;
 		});
@@ -392,7 +394,7 @@ bool FVerseCodeModelMessageRuntimeTest::RunTest(const FString& Parameters)
 	{
 		Flag->SetValue(bFlagBefore);
 		Title->SetValue(TitleBefore);
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(EditHandle);
+		FCoreUObjectDelegates::OnPostObjectPropertyChanged.Remove(EditHandle);
 		// So that no later write to the class finds it among the default object's instances.
 		Instance->MarkAsGarbage();
 	};
