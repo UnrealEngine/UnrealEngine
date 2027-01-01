@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override string EventName => "Core.UBT.Executor";
 
-		public override int SchemaVersion => 3;
+		public override int SchemaVersion => 4;
 
 		public string Executor { get; }
 		[JsonConverter(typeof(UnixTimestampDataRouterEventConverter))]
@@ -165,6 +165,11 @@ namespace UnrealBuildTool
 
 		public string ConnectionMode { get; }
 
+		/// <summary>
+		/// Compilers of the Microsoft platform compile actions that the executor ran, separated by commas, or an empty string if it ran none
+		/// </summary>
+		public string Compiler { get; }
+
 		public double RetriedLocalRate => RetriedLocalActions / (double)TotalActions;
 		public double RetriedDisabledRate => RetriedDisabledActions / (double)TotalActions;
 
@@ -175,7 +180,7 @@ namespace UnrealBuildTool
 			int localActions, int remoteActions,
 			int retriedLocalActions, int retriedDisabledActions,
 			int totalCoordinators, int succeededCoordinators, int failedCoordinators,
-			TimeSpan durationWaitingForRemote, string connectionMode,
+			TimeSpan durationWaitingForRemote, string connectionMode, string compiler,
 			DateTime timestamp, ulong peakProcessMemory, ulong peakTotalMemory)
 			: base(executor, startUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, timestamp, peakProcessMemory, peakTotalMemory)
 		{
@@ -188,6 +193,7 @@ namespace UnrealBuildTool
 			FailedCoordinators = failedCoordinators;
 			DurationWaitingForRemote = durationWaitingForRemote;
 			ConnectionMode = connectionMode;
+			Compiler = compiler;
 		}
 	}
 

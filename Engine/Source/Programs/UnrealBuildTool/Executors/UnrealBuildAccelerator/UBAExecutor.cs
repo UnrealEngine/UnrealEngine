@@ -624,6 +624,13 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Gets the compilers of the Microsoft platform compile actions
+		/// </summary>
+		/// <param name="compilers">The compiler of each Microsoft platform compile action</param>
+		/// <returns>The distinct compilers in ordinal order, separated by commas, or an empty string when there are none</returns>
+		internal static string GetCompilers(IEnumerable<WindowsCompiler> compilers) => String.Join(',', compilers.Distinct().Select(x => x.ToString()).Order(StringComparer.Ordinal));
+
+		/// <summary>
 		/// Gets the action that a chain of linked actions wraps
 		/// </summary>
 		/// <param name="action">The action to unwrap</param>
@@ -1141,6 +1148,11 @@ namespace UnrealBuildTool
 			public int RetryCount = 0;
 			public Dictionary<FileItem, DateTime>? RestoreTimesUtc;
 			public DateTime StartTimeUtc = DateTime.UtcNow;
+
+			/// <summary>
+			/// Whether the action counts as a cache check in the executor telemetry
+			/// </summary>
+			public bool IsCacheCheck = false;
 		}
 
 		/// <summary>
@@ -1168,8 +1180,10 @@ namespace UnrealBuildTool
 			// This must not outlive the cancellation token source being cancelled in order for it to correctly save results.
 			await using IActionResultStore resultStore = new ContentAddressableActionResultStore(new FileSystemStorageProvider(), logger);
 
+			bool hasCacheClient = cache.Any();
 			int totalActions = 0;
 			int cacheTotalActions = 0;
+			int cacheSkippedActions = 0;
 			int cacheHitActions = 0;
 			int succeededActions = 0;
 			int failedActions = 0;
@@ -1188,6 +1202,18 @@ namespace UnrealBuildTool
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
 				int exitCode = info.ExitCode;
+				ProcessUserData userData = (ProcessUserData)info.UserData;
+				ProcessExecutionType executionType = info.ExecutionType;
+
+				// Skipped processes can exit with the cancel exit code, so they are counted before the cancel check
+				if (executionType == ProcessExecutionType.Skip)
+				{
+					if (userData.IsCacheCheck)
+					{
+						Interlocked.Increment(ref cacheSkippedActions);
+					}
+					return ProcessFinishedResponse.None;
+				}
 
 				if (_cancellationSource.IsCancellationRequested || exitCode == 99999) // Process was cancelled by executor
 				{
@@ -1197,20 +1223,12 @@ namespace UnrealBuildTool
 				List<ProcessLogLine> logEntries = info.LogEntries;
 				List<string> logLines = [.. logEntries.Select(x => x.Text)];
 
-				ProcessUserData userData = (ProcessUserData)info.UserData;
 				LinkedAction action = userData.Action;
 
 				string additionalDescription = String.Empty;
 
-				ProcessExecutionType executionType = info.ExecutionType;
-
 				switch (executionType)
 				{
-					case ProcessExecutionType.Skip:
-						{
-							return ProcessFinishedResponse.None;
-						}
-
 					case ProcessExecutionType.Remote:
 						{
 							if (_ubaDurationWaitingForRemote == TimeSpan.Zero)
@@ -1330,7 +1348,7 @@ namespace UnrealBuildTool
 								}
 							}
 
-							++cacheHitActions;
+							Interlocked.Increment(ref cacheHitActions);
 							additionalDescription = "[Cache]";
 							break;
 						}
@@ -1467,11 +1485,11 @@ namespace UnrealBuildTool
 				ActionMetrics? previousMetrics = previousActionMetrics.TryGetValue(action, out ActionMetrics loadedMetrics) ? loadedMetrics : null;
 				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
 
-				ProcessUserData userData = new() { Action = action, RestoreTimesUtc = GetRestoreTimes(action) };
+				ProcessUserData userData = new() { Action = action, RestoreTimesUtc = GetRestoreTimes(action), IsCacheCheck = IsCacheCheck(hasCacheClient, bucket) };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, crossCapabilities, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
 
 				++totalActions;
-				cacheTotalActions += bucket != 0 ? 0 : 1;
+				cacheTotalActions += userData.IsCacheCheck ? 1 : 0;
 			}
 
 			if (!UBAConfig.ForceBuildAllRemote)
@@ -1524,7 +1542,7 @@ namespace UnrealBuildTool
 
 				coordinatorScheduler.Reset();
 
-				int cacheMissActions = cacheTotalActions - cacheHitActions;
+				int cacheMissActions = cacheTotalActions - cacheSkippedActions - cacheHitActions;
 
 				if (!_cancellationSource.IsCancellationRequested)
 				{
@@ -1534,6 +1552,7 @@ namespace UnrealBuildTool
 						!UBAConfig.DisableRemote ? _agentCoordinators.Count : 0, !UBAConfig.DisableRemote ? _successfulCoordinatorConnections : 0, !UBAConfig.DisableRemote ? _failedCoordinatorConnections : 0,
 						!UBAConfig.DisableRemote ? _ubaDurationWaitingForRemote : TimeSpan.Zero,
 						!UBAConfig.DisableRemote || _agentCoordinators.Count == 0 ? "Local" : _remoteConnectionMode,
+						GetCompilers(inputActions.Select(GetInnermostAction).OfType<VCCompileAction>().Select(x => x.CompilerType)),
 						DateTime.UtcNow,
 						peakProcessMemory, peakTotalMemory);
 				}
@@ -1692,7 +1711,22 @@ namespace UnrealBuildTool
 			return action.ArtifactMode.HasFlag(ArtifactMode.Enabled) && (config.CacheLinkActions || action.ActionType != ActionType.Link);
 		}
 
-		static uint GetCacheBucket(UnrealBuildAcceleratorConfig config, LinkedAction action, out string? cacheString)
+		/// <summary>
+		/// Whether an action counts as a cache check in the executor telemetry
+		/// </summary>
+		/// <param name="hasCacheClient">Whether a cache client is connected when the action is queued</param>
+		/// <param name="bucket">Cache bucket of the action</param>
+		/// <returns>True if a cache client is connected when the action is queued and the action has a bucket, false otherwise. The action stays a cache check, and counts as a miss, if every cache client disconnects before the scheduler queries the cache for it.</returns>
+		internal static bool IsCacheCheck(bool hasCacheClient, uint bucket) => hasCacheClient && bucket != 0;
+
+		/// <summary>
+		/// Gets the cache bucket of an action from its platform and configuration, or from the bucket the action sets
+		/// </summary>
+		/// <param name="config">UBA configuration</param>
+		/// <param name="action">Action to get the bucket of</param>
+		/// <param name="cacheString">The string the bucket is hashed from, or null if the action has no bucket</param>
+		/// <returns>The cache bucket, or 0 if the action cannot be cached</returns>
+		internal static uint GetCacheBucket(UnrealBuildAcceleratorConfig config, LinkedAction action, out string? cacheString)
 		{
 			if (!IsCacheable(config, action))
 			{
