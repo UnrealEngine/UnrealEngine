@@ -53,4 +53,41 @@ private:
 
 } // UE
 
+namespace UE::CoreUObject
+{
+
+/**
+ * Tells SkipToEndOfExport where the export ends that a loader reads on this thread.
+ * Reading an export can load another one, so scopes nest and have to end in the reverse order.
+ */
+class FExportReadScope
+{
+public:
+	/** @param InEndOffset The position in the archive right after the export's data. */
+	FExportReadScope(const FArchive& InArchive, const UObject* InObject, int64 InEndOffset);
+	~FExportReadScope();
+
+	FExportReadScope(const FExportReadScope&) = delete;
+	FExportReadScope& operator=(const FExportReadScope&) = delete;
+
+	const FArchive& Archive;
+	const UObject* const Object;
+	const int64 EndOffset;
+
+private:
+	const FExportReadScope* const Outer;
+};
+
+/**
+ * Moves the archive past the data that is left in the export of an object. Call it from the object's Serialize, as its last
+ * read, when the rest of the data can't be read.
+ *
+ * Only does something while a loader reads the object's own export with this archive. Duplication, undo and other archives in
+ * memory can hold more than this object, so their position doesn't change. It also doesn't change after a read past the end of the
+ * export, which the loader reports as an error.
+ */
+UE_API void SkipToEndOfExport(FArchive& Ar, const UObject* Object);
+
+} // UE::CoreUObject
+
 #undef UE_API

@@ -6011,6 +6011,7 @@ void FLinkerLoad::Preload( UObject* Object )
 #endif
 
 					UE::FScopedObjectSerializeContext ObjectSerializeScope(Object, *this);
+					UE::CoreUObject::FExportReadScope ExportReadScope(*this, Object, StartPos + ExpectedSerialSize);
 #if WITH_EDITOR
 					FGuardValue_Bitfield(bIsSerializingScriptProperties, false);
 #endif // WITH_EDITOR

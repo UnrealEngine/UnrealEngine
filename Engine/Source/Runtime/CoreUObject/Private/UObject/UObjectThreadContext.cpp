@@ -201,3 +201,39 @@ FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject*const InObj
 }
 
 } // UE
+
+namespace UE::CoreUObject
+{
+
+// The innermost scope of this thread, or null when no loader reads an export on it
+static thread_local const FExportReadScope* GCurrentExportReadScope = nullptr;
+
+FExportReadScope::FExportReadScope(const FArchive& InArchive, const UObject* InObject, int64 InEndOffset)
+	: Archive(InArchive)
+	, Object(InObject)
+	, EndOffset(InEndOffset)
+	, Outer(GCurrentExportReadScope)
+{
+	GCurrentExportReadScope = this;
+}
+
+FExportReadScope::~FExportReadScope()
+{
+	check(GCurrentExportReadScope == this);
+	GCurrentExportReadScope = Outer;
+}
+
+void SkipToEndOfExport(FArchive& Ar, const UObject* Object)
+{
+	const FExportReadScope* Scope = GCurrentExportReadScope;
+
+	// A text archive finds its data by name, so there is nothing to skip
+	if (Scope && Object && Scope->Object == Object && &Scope->Archive == &Ar && !Ar.IsTextFormat()
+		// Moving back after a read past the end would hide that error from the loader
+		&& Ar.Tell() < Scope->EndOffset)
+	{
+		Ar.Seek(Scope->EndOffset);
+	}
+}
+
+} // UE::CoreUObject

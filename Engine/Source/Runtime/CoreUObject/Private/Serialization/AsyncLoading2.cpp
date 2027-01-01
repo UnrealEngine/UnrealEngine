@@ -51,6 +51,7 @@
 #include "UObject/NameBatchSerialization.h"
 #include "UObject/UObjectGlobalsInternal.h"
 #include "Serialization/DeferredMessageLog.h"
+#include "UObject/UObjectSerializeContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Misc/Paths.h"
 #include "Misc/PlayInEditorLoadingScope.h"
@@ -3103,10 +3104,12 @@ public:
 		ExportSerialOffset = HeaderData->PackageSummary->HeaderSize + InExportSerialOffset;
 		ExportSerialSize = InExportSerialSize;
 		ActiveFPLB->StartFastPathLoadBuffer = ActiveFPLB->OriginalFastPathLoadBuffer + ExportSerialOffset;
+		ExportReadScope.Emplace(*this, Object, int64(ExportSerialSize));
 	}
 
 	void ExportBufferEnd()
 	{
+		ExportReadScope.Reset();
 		CurrentExport = nullptr;
 		ExportSerialOffset = 0;
 		ExportSerialSize = 0;
@@ -3594,6 +3597,7 @@ private:
 	}
 
 	friend FAsyncPackage2;
+	friend class FSkipToEndOfExportArchiveTest;
 	FIoDispatcher& IoDispatcher;
 #if (!DEVIRTUALIZE_FLinkerLoad_Serialize)
 	FArchive::FFastPathLoadBuffer InlineFPLB;
@@ -3610,6 +3614,7 @@ private:
 	UObject* CurrentExport = nullptr;
 	uint64 ExportSerialOffset = 0;
 	uint64 ExportSerialSize = 0;
+	TOptional<UE::CoreUObject::FExportReadScope> ExportReadScope;
 	bool bIsOptionalSegment = false;
 
 	void FixupSoftObjectPathForInstancedPackage(FSoftObjectPath& InOutSoftObjectPath)
@@ -14759,6 +14764,72 @@ IAsyncPackageLoader* MakeAsyncPackageLoader2(FIoDispatcher& InIoDispatcher)
 
 #if WITH_DEV_AUTOMATION_TESTS 
 #include "Misc/AutomationTest.h"
+#include "Serialization/MemoryReader.h"
+
+// The archive that reads exports of cooked packages. Positions in it are relative to the start of the export.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkipToEndOfExportArchiveTest, "System.Core.Loading.SkipToEndOfExport.ExportArchive", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
+bool FSkipToEndOfExportArchiveTest::RunTest(const FString& Parameters)
+{
+	constexpr uint32 HeaderSize = 16;
+	constexpr uint64 FirstSize = 32;
+	constexpr uint64 SecondSize = 48;
+
+	FZenPackageSummary Summary = {};
+	Summary.HeaderSize = HeaderSize;
+	FAsyncPackageHeaderData HeaderData;
+	HeaderData.PackageSummary = &Summary;
+
+	FIoBuffer Buffer(HeaderSize + FirstSize + SecondSize);
+	FMemory::Memzero(Buffer.Data(), Buffer.DataSize());
+
+	// Only compared by address
+	UObject* First = GetTransientPackage();
+	UObject* Second = UObject::StaticClass();
+
+	FExportArchive Ar(Buffer);
+	Ar.HeaderData = &HeaderData;
+	Ar.SetIsLoading(true);
+
+	Ar.ExportBufferBegin(Second, FirstSize, SecondSize);
+	Ar.Seek(8);
+	UE::CoreUObject::SkipToEndOfExport(Ar, First);
+	TestEqual(TEXT("Position after a skip for another object"), Ar.Tell(), int64(8));
+
+	// Loading another export while this one is read uses another archive
+	{
+		FExportArchive InnerAr(Buffer);
+		InnerAr.HeaderData = &HeaderData;
+		InnerAr.SetIsLoading(true);
+		InnerAr.ExportBufferBegin(First, 0, FirstSize);
+		UE::CoreUObject::SkipToEndOfExport(Ar, Second);
+		TestEqual(TEXT("Position of the outer export after a skip during the inner one"), Ar.Tell(), int64(8));
+		UE::CoreUObject::SkipToEndOfExport(InnerAr, First);
+		TestEqual(TEXT("Position after a skip in the inner export"), InnerAr.Tell(), int64(FirstSize));
+		InnerAr.ExportBufferEnd();
+	}
+
+	UE::CoreUObject::SkipToEndOfExport(Ar, Second);
+	TestEqual(TEXT("Position after a skip"), Ar.Tell(), int64(SecondSize));
+	UE::CoreUObject::SkipToEndOfExport(Ar, Second);
+	TestEqual(TEXT("Position after a second skip"), Ar.Tell(), int64(SecondSize));
+	Ar.ExportBufferEnd();
+
+	const int64 PositionOutside = Ar.Tell();
+	UE::CoreUObject::SkipToEndOfExport(Ar, Second);
+	TestEqual(TEXT("Position after a skip outside an export"), Ar.Tell(), PositionOutside);
+
+	// Catches: a skip that hides from the loader that the object read more than its export has. FExportArchive logs an error
+	// for such a position, so this uses another archive.
+	const TArray<uint8> Bytes = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	FMemoryReader Reader(Bytes);
+	Reader.Seek(6);
+	{
+		const UE::CoreUObject::FExportReadScope Scope(Reader, Second, 4);
+		UE::CoreUObject::SkipToEndOfExport(Reader, Second);
+	}
+	TestEqual(TEXT("Position after a skip past the end of the export"), Reader.Tell(), int64(6));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPublicExportMapBasicTest, "System.Core.Loading.FPublicExportMap.Basic", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter);
 bool FPublicExportMapBasicTest::RunTest(const FString& Parameters)

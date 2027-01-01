@@ -29,6 +29,7 @@
 #include "INotifyFieldValueChanged.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/PackageName.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ImportExportCollector.h"
@@ -36,6 +37,7 @@
 #include "UObject/PrimaryAssetId.h"
 #include "UObject/SparseClassDataUtils.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/UObjectSerializeContext.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "AutoRTFM.h"
 #include "Serialization/AsyncPackageLoader.h"
@@ -51,15 +53,11 @@
 #include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "Modules/ModuleManager.h"
-#include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 #include "UObject/CookedMetaData.h"
-#include "UObject/LinkerLoad.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectGlobals.h"
-#else
-#include "UObject/LinkerLoad.h"
 #endif //WITH_EDITOR
 
 DEFINE_STAT(STAT_PersistentUberGraphFrameMemory);
@@ -920,12 +918,7 @@ void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructur
 			// Seek to after sparse class data rather than load it.
 			if (UnderlyingArchive.IsLoading())
 			{
-				if (const FLinkerLoad* Linker = Object->GetLinker())
-				{
-					const int32 LinkerIndex = Object->GetLinkerIndex();
-					const FObjectExport& Export = Linker->ExportMap[LinkerIndex];
-					UnderlyingArchive.Seek(Export.SerialOffset + Export.SerialSize);
-				}
+				UE::CoreUObject::SkipToEndOfExport(UnderlyingArchive, Object);
 			}
 		}
 		else if (SparseClassDataStruct)
