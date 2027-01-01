@@ -14,27 +14,14 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/PerPlatformProperties.h"
+#include <utility>
 
 #include "SkinWeightProfile.generated.h"
 
-class USkeletalMesh;
-class UDebugSkelMeshComponent;
-
-namespace SkeletalMeshImportData
-{
-	struct FVertInfluence;
-}
-
-extern ENGINE_API int32 GSkinWeightProfilesLoadByDefaultMode;
-extern ENGINE_API int32 GSkinWeightProfilesDefaultLODOverride;
-extern ENGINE_API int32 GSkinWeightProfilesAllowedFromLOD;
-
-extern ENGINE_API FAutoConsoleVariableRef CVarSkinWeightsLoadByDefaultMode;
-extern ENGINE_API FAutoConsoleVariableRef CVarSkinWeightProfilesDefaultLODOverride;
-extern ENGINE_API FAutoConsoleVariableRef CVarSkinWeightProfilesAllowedFromLOD;
+#define UE_API RENDERASSETS_API
 
 /** Structure storing user facing properties, and is used to identify profiles at the SkeletalMesh level*/
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FSkinWeightProfileInfo
 {
 	GENERATED_BODY()
@@ -57,32 +44,6 @@ struct FSkinWeightProfileInfo
 #endif
 };
 
-#if WITH_EDITORONLY_DATA
-
-/** Editor only skin weight representation */
-struct FRawSkinWeight
-{
-	// MAX_TOTAL_INFLUENCES for now
-	FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES];
-	uint16 InfluenceWeights[MAX_TOTAL_INFLUENCES];
-
-	friend FArchive& operator<<(FArchive& Ar, FRawSkinWeight& OverrideEntry);
-};
-
-/** Editor only representation of a Skin Weight profile, stored as part of FSkeletalMeshLODModel, used as a base for generating the runtime version (FSkeletalRenderDataSkinWeightProfilesData) */
-struct FImportedSkinWeightProfileData
-{
-	TArray<FRawSkinWeight> SkinWeights;
-
-	//This is the result of the imported data before the chunking
-	//We use this data every time we need to re-chunk the skeletal mesh
-	TArray<SkeletalMeshImportData::FVertInfluence> SourceModelInfluences;
-
-	friend FArchive& operator<<(FArchive& Ar, FImportedSkinWeightProfileData& ProfileData);
-};
-
-#endif // WITH_EDITORONLY_DATA
-
 /** Runtime structure containing the set of override weights and the associated vertex indices */
 struct FRuntimeSkinWeightProfileData
 {
@@ -98,8 +59,9 @@ struct FRuntimeSkinWeightProfileData
 		friend FArchive& operator<<(FArchive& Ar, FSkinWeightOverrideInfo& OverrideInfo);
 	};
 
-	void ApplyOverrides(FSkinWeightVertexBuffer* OverrideBuffer) const;	
-	void ApplyDefaultOverride(FSkinWeightVertexBuffer* Buffer) const;
+	// Writes the weights of the profile into a buffer that holds the base weights. FSkinWeightProfilesData calls these, they are exported for the tests.
+	UE_API void ApplyOverrides(FSkinWeightVertexBuffer* OverrideBuffer) const;
+	UE_API void ApplyDefaultOverride(FSkinWeightVertexBuffer* Buffer) const;
 	void ApplyOverridesToVariableLayout(FSkinWeightVertexBuffer& Buffer) const;
 
 #if WITH_EDITORONLY_DATA
@@ -148,55 +110,66 @@ struct FSkinWeightReadbackData
 /** Runtime structure for keeping track of skin weight profile(s) and the associated buffer */
 struct FSkinWeightProfilesData
 {
-	ENGINE_API void Init(FSkinWeightVertexBuffer* InBaseBuffer);
+	UE_API void Init(FSkinWeightVertexBuffer* InBaseBuffer);
 
-	ENGINE_API ~FSkinWeightProfilesData();
-	
-	DECLARE_DELEGATE_RetVal_ThreeParams(int32 /** Index into Profiles ArrayView */, FOnPickOverrideSkinWeightProfile, const USkeletalMesh* /** Skeletal Mesh to pick the profile for */, const TArrayView<const FSkinWeightProfileInfo> /** Available skin weight profiles to pick from */, int32 /** LOD Index */);
-	static ENGINE_API FOnPickOverrideSkinWeightProfile OnPickOverrideSkinWeightProfile;
+	UE_API ~FSkinWeightProfilesData();
 
 #if !WITH_EDITOR
-	// Mark this as non-editor only to prevent mishaps from users
-	ENGINE_API void OverrideBaseBufferSkinWeightData(USkeletalMesh* Mesh, int32 LODIndex);
-#endif 
-	ENGINE_API void SetDynamicDefaultSkinWeightProfile(USkeletalMesh* Mesh, int32 LODIndex, bool bSerialization = false);	
-	ENGINE_API void ClearDynamicDefaultSkinWeightProfile(USkeletalMesh* Mesh, int32 LODIndex);
-	ENGINE_API void SetupDynamicDefaultSkinWeightProfile();
+	/**
+	 * Writes the weights of a profile into the base buffer. No other profile can be used after that.
+	 * Not in editor builds, where the changed base buffer could be saved into the asset.
+	 */
+	UE_API void OverrideBaseBuffer(const FName& ProfileName);
+#endif
+	/**
+	 * Makes a buffer for a profile from the CPU copy of the base weights, and uses it instead of the base buffer.
+	 * Does nothing if there is no data for the profile.
+	 */
+	UE_API void CreateDefaultOverrideBuffer(const FName& ProfileName, const FName& OwnerName);
+	/** Uses the buffer of this stack instead of the base buffer. If the stack has no buffer yet, only the stack is stored. */
+	UE_API void SetDefaultProfileStack(const FSkinWeightProfileStack& InProfileStack);
+	/** Goes back to the base buffer, after CreateDefaultOverrideBuffer or SetDefaultProfileStack. */
+	UE_API void ClearDefaultProfileStack();
 	FSkinWeightVertexBuffer* GetDefaultOverrideBuffer() const { return DefaultOverrideSkinWeightBuffer; }
 
 	// Buffer lookup for layered profiles.
-	ENGINE_API FSkinWeightVertexBuffer* GetOverrideBuffer(const FSkinWeightProfileStack& InProfileStack) const;
-	bool ContainsOverrideBuffer(const FSkinWeightProfileStack& InProfileStack) const;
+	UE_API FSkinWeightVertexBuffer* GetOverrideBuffer(const FSkinWeightProfileStack& InProfileStack) const;
+	UE_API bool ContainsOverrideBuffer(const FSkinWeightProfileStack& InProfileStack) const;
+	/** Like ContainsOverrideBuffer, for a stack that is already normalized. */
+	UE_API bool HasProfileStack(const FSkinWeightProfileStack& InProfileStack) const;
 
 	/** Whether InBuffer is the buffer currently held for InProfileStack, a pointer comparison only valid at the time of the call. */
-	ENGINE_API bool IsCurrentOverrideBuffer(const FSkinWeightProfileStack& InProfileStack, const FSkinWeightVertexBuffer* InBuffer) const;
-	
+	UE_API bool IsCurrentOverrideBuffer(const FSkinWeightProfileStack& InProfileStack, const FSkinWeightVertexBuffer* InBuffer) const;
+
 	// Lookups for individual profiles.
-	ENGINE_API bool ContainsProfile(const FName& ProfileName) const;
-	ENGINE_API const FRuntimeSkinWeightProfileData* GetOverrideData(const FName& ProfileName) const;
-	ENGINE_API FRuntimeSkinWeightProfileData& AddOverrideData(const FName& ProfileName);
+	UE_API bool ContainsProfile(const FName& ProfileName) const;
+	UE_API const FRuntimeSkinWeightProfileData* GetOverrideData(const FName& ProfileName) const;
+	UE_API FRuntimeSkinWeightProfileData& AddOverrideData(const FName& ProfileName);
 
-	ENGINE_API void ReleaseResources();
+	UE_API void ReleaseResources();
 
-	ENGINE_API SIZE_T GetResourcesSize() const;
-	ENGINE_API SIZE_T GetCPUAccessMemoryOverhead() const;
- 
-	friend FArchive& operator<<(FArchive& Ar, FSkinWeightProfilesData& OverrideData);
+	UE_API SIZE_T GetResourcesSize() const;
+	UE_API SIZE_T GetCPUAccessMemoryOverhead() const;
 
-	ENGINE_API void SerializeMetaData(FArchive& Ar);
+	friend UE_API FArchive& operator<<(FArchive& Ar, FSkinWeightProfilesData& OverrideData);
 
-	ENGINE_API void ReleaseCPUResources();
+	UE_API void SerializeMetaData(FArchive& Ar);
 
-	ENGINE_API void CreateRHIBuffers(FRHICommandListBase& RHICmdList, TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& OutBuffers);
+	UE_API void ReleaseCPUResources();
 
-	ENGINE_API void InitRHIForStreaming(const TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& IntermediateBuffers, FRHIResourceReplaceBatcher& Batcher);
-	ENGINE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void CreateRHIBuffers(FRHICommandListBase& RHICmdList, TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& OutBuffers);
+
+	UE_API void InitRHIForStreaming(const TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& IntermediateBuffers, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 	/** Render thread, once the command list of the stream-in that refills this LOD is submitted. */
-	ENGINE_API void MarkStreamedIn();
+	UE_API void MarkStreamedIn();
 
 	bool IsDefaultOverridden() const { return bDefaultOverridden; }
 	bool IsStaticOverridden() const { return bStaticOverridden; }
 	FSkinWeightProfileStack GetDefaultProfileStack() const { return DefaultProfileStack; }
+
+	/** True the first time it is called, so that the caller logs only once that the base buffer is overridden. */
+	bool ShouldEmitOverrideWarning() { return !std::exchange(bEmittedOverrideWarning, true); }
 
 	enum class EReadbackStatus : uint32
 	{
@@ -212,7 +185,18 @@ struct FSkinWeightProfilesData
 	inline const FSkinWeightProfileStack& GetPendingProfileStack() const { return PendingProfileStack; }
 	inline void SetPendingProfileStack(FSkinWeightProfileStack InProfileStack) { PendingProfileStack = InProfileStack; }
 	
-	ENGINE_API void PumpGPUReadback();
+	/** Makes the buffer of a normalized stack, from the CPU copy of the base weights or from a finished readback. */
+	UE_API void InitialiseProfileBuffer(const FSkinWeightProfileStack& InProfileStack);
+
+	// The steps of the GPU readback. PumpGPUReadback runs the next one.
+	UE_API void PumpGPUReadback();
+	UE_API bool IsPendingReadback() const;
+	UE_API void EnqueueGPUReadback();
+	UE_API bool IsGPUReadbackFinished() const;
+	UE_API void EnqueueDataReadback();
+	UE_API bool IsDataReadbackPending() const;
+	UE_API bool IsDataReadbackFinished() const;
+	UE_API void ResetGPUReadback();
 
 	/**
 	* @returns	True if a call to EnqueueGPUReadback would actually issue an RT command that
@@ -220,7 +204,7 @@ struct FSkinWeightProfilesData
 	*			data is not already a usable substitute). Use this to decide whether it is
 	*			worth registering stream-out protection or otherwise paying the readback cost.
 	*/
-	ENGINE_API bool ShouldEnqueueGPUReadback() const;
+	UE_API bool ShouldEnqueueGPUReadback() const;
 
 	/**
 	* @returns	Returns true if GPU Readback data is ready and buffer has been initialized. Otherwise,
@@ -228,29 +212,16 @@ struct FSkinWeightProfilesData
 	*			weight override buffer for given Skeletal Mesh LOD this Skin Weight Data is associated
 	*			with.
 	*/
-	ENGINE_API bool DoReadbackIfNeeded(const FSkinWeightProfileStack& InProfileStack);
+	UE_API bool DoReadbackIfNeeded(const FSkinWeightProfileStack& InProfileStack);
 
-	static ENGINE_API bool AllowCPU();
-	static ENGINE_API bool HandleDelayedLoads();
-	
+	static UE_API bool AllowCPU();
+	static UE_API bool HandleDelayedLoads();
+
 private:
-	friend class FSkinWeightProfileManager;
-	friend class FSkinWeightProfileManagerAsyncTask;
-	friend class FSkeletalMeshLODRenderData;
-
 	inline void SetReadbackStatus(EReadbackStatus InStatus) { ReadbackStatus.Store((uint32)InStatus); }
-	bool HasProfileStack(const FSkinWeightProfileStack& InProfileStack) const;
-	void InitialiseProfileBuffer(const FSkinWeightProfileStack& InProfileStack);
 	void ReleaseBuffer(const FSkinWeightProfileStack& InProfileStack, bool bForceRelease = false);
 
 	void ApplyOverrideProfileStack(const FSkinWeightProfileStack& InProfileStack, FSkinWeightVertexBuffer* OverrideBuffer, const uint8* BaseBufferData = nullptr, const uint8* BaseLookupData = nullptr);
-	bool IsPendingReadback() const;
-	void EnqueueGPUReadback();
-	bool IsGPUReadbackFinished() const;
-	void EnqueueDataReadback();
-	bool IsDataReadbackPending() const;
-	bool IsDataReadbackFinished() const;
-	void ResetGPUReadback();
 
 	FSkinWeightVertexBuffer* BaseBuffer = nullptr;
 	FSkinWeightVertexBuffer* DefaultOverrideSkinWeightBuffer = nullptr;
@@ -286,4 +257,6 @@ private:
 	
 	mutable FCriticalSection OverrideDataLock;
 };
+
+#undef UE_API
 

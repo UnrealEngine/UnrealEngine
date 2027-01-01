@@ -8,6 +8,7 @@
 #include "Animation/MorphTarget.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Rendering/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfileImportData.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "BoneIndices.h"

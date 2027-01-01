@@ -9,6 +9,8 @@
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API RENDERASSETS_API
+
 /** An identifier to identify a skin weight profile layer stack.
   * Currently limited to two layers, but can be extended if needed.
   */
@@ -21,12 +23,6 @@ struct FSkinWeightProfileStack
 		Layers{InPlace, NAME_None}
 	{}
 
-	static const FSkinWeightProfileStack& GetEmpty()
-	{
-		static const FSkinWeightProfileStack EmptyStack{};
-		return EmptyStack;
-	}
-
 	// A fancy way of specifying a function with FName argument count between 1 and MaxLayerCount
 	template <
 		typename... ArgTypes
@@ -36,9 +32,12 @@ struct FSkinWeightProfileStack
 		: Layers{Forward<ArgTypes>(Args)...}
 	{
 		// Make sure that we mark any remaining elements are NAME_None to avoid corrupted names.
-		for (int32 LayerIndex = sizeof...(ArgTypes); LayerIndex < MaxLayerCount; ++LayerIndex)
+		if constexpr (sizeof...(ArgTypes) < MaxLayerCount)
 		{
-			Layers[LayerIndex] = NAME_None;
+			for (int32 LayerIndex = sizeof...(ArgTypes); LayerIndex < MaxLayerCount; ++LayerIndex)
+			{
+				Layers[LayerIndex] = NAME_None;
+			}
 		}
 	}
 
@@ -105,7 +104,8 @@ struct FSkinWeightProfileStack
 		return NormalizedLayers;
 	}
 
-	ENGINE_API FString GetUniqueId() const;
+	/** The names of all layers, for logs and resource names. Exported for the tests. */
+	UE_API FString GetUniqueId() const;
 
 	friend uint32 GetTypeHash(const FSkinWeightProfileStack& InProfileStack)
 	{
@@ -117,3 +117,5 @@ struct FSkinWeightProfileStack
 		return Hash;
 	}
 };
+
+#undef UE_API

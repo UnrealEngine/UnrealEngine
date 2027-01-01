@@ -3,141 +3,17 @@
 
 #include "Rendering/SkinWeightProfile.h"
 
-#include "Animation/SkinWeightProfileManager.h"
-#include "Misc/ScopeRWLock.h"
-#include "RenderingThread.h"
-#include "ComponentRecreateRenderStateContext.h"
-#include "Components/SkinnedMeshComponent.h"
 #include "Containers/Ticker.h"
-#include "ContentStreaming.h"
-#include "UObject/AnimObjectVersion.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CoreStats.h"
+#include "Misc/ScopeRWLock.h"
+#include "RenderAssetsLogs.h"
+#include "RenderDeferredCleanup.h"
 #include "Rendering/RenderCommandPipes.h"
-#include "Rendering/SkeletalMeshRenderData.h"
-#include "SkinnedMeshComponentScopes.h"
+#include "RenderingThread.h"
 #include "UObject/ObjectVersion.h"
-#include "UObject/UE5MainStreamObjectVersion.h"
-#include "UObject/UObjectIterator.h"
-
-#if WITH_EDITOR
-#include "Rendering/SkeletalMeshLODImporterData.h"
-#else
-#include "Engine/GameEngine.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightProfile)
-
-class FSkinnedMeshComponentUpdateSkinWeightsContext
-{
-public:
-	FSkinnedMeshComponentUpdateSkinWeightsContext(USkinnedAsset* InSkinnedAsset)
-	{
-		for (TObjectIterator<USkinnedMeshComponent> It; It; ++It)
-		{
-			if (It->GetSkinnedAsset() == InSkinnedAsset)
-			{
-				checkf(!It->IsUnreachable(), TEXT("%s"), *It->GetFullName());
-
-				if (It->IsRenderStateCreated())
-				{
-					check(It->IsRegistered());
-					MeshComponents.Add(*It);
-				}
-			}
-		}
-	}
-
-	~FSkinnedMeshComponentUpdateSkinWeightsContext()
-	{
-		const int32 ComponentCount = MeshComponents.Num();
-		for (int32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
-		{
-			USkinnedMeshComponent* Component = MeshComponents[ComponentIndex];
-
-			if (Component->IsRegistered())
-			{
-				Component->UpdateSkinWeightOverrideBuffer();
-			}
-		}
-	}
-
-
-private:
-	TArray< class USkinnedMeshComponent*> MeshComponents;
-};
-
-
-static void OnDefaultProfileCVarsChanged(IConsoleVariable* Variable)
-{
-	if (GSkinWeightProfilesLoadByDefaultMode >= 0)
-	{
-		const bool bClearBuffer = GSkinWeightProfilesLoadByDefaultMode == 2 || GSkinWeightProfilesLoadByDefaultMode == 0;
-		const bool bSetBuffer = GSkinWeightProfilesLoadByDefaultMode == 3;
-
-		if (bClearBuffer || bSetBuffer)
-		{
-			// Make sure no pending skeletal mesh LOD updates
-			if (IStreamingManager::Get_Concurrent() && IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
-			{
-				IStreamingManager::Get().GetRenderAssetStreamingManager().BlockTillAllRequestsFinished();
-			}
-
-			for (TObjectIterator<USkeletalMesh> It; It; ++It)
-			{
-				if (FSkeletalMeshRenderData* RenderData = It->GetResourceForRendering())
-				{
-					FSkinnedMeshComponentRecreateRenderStateContext RecreateState(*It);
-					for (int32 LODIndex = 0; LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
-					{
-						FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[LODIndex];
-						if (bClearBuffer)
-						{
-							LOD.SkinWeightProfilesData.ClearDynamicDefaultSkinWeightProfile(*It, LODIndex);
-						}
-						else if (bSetBuffer)
-						{
-							LOD.SkinWeightProfilesData.ClearDynamicDefaultSkinWeightProfile(*It, LODIndex);
-							LOD.SkinWeightProfilesData.SetDynamicDefaultSkinWeightProfile(*It, LODIndex);
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-int32 GSkinWeightProfilesLoadByDefaultMode = -1;
-FAutoConsoleVariableRef CVarSkinWeightsLoadByDefaultMode(
-	TEXT("r.SkinWeightProfile.LoadByDefaultMode"),
-	GSkinWeightProfilesLoadByDefaultMode,
-	TEXT("Enables/disables run-time optimization to override the original skin weights with a profile designated as the default to replace it. Can be used to optimize memory for specific platforms or devices")
-	TEXT("-1 = disabled")
-	TEXT("0 = static disabled")
-	TEXT("1 = static enabled")
-	TEXT("2 = dynamic disabled")
-	TEXT("3 = dynamic enabled"),
-	FConsoleVariableDelegate::CreateStatic(&OnDefaultProfileCVarsChanged),
-	ECVF_Default
-);
-
-int32 GSkinWeightProfilesDefaultLODOverride = -1;
-FAutoConsoleVariableRef CVarSkinWeightProfilesDefaultLODOverride(
-	TEXT("r.SkinWeightProfile.DefaultLODOverride"),
-	GSkinWeightProfilesDefaultLODOverride,
-	TEXT("Override LOD index from which on the default Skin Weight Profile should override the Skeletal Mesh's default Skin Weights"),
-	FConsoleVariableDelegate::CreateStatic(&OnDefaultProfileCVarsChanged),
-	ECVF_Scalability
-);
-
-int32 GSkinWeightProfilesAllowedFromLOD = -1;
-FAutoConsoleVariableRef CVarSkinWeightProfilesAllowedFromLOD(
-	TEXT("r.SkinWeightProfile.AllowedFromLOD"),
-	GSkinWeightProfilesAllowedFromLOD,
-	TEXT("Override LOD index from which on the Skin Weight Profile can be applied"),
-	FConsoleVariableDelegate::CreateStatic(&OnDefaultProfileCVarsChanged),
-	ECVF_Scalability
-);
 
 static int32 GAllowCPU = 1;
 static FAutoConsoleVariableRef CVarAllowCPU(
@@ -255,24 +131,6 @@ static FAutoConsoleVariableDeprecated CVarHandleDelayedLoadsDeprecated(
 	TEXT("Use r.SkinWeightProfile.HandleDelayedLoads instead")
 );
 
-static FAutoConsoleVariableDeprecated CVarSkinWeightProfilesAllowedFromLODDeprecated(
-	TEXT("a.SkinWeightProfile.AllowedFromLOD"),
-	TEXT("r.SkinWeightProfile.AllowedFromLOD"),
-	TEXT("5.8"),
-	EShadowCVarBehavior::Warn,
-	EShadowCVarBehavior::Ensure,
-	TEXT("Use r.SkinWeightProfile.AllowedFromLOD instead")
-);
-
-static FAutoConsoleVariableDeprecated CVarSkinWeightProfilesDefaultLODOverrideDeprecated(
-	TEXT("a.SkinWeightProfile.DefaultLODOverride"),
-	TEXT("r.SkinWeightProfile.DefaultLODOverride"),
-	TEXT("5.8"),
-	EShadowCVarBehavior::Warn,
-	EShadowCVarBehavior::Ensure,
-	TEXT("Use r.SkinWeightProfile.DefaultLODOverride instead")
-);
-
 static FAutoConsoleVariableDeprecated CVarAllowCPUDeprecated(
 	TEXT("SkinWeightProfileManager.AllowCPU"),
 	TEXT("r.SkinWeightProfile.AllowCPU"),
@@ -280,16 +138,6 @@ static FAutoConsoleVariableDeprecated CVarAllowCPUDeprecated(
 	EShadowCVarBehavior::Warn,
 	EShadowCVarBehavior::Ensure,
 	TEXT("Use r.SkinWeightProfile.AllowCPU instead")
-);
-
-
-static FAutoConsoleVariableDeprecated CVarSkinWeightsLoadByDefaultModeDeprecated(
-	TEXT("a.SkinWeightProfile.LoadByDefaultMode"),
-	TEXT("r.SkinWeightProfile.LoadByDefaultMode"),
-	TEXT("5.8"),
-	EShadowCVarBehavior::Warn,
-	EShadowCVarBehavior::Ensure,
-	TEXT("Use r.SkinWeightProfile.LoadByDefaultMode instead")
 );
 
 /** End redirection for old CVars **/
@@ -335,69 +183,6 @@ FArchive& operator<<(FArchive& Ar, FRuntimeSkinWeightProfileData::FSkinWeightOve
 	return Ar;
 }
 
-#if WITH_EDITORONLY_DATA
-FArchive& operator<<(FArchive& Ar, FImportedSkinWeightProfileData& ProfileData)
-{
-	Ar << ProfileData.SkinWeights;
-	Ar << ProfileData.SourceModelInfluences;
-
-	return Ar;
-}
-
-FArchive& operator<<(FArchive& Ar, FRawSkinWeight& OverrideEntry)
-{
-	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
-	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
-
-	if (Ar.IsLoading())
-	{
-		FMemory::Memzero(OverrideEntry.InfluenceBones);
-		FMemory::Memzero(OverrideEntry.InfluenceWeights);
-	}
-
-	if (Ar.CustomVer(FAnimObjectVersion::GUID) < FAnimObjectVersion::UnlimitedBoneInfluences)
-	{
-		for (int32 InfluenceIndex = 0; InfluenceIndex < EXTRA_BONE_INFLUENCES; ++InfluenceIndex)
-		{
-			if (Ar.CustomVer(FAnimObjectVersion::GUID) < FAnimObjectVersion::IncreaseBoneIndexLimitPerChunk)
-			{
-				uint8 BoneIndex = 0;
-				Ar << BoneIndex;
-				OverrideEntry.InfluenceBones[InfluenceIndex] = BoneIndex;
-			}
-			else
-			{
-				Ar << OverrideEntry.InfluenceBones[InfluenceIndex];
-			}
-
-			uint8 Weight = 0;
-			Ar << Weight;
-			OverrideEntry.InfluenceWeights[InfluenceIndex] = (static_cast<uint16>(Weight) << 8) | Weight;
-		}
-	}
-	else if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::IncreasedSkinWeightPrecision)
-	{
-		for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
-		{
-			uint8 Weight = 0;
-			Ar << OverrideEntry.InfluenceBones[InfluenceIndex];
-			Ar << Weight;
-			OverrideEntry.InfluenceWeights[InfluenceIndex] = (static_cast<uint16>(Weight) << 8) | Weight;
-		}
-	}
-	else
-	{
-		for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
-		{
-			Ar << OverrideEntry.InfluenceBones[InfluenceIndex];
-			Ar << OverrideEntry.InfluenceWeights[InfluenceIndex];
-		}
-	}
-
-	return Ar;
-}
-#endif // WITH_EDITORONLY_DATA
-
 // A helper class to ensure that the vertex buffers are only deleted once all render commands have been completed at the end of the
 // engine loop.
 struct FSkinWeightVertexBuffersDeleter : FDeferredCleanupInterface
@@ -428,186 +213,59 @@ FSkinWeightProfilesData::~FSkinWeightProfilesData()
 	ReleaseResources();
 }
 
-FSkinWeightProfilesData::FOnPickOverrideSkinWeightProfile FSkinWeightProfilesData::OnPickOverrideSkinWeightProfile;
-
 #if !WITH_EDITOR
-void FSkinWeightProfilesData::OverrideBaseBufferSkinWeightData(USkeletalMesh* Mesh, int32 LODIndex)
+void FSkinWeightProfilesData::OverrideBaseBuffer(const FName& ProfileName)
 {
-	if (GSkinWeightProfilesLoadByDefaultMode == 1)
+	FScopeLock ScopeLock(&OverrideDataLock);
+
+	if (const FRuntimeSkinWeightProfileData* ProfilePtr = OverrideData.Find(ProfileName))
 	{
-		const TArray<FSkinWeightProfileInfo>& Profiles = Mesh->GetSkinWeightProfiles();
-		// Try and find a default buffer and whether it is set for this LOD index 
-		int32 DefaultProfileIndex = INDEX_NONE;
-
-		// Setup to not apply any skin weight profiles at this LOD level
-		if (LODIndex >= GSkinWeightProfilesAllowedFromLOD)
-		{
-			DefaultProfileIndex = OnPickOverrideSkinWeightProfile.IsBound() ? OnPickOverrideSkinWeightProfile.Execute(Mesh, MakeArrayView(Profiles), LODIndex) : Profiles.IndexOfByPredicate([LODIndex](FSkinWeightProfileInfo ProfileInfo)
-			{
-				// In case the default LOD index has been overridden check against that
-				if (GSkinWeightProfilesDefaultLODOverride >= 0)
-				{
-					return (ProfileInfo.DefaultProfile.Default && LODIndex >= GSkinWeightProfilesDefaultLODOverride);
-				}
-
-				// Otherwise check if this profile is set as default and the current LOD index is applicable
-				return (ProfileInfo.DefaultProfile.Default && LODIndex >= ProfileInfo.DefaultProfileFromLODIndex.Default);
-			});
-		}
-
-		// If we found a profile try and find the override skin weights and apply if found
-		if (DefaultProfileIndex != INDEX_NONE)
-		{
-			FScopeLock ScopeLock(&OverrideDataLock);
-			
-			const FName ProfileName = Profiles[DefaultProfileIndex].Name;
-			if (const FRuntimeSkinWeightProfileData* ProfilePtr = OverrideData.Find(ProfileName))
-			{
-				ProfilePtr->ApplyDefaultOverride(BaseBuffer);
-			}
-
-			bDefaultOverridden = true;
-			bStaticOverridden = true;
-			DefaultProfileStack = FSkinWeightProfileStack{ProfileName};
-		}
+		ProfilePtr->ApplyDefaultOverride(BaseBuffer);
 	}
-}
-#endif 
 
-void FSkinWeightProfilesData::SetDynamicDefaultSkinWeightProfile(USkeletalMesh* Mesh, int32 LODIndex, bool bSerialization /*= false*/)
+	bDefaultOverridden = true;
+	bStaticOverridden = true;
+	DefaultProfileStack = FSkinWeightProfileStack{ProfileName};
+}
+#endif
+
+void FSkinWeightProfilesData::CreateDefaultOverrideBuffer(const FName& ProfileName, const FName& OwnerName)
 {
-	if (bStaticOverridden)
+	check(BaseBuffer);
+	if (!ensure(BaseBuffer->GetDataVertexBuffer()->GetWeightData()))
 	{
-		if (!bEmittedOverrideWarning)
-		{
-			UE_LOGF(LogSkeletalMesh, Error, "[%ls] Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile.", *Mesh->GetName());
-			bEmittedOverrideWarning = true;
-		}
 		return;
 	}
 
-	if (GSkinWeightProfilesLoadByDefaultMode == 3)
+	FScopeLock ScopeLock(&OverrideDataLock);
+
+	if (!OverrideData.Contains(ProfileName))
 	{
-		const TArray<FSkinWeightProfileInfo>& Profiles = Mesh->GetSkinWeightProfiles();
-		// Try and find a default buffer and whether or not it is set for this LOD index 
-		const int32 DefaultProfileIndex = Profiles.IndexOfByPredicate([LODIndex](FSkinWeightProfileInfo ProfileInfo)
-		{
-			// Setup to not apply any skin weight profiles at this LOD level
-			if (LODIndex < GSkinWeightProfilesAllowedFromLOD)
-			{
-				return false;
-			}
+		return;
+	}
 
-			// In case the default LOD index has been overridden check against that
-			if (GSkinWeightProfilesDefaultLODOverride >= 0)
-			{
-				return (ProfileInfo.DefaultProfile.Default && LODIndex >= GSkinWeightProfilesDefaultLODOverride);
-			}
+	const FSkinWeightProfileStack ProfileStack(ProfileName);
+	FSkinWeightVertexBuffer* OverrideBuffer = new FSkinWeightVertexBuffer();
 
-			// Otherwise check if this profile is set as default and the current LOD index is applicable
-			return (ProfileInfo.DefaultProfile.Default && LODIndex >= ProfileInfo.DefaultProfileFromLODIndex.Default);
-		});
+	{
+		UE::TWriteScopeLock Lock(ProfileBufferMapLock);
+		ProfileStackToBuffer.Add(ProfileStack, OverrideBuffer);
+	}
 
-		// If we found a profile try and find the override skin weights and apply if found
-		if (DefaultProfileIndex != INDEX_NONE)
-		{
-			const FName& ProfileName = Profiles[DefaultProfileIndex].Name;
-			const FSkinWeightProfileStack ProfileStack(ProfileName);
-			
-			const bool bNoDefaultProfile = DefaultOverrideSkinWeightBuffer == nullptr;
-			const bool bDifferentDefaultProfile = bNoDefaultProfile && (!bDefaultOverridden || DefaultProfileStack != ProfileStack);
-			if (bNoDefaultProfile || bDifferentDefaultProfile)
-			{
-				if (GetOverrideBuffer(ProfileStack) == nullptr)
-				{
-					if (bSerialization)
-					{
-						// During serialization the CPU copy of the weight should still be available
-						const uint8* BaseBufferData = BaseBuffer->GetDataVertexBuffer()->GetWeightData();
-						
-						if (ensure(BaseBufferData))
-						{
-							FScopeLock ScopeLock(&OverrideDataLock);
-							
-							if (const FRuntimeSkinWeightProfileData* ProfilePtr = OverrideData.Find(ProfileName))
-							{
-								FSkinnedMeshComponentUpdateSkinWeightsContext Context(Mesh);
+	ApplyOverrideProfileStack(ProfileStack, OverrideBuffer);
 
-								FSkinWeightVertexBuffer* OverrideBuffer = new FSkinWeightVertexBuffer();
-								
-								{
-									UE::TWriteScopeLock Lock(ProfileBufferMapLock);
-									ProfileStackToBuffer.Add(ProfileStack, OverrideBuffer);
-								}
+	DefaultOverrideSkinWeightBuffer = OverrideBuffer;
+	bDefaultOverridden = true;
+	DefaultProfileStack = ProfileStack;
 
-								ApplyOverrideProfileStack(ProfileStack, OverrideBuffer);
-
-								DefaultOverrideSkinWeightBuffer = OverrideBuffer;
-								bDefaultOverridden = true;
-								DefaultProfileStack = ProfileStack;
-								
 #if RHI_ENABLE_RESOURCE_INFO
-								const FName OwnerName(USkinnedAsset::GetLODPathName(Mesh, LODIndex));
-								OverrideBuffer->SetOwnerName(OwnerName);
+	OverrideBuffer->SetOwnerName(OwnerName);
 #endif
-								OverrideBuffer->BeginInitResources();
-							}
-						}
-					}
-					else
-					{
-						FSkinWeightProfilesData* DataPtr = this;
-						FRequestFinished Callback = [DataPtr](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStackRequested)
-						{
-							if (WeakMesh.IsValid())
-							{
-								FSkinnedMeshComponentRecreateRenderStateContext RecreateState(WeakMesh.Get());
-								DataPtr->bDefaultOverridden = true;
-								DataPtr->DefaultProfileStack = ProfileStackRequested;
-								DataPtr->SetupDynamicDefaultSkinWeightProfile();
-							}
-						};
-
-						UWorld* World = nullptr;
-#if WITH_EDITOR
-						World = GWorld;
-#else
-						UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
-						if (GameEngine)
-						{
-							World = GameEngine->GetGameWorld();
-						}
-#endif
-
-						if (World)
-						{
-							if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(World))
-							{
-								Manager->RequestSkinWeightProfileStack(ProfileStack, Mesh, Mesh, Callback, LODIndex);
-							}
-						}
-					}
-				}
-				else
-				{
-					bDefaultOverridden = true;
-					DefaultProfileStack = ProfileStack;
-
-					SetupDynamicDefaultSkinWeightProfile();
-				}
-			}
-		}
-	}
+	OverrideBuffer->BeginInitResources();
 }
 
-void FSkinWeightProfilesData::ClearDynamicDefaultSkinWeightProfile(USkeletalMesh* Mesh, int32 LODIndex)
+void FSkinWeightProfilesData::ClearDefaultProfileStack()
 {
-	if (bStaticOverridden)
-	{
-		UE_LOGF(LogSkeletalMesh, Error, "[%ls] Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot clear the skin weight profile.", *Mesh->GetName());		
-		return;
-	}
-
 	if (bDefaultOverridden)
 	{
 		if (DefaultOverrideSkinWeightBuffer != nullptr)
@@ -624,10 +282,13 @@ void FSkinWeightProfilesData::ClearDynamicDefaultSkinWeightProfile(USkeletalMesh
 	}
 }
 
-void FSkinWeightProfilesData::SetupDynamicDefaultSkinWeightProfile()
+void FSkinWeightProfilesData::SetDefaultProfileStack(const FSkinWeightProfileStack& InProfileStack)
 {
+	bDefaultOverridden = true;
+	DefaultProfileStack = InProfileStack;
+
 	UE::TReadScopeLock Lock(ProfileBufferMapLock);
-	if (ProfileStackToBuffer.Contains(DefaultProfileStack) && bDefaultOverridden && !bStaticOverridden)
+	if (ProfileStackToBuffer.Contains(DefaultProfileStack) && !bStaticOverridden)
 	{
 		DefaultOverrideSkinWeightBuffer = ProfileStackToBuffer.FindChecked(DefaultProfileStack);
 	}
@@ -873,7 +534,7 @@ void FSkinWeightProfilesData::CreateRHIBuffers(FRHICommandListBase& RHICmdList, 
 {
 	// Write lock: ApplyOverrideProfileStack mutates each OverrideBuffer's WeightData / Data /
 	// NumBoneWeights via delete + new + memcpy. Concurrent mutators (InitialiseProfileBuffer,
-	// SetupDynamicDefaultSkinWeightProfile) must be excluded from the buffer values, not just
+	// SetDefaultProfileStack) must be excluded from the buffer values, not just
 	// the map, otherwise CreateRHIBuffer can read a torn / freed WeightData and produce a
 	// null-InitialData buffer create (FORT-1093721 / similar stream-in crashes).
 	UE::TWriteScopeLock Lock(ProfileBufferMapLock);
@@ -912,7 +573,7 @@ bool FSkinWeightProfilesData::ShouldEnqueueGPUReadback() const
 	}
 
 	// EnqueueGPUReadback's non-delayed-loads branch additionally requires weight data to be valid.
-	if (!FSkinWeightProfileManager::HandleDelayedLoads() && !DataVB->IsWeightDataValid())
+	if (!HandleDelayedLoads() && !DataVB->IsWeightDataValid())
 	{
 		return false;
 	}
@@ -920,11 +581,11 @@ bool FSkinWeightProfilesData::ShouldEnqueueGPUReadback() const
 	// CPU-side weights already available — caller should take the CPU path
 	// (FSkinWeightProfilesData::InitialiseProfileBuffer) instead of paying for a GPU readback.
 
-	if (FSkinWeightProfileManager::AllowCPU())
+	if (AllowCPU())
 	{
 		const bool bHasCPUData =
-			(FSkinWeightProfileManager::HandleDelayedLoads() && DataVB->IsWeightDataValid())
-			|| (!FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer->GetNeedsCPUAccess());
+			(HandleDelayedLoads() && DataVB->IsWeightDataValid())
+			|| (!HandleDelayedLoads() && BaseBuffer->GetNeedsCPUAccess());
 		if (bHasCPUData)
 		{
 			return false;
@@ -946,7 +607,7 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 
 	ensure(!ReadbackData.BufferReadback.IsValid());
 	SetReadbackStatus(EReadbackStatus::PendingGPUReadback);
-	if (FSkinWeightProfileManager::HandleDelayedLoads())
+	if (HandleDelayedLoads())
 	{
 		if (BaseBuffer && BaseBuffer->GetDataVertexBuffer()->GetVertexDataSize())
 		{
@@ -1141,8 +802,8 @@ bool FSkinWeightProfilesData::DoReadbackIfNeeded(const FSkinWeightProfileStack& 
 	if (Status != EReadbackStatus::BufferInitialized)
 	{
 		const bool bIsCPUData =
-			(FSkinWeightProfileManager::AllowCPU() && FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
-			(!FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer && BaseBuffer->GetNeedsCPUAccess());
+			(AllowCPU() && HandleDelayedLoads() && BaseBuffer && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
+			(!HandleDelayedLoads() && BaseBuffer && BaseBuffer->GetNeedsCPUAccess());
 
 		if (bIsCPUData)
 		{
@@ -1198,8 +859,8 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 		const uint8* BaseLookupData;
 
 		const bool bIsCPUData =
-			(FSkinWeightProfileManager::AllowCPU() && FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
-			(!FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer->GetNeedsCPUAccess());  
+			(AllowCPU() && HandleDelayedLoads() && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
+			(!HandleDelayedLoads() && BaseBuffer->GetNeedsCPUAccess());  
 
 		// If we have the weight data, then just use that directly. Otherwise, assume that we've been called as a result of a successful
 		// GPU readback.
@@ -1238,7 +899,7 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 			{
 				// Unlock the readback data as soon as we're done with it.
 				ReadbackData.Mutex.Unlock();
-				PendingProfileStack = FSkinWeightProfileStack::GetEmpty();
+				PendingProfileStack = FSkinWeightProfileStack();
 			}
 			
 #if RHI_ENABLE_RESOURCE_INFO

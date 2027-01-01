@@ -2,10 +2,11 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/MultiSizeIndexContainer.h"
-#include "Rendering/RenderCommandPipes.h"
-#include "EngineLogs.h"
 #include "RawIndexBuffer.h"
+#include "RenderAssetsLogs.h"
+#include "Rendering/RenderCommandPipes.h"
 #include "Stats/Stats.h"
+#include "UObject/ObjectVersion.h"
 
 FMultiSizeIndexContainer::~FMultiSizeIndexContainer()
 {
@@ -243,15 +244,6 @@ void FMultiSizeIndexContainer::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher
 }
 
 #if WITH_EDITOR
-/**
-* Retrieves index buffer related data
-*/
-void FMultiSizeIndexContainer::GetIndexBufferData(FMultiSizeIndexContainerData& OutData) const
-{
-	OutData.DataTypeSize = DataTypeSize;
-	GetIndexBuffer(OutData.Indices);
-}
-
 FMultiSizeIndexContainer::FMultiSizeIndexContainer(const FMultiSizeIndexContainer& Other)
 	: DataTypeSize(sizeof(uint16))
 	, IndexBuffer(nullptr)

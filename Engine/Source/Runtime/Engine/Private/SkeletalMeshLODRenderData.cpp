@@ -1252,10 +1252,9 @@ uint32 FSkeletalMeshLODRenderData::FindSectionIndex(const FSkelMeshRenderSection
 FSkinWeightVertexBuffer* FSkeletalMeshLODRenderData::GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack)
 {
 	const FSkinWeightProfileStack ProfileStack = InProfileStack.Normalized();
-	if (SkinWeightProfilesData.bStaticOverridden && ProfileStack != SkinWeightProfilesData.DefaultProfileStack && !SkinWeightProfilesData.bEmittedOverrideWarning)
+	if (SkinWeightProfilesData.IsStaticOverridden() && ProfileStack != SkinWeightProfilesData.GetDefaultProfileStack() && SkinWeightProfilesData.ShouldEmitOverrideWarning())
 	{
 		UE_LOGF(LogSkeletalMesh, Error, "Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile.");
-		SkinWeightProfilesData.bEmittedOverrideWarning = true;
 	}
 
 	if (!SkinWeightProfilesData.HasProfileStack(ProfileStack) && !ProfileStack.IsEmpty())
@@ -1274,7 +1273,7 @@ FSkinWeightVertexBuffer* FSkeletalMeshLODRenderData::GetSkinWeightProfileVertexB
 		{	
 			using EReadbackStatus = FSkinWeightProfilesData::EReadbackStatus;
 			const EReadbackStatus Status = SkinWeightProfilesData.GetReadbackStatus();
-			SkinWeightProfilesData.PendingProfileStack = ProfileStack;
+			SkinWeightProfilesData.SetPendingProfileStack(ProfileStack);
 			if (Status != EReadbackStatus::BufferInitialized)
 			{	
 				// Even though the skin weight profile buffer has not been created here,

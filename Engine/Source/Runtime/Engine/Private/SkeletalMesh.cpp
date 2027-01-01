@@ -53,6 +53,7 @@
 #include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "Rendering/SkinWeightProfileDefaults.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimSequence.h"
 #include "Streaming/SkeletalMeshUpdate.h"
@@ -6892,13 +6893,13 @@ void USkeletalMesh::SetSkinWeightProfilesData(int32 LODIndex, FSkinWeightProfile
 	if (GSkinWeightProfilesLoadByDefaultMode == 1)
 	{
 		// Only allow overriding the base buffer in non-editor builds as it could otherwise be serialized into the asset
-		SkinWeightProfilesData.OverrideBaseBufferSkinWeightData(this, LODIndex);
+		FSkinWeightProfileDefaults::OverrideBaseBuffer(*this, SkinWeightProfilesData, LODIndex);
 	}
 	else
 #endif
 	if (GSkinWeightProfilesLoadByDefaultMode == 3)
 	{
-		SkinWeightProfilesData.SetDynamicDefaultSkinWeightProfile(this, LODIndex, true);
+		FSkinWeightProfileDefaults::SetDynamicProfile(*this, SkinWeightProfilesData, LODIndex, true);
 	}
 }
 

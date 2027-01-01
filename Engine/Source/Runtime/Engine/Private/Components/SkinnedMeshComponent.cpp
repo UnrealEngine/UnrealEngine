@@ -57,6 +57,7 @@
 #include "Animation/MeshDeformerGeometryReadback.h"
 #include "Misc/DataValidation.h"
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
+#include "Rendering/SkinWeightProfileDefaults.h"
 #include "SkinnedAssetEngineFunctions.h"
 #include "SkinnedMeshComponentHelper.h"
 
