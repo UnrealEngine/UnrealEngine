@@ -20,6 +20,7 @@
 
 #include "FbxMaterialExportUtilities.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFbxSkeletalMeshExport, Log, All);
@@ -40,7 +41,7 @@ bool FFbxExporter::GetMeshDescriptionForLOD(const USkeletalMesh* InSkeletalmesh,
 		}
 		else if (InSkeletalmesh->GetImportedModel()->LODModels.IsValidIndex(InLODIndex) )
 		{
-			InSkeletalmesh->GetImportedModel()->LODModels[InLODIndex].GetMeshDescription(InSkeletalmesh, InLODIndex, OutMeshDescription);
+			InSkeletalmesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(InLODIndex, OutMeshDescription);
 		}
 				
 		return OutMeshDescription.Vertices().Num() != 0;

@@ -5,7 +5,6 @@
 
 #if WITH_EDITOR
 
-#include "Animation/MorphTarget.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Rendering/SkinWeightProfile.h"
 #include "Rendering/SkinWeightProfileImportData.h"
@@ -14,12 +13,15 @@
 #include "BoneIndices.h"
 #include "Components.h"
 #include "HAL/CriticalSection.h"
+#include "Rendering/MorphTargetData.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SoftSkinVertex.h"
 #include "Serialization/BulkData.h"
 #include "SkeletalMeshTypes.h"
 
 #define UE_API ENGINE_API
+
+struct FReferenceSkeleton;
 
 /**
 * A set of skeletal mesh triangles which use the same material
@@ -213,8 +215,22 @@ struct FSkelMeshSection
 		return bUse16BitBoneIndex;
 	}
 
-	// Serialization.
-	friend FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S);
+	/**
+	 * Serializes the section.
+	 *
+	 * @param bDerivedDataHasWireframe Whether derived data has the wireframe, which depends on the version the asset is built with.
+	 *                                 Unset for other data, where the archive's version decides.
+	 */
+	void Serialize(FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe = {});
+	friend FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
+	{
+		S.Serialize(Ar);
+		return Ar;
+	}
+
+	/** Serializes the section count and the sections of derived data, in the format of a serialized TArray. */
+	static void SerializeDerivedData(FArchive& Ar, TArray<FSkelMeshSection>& Sections, bool bHasWireframe);
+
 	static void DeclareCustomVersions(FArchive& Ar);
 };
 
@@ -309,6 +325,20 @@ struct FSkelMeshSourceSectionUserData
 	}
 	// Serialization.
 	friend FArchive& operator<<(FArchive& Ar, FSkelMeshSourceSectionUserData& S);
+};
+
+/** The values of a vertex attribute, for each vertex of a LOD model. */
+struct FSkeletalMeshModelVertexAttribute
+{
+	/** How the data should be encoded for rendering */
+	ESkeletalMeshVertexAttributeDataType DataType = ESkeletalMeshVertexAttributeDataType::Float;
+
+	/** The per-vertex value data, where each vertex has ComponentCount number of values.
+	 */
+	TArray<float> Values;
+
+	/** The per vertex component count. Only a range of 1-4 is allowed. */
+	int32 ComponentCount;
 };
 
 /**
@@ -456,9 +486,6 @@ public:
 		BulkDataReadMutex = BackupBulkDataReadMutex;
 	}
 
-private:
-	friend struct FSkeletalMeshSourceModel;
-	
 	struct FSkelMeshImportedMeshInfo
 	{
 		FName Name;	// The name of the mesh.
@@ -478,6 +505,13 @@ private:
 		return Ar;
 	}
 
+	/** Returns the meshes this LOD was imported from. Empty for LODs imported before the model stored them. */
+	TConstArrayView<FSkelMeshImportedMeshInfo> GetImportedMeshInfos() const
+	{
+		return ImportedMeshInfos;
+	}
+
+private:
 	TArray<FSkelMeshImportedMeshInfo> ImportedMeshInfos;
 
 	/** For each point in this LOD model that maps to its source point in FSkeletalMeshImportData.
@@ -510,9 +544,9 @@ public:
 	*
 	* @param	Ar		Archive to serialize with
 	* @param	Owner	UObject this structure is serialized within
-	* @param	Idx		Index of current array entry being serialized
+	* @param	bOwnerHasVertexColors	Whether the owner has vertex colors. Only used to load data from before the render data was split from the model
 	*/
-	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx);
+	void Serialize(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors);
 	static void DeclareCustomVersions(FArchive& Ar);
 
 	/**
@@ -652,9 +686,14 @@ public:
 
 	/**
 	 * Fills in a representation of this model into the given mesh description object. Existing
-	 * mesh description data is emptied.
+	 * mesh description data is emptied. FSkeletalMeshBuildData::GetMeshDescriptionFromLODModel calls it for a LOD of a mesh.
+	 *
+	 * @param MorphTargetNames   The morph targets of the mesh, in the order to add those that this LOD has. Others of this LOD are added last.
+	 * @param RefSkeleton        The skeleton of the mesh.
+	 * @param MaterialSlotNames  The imported slot name of each material of the mesh, used for the polygon groups.
+	 * @param bHasVertexColors   Whether the mesh has vertex colors.
 	 */
-	void UE_API GetMeshDescription(const USkeletalMesh *InSkeletalMesh, const int32 InLODIndex, FMeshDescription& OutMeshDescription) const;
+	void GetMeshDescription(TConstArrayView<FName> MorphTargetNames, const FReferenceSkeleton& RefSkeleton, TConstArrayView<FName> MaterialSlotNames, bool bHasVertexColors, FMeshDescription& OutMeshDescription) const;
 };
 
 #undef UE_API

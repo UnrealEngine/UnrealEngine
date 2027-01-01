@@ -3,39 +3,10 @@
 
 #include "Rendering/SkeletalMeshLODModel.h"
 
-#include "Misc/Guid.h"
-#include "Serialization/CustomVersion.h"
-
-// custom version for overlapping vertices code
-struct FOverlappingVerticesCustomVersion
-{
-	enum Type
-	{
-		// Before any version changes were made in the plugin
-		BeforeCustomVersionWasAdded = 0,
-		// Sections store their overlapping vertices
-		DetectOVerlappingVertices = 1,
-		// -----<new versions can be added above this line>-------------------------------------------------
-		VersionPlusOne,
-		LatestVersion = VersionPlusOne - 1
-	};
-
-	// The GUID for this custom version number
-	const static FGuid GUID;
-
-private:
-	FOverlappingVerticesCustomVersion() {}
-};
-
-// Registered in games too: loading a package warns about each version it was saved with that isn't registered
-const FGuid FOverlappingVerticesCustomVersion::GUID(0x612FBE52, 0xDA53400B, 0x910D4F91, 0x9FB1857C);
-FCustomVersionRegistration GRegisterOverlappingVerticesCustomVersion(FOverlappingVerticesCustomVersion::GUID, FOverlappingVerticesCustomVersion::LatestVersion, TEXT("OverlappingVerticeDetectionVer"));
-
 #if WITH_EDITOR
 #include "EngineLogs.h"
 #include "EngineUtils.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/SkinnedAssetCommon.h"
+#include "OverlappingVerticesCustomVersion.h"
 #include "Rendering/MultiSizeIndexContainer.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
@@ -184,9 +155,41 @@ void FSkelMeshSection::CalcUse16BitBoneIndex()
 	}
 }
 
-// Serialization.
-FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
+void FSkelMeshSection::SerializeDerivedData(FArchive& Ar, TArray<FSkelMeshSection>& Sections, bool bHasWireframe)
 {
+	Sections.CountBytes(Ar);
+
+	int32 NumSections = Ar.IsLoading() ? 0 : Sections.Num();
+	Ar << NumSections;
+
+	if (Ar.IsLoading())
+	{
+		if (Ar.IsError() || NumSections < 0)
+		{
+			Ar.SetError();
+			return;
+		}
+
+		Sections.Empty(NumSections);
+		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+		{
+			Sections.Emplace_GetRef().Serialize(Ar, bHasWireframe);
+		}
+	}
+	else
+	{
+		for (FSkelMeshSection& Section : Sections)
+		{
+			Section.Serialize(Ar, bHasWireframe);
+		}
+	}
+}
+
+// Serialization.
+void FSkelMeshSection::Serialize(FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe)
+{
+	FSkelMeshSection& S = *this;
+
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Ar.UsingCustomVersion(FRenderingObjectVersion::GUID);
@@ -222,17 +225,11 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 			S.NumWireLines = 0;
 		}
 		
-		// If we're inside a DDC read/write scope, then the skelmesh build version takes precedence over the global serialization version for reading
-		// the wireframe base index.
-		if (FSkeletalMeshBuildVersionDDCSerializationScope::IsActive())
-		{
-			if (FSkeletalMeshBuildVersionDDCSerializationScope::GetBuildVersion() >= ESkeletalMeshBuildVersion::PolygonWireframe)
-			{
-				Ar << S.WireframeBaseIndex;
-				Ar << S.NumWireLines;
-			}
-		}
-		else if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SkeletalMeshPolygonWireframe)
+		// For derived data, the build version of the mesh takes precedence over the archive's version
+		const bool bHasWireframe = bDerivedDataHasWireframe.IsSet()
+			? bDerivedDataHasWireframe.GetValue()
+			: Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SkeletalMeshPolygonWireframe;
+		if (bHasWireframe)
 		{
 			Ar << S.WireframeBaseIndex;
 			Ar << S.NumWireLines;
@@ -452,10 +449,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 			S.OriginalDataSectionIndex = INDEX_NONE;
 			S.ChunkedParentSectionIndex = INDEX_NONE;
 		}
-		return Ar;
 	}
-
-	return Ar;
 }
 
 void FSkelMeshSection::DeclareCustomVersions(FArchive& Ar)
@@ -618,7 +612,7 @@ struct FLegacySkelMeshChunk
 	}
 };
 
-void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)
+void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FSkeletalMeshLODModel::Serialize"), STAT_SkeletalMeshLODModel_Serialize, STATGROUP_LoadTime);
 
@@ -820,8 +814,7 @@ void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)
 				Ar << DummyWeightBuffer;
 			}
 
-			USkeletalMesh* SkelMeshOwner = CastChecked<USkeletalMesh>(Owner);
-			if (SkelMeshOwner->GetHasVertexColors())
+			if (bOwnerHasVertexColors)
 			{
 				// Handling for old color buffer data
 				if (Ar.IsLoading() && Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::UseSharedColorBufferFormat)
@@ -1233,7 +1226,7 @@ void FSkeletalMeshLODModel::CopyStructure(FSkeletalMeshLODModel* Destination, co
 }
 
 
-void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMesh, const int32 InLODIndex, FMeshDescription& OutMeshDescription) const
+void FSkeletalMeshLODModel::GetMeshDescription(TConstArrayView<FName> MorphTargetNames, const FReferenceSkeleton& RefSkeleton, TConstArrayView<FName> MaterialSlotNames, bool bHasVertexColors, FMeshDescription& OutMeshDescription) const
 {
 	using UE::AnimationCore::FBoneWeights;
 
@@ -1263,11 +1256,10 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 	const bool bMorphTargetIncludeNormals = (RawPointIndices2.Num() == IndexBuffer.Num() && MeshToImportVertexMap.IsEmpty());
 	
 	TArray<TPair<FName, const FMorphTargetLODModel*>> MorphTargetsForLOD;
-	const TConstArrayView<FName> OrderedMorphNames = InSkeletalMesh->GetMorphTargetNames();
 	if (!MorphTargets.IsEmpty())
 	{
 		TSet<FName> RegisteredNames;
-		for (const FName OrderedName : OrderedMorphNames)
+		for (const FName OrderedName : MorphTargetNames)
 		{
 			if (const FMorphTargetLODModel* MorphModel = MorphTargets.Find(OrderedName))
 			{
@@ -1299,7 +1291,6 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 
 	const int32 NumTriangles = IndexBuffer.Num() / 3;
 
-	const FReferenceSkeleton& RefSkeleton = InSkeletalMesh->GetRefSkeleton();
 	const int NumBones = RefSkeleton.GetRawBoneNum();
 
 	OutMeshDescription.ReserveNewPolygonGroups(Sections.Num());
@@ -1355,14 +1346,11 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 	VertexInstanceUVs.SetNumChannels(static_cast<int32>(NumTexCoords));
 	OutMeshDescription.SetNumUVChannels(static_cast<int32>(NumTexCoords));
 	
-	const TArray<FSkeletalMaterial>& Materials = InSkeletalMesh->GetMaterials();
-	const bool bHasVertexColors = EnumHasAllFlags(InSkeletalMesh->GetVertexBufferFlags(), ESkeletalMeshVertexFlags::HasVertexColors);
-
-	OutMeshDescription.ReserveNewPolygonGroups(Materials.Num());
-	for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+	OutMeshDescription.ReserveNewPolygonGroups(MaterialSlotNames.Num());
+	for (const FName MaterialSlotName : MaterialSlotNames)
 	{
 		const FPolygonGroupID MaterialPolygonGroupID = OutMeshDescription.CreatePolygonGroup();
-		PolygonGroupMaterialSlotNames.Set(MaterialPolygonGroupID, Materials[MaterialIndex].ImportedMaterialSlotName);
+		PolygonGroupMaterialSlotNames.Set(MaterialPolygonGroupID, MaterialSlotName);
 	}
 
 	TSet<int32> ProcessedTargetVertex;
@@ -1411,9 +1399,9 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 			OutMeshDescription.CreatePolygonGroupWithID(PolygonGroupID);
 		}
 
-		if (ensure(Materials.IsValidIndex(Section.MaterialIndex)))
+		if (ensure(MaterialSlotNames.IsValidIndex(Section.MaterialIndex)))
 		{
-			PolygonGroupMaterialSlotNames.Set(PolygonGroupID, Materials[Section.MaterialIndex].ImportedMaterialSlotName);
+			PolygonGroupMaterialSlotNames.Set(PolygonGroupID, MaterialSlotNames[Section.MaterialIndex]);
 		}
 
 		for (int32 TriangleID = 0; TriangleID < int32(Section.NumTriangles); TriangleID++)

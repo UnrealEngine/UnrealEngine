@@ -464,13 +464,14 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 		return Owner->BuildDerivedDataKey(TargetPlatform);
 	};
 
-	FSkeletalMeshBuildVersionDDCSerializationScope BuildScope(SkelMeshBuildVersion);
+	// The key has the build version of the mesh, so the derived data follows it instead of the version of the archive
+	const bool bHasWireframe = SkelMeshBuildVersion >= ESkeletalMeshBuildVersion::PolygonWireframe;
 
 	{
-		auto SerializeLODModelDDCData = [](FSkeletalMeshLODModel* LODModel, FArchive& Ar, ESkeletalMeshBuildVersion BuildVersion, bool bDirectConversion)
+		auto SerializeLODModelDDCData = [bHasWireframe](FSkeletalMeshLODModel* LODModel, FArchive& Ar, bool bDirectConversion)
 			{
 				//Make sure we add everything FSkeletalMeshLODModel got modified by the skeletal mesh builder
-				Ar << LODModel->Sections;
+				FSkelMeshSection::SerializeDerivedData(Ar, LODModel->Sections, bHasWireframe);
 				Ar << LODModel->NumVertices;
 				Ar << LODModel->NumTexCoords;
 				Ar << LODModel->IndexBuffer;
@@ -481,7 +482,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 				TArray<uint32>& RawPointIndices = LODModel->GetRawPointIndices();
 				Ar << RawPointIndices;
 
-				if (BuildVersion >= ESkeletalMeshBuildVersion::PolygonWireframe)
+				if (bHasWireframe)
 				{
 					Ar << LODModel->WireframeIndexBuffer;
 				}
@@ -524,11 +525,11 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion, bUseDirectConversion);
+				SerializeLODModelDDCData(LODModel, Ar, bUseDirectConversion);
 				LODModel->SyncronizeUserSectionsDataArray();
 			}
 
-			Serialize(RenderData, Ar, *Owner);
+			Serialize(RenderData, Ar, *Owner, bHasWireframe);
 
 			for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
 			{
@@ -537,7 +538,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 				{
 					break;
 				}
-				SerializeStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex));
+				SerializeStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex), bHasWireframe);
 			}
 
 			if (ContextPtr->FinishBuildMorphTargetData && ContextPtr->FinishBuildMorphTargetData->HasMorphBuildEntries())
@@ -768,13 +769,13 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion, bUseDirectConversion);
+				SerializeLODModelDDCData(LODModel, Ar, bUseDirectConversion);
 			}
 
 			GetEditorMeshBuilderProvider()->PostBuildSkeletalMesh(TargetPlatform, &RenderData, Owner);
 
 			// Serialize the render data
-			Serialize(RenderData, Ar, *Owner);
+			Serialize(RenderData, Ar, *Owner, bHasWireframe);
 
 			for (int32 LODIndex = 0; LODIndex < LODRenderData.Num(); ++LODIndex)
 			{
@@ -783,7 +784,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 				{
 					break;
 				}
-				SerializeStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex));
+				SerializeStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex), bHasWireframe);
 			}
 
 			const TConstArrayView<FName> OrderedMorphNames = Owner->GetMorphTargetNames();

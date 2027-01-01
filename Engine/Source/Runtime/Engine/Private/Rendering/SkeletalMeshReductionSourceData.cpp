@@ -38,16 +38,18 @@ enum
 
 struct FReductionSkeletalMeshData
 {
-	FReductionSkeletalMeshData(FSkeletalMeshLODModel& InBaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& InBaseLODMorphTargetData, UObject* InOwner)
+	FReductionSkeletalMeshData(FSkeletalMeshLODModel& InBaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& InBaseLODMorphTargetData, UObject* InOwner, bool bInOwnerHasVertexColors)
 		: BaseLODModel(InBaseLODModel)
 		, BaseLODMorphTargetData(InBaseLODMorphTargetData)
 		, Owner(InOwner)
+		, bOwnerHasVertexColors(bInOwnerHasVertexColors)
 	{
 	}
 
 	FSkeletalMeshLODModel& BaseLODModel;
 	TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData;
 	UObject* Owner;
+	bool bOwnerHasVertexColors;
 };
 
 FArchive& operator<<(FArchive& Ar, FReductionSkeletalMeshData& ReductionSkeletalMeshData)
@@ -56,7 +58,7 @@ FArchive& operator<<(FArchive& Ar, FReductionSkeletalMeshData& ReductionSkeletal
 	int32 LicenseeVersion = REDUCTION_BASE_SK_DATA_BULKDATA_LIC_VER;
 	Ar << Version;
 	Ar << LicenseeVersion;
-	ReductionSkeletalMeshData.BaseLODModel.Serialize(Ar, ReductionSkeletalMeshData.Owner, INDEX_NONE);
+	ReductionSkeletalMeshData.BaseLODModel.Serialize(Ar, ReductionSkeletalMeshData.Owner, ReductionSkeletalMeshData.bOwnerHasVertexColors);
 
 	if(Ar.IsLoading() && Ar.AtEnd())
 	{
@@ -74,7 +76,7 @@ FReductionBaseSkeletalMeshBulkData::FReductionBaseSkeletalMeshBulkData()
 {
 }
 
-void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, TArray<FReductionBaseSkeletalMeshBulkData*>& ReductionBaseSkeletalMeshDatas, UObject* Owner)
+void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, TArray<FReductionBaseSkeletalMeshBulkData*>& ReductionBaseSkeletalMeshDatas, UObject* Owner, bool bOwnerHasVertexColors)
 {
 	Ar.CountBytes(ReductionBaseSkeletalMeshDatas.Num() * sizeof(FReductionBaseSkeletalMeshBulkData), ReductionBaseSkeletalMeshDatas.Num() * sizeof(FReductionBaseSkeletalMeshBulkData));
 	if (Ar.IsLoading())
@@ -88,7 +90,7 @@ void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, TArray<FReducti
 			FReductionBaseSkeletalMeshBulkData* EmptyData = new FReductionBaseSkeletalMeshBulkData();
 			int32 NewEntryIndex = ReductionBaseSkeletalMeshDatas.Add(EmptyData);
 			check(NewEntryIndex == Index);
-			ReductionBaseSkeletalMeshDatas[Index]->Serialize(Ar, Owner);
+			ReductionBaseSkeletalMeshDatas[Index]->Serialize(Ar, Owner, bOwnerHasVertexColors);
 		}
 	}
 	else
@@ -98,12 +100,12 @@ void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, TArray<FReducti
 		Ar << Num;
 		for (int32 Index = 0; Index < Num; Index++)
 		{
-			(ReductionBaseSkeletalMeshDatas)[Index]->Serialize(Ar, Owner);
+			(ReductionBaseSkeletalMeshDatas)[Index]->Serialize(Ar, Owner, bOwnerHasVertexColors);
 		}
 	}
 }
 
-void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, UObject* Owner)
+void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors)
 {
 	if (Ar.IsTransacting())
 	{
@@ -120,8 +122,8 @@ void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, UObject* Owner)
 			//We need to update the FReductionSkeletalMeshData serialize version to the latest in case we save the Parent bulkdata
 			FSkeletalMeshLODModel BaseLODModel;
 			TMap<FString, TArray<FMorphTargetDelta>> BaseLODMorphTargetData;
-			LoadReductionData(BaseLODModel, BaseLODMorphTargetData, Owner);
-			SaveReductionData(BaseLODModel, BaseLODMorphTargetData, Owner);
+			LoadReductionData(BaseLODModel, BaseLODMorphTargetData, Owner, bOwnerHasVertexColors);
+			SaveReductionData(BaseLODModel, BaseLODMorphTargetData, Owner, bOwnerHasVertexColors);
 		}
 	}
 
@@ -134,14 +136,14 @@ void FReductionBaseSkeletalMeshBulkData::Serialize(FArchive& Ar, UObject* Owner)
 	}
 }
 
-void FReductionBaseSkeletalMeshBulkData::SaveReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner)
+void FReductionBaseSkeletalMeshBulkData::SaveReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner, bool bOwnerHasVertexColors)
 {
 	check(IsInGameThread());
 
 	//Saving the bulk data mean we do not need anymore the SerializeLoadingCustomVersionContainer of the parent bulk data
 	SerializeLoadingCustomVersionContainer.Empty();
 	bUseSerializeLoadingCustomVersion = false;
-	FReductionSkeletalMeshData ReductionSkeletalMeshData(BaseLODModel, BaseLODMorphTargetData, Owner);
+	FReductionSkeletalMeshData ReductionSkeletalMeshData(BaseLODModel, BaseLODMorphTargetData, Owner, bOwnerHasVertexColors);
 
 	CacheGeometryInfo(BaseLODModel);
 
@@ -162,14 +164,14 @@ void FReductionBaseSkeletalMeshBulkData::SaveReductionData(FSkeletalMeshLODModel
 	// Unlock the bulk data
 }
 
-void FReductionBaseSkeletalMeshBulkData::LoadReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner)
+void FReductionBaseSkeletalMeshBulkData::LoadReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner, bool bOwnerHasVertexColors)
 {
 	check(IsInGameThread() || IsInAsyncLoadingThread());
 
 	BaseLODMorphTargetData.Empty();
 	if (BulkData.GetElementCount() > 0)
 	{
-		FReductionSkeletalMeshData ReductionSkeletalMeshData(BaseLODModel, BaseLODMorphTargetData, Owner);
+		FReductionSkeletalMeshData ReductionSkeletalMeshData(BaseLODModel, BaseLODMorphTargetData, Owner, bOwnerHasVertexColors);
 
 		// Get a lock on the bulk data
 		{
@@ -210,13 +212,13 @@ void FReductionBaseSkeletalMeshBulkData::CacheGeometryInfo(const FSkeletalMeshLO
 	}
 }
 
-void FReductionBaseSkeletalMeshBulkData::GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner)
+void FReductionBaseSkeletalMeshBulkData::GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner, bool bOwnerHasVertexColors)
 {
 	if (!IsEmpty() && (CacheLODVertexNumber == MAX_uint32 || CacheLODTriNumber == MAX_uint32))
 	{
 		FSkeletalMeshLODModel ReductionSourceLODModel;
 		TMap<FString, TArray<FMorphTargetDelta>> TempLODMorphTargetData;
-		LoadReductionData(ReductionSourceLODModel, TempLODMorphTargetData, Owner);
+		LoadReductionData(ReductionSourceLODModel, TempLODMorphTargetData, Owner, bOwnerHasVertexColors);
 		CacheGeometryInfo(ReductionSourceLODModel);
 	}
 	LODVertexNumber = CacheLODVertexNumber;

@@ -12,15 +12,20 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/SecureHash.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "SkinnedAssetCompiler.h"
+#include "StripDataFlags.h"
 #include "UObject/Package.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 
 namespace UE::SkeletalMeshBuildData::Tests
 {
@@ -388,6 +393,241 @@ bool FSectionDataTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The vertex's color"), *Color, FColor(10, 20, 30, 40));
 	}
 	TestEqual(TEXT("An LOD that doesn't exist returns no colors"), BuildData.GetVertexColorData(5).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FModelSerializationTest, "System.Engine.SkeletalMeshBuildData.ModelSerialization", TestFlags)
+bool FModelSerializationTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	FSkeletalMeshModel& Model = *Mesh->GetImportedModel();
+
+	// The model is the same after saving and loading it
+	TArray<uint8> Saved;
+	{
+		FMemoryWriter Ar(Saved, /*bIsPersistent=*/ true);
+		Model.Serialize(Ar, Mesh, {});
+	}
+	FSkeletalMeshModel Loaded;
+	{
+		FMemoryReader Ar(Saved, /*bIsPersistent=*/ true);
+		Loaded.Serialize(Ar, Mesh, {});
+		TestTrue(TEXT("Loading reads all that was saved"), !Ar.IsError() && Ar.AtEnd());
+	}
+	TestEqual(TEXT("The loaded model has the LODs"), Loaded.LODModels.Num(), 2);
+	TArray<uint8> SavedAgain;
+	{
+		FMemoryWriter Ar(SavedAgain, /*bIsPersistent=*/ true);
+		Loaded.Serialize(Ar, Mesh, {});
+	}
+	TestTrue(TEXT("The loaded model is saved as the same bytes"), SavedAgain == Saved);
+
+	// The GUID of old content is in derived data keys. It is made from the path name with its terminating zero, the number of LODs and each LOD
+	TArray<uint8> Hashed;
+	{
+		FMemoryWriter Ar(Hashed, /*bIsPersistent=*/ true);
+		int32 NumLODs = Model.LODModels.Num();
+		Ar << NumLODs;
+		for (FSkeletalMeshLODModel& LODModel : Model.LODModels)
+		{
+			LODModel.Serialize(Ar, Mesh, /*bOwnerHasVertexColors=*/ true);
+		}
+	}
+	const FString PathName = Mesh->GetPathName();
+	FSHA1 Sha;
+	Sha.Update(reinterpret_cast<const uint8*>(*PathName), (PathName.Len() + 1) * sizeof(TCHAR));
+	Sha.Update(Hashed.GetData(), Hashed.Num());
+	Sha.Final();
+	uint32 Hash[5];
+	Sha.GetHash(reinterpret_cast<uint8*>(Hash));
+	Model.GenerateGUIDFromHash(Mesh);
+	TestEqual(TEXT("The GUID"), Model.SkeletalMeshModelGUID, FGuid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]));
+	TestTrue(TEXT("The GUID is a hash"), Model.bGuidIsHash);
+
+	// Derived data has the wireframe of sections only if the mesh is built with it, whatever the version of the archive
+	TArray<FSkelMeshSection>& Sections = Model.LODModels[0].Sections;
+	Sections[0].WireframeBaseIndex = 12;
+	Sections[0].NumWireLines = 34;
+	TArray<uint8> SectionBytes[2];
+	for (const bool bHasWireframe : { false, true })
+	{
+		TArray<uint8>& Bytes = SectionBytes[bHasWireframe ? 1 : 0];
+		FMemoryWriter Writer(Bytes, /*bIsPersistent=*/ true);
+		FSkelMeshSection::SerializeDerivedData(Writer, Sections, bHasWireframe);
+
+		TArray<FSkelMeshSection> LoadedSections;
+		LoadedSections.SetNum(5);
+		FMemoryReader Reader(Bytes, /*bIsPersistent=*/ true);
+		FSkelMeshSection::SerializeDerivedData(Reader, LoadedSections, bHasWireframe);
+		TestTrue(TEXT("Loading reads all sections"), !Reader.IsError() && Reader.AtEnd());
+		if (TestEqual(TEXT("Number of loaded sections"), LoadedSections.Num(), 2))
+		{
+			TestEqual(TEXT("The first wireframe index"), LoadedSections[0].WireframeBaseIndex, bHasWireframe ? 12u : 0u);
+			TestEqual(TEXT("The number of wireframe lines"), LoadedSections[0].NumWireLines, bHasWireframe ? 34u : 0u);
+			TestEqual(TEXT("The number of vertices"), LoadedSections[1].SoftVertices.Num(), Sections[1].SoftVertices.Num());
+		}
+	}
+	TestEqual(TEXT("The wireframe is two numbers for each section"), SectionBytes[1].Num() - SectionBytes[0].Num(), static_cast<int32>(2 * 2 * sizeof(uint32)));
+
+	// Derived data with the wireframe has the format of a saved array of sections
+	TArray<uint8> ArrayBytes;
+	{
+		FMemoryWriter Ar(ArrayBytes, /*bIsPersistent=*/ true);
+		Ar << Sections;
+	}
+	TestTrue(TEXT("The sections are saved as the same bytes"), ArrayBytes == SectionBytes[1]);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLegacyReductionDataTest, "System.Engine.SkeletalMeshBuildData.LegacyReductionData", TestFlags)
+bool FLegacyReductionDataTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+
+	// Only the counts are used. Vertices would be written in the current format
+	const auto SetCounts = [](FSkeletalMeshLODModel& LODModel, int32 NumVertices, uint32 NumTriangles)
+	{
+		FSkelMeshSection& Section = LODModel.Sections.AddDefaulted_GetRef();
+		Section.NumVertices = NumVertices;
+		Section.NumTriangles = NumTriangles;
+		LODModel.bIsBuildDataAvailable = true;
+	};
+	FSkeletalMeshModel Model;
+	Model.LODModels.Add(new FSkeletalMeshLODModel());
+	Model.LODModels.Add(new FSkeletalMeshLODModel());
+	SetCounts(Model.LODModels[0], 30, 10);
+	SetCounts(Model.LODModels[1], 15, 5);
+	FSkeletalMeshLODModel SourceModel;
+	SetCounts(SourceModel, 300, 100);
+
+	// Old versions saved the data that a LOD was reduced from. Now its vertex and triangle counts are saved
+	class FOldVersionWriter : public FMemoryWriter
+	{
+	public:
+		explicit FOldVersionWriter(TArray<uint8>& Bytes) : FMemoryWriter(Bytes, /*bIsPersistent=*/ true)
+		{
+			FCustomVersionContainer Versions = FCurrentCustomVersions::GetAll();
+			Versions.SetVersion(FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::ConvertReductionBaseSkeletalMeshBulkDataToInlineReductionCacheData - 1, TEXT("Old"));
+			SetCustomVersions(Versions);
+		}
+		virtual void UsingCustomVersion(const FGuid&) override {}
+	};
+	TArray<uint8> Saved;
+	FOldVersionWriter Writer(Saved);
+	{
+		FStripDataFlags StripFlags(Writer);
+		int32 NumLODs = Model.LODModels.Num();
+		Writer << NumLODs;
+		for (FSkeletalMeshLODModel& LODModel : Model.LODModels)
+		{
+			LODModel.Serialize(Writer, Mesh, /*bOwnerHasVertexColors=*/ false);
+		}
+		Writer << Model.SkeletalMeshModelGUID;
+		Writer << Model.bGuidIsHash;
+
+		TArray<uint8> SourceBytes;
+		{
+			FOldVersionWriter SourceWriter(SourceBytes);
+			int32 Version = 0;
+			int32 LicenseeVersion = 0;
+			TMap<FString, TArray<FMorphTargetDelta>> NoMorphTargets;
+			SourceWriter << Version << LicenseeVersion;
+			SourceModel.Serialize(SourceWriter, Mesh, /*bOwnerHasVertexColors=*/ false);
+			SourceWriter << NoMorphTargets;
+		}
+		FReductionBaseSkeletalMeshBulkData SourceData[2];
+		TArray<FReductionBaseSkeletalMeshBulkData*> SourceDataOfLODs;
+		for (FReductionBaseSkeletalMeshBulkData& Data : SourceData)
+		{
+			Data.BulkData.Lock(LOCK_READ_WRITE);
+			FMemory::Memcpy(Data.BulkData.Realloc(SourceBytes.Num()), SourceBytes.GetData(), SourceBytes.Num());
+			Data.BulkData.Unlock();
+			SourceDataOfLODs.Add(&Data);
+		}
+		FReductionBaseSkeletalMeshBulkData::Serialize(Writer, SourceDataOfLODs, Mesh, /*bOwnerHasVertexColors=*/ false);
+	}
+
+	// A LOD that was simplified gets the counts of its source, others get their own
+	const auto TestCounts = [this, &Saved, &Writer, &Model, &SourceModel, Mesh](const TArray<bool>& HasLODBeenSimplified, const TCHAR* What)
+	{
+		FSkeletalMeshModel Loaded;
+		FMemoryReader Reader(Saved, /*bIsPersistent=*/ true);
+		Reader.SetCustomVersions(Writer.GetCustomVersions());
+		FSkeletalMeshModelLegacyLoadInputs Inputs;
+		Inputs.HasLODBeenSimplified = HasLODBeenSimplified;
+		Loaded.Serialize(Reader, Mesh, Inputs);
+		TestTrue(FString::Printf(TEXT("%s: loading reads all that was saved"), What), !Reader.IsError() && Reader.AtEnd());
+		if (TestEqual(FString::Printf(TEXT("%s: number of counts"), What), Loaded.InlineReductionCacheDatas.Num(), 2))
+		{
+			for (int32 LODIndex = 0; LODIndex < 2; ++LODIndex)
+			{
+				const bool bSimplified = !HasLODBeenSimplified.IsValidIndex(LODIndex) || HasLODBeenSimplified[LODIndex];
+				FInlineReductionCacheData Expected;
+				Expected.SetCacheGeometryInfo(bSimplified ? SourceModel : Model.LODModels[LODIndex]);
+				TestEqual(FString::Printf(TEXT("%s: vertices of LOD %d"), What, LODIndex), Loaded.InlineReductionCacheDatas[LODIndex].CacheLODVertexCount, Expected.CacheLODVertexCount);
+				TestEqual(FString::Printf(TEXT("%s: triangles of LOD %d"), What, LODIndex), Loaded.InlineReductionCacheDatas[LODIndex].CacheLODTriCount, Expected.CacheLODTriCount);
+			}
+		}
+		Loaded.EmptyOriginalReductionSourceMeshData();
+	};
+	TestCounts({ true, false }, TEXT("LOD 0 simplified"));
+	TestCounts({ false }, TEXT("LOD 1 without info"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshDescriptionFromLODModelTest, "System.Engine.SkeletalMeshBuildData.MeshDescriptionFromLODModel", TestFlags)
+bool FMeshDescriptionFromLODModelTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+
+	TArray<FSoftSkinVertex>& SoftVertices = Mesh->GetImportedModel()->LODModels[1].Sections[1].SoftVertices;
+	if (!TestFalse(TEXT("The section has no vertices"), SoftVertices.IsEmpty()))
+	{
+		return false;
+	}
+	SoftVertices[0].Color = FColor::Red;
+	for (const bool bHasVertexColors : { false, true })
+	{
+		Mesh->SetHasVertexColors(bHasVertexColors);
+
+		FMeshDescription Description;
+		Mesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(1, Description);
+		const FSkeletalMeshConstAttributes Attributes(Description);
+		TestEqual(TEXT("Number of triangles"), Description.Triangles().Num(), 2);
+		TestTrue(TEXT("The morph target"), Attributes.GetMorphTargetNames().Contains(AuthoredMorph));
+		TestTrue(TEXT("The skin weight profile"), Attributes.GetSkinWeightProfileNames().Contains(HeavyProfile));
+
+		if (TestEqual(TEXT("Number of bones"), Attributes.GetNumBones(), 1))
+		{
+			TestEqual(TEXT("The bone's name"), Attributes.GetBoneNames().Get(FBoneID(0)), FName("Root"));
+		}
+
+		TArray<FName> SlotNames;
+		for (const FPolygonGroupID PolygonGroup : Description.PolygonGroups().GetElementIDs())
+		{
+			SlotNames.Add(Attributes.GetPolygonGroupMaterialSlotNames().Get(PolygonGroup));
+		}
+		TestTrue(TEXT("The material slots"), SlotNames == TArray<FName>({ FName("Slot0"), FName("Slot1") }));
+
+		bool bHasRed = false;
+		for (const FVertexInstanceID Instance : Description.VertexInstances().GetElementIDs())
+		{
+			bHasRed |= Attributes.GetVertexInstanceColors().Get(Instance) == FVector4f(1.0f, 0.0f, 0.0f, 1.0f);
+		}
+		TestEqual(TEXT("The vertex color is there if the mesh has vertex colors"), bHasRed, bHasVertexColors);
+	}
 	return true;
 }
 

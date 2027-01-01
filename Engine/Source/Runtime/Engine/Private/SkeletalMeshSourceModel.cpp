@@ -404,9 +404,9 @@ void FSkeletalMeshSourceModel::ConvertRawMeshToMeshDescriptionBulkData()
 	if (SkeletalMesh && SkeletalMesh->GetImportedModel() && SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(RawMeshBulkDataLODIndex))
 	{
 		const FSkeletalMeshLODModel& Model = SkeletalMesh->GetImportedModel()->LODModels[RawMeshBulkDataLODIndex];
-		if (!Model.ImportedMeshInfos.IsEmpty() && ImportData.MeshInfos.IsEmpty())
+		if (ImportData.MeshInfos.IsEmpty())
 		{
-			for (const FSkeletalMeshLODModel::FSkelMeshImportedMeshInfo& SourceInfo: Model.ImportedMeshInfos)
+			for (const FSkeletalMeshLODModel::FSkelMeshImportedMeshInfo& SourceInfo: Model.GetImportedMeshInfos())
 			{
 				SkeletalMeshImportData::FMeshInfo& TargetInfo = ImportData.MeshInfos.AddDefaulted_GetRef();
 				TargetInfo.Name = SourceInfo.Name;

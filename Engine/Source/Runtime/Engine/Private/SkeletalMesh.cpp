@@ -243,18 +243,6 @@ FArchive& operator<<(FArchive& Ar, FClothingAssetData_Legacy& A)
 }
 
 
-FSkeletalMeshBuildVersionDDCSerializationScope::FSkeletalMeshBuildVersionDDCSerializationScope(ESkeletalMeshBuildVersion InBuildVersion)
-{
-	checkf(BuildVersion == ESkeletalMeshBuildVersion::Invalid, TEXT("Another FSkeletalMeshBuildVersionDDCSerializationScope is active. Only one can be active on a given thread."));
-	
-	BuildVersion = InBuildVersion;
-}
-
-thread_local ESkeletalMeshBuildVersion FSkeletalMeshBuildVersionDDCSerializationScope::BuildVersion = ESkeletalMeshBuildVersion::Invalid;
-
-
-
-
 FSkeletalMeshClothBuildParams::FSkeletalMeshClothBuildParams()
 	: TargetAsset(nullptr)
 	, TargetLod(INDEX_NONE)
@@ -1991,7 +1979,16 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 	// Serialize the source model (if we want editor data)
 	if (!StripFlags.IsEditorDataStripped())
 	{
-		GetImportedModel()->Serialize(Ar, this);
+		FSkeletalMeshModelLegacyLoadInputs LegacyLoadInputs;
+		if (Ar.IsLoading())
+		{
+			LegacyLoadInputs.bHasVertexColors = GetHasVertexColors();
+			for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
+			{
+				LegacyLoadInputs.HasLODBeenSimplified.Add(GetLODInfo(LODIndex)->bHasBeenSimplified);
+			}
+		}
+		GetImportedModel()->Serialize(Ar, this, LegacyLoadInputs);
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -2073,7 +2070,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 			if (bHaveSourceData)
 			{
 				FSkeletalMeshLODModel DummyLODModel;
-				DummyLODModel.Serialize(Ar, this, INDEX_NONE);
+				DummyLODModel.Serialize(Ar, this, GetHasVertexColors());
 			}
 		}
 	}
@@ -3171,7 +3168,7 @@ void USkeletalMesh::CreateUserSectionsDataForLegacyAssets()
 			//We must load the reduction source model, since reduction can remove section
 			FSkeletalMeshLODModel ReductionSrcLODModel;
 			TMap<FString, TArray<FMorphTargetDelta>> TmpMorphTargetData;
-			GetImportedModel()->OriginalReductionSourceMeshData_DEPRECATED[LodIndex]->LoadReductionData(ReductionSrcLODModel, TmpMorphTargetData, this);
+			GetImportedModel()->OriginalReductionSourceMeshData_DEPRECATED[LodIndex]->LoadReductionData(ReductionSrcLODModel, TmpMorphTargetData, this, GetHasVertexColors());
 			
 			//Fill the user data with the original value
 			TMap<int32, FSkelMeshSourceSectionUserData> BackupUserSectionsData = ThisLODModel.UserSectionsData;
@@ -3882,7 +3879,7 @@ void USkeletalMesh::PostLoadRecoverConvertLODModelsToMeshDescription()
 		{
 			FSkeletalMeshLODModel& LODModel = GetImportedModel()->LODModels[LODIndex];
 			FMeshDescription MeshDescription;
-			LODModel.GetMeshDescription(this, LODIndex, MeshDescription);
+			GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(LODIndex, MeshDescription);
 			if (CreateMeshDescription(LODIndex, MoveTemp(MeshDescription)) == nullptr)
 			{
 				// Nothing was recovered, so leave settings alone rather than clearing them for a mesh that still has to be regenerated.

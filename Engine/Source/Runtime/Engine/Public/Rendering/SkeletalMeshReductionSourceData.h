@@ -5,7 +5,7 @@
 
 #if WITH_EDITOR
 
-#include "Animation/MorphTarget.h"
+#include "Rendering/MorphTargetData.h"
 #include "Serialization/BulkData.h"
 
 #define UE_API ENGINE_API
@@ -39,19 +39,19 @@ public:
 	UE_API FReductionBaseSkeletalMeshBulkData();
 
 	/*Static function helper to serialize an array of reduction data. */
-	UE_API static void Serialize(FArchive& Ar, TArray<FReductionBaseSkeletalMeshBulkData*>& ReductionBaseSkeletalMeshDatas, UObject* Owner);
+	UE_API static void Serialize(FArchive& Ar, TArray<FReductionBaseSkeletalMeshBulkData*>& ReductionBaseSkeletalMeshDatas, UObject* Owner, bool bOwnerHasVertexColors);
 
 	/** Serialization. */
-	UE_API void Serialize(class FArchive& Ar, class UObject* Owner);
+	void Serialize(class FArchive& Ar, class UObject* Owner, bool bOwnerHasVertexColors);
 
 	/** Store a new raw mesh in the bulk data. */
-	UE_API void SaveReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner);
+	void SaveReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner, bool bOwnerHasVertexColors);
 
 	/** Load the raw mesh from bulk data. */
-	UE_API void LoadReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner);
+	UE_API void LoadReductionData(FSkeletalMeshLODModel& BaseLODModel, TMap<FString, TArray<FMorphTargetDelta>>& BaseLODMorphTargetData, UObject* Owner, bool bOwnerHasVertexColors);
 
 	/** Return the number of vertices and triangles store in this bulk data. */
-	UE_API void GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner);
+	UE_API void GetGeometryInfo(uint32& LODVertexNumber, uint32& LODTriNumber, UObject* Owner, bool bOwnerHasVertexColors);
 
 	FByteBulkData& GetBulkData() { return BulkData; }
 

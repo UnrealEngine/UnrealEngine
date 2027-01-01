@@ -5674,7 +5674,7 @@ void FMeshUtilities::CreateImportDataFromLODModel(USkeletalMesh* SkeletalMesh, b
 			TMap<FString, TArray<FMorphTargetDelta>> LODMorphTargetData;
 			
 			//Old inline reduced assets do not have the original imported skin weight data, it must be re-import if we want to convert it to import data
-			SkeletalMesh->GetImportedModel()->OriginalReductionSourceMeshData_DEPRECATED[LodIndex]->LoadReductionData(TempLODModel, LODMorphTargetData, SkeletalMesh);
+			SkeletalMesh->GetImportedModel()->OriginalReductionSourceMeshData_DEPRECATED[LodIndex]->LoadReductionData(TempLODModel, LODMorphTargetData, SkeletalMesh, SkeletalMesh->GetHasVertexColors());
 
 			if (TempLODModel.NumVertices > 0)
 			{

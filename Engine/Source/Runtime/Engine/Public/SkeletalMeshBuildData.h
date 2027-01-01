@@ -11,6 +11,7 @@
 
 #if WITH_EDITOR
 
+struct FMeshDescription;
 struct FMorphTargetLODModel;
 
 /**
@@ -109,6 +110,9 @@ struct FSkeletalMeshBuildData
 	 * For matching to reimported meshes that may have changed or copying vertex paint data from mesh to mesh.
 	 */
 	UE_API TMap<FVector3f, FColor> GetVertexColorData(uint32 PaintingMeshLODIndex = 0) const;
+
+	/** Makes a mesh description from an LOD of the imported model, for LODs that don't have one of their own. The model must have the LOD. */
+	UE_API void GetMeshDescriptionFromLODModel(int32 LODIndex, FMeshDescription& OutMeshDescription) const;
 };
 
 #endif // WITH_EDITOR

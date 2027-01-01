@@ -832,7 +832,7 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 
 	{
 		FMeshDescription ExtractedLod0Description;
-		ImportedModel->LODModels[0].GetMeshDescription(Mesh, 0, ExtractedLod0Description);
+		Mesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(0, ExtractedLod0Description);
 		FSkeletalMeshConstAttributes ExtractedAttributes(ExtractedLod0Description);
 		TestTrue(TEXT("GetMeshDescription reconstructed Smile attribute from LODModel"), ExtractedAttributes.HasMorphTargetPositionsAttribute(FName("Smile")));
 		TestTrue(TEXT("GetMeshDescription reconstructed Blink attribute from LODModel"), ExtractedAttributes.HasMorphTargetPositionsAttribute(FName("Blink")));

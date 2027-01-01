@@ -7,9 +7,11 @@
 
 #include "SkeletalMeshVertexAttribute.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
-UENUM()
+// Skeletal meshes store these in their LOD settings. ScriptPackage=Engine keeps the script paths they were saved with.
+
+UENUM(ScriptPackage=Engine)
 enum class ESkeletalMeshVertexAttributeDataType
 {
 	Float UMETA(DisplayName="Float", ToolTip="Store the vertex attribute values as a 32-bit floating point (float)"),
@@ -23,7 +25,7 @@ enum class ESkeletalMeshVertexAttributeDataType
 
 
 /** A structure to store user-controllable settings for attributes */  
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FSkeletalMeshVertexAttributeInfo
 {
 	GENERATED_BODY()
@@ -43,25 +45,5 @@ struct FSkeletalMeshVertexAttributeInfo
 	/** Returns true if this attribute is enabled for rendering on this platform */
 	UE_API bool IsEnabledForRender() const;
 };
-
-#if WITH_EDITORONLY_DATA
-
-/** Editor-only representation, stored in FSkeletalMeshLODModel */
-struct FSkeletalMeshModelVertexAttribute
-{
-	/** How the data should be encoded for rendering */
-	ESkeletalMeshVertexAttributeDataType DataType = ESkeletalMeshVertexAttributeDataType::Float;
-	
-	/** The per-vertex value data, where each vertex has ComponentCount number of values.
-	 */
-	TArray<float> Values;
-
-	/** The per vertex component count. Only a range of 1-4 is allowed. */
-	int32 ComponentCount;
-
-	friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshModelVertexAttribute& Attribute);
-};
-
-#endif
 
 #undef UE_API

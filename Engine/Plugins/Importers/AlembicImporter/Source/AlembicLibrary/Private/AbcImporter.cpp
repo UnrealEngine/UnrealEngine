@@ -861,7 +861,7 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 			// they're loaded, without that ever being saved. This needs the material slots, as their names are
 			// used for the polygon groups
 			FMeshDescription MeshDescription;
-			LODModel.GetMeshDescription(SkeletalMesh, 0, MeshDescription);
+			SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(0, MeshDescription);
 			SkeletalMesh->CreateMeshDescription(0, MoveTemp(MeshDescription));
 			SkeletalMesh->CommitMeshDescription(0);
 

@@ -32,6 +32,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "StaticMeshEditorData.h"
 #include "Async/ParallelFor.h"
@@ -797,9 +798,8 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(TNotNul
 {
 	for (int32 LODIndex = 0; LODIndex < InSkeletalMesh->GetImportedModel()->LODModels.Num(); ++LODIndex)
 	{
-		const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 		FMeshDescription MeshDescription;
-		LODModel.GetMeshDescription(InSkeletalMesh, LODIndex, MeshDescription);
+		InSkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(LODIndex, MeshDescription);
 		InSkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
 		InSkeletalMesh->CommitMeshDescription(LODIndex);
 	}
@@ -807,7 +807,7 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(TNotNul
 
 void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(TNotNull<USkeletalMesh*> InSkeletalMesh)
 {
-	// based on void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh * InSkeletalMesh, const int32 InLODIndex, FMeshDescription & OutMeshDescription) const
+	// based on FSkeletalMeshLODModel::GetMeshDescription
 
 	TArray<bool> IsUpdated;
 	IsUpdated.AddDefaulted(InSkeletalMesh->GetImportedModel()->LODModels.Num());
@@ -928,9 +928,8 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVertices
 		if (!IsUpdated[LODIndex])
 		{
 			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Full mesh description update for lod %d", LODIndex);
-			const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 			FMeshDescription MeshDescription;
-			LODModel.GetMeshDescription(InSkeletalMesh, LODIndex, MeshDescription);
+			InSkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(LODIndex, MeshDescription);
 			InSkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
 			InSkeletalMesh->CommitMeshDescription(LODIndex);
 		}
@@ -1547,7 +1546,7 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(
 	const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[InLodIndex];
 	
 	FMeshDescription MeshDescription;
-	LODModel.GetMeshDescription(InTemplateSkelMesh, InLodIndex, MeshDescription);
+	InTemplateSkelMesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(InLodIndex, MeshDescription);
 
 	// Create a vertex id filter to only check vertices that map to the input DNA mesh index
 	TSet<FVertexID> VertexIdsFilter;

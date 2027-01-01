@@ -8,7 +8,6 @@
 #include "EngineUtils.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/RenderCommandPipes.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "RenderUtils.h"
 #include "RHIResourceUtils.h"
 #include "Serialization/MemoryReader.h"
@@ -30,6 +29,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "PlatformInfo.h"
+#include "Rendering/SkeletalMeshLODModel.h"
 #include "Templates/SharedPointer.h"
 
 namespace

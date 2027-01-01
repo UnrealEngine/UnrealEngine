@@ -143,7 +143,7 @@ static void DecideLODSaveParams(const FArchive& Ar, const USkinnedAsset& Owner, 
 
 #endif // WITH_EDITOR
 
-FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& Ar)
+FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe)
 {
 	FSkelMeshRenderSectionSerializeParams Params;
 #if WITH_EDITOR
@@ -157,15 +157,12 @@ FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& 
 		Params.bCookDuplicatedVerticesForAllSections = GPUSkinCacheStoreDuplicatedVertices();
 	}
 
-	if (FSkeletalMeshBuildVersionDDCSerializationScope::IsActive())
-	{
-		Params.bDerivedDataHasWireframe = FSkeletalMeshBuildVersionDDCSerializationScope::GetBuildVersion() >= ESkeletalMeshBuildVersion::PolygonWireframe;
-	}
+	Params.bDerivedDataHasWireframe = bDerivedDataHasWireframe;
 #endif
 	return Params;
 }
 
-FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess)
+FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe)
 {
 	FSkeletalMeshLODSerializeParams Params;
 	Params.OwnerName = Owner.GetFName();
@@ -175,7 +172,7 @@ FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FArchive& Ar, const 
 	{
 		Params.MorphTargetPositionErrorTolerance = LODInfo->MorphTargetPositionErrorTolerance;
 	}
-	Params.Sections = GetSectionSerializeParams(Ar);
+	Params.Sections = GetSectionSerializeParams(Ar, bDerivedDataHasWireframe);
 #if WITH_EDITOR
 	if (!Ar.IsLoading())
 	{
@@ -218,14 +215,14 @@ static FSkeletalMeshRenderDataSerializeParams GetSerializeParams(const FArchive&
 	return Params;
 }
 
-void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset& Owner)
+void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset& Owner, TOptional<bool> bDerivedDataHasWireframe)
 {
 	RenderData.Serialize(Ar, &Owner, GetSerializeParams(Ar, Owner),
-		[&Ar, &Owner](int32 LODIndex)
+		[&Ar, &Owner, bDerivedDataHasWireframe](int32 LODIndex)
 		{
 			// Render data without audio-visual data can have LODs that the owner has no settings for, which NeedCPUData doesn't allow.
 			const bool bNeedsCPUAccess = Owner.IsValidLODIndex(LODIndex) ? NeedsCPUAccess(Owner, LODIndex) : ShouldForceKeepCPUResources();
-			return GetLODSerializeParams(Ar, Owner, LODIndex, bNeedsCPUAccess);
+			return GetLODSerializeParams(Ar, Owner, LODIndex, bNeedsCPUAccess, bDerivedDataHasWireframe);
 		},
 		[&Owner](int32 LODIndex, FSkinWeightProfilesData& SkinWeightProfilesData)
 		{
@@ -233,9 +230,9 @@ void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset&
 		});
 }
 
-void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess)
+void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe)
 {
-	LODRenderData.SerializeStreamedData(Ar, GetLODSerializeParams(Ar, Owner, LODIndex, bNeedsCPUAccess),
+	LODRenderData.SerializeStreamedData(Ar, GetLODSerializeParams(Ar, Owner, LODIndex, bNeedsCPUAccess, bDerivedDataHasWireframe),
 		[&Owner, LODIndex](FSkinWeightProfilesData& SkinWeightProfilesData)
 		{
 			Owner.SetSkinWeightProfilesData(LODIndex, SkinWeightProfilesData);

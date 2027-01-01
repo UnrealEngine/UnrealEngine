@@ -39,6 +39,7 @@
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshBuildData.h"
 #endif
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCO/CustomizableObjectExternalAssetCollector.h"
@@ -5471,10 +5472,9 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 					[StrongMesh, LODIndex]()
 					{
 						USkeletalMesh* SkeletalMesh = StrongMesh.Get();
-						const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 
 						FMeshDescription MeshDescription;
-						LODModel.GetMeshDescription(SkeletalMesh, LODIndex, MeshDescription);
+						SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(LODIndex, MeshDescription);
 						SkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
 					}));
 			}

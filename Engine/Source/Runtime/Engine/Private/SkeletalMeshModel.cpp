@@ -5,10 +5,9 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
-#include "Engine/SkinnedAsset.h"
-#include "Engine/SkinnedAssetCommon.h"
-#include "Serialization/MemoryWriter.h"
 #include "EngineUtils.h"
+#include "Misc/SecureHash.h"
+#include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
@@ -17,7 +16,32 @@ FSkeletalMeshModel::FSkeletalMeshModel()
 {
 }
 
-void FSkeletalMeshModel::Serialize(FArchive& Ar, USkinnedAsset* Owner)
+void FSkeletalMeshModel::SerializeLODModels(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors)
+{
+	LODModels.CountBytes(Ar);
+	if (Ar.IsLoading())
+	{
+		int32 NewNum = 0;
+		Ar << NewNum;
+		LODModels.Empty(NewNum);
+		for (int32 LODIndex = 0; LODIndex < NewNum; ++LODIndex)
+		{
+			LODModels.Add(new FSkeletalMeshLODModel());
+		}
+	}
+	else
+	{
+		int32 Num = LODModels.Num();
+		Ar << Num;
+	}
+
+	for (FSkeletalMeshLODModel& LODModel : LODModels)
+	{
+		LODModel.Serialize(Ar, Owner, bOwnerHasVertexColors);
+	}
+}
+
+void FSkeletalMeshModel::Serialize(FArchive& Ar, UObject* Owner, const FSkeletalMeshModelLegacyLoadInputs& LegacyLoadInputs)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FSkeletalMeshModel::Serialize"), STAT_SkeletalMeshModel_Serialize, STATGROUP_LoadTime);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
@@ -31,7 +55,7 @@ void FSkeletalMeshModel::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 		bIsEditorDataStripped = StripFlags.IsEditorDataStripped();
 	}
 
-	LODModels.Serialize(Ar, Owner);
+	SerializeLODModels(Ar, Owner, LegacyLoadInputs.bHasVertexColors);
 
 	// For old content without a GUID, generate one now from the data
 	if (Ar.IsLoading() && Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::SplitModelAndRenderData)
@@ -51,7 +75,7 @@ void FSkeletalMeshModel::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 			&& (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AllowSkeletalMeshToReduceTheBaseLOD)
 			&& (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::ConvertReductionBaseSkeletalMeshBulkDataToInlineReductionCacheData))
 		{
-			FReductionBaseSkeletalMeshBulkData::Serialize(Ar, OriginalReductionSourceMeshData_DEPRECATED, Owner);
+			FReductionBaseSkeletalMeshBulkData::Serialize(Ar, OriginalReductionSourceMeshData_DEPRECATED, Owner, LegacyLoadInputs.bHasVertexColors);
 
 			InlineReductionCacheDatas.Reserve(OriginalReductionSourceMeshData_DEPRECATED.Num());
 			for (int32 LodIndex = 0; LodIndex < OriginalReductionSourceMeshData_DEPRECATED.Num(); ++LodIndex)
@@ -60,21 +84,14 @@ void FSkeletalMeshModel::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 				{
 					break;
 				}
-				bool bNeedToUseReductionData = true;
-				if (const FSkeletalMeshLODInfo* LODInfo = Owner->GetLODInfo(LodIndex))
-				{
-					if (!LODInfo->bHasBeenSimplified)
-					{
-						bNeedToUseReductionData = false;
-					}
-				}
+				const bool bNeedToUseReductionData = !LegacyLoadInputs.HasLODBeenSimplified.IsValidIndex(LodIndex) || LegacyLoadInputs.HasLODBeenSimplified[LodIndex];
 				if (bNeedToUseReductionData)
 				{
 					if (FReductionBaseSkeletalMeshBulkData* ReductionBaseSkeletalMeshBulkData = OriginalReductionSourceMeshData_DEPRECATED[LodIndex])
 					{
 						uint32 LodVertexCount = 0;
 						uint32 LodTriangleCount = 0;
-						ReductionBaseSkeletalMeshBulkData->GetGeometryInfo(LodVertexCount, LodTriangleCount, Owner);
+						ReductionBaseSkeletalMeshBulkData->GetGeometryInfo(LodVertexCount, LodTriangleCount, Owner, LegacyLoadInputs.bHasVertexColors);
 						InlineReductionCacheDatas.AddDefaulted_GetRef().SetCacheGeometryInfo(LodVertexCount, LodTriangleCount);
 					}
 				}
@@ -117,7 +134,7 @@ void FSkeletalMeshModel::GenerateNewGUID()
 }
 
 
-void FSkeletalMeshModel::GenerateGUIDFromHash(USkinnedAsset* Owner)
+void FSkeletalMeshModel::GenerateGUIDFromHash(UObject* Owner)
 {
 	// Build the hash from the path name + the contents of the bulk data.
 	FSHA1 Sha;
@@ -126,7 +143,8 @@ void FSkeletalMeshModel::GenerateGUIDFromHash(USkinnedAsset* Owner)
 
 	TArray<uint8> TempBytes;
 	FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
-	LODModels.Serialize(Ar, Owner);
+	// Saving doesn't use the vertex color input
+	SerializeLODModels(Ar, Owner, /*bOwnerHasVertexColors=*/ false);
 
 	if (TempBytes.Num() > 0)
 	{

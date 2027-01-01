@@ -17,8 +17,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "AssetCompilingManager.h"
 #include "ComponentReregisterContext.h"
-#include "Rendering/SkeletalMeshModel.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkeletalMeshEngineData.h"
@@ -36,6 +34,11 @@
 #include "BoneWeights.h"
 
 #include "riglogic/RigLogic.h"
+
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkelMeshDNAUtils)
 

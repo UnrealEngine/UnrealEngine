@@ -142,9 +142,9 @@ ENUM_CLASS_FLAGS(ESkeletalMeshAsyncProperties);
 UENUM()
 enum class ESkeletalMeshBuildVersion
 {
-	// Tombstone value to convey invalidity of the build version in a thread-local scope.
+	// Not used. The cooker's hash of USkeletalMesh covers this enum, so removing a value recooks every skeletal mesh
 	Invalid								= -1,
-	
+
 	// Initial version
 	Initial								= 0,
 	
@@ -165,39 +165,6 @@ enum class ESkeletalMeshBuildVersion
 	BuildVersionPlusOne,
 	Latest = BuildVersionPlusOne - 1
 };
-
-// Simple thread-local class to pass the skeletal mesh build version down the call stack during DDC serialization.
-// Only one scope can be active per thread at a time.
-struct FSkeletalMeshBuildVersionDDCSerializationScope
-{
-	/** Initializes the scope with the build version from the skeletal mesh. */ 
-	FSkeletalMeshBuildVersionDDCSerializationScope(ESkeletalMeshBuildVersion InBuildVersion);
-	~FSkeletalMeshBuildVersionDDCSerializationScope()
-	{
-		// Only one scope can be active at a time -- no reentrancy allowed.
-		check(BuildVersion != ESkeletalMeshBuildVersion::Invalid);
-		BuildVersion = ESkeletalMeshBuildVersion::Invalid;
-	}
-	
-	/** Returns true if the DDC scope object exists -- i.e. we're in skeletal mesh render data DDC load/save scope */ 
-	static bool IsActive()
-	{
-		return BuildVersion != ESkeletalMeshBuildVersion::Invalid;
-	}
-
-	
-	static ESkeletalMeshBuildVersion GetBuildVersion()
-	{
-		checkf(BuildVersion != ESkeletalMeshBuildVersion::Invalid, TEXT("FSkeletalMeshBuildVersionSerializationScope::GetBuildVersion called outside of an active scope"));
-		return BuildVersion;
-	}
-	
-private:
-	static thread_local ESkeletalMeshBuildVersion BuildVersion;
-	
-	UE_NONCOPYABLE(FSkeletalMeshBuildVersionDDCSerializationScope)
-};
-
 
 using FSkeletalMeshCompilationContext UE_DEPRECATED(5.1, "Use FSkinnedAssetCompilationContext instead.") = FSkinnedAssetCompilationContext;
 using FSkeletalMeshPostLoadContext UE_DEPRECATED(5.1, "Use FSkinnedAssetPostLoadContext instead.") = FSkinnedAssetPostLoadContext;

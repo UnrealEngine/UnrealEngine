@@ -15,6 +15,7 @@
 #include "MeshDescriptionToDynamicMesh.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshBuildData.h"
 #endif // WITH_EDITOR
 
 namespace ChaosFlesh
@@ -182,7 +183,7 @@ namespace ChaosFlesh
 			const FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh->GetImportedModel();
 			if (SkeletalMeshModel && SkeletalMeshModel->LODModels.IsValidIndex(LODIndex))
 			{
-				SkeletalMeshModel->LODModels[LODIndex].GetMeshDescription(SkeletalMesh, LODIndex, SourceMesh);
+				SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetMeshDescriptionFromLODModel(LODIndex, SourceMesh);
 			}
 		}
 		OutLODs.SetNum(1);

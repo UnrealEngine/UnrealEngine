@@ -4,6 +4,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Misc/Optional.h"
 
 #define UE_API ENGINE_API
 
@@ -21,19 +22,19 @@ namespace UE::SkeletalMeshRenderData
 /**
  * Serialize to/from the specified archive.
  *
- * When calling in a DDC context using USkinnedAsset::BuildDerivedDataKey, a call to this function should be wrapped with
- * FSkeletalMeshBuildVersionDDCSerializationScope, or the DDC key augmented/bumped, since otherwise the data format won't be correct.
+ * For derived data stored under a key from USkinnedAsset::BuildDerivedDataKey, bDerivedDataHasWireframe says whether the mesh's build version has the
+ * wireframe of polygons. Without a value the version of the archive decides, and the key has to cover the data format by other means.
  */
-UE_API void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset& Owner);
+UE_API void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset& Owner, TOptional<bool> bDerivedDataHasWireframe = {});
 
 /** Serializes the part of a LOD that might be streamed. */
-UE_API void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess);
+UE_API void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe = {});
 
 /** Returns what sections are serialized with, for an asset that saves them without their LOD. */
-UE_API FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& Ar);
+UE_API FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe = {});
 
 /** Returns what a LOD is serialized with. */
-FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess);
+FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe = {});
 
 /** Returns whether the buffers of a LOD stay in CPU memory after their render resources are initialized. */
 bool NeedsCPUAccess(const USkinnedAsset& Owner, int32 LODIndex);

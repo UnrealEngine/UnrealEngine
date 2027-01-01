@@ -10,10 +10,20 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshReductionSourceData.h"
 
+#define UE_API ENGINE_API
+
 class FSkeletalMeshLODModel;
-class USkeletalMesh;
-class USkinnedAsset;
 class FArchive;
+
+/** What loading a model saved by an old version needs to know about the mesh that owns it. Not used for other content, or for saving. */
+struct FSkeletalMeshModelLegacyLoadInputs
+{
+	/** Whether the owner has vertex colors */
+	bool bHasVertexColors = false;
+
+	/** For each LOD, whether it has been simplified. A LOD that isn't in the array counts as simplified */
+	TArray<bool> HasLODBeenSimplified;
+};
 
 /**
 * Imported resources for a skeletal mesh.
@@ -30,26 +40,26 @@ public:
 	TIndirectArray<FSkeletalMeshLODModel> LODModels;
 
 	/** Default constructor. */
-	ENGINE_API FSkeletalMeshModel();
+	UE_API FSkeletalMeshModel();
 
 #if WITH_EDITOR
 	/** Creates a new GUID for this Model */
-	ENGINE_API void GenerateNewGUID();
+	UE_API void GenerateNewGUID();
 
 	/** 
 	 *	Util to regenerate a GUID for this Model based on hashing its data 
 	 *	Used by old content, rather than a random new GUID.
 	 */
-	void GenerateGUIDFromHash(USkinnedAsset* Owner);
+	void GenerateGUIDFromHash(UObject* Owner);
 
 	/** Get current GUID Id as a string, for DDC key */
-	ENGINE_API FString GetIdString() const;
+	UE_API FString GetIdString() const;
 
-	ENGINE_API void SyncronizeLODUserSectionsData();
+	UE_API void SyncronizeLODUserSectionsData();
 
-	ENGINE_API FString GetLODModelIdString() const;
+	UE_API FString GetLODModelIdString() const;
 
-	ENGINE_API void EmptyOriginalReductionSourceMeshData();
+	UE_API void EmptyOriginalReductionSourceMeshData();
 	
 	/* When user reduce an imported LOD with itself (BaseLOD == TargetLOD), we need to store some imported model data so we can reduce again from the same data.*/
 	/* We do not need to store such a data, since we can use the USkeletalMesh::MeshEditorDataObject which have the imported data */
@@ -61,9 +71,14 @@ public:
 #endif
 
 	/** Serialize to/from the specified archive.. */
-	ENGINE_API void Serialize(FArchive& Ar, USkinnedAsset* Owner);
+	UE_API void Serialize(FArchive& Ar, UObject* Owner, const FSkeletalMeshModelLegacyLoadInputs& LegacyLoadInputs);
 
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
+
+private:
+	void SerializeLODModels(FArchive& Ar, UObject* Owner, bool bOwnerHasVertexColors);
 };
+
+#undef UE_API
 
 #endif // WITH_EDITOR

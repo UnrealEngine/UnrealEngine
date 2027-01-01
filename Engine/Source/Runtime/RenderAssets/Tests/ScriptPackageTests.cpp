@@ -3,6 +3,7 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Engine/DepthFieldGlowInfo.h"
 #include "Engine/SkeletalMeshBuildSettings.h"
 #include "Engine/StaticMaterial.h"
@@ -12,7 +13,9 @@
 #include "Engine/StaticMeshDescriptionBulkData.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/Texture.h"
+#include "OverlappingVerticesCustomVersion.h"
 #include "ScriptPackageLowLevelTestTypes.h"
+#include "Serialization/CustomVersion.h"
 #include "SkeletalMeshReductionSettings.h"
 #include "TestHarness.h"
 #include "UObject/Package.h"
@@ -143,6 +146,42 @@ TEST_CASE("RenderAssets::ScriptPackage::SkeletalMeshReductionSettings", "[Render
 	CHECK(Settings.NumOfTrianglesPercentage == 0.25f);
 	CHECK(Settings.NumOfVertPercentage == 0.5f);
 	CHECK(Settings.SilhouetteImportance == SMOI_Normal);
+}
+
+// The LOD settings of saved skeletal meshes name the vertex attribute settings by their Engine path
+TEST_CASE("RenderAssets::ScriptPackage::SkeletalMeshVertexAttribute", "[RenderAssets][ScriptPackage]")
+{
+	UScriptStruct* Struct = FSkeletalMeshVertexAttributeInfo::StaticStruct();
+	REQUIRE(Struct);
+	CHECK(Struct->GetPathName() == TEXT("/Script/Engine.SkeletalMeshVertexAttributeInfo"));
+	CHECK(FindObject<UScriptStruct>(nullptr, TEXT("/Script/RenderAssets.SkeletalMeshVertexAttributeInfo")) == nullptr);
+
+	UEnum* Enum = StaticEnum<ESkeletalMeshVertexAttributeDataType>();
+	REQUIRE(Enum);
+	CHECK(Enum->GetPathName() == TEXT("/Script/Engine.ESkeletalMeshVertexAttributeDataType"));
+	CHECK(FindObject<UEnum>(nullptr, TEXT("/Script/RenderAssets.ESkeletalMeshVertexAttributeDataType")) == nullptr);
+
+	const FEnumProperty* DataTypeProperty = CastField<FEnumProperty>(Struct->FindPropertyByName(TEXT("DataType")));
+	REQUIRE(DataTypeProperty);
+	CHECK(DataTypeProperty->GetEnum() == Enum);
+
+	FSkeletalMeshVertexAttributeInfo Info;
+	for (const bool bEnabled : { false, true })
+	{
+		Info.EnabledForRender.Default = bEnabled;
+		CHECK(Info.IsEnabledForRender() == bEnabled);
+	}
+}
+
+// Skeletal meshes are saved with this version, and loading a package warns about a version that isn't registered
+TEST_CASE("RenderAssets::OverlappingVerticesCustomVersion", "[RenderAssets]")
+{
+	CHECK(FOverlappingVerticesCustomVersion::GUID == FGuid(0x612FBE52, 0xDA53400B, 0x910D4F91, 0x9FB1857C));
+
+	const TOptional<FCustomVersion> Version = FCurrentCustomVersions::Get(FOverlappingVerticesCustomVersion::GUID);
+	REQUIRE(Version.IsSet());
+	CHECK(Version->Version == 1);
+	CHECK(Version->GetFriendlyName() == FName(TEXT("OverlappingVerticeDetectionVer")));
 }
 
 // Saved static meshes, the components and Blueprints that refer to them, and cooked packages name the static mesh types by their Engine paths

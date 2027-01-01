@@ -10,14 +10,3 @@ bool FSkeletalMeshVertexAttributeInfo::IsEnabledForRender() const
 {
 	return EnabledForRender.GetValue();
 }
-
-
-#if WITH_EDITOR
-FArchive& operator<<(FArchive& Ar, FSkeletalMeshModelVertexAttribute& Attribute)
-{
-	Ar << Attribute.DataType;
-	Ar << Attribute.Values;
-	Ar << Attribute.ComponentCount;
-	return Ar;
-}
-#endif
