@@ -3,6 +3,7 @@
 
 #include "BoneContainer.h"
 #include "BoneWeights.h"
+#include "ClothPhysicalMeshData.h"
 #include "ClothingAsset.h"
 #include "CoreTypes.h"
 #include "DerivedDataCache.h"
@@ -30,6 +31,7 @@
 #include "SkinnedAssetCompiler.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
@@ -116,10 +118,16 @@ namespace SkeletalSimplifier::Tests
 		return Hash;
 	}
 
+	/** Checks that the mesh goes through the build it was copied for, which a console variable can override. */
+	static bool TestBuildPath(FAutomationTestBase& Test, const FString& What, const USkeletalMesh& Mesh, const EMeshBuildPath Path)
+	{
+		return Test.TestEqual(FString::Printf(TEXT("%s: converts mesh descriptions directly"), *What), Mesh.ShouldUseDirectConversion(), Path == EMeshBuildPath::Direct);
+	}
+
 	/** Builds the mesh twice, checks that both builds store the same data, and logs its hash to compare builds of different editors. */
 	static void TestBuiltData(FAutomationTestBase& Test, const FString& What, USkeletalMesh& Mesh, const EMeshBuildPath Path)
 	{
-		Test.TestEqual(FString::Printf(TEXT("%s: converts mesh descriptions directly"), *What), Mesh.ShouldUseDirectConversion(), Path == EMeshBuildPath::Direct);
+		TestBuildPath(Test, What, Mesh, Path);
 
 		// The first build may still correct the section data that is part of the key
 		BuildUncached(Mesh);
@@ -146,11 +154,11 @@ namespace SkeletalSimplifier::Tests
 		Mesh.SetNaniteSettings(Settings);
 	}
 
-	/** Gives LOD 0 what a character mesh can have on top of its geometry: a morph target, a skin weight profile, a bone to remove and clothing. */
-	static bool AddCharacterFeatures(FAutomationTestBase& Test, USkeletalMesh& Mesh, const FName MorphName, const FName ProfileName)
+	/** Gives a LOD what a character mesh can have on top of its geometry: a morph target, a skin weight profile, a bone to remove and clothing. */
+	static bool AddCharacterFeatures(FAutomationTestBase& Test, USkeletalMesh& Mesh, const FName MorphName, const FName ProfileName, const int32 LODIndex = 0)
 	{
-		FMeshDescription* MeshDescription = Mesh.GetMeshDescription(0);
-		if (!Test.TestNotNull(TEXT("LOD 0 has a mesh description"), MeshDescription))
+		FMeshDescription* MeshDescription = Mesh.GetMeshDescription(LODIndex);
+		if (!Test.TestNotNull(TEXT("The LOD has a mesh description"), MeshDescription))
 		{
 			return false;
 		}
@@ -168,11 +176,11 @@ namespace SkeletalSimplifier::Tests
 
 		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
 		CommitParams.bUpdateBuildVersion = false;
-		Mesh.CommitMeshDescription(0, CommitParams);
+		Mesh.CommitMeshDescription(LODIndex, CommitParams);
 
 		// Bones are sorted parents first, so no other bone in use depends on the last one
-		const int32 BoneToRemove = Mesh.GetImportedModel()->LODModels[0].ActiveBoneIndices.Last();
-		Mesh.GetLODInfo(0)->BonesToRemove.Add(FBoneReference(Mesh.GetRefSkeleton().GetBoneName(BoneToRemove)));
+		const int32 BoneToRemove = Mesh.GetImportedModel()->LODModels[LODIndex].ActiveBoneIndices.Last();
+		Mesh.GetLODInfo(LODIndex)->BonesToRemove.Add(FBoneReference(Mesh.GetRefSkeleton().GetBoneName(BoneToRemove)));
 		BuildUncached(Mesh);
 
 		// The asset GUID is part of the built data, so it has to be the same in every editor
@@ -206,10 +214,10 @@ namespace SkeletalSimplifier::Tests
 		{
 			FScopedSkeletalMeshPostEditChange ScopedPostEditChange(&Mesh);
 			Mesh.GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Add(Clothing);
-			bIsBound = Clothing->BindToSkeletalMesh(&Mesh, 0, 0, 0);
+			bIsBound = Clothing->BindToSkeletalMesh(&Mesh, LODIndex, 0, 0);
 
 			// A build takes the clothing of a section from its user data
-			FSkeletalMeshLODModel& LODModel = Mesh.GetImportedModel()->LODModels[0];
+			FSkeletalMeshLODModel& LODModel = Mesh.GetImportedModel()->LODModels[LODIndex];
 			const FSkelMeshSection& Section = LODModel.Sections[0];
 			FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindOrAdd(Section.OriginalDataSectionIndex);
 			SectionUserData.CorrespondClothAssetIndex = Section.CorrespondClothAssetIndex;
@@ -220,10 +228,10 @@ namespace SkeletalSimplifier::Tests
 	}
 
 	/** Checks that the build kept what AddCharacterFeatures added. */
-	static void TestCharacterFeatures(FAutomationTestBase& Test, const FString& What, const USkeletalMesh& Mesh, const FName MorphName, const FName ProfileName)
+	static void TestCharacterFeatures(FAutomationTestBase& Test, const FString& What, const USkeletalMesh& Mesh, const FName MorphName, const FName ProfileName, const int32 LODIndex = 0)
 	{
-		const FSkeletalMeshLODModel& LODModel = Mesh.GetImportedModel()->LODModels[0];
-		const int32 RemovedBone = Mesh.GetRefSkeleton().FindBoneIndex(Mesh.GetLODInfo(0)->BonesToRemove[0].BoneName);
+		const FSkeletalMeshLODModel& LODModel = Mesh.GetImportedModel()->LODModels[LODIndex];
+		const int32 RemovedBone = Mesh.GetRefSkeleton().FindBoneIndex(Mesh.GetLODInfo(LODIndex)->BonesToRemove[0].BoneName);
 		Test.TestTrue(What + TEXT(": has the morph target"), LODModel.MorphTargets.Contains(MorphName));
 		Test.TestTrue(What + TEXT(": has the skin weight profile"), LODModel.SkinWeightProfiles.Contains(ProfileName));
 		Test.TestFalse(What + TEXT(": has the removed bone"), LODModel.ActiveBoneIndices.Contains(FBoneIndexType(RemovedBone)));
@@ -244,6 +252,68 @@ namespace SkeletalSimplifier::Tests
 			Influence.BoneIndex = NodeIndex;
 		}
 	}
+
+	static USkeletalMesh* LoadSourceMesh(FAutomationTestBase& Test)
+	{
+		USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+		if (Test.TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+		{
+			FinishMeshCompilation(*SourceMesh);
+		}
+		return SourceMesh;
+	}
+
+	static int32 CountTriangles(const USkeletalMesh& Mesh, const int32 LODIndex)
+	{
+		int32 NumTriangles = 0;
+		for (const FSkelMeshSection& Section : Mesh.GetImportedModel()->LODModels[LODIndex].Sections)
+		{
+			NumTriangles += Section.NumTriangles;
+		}
+		return NumTriangles;
+	}
+
+	/** Counts the weights instead of using the bone count of the sections, which the direct build never sets below the default. */
+	static int32 CountBonesPerVertex(const USkeletalMesh& Mesh, const int32 LODIndex)
+	{
+		int32 MaxBones = 0;
+		for (const FSkelMeshSection& Section : Mesh.GetImportedModel()->LODModels[LODIndex].Sections)
+		{
+			for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+			{
+				int32 NumBones = 0;
+				for (const uint16 Weight : Vertex.InfluenceWeights)
+				{
+					NumBones += Weight > 0 ? 1 : 0;
+				}
+				MaxBones = FMath::Max(MaxBones, NumBones);
+			}
+		}
+		return MaxBones;
+	}
+
+	static bool CanBuildNanite(FAutomationTestBase& Test)
+	{
+		if (DoesTargetPlatformSupportNanite(GetTargetPlatformManagerRef().GetRunningTargetPlatform()))
+		{
+			return true;
+		}
+		Test.AddInfo(TEXT("Nanite is not enabled for this project or platform, so it is not tested."));
+		return false;
+	}
+
+	static bool HasNaniteData(const USkeletalMesh& Mesh)
+	{
+		const FSkeletalMeshRenderData* RenderData = Mesh.GetResourceForRendering();
+		return RenderData && RenderData->HasValidNaniteData();
+	}
+
+	static uint64 BuildAndHash(USkeletalMesh& Mesh)
+	{
+		int64 Size = 0;
+		BuildUncached(Mesh);
+		return HashBuiltData(Mesh, Size);
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathDataTest, "System.SkeletalMeshReduction.BuildPaths.BuiltData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -252,12 +322,11 @@ bool FSkeletalMeshBuildPathDataTest::RunTest(const FString& Parameters)
 {
 	using namespace SkeletalSimplifier::Tests;
 
-	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
-	if (!TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
 	{
 		return false;
 	}
-	FinishMeshCompilation(*SourceMesh);
 
 	constexpr EMeshBuildPath Paths[] = { EMeshBuildPath::ImportData, EMeshBuildPath::Direct };
 
@@ -329,6 +398,355 @@ bool FSkeletalMeshBuildPathDataTest::RunTest(const FString& Parameters)
 			EnableNanite(*Assembly, AssemblyData);
 			TestTrue(Name + TEXT(": is an assembly"), Assembly->IsNaniteAssembly());
 			TestBuiltData(*this, Name, *Assembly, Path);
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathFailedNaniteTest, "System.SkeletalMeshReduction.BuildPaths.FailedNanite", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshBuildPathFailedNaniteTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+
+	if (!CanBuildNanite(*this))
+	{
+		return true;
+	}
+
+	// An assembly can't be built without the mesh of one of its parts. Without support for assemblies none can be built, which fails the same way.
+	const FSoftObjectPath MissingPartPath(TEXT("/Temp/SkeletalMeshBuildPathTests/MissingPart.MissingPart"));
+	constexpr int32 AnyNumber = 0;
+	AddExpectedMessagePlain(TEXT("Failed to build Nanite Assembly"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+	AddExpectedMessagePlain(TEXT("MissingPart"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+	AddExpectedMessagePlain(TEXT("Failed to build the LOD models of skeletal mesh"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+
+	for (const EMeshBuildPath Path : { EMeshBuildPath::ImportData, EMeshBuildPath::Direct })
+	{
+		const FString PathName = LexToString(Path);
+		const FName MorphName("BuildPathMorph");
+		const FName ProfileName("BuildPathProfile");
+
+		TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, Path, PathName + TEXT("FailedNanite")));
+		if (!TestBuildPath(*this, PathName, *Mesh, Path))
+		{
+			continue;
+		}
+		EnableNanite(*Mesh);
+
+		// Only the direct build gives a mesh its clothing back when Nanite fails
+		const bool bHasCharacterFeatures = Path == EMeshBuildPath::Direct;
+		if (bHasCharacterFeatures && !AddCharacterFeatures(*this, *Mesh, MorphName, ProfileName))
+		{
+			continue;
+		}
+
+		// The first build may still correct the section data that is part of the key
+		BuildUncached(*Mesh);
+		const uint64 HashBefore = BuildAndHash(*Mesh);
+		TestNotEqual(PathName + TEXT(": the build before the failed one stores data"), HashBefore, uint64(0));
+		TestTrue(PathName + TEXT(": has Nanite data before the failed build"), HasNaniteData(*Mesh));
+
+		FNaniteAssemblyData BrokenAssembly;
+		AddAssemblyPart(BrokenAssembly, *Mesh);
+		BrokenAssembly.Parts[0].MeshObjectPath = MissingPartPath;
+		EnableNanite(*Mesh, BrokenAssembly);
+		const uint64 HashOfFailure = BuildAndHash(*Mesh);
+
+		TestFalse(PathName + TEXT(": has Nanite data after the failed build"), HasNaniteData(*Mesh));
+		TestTrue(PathName + TEXT(": still has triangles after the failed build"), CountTriangles(*Mesh, 0) > 0);
+		if (Path == EMeshBuildPath::Direct)
+		{
+			TestEqual(PathName + TEXT(": the failed build stores no data"), HashOfFailure, uint64(0));
+		}
+		if (bHasCharacterFeatures)
+		{
+			TestTrue(PathName + TEXT(": still has clothing after the failed build"), Mesh->GetImportedModel()->LODModels[0].HasClothData());
+		}
+
+		// A failed build leaves nothing behind that changes the next one
+		EnableNanite(*Mesh);
+		TestEqual(PathName + TEXT(": the build after the failed one stores the same data as before"), BuildAndHash(*Mesh), HashBefore);
+		TestTrue(PathName + TEXT(": has Nanite data again"), HasNaniteData(*Mesh));
+		if (bHasCharacterFeatures)
+		{
+			TestCharacterFeatures(*this, PathName + TEXT(" after the failed build"), *Mesh, MorphName, ProfileName);
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathNaniteFallbackTest, "System.SkeletalMeshReduction.BuildPaths.NaniteFallback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshBuildPathNaniteFallbackTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+
+	if (!CanBuildNanite(*this))
+	{
+		return true;
+	}
+
+	for (const EMeshBuildPath Path : { EMeshBuildPath::ImportData, EMeshBuildPath::Direct })
+	{
+		const FString PathName = LexToString(Path);
+		TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, Path, PathName + TEXT("Fallback")));
+		if (!TestBuildPath(*this, PathName, *Mesh, Path))
+		{
+			continue;
+		}
+		const int32 NumSections = Mesh->GetImportedModel()->LODModels[0].Sections.Num();
+		const int32 NumTriangles = CountTriangles(*Mesh, 0);
+
+		// LOD 0 is the fallback mesh: the source mesh itself when nothing is reduced, and otherwise what Nanite made of it
+		for (const float PercentTriangles : { 1.0f, 0.25f })
+		{
+			const FString What = FString::Printf(TEXT("%s with %.0f%% of the triangles"), *PathName, PercentTriangles * 100.0f);
+
+			FMeshNaniteSettings Settings = Mesh->GetNaniteSettings();
+			Settings.bEnabled = true;
+			Settings.GenerateFallback = ENaniteGenerateFallback::Enabled;
+			Settings.FallbackTarget = ENaniteFallbackTarget::PercentTriangles;
+			Settings.FallbackPercentTriangles = PercentTriangles;
+			Mesh->SetNaniteSettings(Settings);
+			BuildUncached(*Mesh);
+
+			TestTrue(What + TEXT(": has Nanite data"), HasNaniteData(*Mesh));
+			TestEqual(What + TEXT(": section count"), Mesh->GetImportedModel()->LODModels[0].Sections.Num(), NumSections);
+
+			const int32 NumFallbackTriangles = CountTriangles(*Mesh, 0);
+			if (PercentTriangles < 1.0f)
+			{
+				TestNearlyEqual(What + TEXT(": triangles of the fallback mesh"), float(NumFallbackTriangles), NumTriangles * PercentTriangles, NumTriangles * 0.05f);
+			}
+			else
+			{
+				TestEqual(What + TEXT(": triangles of the fallback mesh"), NumFallbackTriangles, NumTriangles);
+			}
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathSettingsTest, "System.SkeletalMeshReduction.BuildPaths.BuildSettings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshBuildPathSettingsTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+
+	// Each of these has to reach the build, where it changes the built data
+	struct FSettingChange
+	{
+		const TCHAR* Name;
+		void (*Apply)(FSkeletalMeshBuildSettings& Settings);
+		// The settings to compare with, where those are not the base settings
+		void (*ApplyBefore)(FSkeletalMeshBuildSettings& Settings) = nullptr;
+	};
+	const FSettingChange Changes[] =
+	{
+		{ TEXT("RecomputeNormals"), [](FSkeletalMeshBuildSettings& Settings) { Settings.bRecomputeNormals = false; } },
+		// MikkTSpace computes the tangents whenever it computes the normals
+		{ TEXT("RecomputeTangents"), [](FSkeletalMeshBuildSettings& Settings) { Settings.bRecomputeTangents = false; },
+			[](FSkeletalMeshBuildSettings& Settings) { Settings.bRecomputeNormals = false; } },
+		// Computed tangents differ where the UVs do, which splits the vertices whatever the threshold is
+		{ TEXT("ThresholdUV"), [](FSkeletalMeshBuildSettings& Settings) { Settings.ThresholdUV = 10.0f; },
+			[](FSkeletalMeshBuildSettings& Settings) { Settings.bRecomputeNormals = false; Settings.bRecomputeTangents = false; } },
+		{ TEXT("UseMikkTSpace"), [](FSkeletalMeshBuildSettings& Settings) { Settings.bUseMikkTSpace = false; } },
+		{ TEXT("ComputeWeightedNormals"), [](FSkeletalMeshBuildSettings& Settings) { Settings.bComputeWeightedNormals = true; } },
+		{ TEXT("ThresholdPosition"), [](FSkeletalMeshBuildSettings& Settings) { Settings.ThresholdPosition = 1.0f; } },
+		{ TEXT("ThresholdTangentNormal"), [](FSkeletalMeshBuildSettings& Settings) { Settings.ThresholdTangentNormal = 0.5f; } },
+		{ TEXT("BoneInfluenceLimit"), [](FSkeletalMeshBuildSettings& Settings) { Settings.BoneInfluenceLimit = 1; } },
+	};
+
+	FSkeletalMeshBuildSettings BaseSettings;
+	BaseSettings.bRecomputeNormals = true;
+	BaseSettings.bRecomputeTangents = true;
+	BaseSettings.bUseMikkTSpace = true;
+	BaseSettings.BoneInfluenceLimit = 4; // The limit of the project settings is used for zero
+
+	for (const EMeshBuildPath Path : { EMeshBuildPath::ImportData, EMeshBuildPath::Direct })
+	{
+		const FString PathName = LexToString(Path);
+		TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, Path, PathName + TEXT("Settings")));
+		if (!TestBuildPath(*this, PathName, *Mesh, Path))
+		{
+			continue;
+		}
+
+		// The source mesh has no tangents, and the build always computes those that are missing
+		FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0);
+		if (!TestNotNull(PathName + TEXT(": LOD 0 has a mesh description"), MeshDescription))
+		{
+			continue;
+		}
+		FSkeletalMeshAttributes Attributes(*MeshDescription);
+		TVertexInstanceAttributesRef<FVector3f> Tangents = Attributes.GetVertexInstanceTangents();
+		TVertexInstanceAttributesRef<float> BinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
+		for (const FVertexInstanceID VertexInstanceID : MeshDescription->VertexInstances().GetElementIDs())
+		{
+			Tangents[VertexInstanceID] = FVector3f(1.0f, 0.0f, 0.0f);
+			BinormalSigns[VertexInstanceID] = 1.0f;
+		}
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = false;
+		Mesh->CommitMeshDescription(0, CommitParams);
+
+		const auto BuildWith = [&Mesh](const FSkeletalMeshBuildSettings& Settings)
+		{
+			Mesh->GetLODInfo(0)->BuildSettings = Settings;
+			return BuildAndHash(*Mesh);
+		};
+
+		// The first build may still correct the section data that is part of the key
+		BuildWith(BaseSettings);
+		const uint64 BaseHash = BuildWith(BaseSettings);
+		TestNotEqual(PathName + TEXT(": the build stores data"), BaseHash, uint64(0));
+		TestTrue(PathName + TEXT(": has vertices with more than one bone"), CountBonesPerVertex(*Mesh, 0) > 1);
+
+		for (const FSettingChange& Change : Changes)
+		{
+			FSkeletalMeshBuildSettings Settings = BaseSettings;
+			uint64 HashBefore = BaseHash;
+			if (Change.ApplyBefore)
+			{
+				Change.ApplyBefore(Settings);
+				HashBefore = BuildWith(Settings);
+			}
+
+			Change.Apply(Settings);
+			const uint64 Hash = BuildWith(Settings);
+			TestNotEqual(FString::Printf(TEXT("%s: stored data with another %s"), *PathName, Change.Name), Hash, uint64(0));
+			TestNotEqual(FString::Printf(TEXT("%s: built data with another %s"), *PathName, Change.Name), Hash, HashBefore);
+
+			if (Settings.BoneInfluenceLimit != BaseSettings.BoneInfluenceLimit)
+			{
+				TestEqual(PathName + TEXT(": bones per vertex with a limit"), CountBonesPerVertex(*Mesh, 0), Settings.BoneInfluenceLimit);
+			}
+		}
+
+		TestEqual(PathName + TEXT(": built data with the first settings again"), BuildWith(BaseSettings), BaseHash);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathImportedLODsTest, "System.SkeletalMeshReduction.BuildPaths.ImportedLODs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshBuildPathImportedLODsTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+
+	// LOD 0 and LOD 1 have a mesh of their own, and LOD 2 is reduced from LOD 1
+	constexpr int32 NumLODs = 3;
+	const FName MorphName("BuildPathMorph");
+	const FName ProfileName("BuildPathProfile");
+
+	TArray<TStrongObjectPtr<USkeletalMesh>> Meshes;
+	for (const EMeshBuildPath Path : { EMeshBuildPath::ImportData, EMeshBuildPath::Direct })
+	{
+		const FString PathName = LexToString(Path);
+		TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, Path, PathName + TEXT("ImportedLODs")));
+		const int32 NumSourceTriangles = CountTriangles(*Mesh, 0);
+
+		{
+			FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh.Get());
+
+			FSkeletalMeshLODInfo ImportedLODInfo;
+			ImportedLODInfo.ReductionSettings.NumOfTrianglesPercentage = 1.0f;
+			ImportedLODInfo.ReductionSettings.NumOfVertPercentage = 1.0f;
+			ImportedLODInfo.ReductionSettings.MaxDeviationPercentage = 0.0f;
+			ImportedLODInfo.ReductionSettings.BaseLOD = 1;
+			ImportedLODInfo.BuildSettings = Mesh->GetLODInfo(0)->BuildSettings;
+			Mesh->AddLODInfo(ImportedLODInfo);
+			Mesh->GetImportedModel()->LODModels.Add(new FSkeletalMeshLODModel());
+
+			USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+			CommitParams.bUpdateBuildVersion = false;
+			Mesh->CreateMeshDescription(1, CopyTemp(*Mesh->GetMeshDescription(0)));
+			Mesh->CommitMeshDescription(1, CommitParams);
+		}
+		FinishMeshCompilation(*Mesh);
+
+		if (!AddCharacterFeatures(*this, *Mesh, MorphName, ProfileName, 1))
+		{
+			continue;
+		}
+
+		FLODUtilities::RegenerateLOD(Mesh.Get(), GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumLODs, /*bRegenerateEvenIfImported*/ false, /*bGenerateBaseLOD*/ false);
+		FinishMeshCompilation(*Mesh);
+		if (!TestEqual(PathName + TEXT(": LOD count"), Mesh->GetLODNum(), NumLODs))
+		{
+			continue;
+		}
+		FSkeletalMeshOptimizationSettings& Reduction = Mesh->GetLODInfo(2)->ReductionSettings;
+		Reduction.TerminationCriterion = SMTC_NumOfTriangles;
+		Reduction.NumOfTrianglesPercentage = 0.5f;
+		Reduction.BaseLOD = 1;
+		// Only LOD 1 removes a bone, so LOD 2 can only be without it by being reduced from LOD 1
+		Mesh->GetLODInfo(2)->BonesToRemove.Empty();
+
+		TestBuiltData(*this, PathName + TEXT(" mesh with imported LODs"), *Mesh, Path);
+
+		const FSkeletalMeshLODModel& LODModel0 = Mesh->GetImportedModel()->LODModels[0];
+		TestEqual(PathName + TEXT(": triangles of LOD 0"), CountTriangles(*Mesh, 0), NumSourceTriangles);
+		TestFalse(PathName + TEXT(": LOD 0 has the morph target of LOD 1"), LODModel0.MorphTargets.Contains(MorphName));
+		TestFalse(PathName + TEXT(": LOD 0 has the skin weight profile of LOD 1"), LODModel0.SkinWeightProfiles.Contains(ProfileName));
+		TestFalse(PathName + TEXT(": LOD 0 has the clothing of LOD 1"), LODModel0.HasClothData());
+
+		TestEqual(PathName + TEXT(": triangles of LOD 1"), CountTriangles(*Mesh, 1), NumSourceTriangles);
+		TestCharacterFeatures(*this, PathName + TEXT(" LOD 1"), *Mesh, MorphName, ProfileName, 1);
+
+		TestNearlyEqual(PathName + TEXT(": triangles of LOD 2"), float(CountTriangles(*Mesh, 2)), NumSourceTriangles * 0.5f, NumSourceTriangles * 0.05f);
+		const FBoneIndexType RemovedBone = FBoneIndexType(Mesh->GetRefSkeleton().FindBoneIndex(Mesh->GetLODInfo(1)->BonesToRemove[0].BoneName));
+		TestTrue(PathName + TEXT(": LOD 0 has the bone that LOD 1 removes"), LODModel0.ActiveBoneIndices.Contains(RemovedBone));
+		TestFalse(PathName + TEXT(": LOD 2 has the bone that LOD 1 removes"), Mesh->GetImportedModel()->LODModels[2].ActiveBoneIndices.Contains(RemovedBone));
+		Meshes.Add(MoveTemp(Mesh));
+	}
+
+	// Both builds have to make the same mesh of what isn't reduced
+	if (TestEqual(TEXT("Meshes built"), Meshes.Num(), 2))
+	{
+		for (int32 LODIndex = 0; LODIndex < 2; ++LODIndex)
+		{
+			const FSkeletalMeshLODModel& ImportDataModel = Meshes[0]->GetImportedModel()->LODModels[LODIndex];
+			const FSkeletalMeshLODModel& DirectModel = Meshes[1]->GetImportedModel()->LODModels[LODIndex];
+			if (TestEqual(FString::Printf(TEXT("LOD %d: sections of both builds"), LODIndex), DirectModel.Sections.Num(), ImportDataModel.Sections.Num()))
+			{
+				for (int32 SectionIndex = 0; SectionIndex < DirectModel.Sections.Num(); ++SectionIndex)
+				{
+					const FString What = FString::Printf(TEXT("LOD %d section %d of both builds"), LODIndex, SectionIndex);
+					TestEqual(What + TEXT(": triangles"), DirectModel.Sections[SectionIndex].NumTriangles, ImportDataModel.Sections[SectionIndex].NumTriangles);
+					TestEqual(What + TEXT(": material"), DirectModel.Sections[SectionIndex].MaterialIndex, ImportDataModel.Sections[SectionIndex].MaterialIndex);
+				}
+			}
+			TestTrue(FString::Printf(TEXT("LOD %d: bones of both builds"), LODIndex), DirectModel.ActiveBoneIndices == ImportDataModel.ActiveBoneIndices);
 		}
 	}
 
