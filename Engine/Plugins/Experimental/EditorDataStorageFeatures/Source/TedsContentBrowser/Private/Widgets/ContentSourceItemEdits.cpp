@@ -788,15 +788,7 @@ namespace TedsContentBrowser::Private
 		UE::Editor::DataStorage::RowHandle TargetLocation, TConstArrayView<FString> PathKeys)
 	{
 		TArray<UE::Editor::DataStorage::RowHandle> MenuRows(Rows);
-		TArray<FString> MenuPathKeys(PathKeys);
-		if (MenuPathKeys.Num() != MenuRows.Num())
-		{
-			MenuPathKeys.Reset();
-			for (const UE::Editor::DataStorage::RowHandle Row : MenuRows)
-			{
-				MenuPathKeys.Add(View.GetItemPathKey(Row));
-			}
-		}
+		const TArray<FString> MenuPathKeys = PathKeys.Num() == MenuRows.Num() ? TArray<FString>(PathKeys) : View.GetPathKeysToResolve(MenuRows);
 		const TArray<UE::Editor::DataStorage::RowHandle> CurrentRows = View.ResolveRows(MenuRows, MenuPathKeys);
 		FText MoveReason;
 		FText CopyReason;
@@ -819,7 +811,7 @@ namespace TedsContentBrowser::Private
 		const TWeakPtr<const SNavigableContentView> WeakView = StaticCastSharedRef<const SNavigableContentView>(View.AsShared());
 		// A refresh of the content source can replace the rows while the menu is open, so each entry finds the rows again with ResolveRows, as
 		// the right-click menu does. The target resolves alone, as ResolveRows gives each row once and the target can be a dragged row too
-		const FString TargetPathKey = View.GetItemPathKey(TargetLocation);
+		const FString TargetPathKey = View.GetPathKeysToResolve({ TargetLocation })[0];
 		auto AddEntry = [&MenuBuilder, &WeakView, &MenuRows, &MenuPathKeys, TargetLocation, &TargetPathKey](FName Name, const FText& Label, const FText& ToolTip,
 			bool bIsMove, bool bCanRun, const FText& Reason)
 		{
@@ -1035,10 +1027,7 @@ namespace TedsContentBrowser::Private
 			return;
 		}
 		Known.SourceName = SourceName;
-		for (const UE::Editor::DataStorage::RowHandle Row : Dragged.Rows)
-		{
-			Known.PathKeys.Add(View.GetItemPathKey(Row));
-		}
+		Known.PathKeys = View.GetPathKeysToResolve(Dragged.Rows);
 	}
 
 	FReply FItemDropTarget::DragOver(const SNavigableContentView& View, const FDragDropEvent& Event, TFunctionRef<UE::Editor::DataStorage::RowHandle()> FindTargetLocation)

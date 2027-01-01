@@ -272,7 +272,7 @@ namespace TedsContentBrowser::Private
 	{
 		/** The dragged rows */
 		TArray<UE::Editor::DataStorage::RowHandle> Rows;
-		/** The path key of each of Rows, which finds the row again after a refresh replaced it */
+		/** The path key of each of Rows from SNavigableContentView::GetPathKeysToResolve, which finds the row again after a refresh replaced it */
 		TArray<FString> PathKeys;
 		/** The names of the dragged locations */
 		TArray<FText> LocationNames;

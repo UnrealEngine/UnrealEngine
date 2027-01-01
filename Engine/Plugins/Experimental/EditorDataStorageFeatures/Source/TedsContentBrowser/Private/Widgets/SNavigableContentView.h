@@ -416,11 +416,15 @@ public:
 	// path
 	FString GetItemPathKey(UE::Editor::DataStorage::RowHandle Row) const;
 
-	// Returns the current row of each item of Rows, with PathKeys as the path keys of Rows: the same row while its path key is the same.
-	// Once every row of a path key is gone, returns each row of that path key which IsListedAndNotExcluded accepts, when their number is
-	// the number of rows of that path key in Rows, with an extra item which the content source gives before its next OnItemsChanged.
-	// Returns an empty array when one of Rows lives under another path key, when a row is gone while another row of its path key still
-	// exists, or when the numbers differ
+	// Returns the path key of each of Rows for ResolveRows, from GetItemPathKey. Empty for a row whose path key another item shares when
+	// Rows does not hold that item, also an item which the view hides, as the path key cannot tell the two items apart
+	TArray<FString> GetPathKeysToResolve(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const;
+
+	// Returns the current row of each item of Rows, with PathKeys as the path keys of Rows from GetPathKeysToResolve: the same row while
+	// its path key is the same. Once every row of a path key is gone, returns each row of that path key which IsListedAndNotExcluded
+	// accepts, when their number is the number of rows of that path key in Rows, with an extra item which the content source gives before
+	// its next OnItemsChanged. Returns an empty array when one of Rows lives under another path key, when a row with an empty path key is
+	// gone, when a row is gone while another row of its path key still exists, or when the numbers differ
 	TArray<UE::Editor::DataStorage::RowHandle> ResolveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, TConstArrayView<FString> PathKeys) const;
 
 	// Returns the name of Row, from the searchers of NameColumn
@@ -910,6 +914,11 @@ private:
 	// Returns the rows of Keys from GetItemPathKey, each a folder or an item as its key says, with the case of its key. A key which two
 	// rows share gives both
 	TArray<UE::Editor::DataStorage::RowHandle> FindItemsByPathKey(TConstArrayView<FString> Keys) const;
+
+	// Returns the location of each extra item on the paths of PathKeys, from a walk down each path key, with the location which the view
+	// knows for an extra item which two locations list. A content source can replace an extra item before the OnItemsChanged which
+	// updates ExtraItemLocations, and the walk finds the new row
+	TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle> FindPathExtraItemLocations(TConstArrayView<FString> PathKeys) const;
 
 	// Returns the index of the nearest entry of NavigationHistory in the Direction (-1 for back, 1 for forward) from HistoryIndex
 	// whose first folder is still in the navigation tree, with other folders than the current ones, or INDEX_NONE

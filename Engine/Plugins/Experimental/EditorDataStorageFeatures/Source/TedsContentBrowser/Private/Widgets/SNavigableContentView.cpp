@@ -2219,6 +2219,72 @@ TArray<FString> SNavigableContentView::GetItemPaths(TConstArrayView<UE::Editor::
 	return Paths;
 }
 
+TArray<FString> SNavigableContentView::GetPathKeysToResolve(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<FString> PathKeys;
+	PathKeys.Reserve(Rows.Num());
+	// The path keys of Rows, with their case
+	TSet<FString, FLocKeySetFuncs> RowsPathKeys;
+	for (const RowHandle Row : Rows)
+	{
+		FString& PathKey = PathKeys.Add_GetRef(GetItemPathKey(Row));
+		if (!PathKey.IsEmpty())
+		{
+			RowsPathKeys.Add(PathKey);
+		}
+	}
+	if (RowsPathKeys.IsEmpty())
+	{
+		return PathKeys;
+	}
+	// Each item of the path keys which Rows does not hold makes the key shared, also an item which the view hides, as a refresh can show
+	// it. The rows of Rows count apart from the walk, as the view keeps an extra item which the content source no longer gives until its
+	// next OnItemsChanged. A row which the content source adds during the walk, such as a module which replaces a virtual module of the
+	// same path, counts too, as no data tells it from another item: a menu then opens on nothing, and a new click finds the new row. The
+	// one walk for all the path keys runs once at a menu open or a drag start
+	const TArray<FString> CountedPathKeys = RowsPathKeys.Array();
+	const TSet<RowHandle> RowSet(Rows);
+	const TMap<RowHandle, RowHandle> PathExtraItemLocations = FindPathExtraItemLocations(CountedPathKeys);
+	TedsContentBrowser::Private::FContentSourceRowTree Tree = GetRowTree();
+	Tree.ExtraItemLocations = &PathExtraItemLocations;
+	TSet<FString, FLocKeySetFuncs> SharedPathKeys;
+	for (const RowHandle Row : Tree.FindItemsByPathKey(CountedPathKeys))
+	{
+		if (!RowSet.Contains(Row))
+		{
+			SharedPathKeys.Add(Tree.GetItemPathKey(Row));
+		}
+	}
+	for (FString& PathKey : PathKeys)
+	{
+		if (SharedPathKeys.Contains(PathKey))
+		{
+			PathKey.Reset();
+		}
+	}
+	return PathKeys;
+}
+
+TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindPathExtraItemLocations(TConstArrayView<FString> PathKeys) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TMap<RowHandle, RowHandle> PathExtraItemLocations = GetRowTree().FindExtraItemLocationsOnPaths(PathKeys);
+	for (TPair<RowHandle, RowHandle>& ItemLocation : PathExtraItemLocations)
+	{
+		// An extra item which two locations list keeps the location which the view knows, as GetItemPathKey gives, unless the refresh
+		// removed that location
+		const RowHandle* KnownLocation = ExtraItemLocations.Find(ItemLocation.Key);
+		if (KnownLocation && Storage->IsRowAvailable(*KnownLocation))
+		{
+			ItemLocation.Value = *KnownLocation;
+		}
+	}
+	return PathExtraItemLocations;
+}
+
 TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, TConstArrayView<FString> PathKeys) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -2250,39 +2316,28 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveRows(TC
 	{
 		if (Storage->IsRowAvailable(Rows[Index]))
 		{
-			// A row which lives under another path key holds an item which was renamed or moved, and another item can have taken its old path
-			if (!GetItemPathKey(Rows[Index]).Equals(PathKeys[Index], ESearchCase::CaseSensitive))
+			// A row which lives under another path key holds an item which was renamed or moved, and another item can have taken its old path.
+			// A live row with an empty path key stays whatever its current path key, as it still holds the item of Rows, and no row of Rows
+			// is found again by an empty path key
+			if (!PathKeys[Index].IsEmpty() && !GetItemPathKey(Rows[Index]).Equals(PathKeys[Index], ESearchCase::CaseSensitive))
 			{
 				return {};
 			}
 		}
-		// The root and a row with no path have an empty path key, so their item is gone with their row. The path key is the same for each
-		// item of one path, so the rows of a key stand for all its items, and while one row of the key still exists, the other items of the
-		// key can hold an item which Rows never held, such as a third item of the path which the menu left out
+		// The root, a row with no path and a row of GetPathKeysToResolve which shares its path key with another item have an empty path
+		// key, so their item is gone with their row. The path key is the same for each item of one path, so the rows of a key stand for all
+		// its items. While one row of the key still exists, the other items of the key can hold an item which Rows never held
 		else if (PathKeys[Index].IsEmpty() || PathKeysWithRow.Contains(PathKeys[Index]))
 		{
 			return {};
 		}
 	}
-	// The rows of each gone path key which IsListedAndNotExcluded accepts. A content source can replace an extra item before the
-	// OnItemsChanged which updates ExtraItemLocations. The walk down a path key asks the content source for its extra items, so it finds the
-	// new row, and its location stands in for the location which ExtraItemLocations does not hold yet. The walks up from the rows of the
-	// path keys read only the extra items on these paths
+	// The rows of each gone path key which IsListedAndNotExcluded accepts
 	TMap<FString, TArray<RowHandle>, FDefaultSetAllocator, FLocKeyMapFuncs<TArray<RowHandle>>> GonePathKeyRows;
 	if (!GonePathKeys.IsEmpty())
 	{
 		const TArray<FString> GonePathKeyArray = GonePathKeys.Array();
-		TMap<RowHandle, RowHandle> PathExtraItemLocations = GetRowTree().FindExtraItemLocationsOnPaths(GonePathKeyArray);
-		for (TPair<RowHandle, RowHandle>& ItemLocation : PathExtraItemLocations)
-		{
-			// An extra item which two locations list keeps the location which the view knows, as GetItemPathKey gives, unless the refresh
-			// removed that location
-			const RowHandle* KnownLocation = ExtraItemLocations.Find(ItemLocation.Key);
-			if (KnownLocation && Storage->IsRowAvailable(*KnownLocation))
-			{
-				ItemLocation.Value = *KnownLocation;
-			}
-		}
+		const TMap<RowHandle, RowHandle> PathExtraItemLocations = FindPathExtraItemLocations(GonePathKeyArray);
 		TedsContentBrowser::Private::FContentSourceRowTree Tree = GetRowTree();
 		Tree.ExtraItemLocations = &PathExtraItemLocations;
 		for (const RowHandle Row : Tree.FindItemsByPathKey(GonePathKeyArray))
@@ -3823,10 +3878,18 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 	MenuRows->SelectedRows = SelectedRows;
 	MenuRows->ResolvedRows = SelectedRows;
 	MenuRows->ItemEditRevision = ItemEditRevision;
-	for (const UE::Editor::DataStorage::RowHandle Row : SelectedRows)
+	MenuRows->PathKeys = GetPathKeysToResolve(SelectedRows);
+	// GetPathKeysToResolve asks the content source for its extra items, and the content source can replace rows then, so the menu shows
+	// the entries of the new rows
+	if (!Algo::AllOf(SelectedRows, [this](UE::Editor::DataStorage::RowHandle Row) { return Storage->IsRowAvailable(Row); }))
 	{
-		MenuRows->PathKeys.Add(GetItemPathKey(Row));
+		MenuRows->ResolvedRows = ResolveRows(SelectedRows, MenuRows->PathKeys);
+		if (MenuRows->ResolvedRows.IsEmpty())
+		{
+			return nullptr;
+		}
 	}
+	const TArray<UE::Editor::DataStorage::RowHandle> ItemRows = MenuRows->ResolvedRows;
 	auto GetMenuRows = [WeakView = TWeakPtr<const SNavigableContentView>(SharedThis(this)), MenuRows]()
 	{
 		const TSharedPtr<const SNavigableContentView> View = WeakView.Pin();
@@ -3843,12 +3906,12 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 	const TSharedPtr<FUICommandList> MenuCommands = MakeItemEditCommands(SharedThis(this), MoveTemp(GetMenuRows),
 		BeginRename ? MoveTemp(BeginRename) : MakeBeginRenameItem(SharedThis(this)));
 
-	if (SelectedRows.IsEmpty())
+	if (ItemRows.IsEmpty())
 	{
 		return MakeAddNewMenu();
 	}
 	const UE::Editor::DataStorage::RowHandle ListWidgetRow = TableViewer ? TableViewer->GetWidgetRowHandle() : UE::Editor::DataStorage::InvalidRowHandle;
-	if (SelectedRows.Contains(NewItemRow) || Algo::AnyOf(SelectedRows, [this, ListWidgetRow](UE::Editor::DataStorage::RowHandle Row)
+	if (ItemRows.Contains(NewItemRow) || Algo::AnyOf(ItemRows, [this, ListWidgetRow](UE::Editor::DataStorage::RowHandle Row)
 		{
 			return TedsContentBrowser::Private::FindInlineRename(*Storage, ListWidgetRow, Row).IsValid();
 		}))
@@ -3857,15 +3920,15 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 	}
 
 	// One folder adds new items in it, as the folder menu of the Content Browser
-	if (SelectedRows.Num() == 1 && IsNavigableRow(SelectedRows[0]))
+	if (ItemRows.Num() == 1 && IsNavigableRow(ItemRows[0]))
 	{
-		if (UToolMenu* Menu = GenerateAddNewMenu({ SelectedRows[0] }, MenuCommands))
+		if (UToolMenu* Menu = GenerateAddNewMenu({ ItemRows[0] }, MenuCommands))
 		{
 			FToolMenuSection ItemSection;
 			ItemSection.InitSection("ItemEntries", FText::GetEmpty(), FToolMenuInsert());
 			// A legacy section builds its own sections
 			ItemSection.Construct.NewToolMenuDelegateLegacy = FNewToolMenuDelegateLegacy::CreateLambda(
-				[WeakView = TWeakPtr<const SNavigableContentView>(SharedThis(this)), Rows = TArray<UE::Editor::DataStorage::RowHandle>(SelectedRows)](FMenuBuilder& MenuBuilder, UToolMenu*)
+				[WeakView = TWeakPtr<const SNavigableContentView>(SharedThis(this)), Rows = ItemRows](FMenuBuilder& MenuBuilder, UToolMenu*)
 				{
 					if (const TSharedPtr<const SNavigableContentView> View = WeakView.Pin())
 					{
@@ -3878,7 +3941,7 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 		}
 	}
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, MenuCommands);
-	return FillItemEntries(MenuBuilder, SelectedRows) ? MenuBuilder.MakeWidget() : TSharedPtr<SWidget>();
+	return FillItemEntries(MenuBuilder, ItemRows) ? MenuBuilder.MakeWidget() : TSharedPtr<SWidget>();
 }
 
 bool SNavigableContentView::FillItemEntries(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const
@@ -4476,12 +4539,12 @@ FReply SNavigableContentView::OnTileDragDetected(const FGeometry& MyGeometry, co
 			continue;
 		}
 		DraggedRows.Rows.Add(Row);
-		DraggedRows.PathKeys.Add(GetItemPathKey(Row));
 	}
 	if (DraggedRows.Rows.IsEmpty())
 	{
 		return FReply::Unhandled();
 	}
+	DraggedRows.PathKeys = GetPathKeysToResolve(DraggedRows.Rows);
 	return FReply::Handled().BeginDragDrop(TedsContentBrowser::Private::MakeContentSourceDragDropOp(
 		MoveTemp(Assets), FavoritesSourceName, GetFavoritePathKeys(AssetRows), MoveTemp(DraggedRows)));
 }

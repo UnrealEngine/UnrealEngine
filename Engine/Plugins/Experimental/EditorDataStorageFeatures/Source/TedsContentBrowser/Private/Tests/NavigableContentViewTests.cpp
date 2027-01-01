@@ -4533,6 +4533,30 @@ void FNavigableContentViewSpec::Define()
 			TestEqual(TEXT("The extra item before OnItemsChanged"), GetShownRows(*View), TArray<RowHandle>({ Apple, Pear }));
 		});
 
+		It("Gives no path key to a kept extra item whose path key a child item shares once the content source stops giving it", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle ExtraApple = Fixture->AddItem(TEXT("Apple"), InvalidRowHandle);
+			const TSharedRef<TArray<RowHandle>> FruitsExtraItems = MakeShared<TArray<RowHandle>>(TArray<RowHandle>({ ExtraApple }));
+			Fixture->FindExtraItems = [Fruits, FruitsExtraItems](RowHandle Location)
+			{
+				return Location == Fruits ? *FruitsExtraItems : TArray<RowHandle>();
+			};
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fruits);
+			UpdateShownRows(*View);
+			FruitsExtraItems->Reset();
+			UpdateShownRows(*View);
+			if (!TestEqualSensitive(TEXT("The view keeps the path key of the extra item until OnItemsChanged"), View->GetItemPathKey(ExtraApple), View->GetItemPathKey(Apple))
+				|| !TestFalse(TEXT("A path key for the child item"), View->GetItemPathKey(Apple).IsEmpty()))
+			{
+				return;
+			}
+			TestEqualStringsSensitive(TEXT("No path key for the extra item, which the view keeps until OnItemsChanged"), View->GetPathKeysToResolve({ ExtraApple }),
+				TArray<FString>({ FString() }));
+		});
+
 		It("Hides an extra item which the query of the content source leaves out", [this]()
 		{
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
@@ -7374,12 +7398,29 @@ void FNavigableContentViewSpec::Define()
 			{
 				return;
 			}
-			Storage->RemoveRow(NewApple);
-			Fixture->AddItem(TEXT("Apple"), Fruits);
 			Setup.ContentSource->OnItemsChanged().Broadcast({});
-			TestFalse(TEXT("No row once the path key has more items than the menu"), OneRowMenuCommands->CanExecuteAction(Delete));
+			TestTrue(TEXT("Delete runs on the row of the item while the row stays"), OneRowMenuCommands->CanExecuteAction(Delete));
+			Storage->RemoveRow(NewApple);
+			Setup.ContentSource->OnItemsChanged().Broadcast({});
+			TestFalse(TEXT("No row once the item is gone while another item of its path key stays, as the path key cannot tell the two items apart"),
+				OneRowMenuCommands->CanExecuteAction(Delete));
+
+			// A menu of the one item of a path key, which gets a second item after the menu opens
+			const RowHandle Cherry = Fixture->AddItem(TEXT("Cherry"), Fruits);
+			Setup.View->MakeItemContextMenu({ Cherry });
+			const TSharedPtr<const FUICommandList> CherryMenuCommands = Setup.ContentSource->MenuCommands;
+			if (!TestTrue(TEXT("The menu of the cherry has its commands"), CherryMenuCommands.IsValid()))
+			{
+				return;
+			}
+			Storage->RemoveRow(Cherry);
+			Fixture->AddItem(TEXT("Cherry"), Fruits);
+			Fixture->AddItem(TEXT("Cherry"), Fruits);
+			Setup.ContentSource->OnItemsChanged().Broadcast({});
+			TestFalse(TEXT("No row once the path key has more items than the menu"), CherryMenuCommands->CanExecuteAction(Delete));
 
 			// A menu of two of the three items of the path key, which loses one of them
+			Fixture->AddItem(TEXT("Apple"), Fruits);
 			const RowHandle ThirdApple = Fixture->AddItem(TEXT("Apple"), Fruits);
 			const TArray<RowHandle> MenuApples = Setup.View->FindListedItemsByPath(TEXT("/Fruits/Apple")).FilterByPredicate([ThirdApple](RowHandle Row)
 			{
@@ -7639,6 +7680,49 @@ void FNavigableContentViewSpec::Define()
 			TedsContentBrowser::Private::FItemDropTarget RenamedDropTarget;
 			TestFalse(TEXT("A drag of a row which has another path key than the drag is no drop of the view, as the menu of the drop refuses it"),
 				RenamedDropTarget.DragOver(*View, FDragDropEvent(FPointerEvent(), RenamedOperation), [Vegetables]() { return Vegetables; }).IsEventHandled());
+		});
+
+		It("Drops no other item of a shared path key when a refresh removes the dragged item during the drag", [this]()
+		{
+			using TedsContentBrowser::Tests::EFixtureEditKind;
+			using TedsContentBrowser::Tests::FFixtureEdit;
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Vegetables = Fixture->AddFolder(TEXT("Vegetables"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle OtherApple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column, NAME_None, ContentSource);
+			// The rows which the content source is asked to move
+			const TSharedRef<TArray<RowHandle>> AskedRows = MakeShared<TArray<RowHandle>>();
+			ContentSource->MakeEdit = [AskedRows](const FFixtureEdit& Edit, FText* OutReason) -> TFunction<void()>
+			{
+				if (Edit.Kind != EFixtureEditKind::Move)
+				{
+					return {};
+				}
+				AskedRows->Append(Edit.Rows);
+				return []() {};
+			};
+			TestEqualStringsSensitive(TEXT("No path key for an item whose path key another item shares"), View->GetPathKeysToResolve({ Apple }), TArray<FString>({ FString() }));
+			TestEqualStringsSensitive(TEXT("The path key of each item when the rows hold every item of the path key"), View->GetPathKeysToResolve({ Apple, OtherApple }),
+				TArray<FString>({ View->GetItemPathKey(Apple), View->GetItemPathKey(OtherApple) }));
+
+			// A drag of the List view carries no path key, and the view reads the path keys of the rows on OnDragEnter
+			UE::Editor::DataStorage::FRowHandleArray ListRows;
+			ListRows.Add(Apple);
+			const FDragDropEvent ListEvent(FPointerEvent(), UE::Editor::DataStorage::Widgets::FTedsDragDropOp::New(MoveTemp(ListRows)));
+			SWidget& ViewWidget = *View;
+			ViewWidget.OnDragEnter(FGeometry(), ListEvent);
+			TedsContentBrowser::Private::FItemDropTarget DropTarget;
+			TestTrue(TEXT("The drag is a drop of the view"), DropTarget.DragOver(*View, ListEvent, [Vegetables]() { return Vegetables; }).IsEventHandled());
+			TestEqual(TEXT("Of the dragged item"), *AskedRows, TArray<RowHandle>({ Apple }));
+
+			// As a refresh of the content source which removes the dragged item and keeps the other item of its path key
+			Storage->RemoveRow(Apple);
+			AskedRows->Reset();
+			TestFalse(TEXT("The drag is no drop of the view once the dragged item is gone"),
+				DropTarget.DragOver(*View, ListEvent, [Vegetables]() { return Vegetables; }).IsEventHandled());
+			TestTrue(TEXT("The content source is never asked to move the other item of the path key"), AskedRows->IsEmpty());
 		});
 
 		It("Finds again two replaced extra items whose path keys differ only by case", [this]()

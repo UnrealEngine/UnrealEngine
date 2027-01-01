@@ -82,8 +82,8 @@ namespace TedsContentBrowser::Private
 	 * CopyHere, if the content source of View can move or copy one of Rows there. An entry which cannot run is disabled. Each entry checks the
 	 * items again when the user picks it, and shows in a notification the reason of each item which it skips. Returns false and adds nothing
 	 * when neither edit can run
-	 * @param PathKeys The path key of each of Rows, which finds a row again after a refresh replaced it. Empty reads the path keys of Rows
-	 * from View
+	 * @param PathKeys The path key of each of Rows from SNavigableContentView::GetPathKeysToResolve, which finds a row again after a refresh
+	 * replaced it. Empty reads the path keys of Rows from View
 	 */
 	bool AddMoveCopyEntries(FMenuBuilder& MenuBuilder, const SNavigableContentView& View, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
 		UE::Editor::DataStorage::RowHandle TargetLocation, TConstArrayView<FString> PathKeys = {});
