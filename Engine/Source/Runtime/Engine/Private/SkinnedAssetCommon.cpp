@@ -12,13 +12,16 @@
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Rendering/MorphTargetData.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "UObject/CoreObjectVersion.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
 #include "UObject/RenderingObjectVersion.h"
+
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedAssetCommon)
 

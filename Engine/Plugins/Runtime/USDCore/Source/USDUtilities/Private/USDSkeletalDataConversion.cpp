@@ -45,9 +45,7 @@
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneTimeHelpers.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinBoneInfluences.h"
 #include "Rigs/RigHierarchyElements.h"
@@ -64,6 +62,8 @@
 #include "ImportUtils/SkeletalMeshImportUtils.h"
 #include "MeshUtilities.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #endif	  // WITH_EDITOR
 
 #if USE_USD_SDK

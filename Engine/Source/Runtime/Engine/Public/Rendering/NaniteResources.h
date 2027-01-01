@@ -14,7 +14,6 @@
 #include "Misc/MemoryReadStream.h"
 #include "NaniteDefinitions.h"
 #include "Rendering/NaniteResourceData.h"
-#include "Rendering/SoftSkinVertex.h"
 #include "NaniteInterface.h"
 #include "NaniteStreamingManagerInterface.h"
 #include "NaniteVertexFactory.h"
@@ -25,6 +24,10 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #include "MeshComponentDebugRenderingDefines.h"
+
+#if WITH_EDITOR
+#include "Rendering/SoftSkinVertex.h"
+#endif
 
 #define UE_API ENGINE_API
 

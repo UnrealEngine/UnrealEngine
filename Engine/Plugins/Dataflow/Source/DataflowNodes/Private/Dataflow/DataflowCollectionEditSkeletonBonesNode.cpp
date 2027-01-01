@@ -6,7 +6,6 @@
 #include "Dataflow/DataflowDebugDrawObject.h"
 #include "DataflowCollectionSkeletalMeshUtils.h"
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"

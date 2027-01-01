@@ -18,8 +18,6 @@
 #include "Rendering/NaniteStreamingManager.h"
 #include "Rendering/RayTracingWPO.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshLODModel.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "Engine/MapBuildDataRegistry.h"
@@ -64,6 +62,7 @@
 #include "MeshComponentDebugRendering.h"
 
 #if WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
 

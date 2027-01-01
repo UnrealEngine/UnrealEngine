@@ -38,6 +38,7 @@
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Rendering/SkeletalMeshModel.h"
 #endif
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCO/CustomizableObjectExternalAssetCollector.h"
@@ -64,7 +65,6 @@
 #include "Serialization/BulkData.h"
 
 #include "Rendering/MorphTargetBuild.h"
-#include "Rendering/SkeletalMeshModel.h"
 
 #include "MuR/AnimClass.h"
 #include "MuR/MutableMeshUVChannelInfo.h"

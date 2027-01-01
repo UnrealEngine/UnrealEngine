@@ -7,8 +7,11 @@
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
 #include "Algo/AnyOf.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Serialization/MemoryArchive.h"
+
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshModel.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 

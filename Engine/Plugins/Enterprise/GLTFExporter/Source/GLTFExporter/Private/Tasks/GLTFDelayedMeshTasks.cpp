@@ -19,9 +19,7 @@
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 
 #include "Converters/GLTFMaterialUtilities.h"
@@ -33,6 +31,10 @@
 #include "Converters/GLTFMeshAttributesArray.h"
 #include "Utilities/GLTFLandscapeComponentDataInterface.h"
 
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#endif
 #if WITH_EDITORONLY_DATA
 #include "StaticMeshEditorData.h"
 #include "Utilities/MeshParsingUtilities.h"

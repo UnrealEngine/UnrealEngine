@@ -4,8 +4,11 @@
 #include "Rendering/MorphTargetBuild.h"
 
 #include "Rendering/MorphTargetData.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
+#endif
 
 extern int32 GSkinCacheRecomputeTangents;
 

@@ -15,7 +15,6 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "RenderingThread.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshLODRenderDataToDynamicMesh.h"
@@ -36,6 +35,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Engine/StaticMeshSourceData.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
 #include "StaticMeshEditorData.h"
 #endif

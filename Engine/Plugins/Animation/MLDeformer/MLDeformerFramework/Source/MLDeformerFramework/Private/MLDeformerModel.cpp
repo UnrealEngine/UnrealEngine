@@ -10,8 +10,6 @@
 #include "MLDeformerObjectVersion.h"
 #include "Engine/SkeletalMesh.h"
 #include "SkeletalMeshEngineData.h"
-#include "Rendering/SkeletalMeshModel.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "Animation/AnimSequence.h"
 #include "RHICommandList.h"
 #include "UObject/UObjectGlobals.h"
@@ -21,6 +19,11 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/ObjectSaveContext.h"
+
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerModel)
 

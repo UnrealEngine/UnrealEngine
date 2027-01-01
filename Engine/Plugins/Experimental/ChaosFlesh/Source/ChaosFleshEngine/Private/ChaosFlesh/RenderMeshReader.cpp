@@ -6,8 +6,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshLODModel.h"
-#include "Rendering/SkeletalMeshModel.h"
 
 #if WITH_EDITOR
 #include "DynamicMesh/DynamicMesh3.h"
@@ -15,6 +13,8 @@
 #include "IndexTypes.h"
 #include "MeshDescription.h"
 #include "MeshDescriptionToDynamicMesh.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #endif // WITH_EDITOR
 
 namespace ChaosFlesh

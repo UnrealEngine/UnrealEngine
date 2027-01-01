@@ -8,8 +8,6 @@
 #include "Animation/Skeleton.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Rendering/SkeletalMeshLODModel.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -18,6 +16,8 @@
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 static void AddGuideBones(UGroomAsset* GroomAsset, USkeletalMesh* SkeletalMesh, const FString& NameSkeleton, FSkeletalMeshLODModel* LodRenderData,
 	const FVector& RootPosition, TArray<FVector>& BonesPositions, TArray<int32>& BonesOffsets, TArray<int32>& GroupsOffsets, const TArray<FHairStrandsDatas>& GuidesDatas)

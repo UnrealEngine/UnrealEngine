@@ -5,6 +5,7 @@
 
 #if WITH_EDITOR
 #include "BSPOps.h"
+#include "Rendering/SkeletalMeshModel.h"
 #endif
 #include "Engine/NaniteAssemblyData.h"
 #include "Engine/Polys.h"
@@ -28,7 +29,6 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/ConvexElem.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshTypes.h"

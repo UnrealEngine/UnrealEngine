@@ -37,7 +37,6 @@
 #include "Physics/Experimental/ChaosInterfaceUtils.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshEngineData.h"
@@ -50,6 +49,7 @@
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 
 #if WITH_EDITOR
+#include "Rendering/SkeletalMeshModel.h"
 #include "StaticToSkeletalMeshConverter.h"
 #endif
 #if WITH_EDITORONLY_DATA

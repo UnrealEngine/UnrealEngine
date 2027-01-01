@@ -15,7 +15,6 @@
 
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
 #include "Components/SkeletalMeshComponent.h"
@@ -35,6 +34,10 @@
 #include "GPUSkinPublicDefs.h"
 #include "GPUSkinVertexFactory.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
+
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshModel.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingAsset)
 

@@ -4,7 +4,6 @@
 #include "Engine/SkeletalMeshSourceModel.h"
 
 #include "Async/ParallelFor.h"
-#include "Rendering/SkeletalMeshModel.h"
 
 #if WITH_EDITOR
 #include "Algo/Transform.h"
@@ -12,6 +11,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkeletalMeshDescription.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
+#include "Rendering/SkeletalMeshModel.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshSourceModel)

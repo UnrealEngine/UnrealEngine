@@ -22,7 +22,6 @@
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalMeshEngineData.h"
 #include "UObject/Package.h"
@@ -31,6 +30,7 @@
 #include "EngineUtils.h"
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
 #endif
 
