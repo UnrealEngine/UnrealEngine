@@ -10,7 +10,7 @@ using UnrealBuildTool.Tests.TestUtilities;
 namespace UnrealBuildTool.Tests;
 
 /// <summary>
-/// Tests the settings that WindowsPlatform changes when it validates a target
+/// Tests the settings that WindowsPlatform changes when it validates a target, and the toolchains that MicrosoftPlatformSDK selects
 /// </summary>
 [TestClass]
 public class UEBuildWindowsTests
@@ -414,6 +414,65 @@ public class UEBuildWindowsTests
 	}
 
 	/// <summary>
+	/// Checks that TryGetPGOToolChainDir returns the x64 Intel toolchain whose Clang version, from GetClangVersionForIntelCompiler, is the recorded version
+	/// </summary>
+	[TestMethod]
+	public void IntelPGOToolChainMatchesRecordedClangVersion()
+	{
+		DirectoryReference intelDir = GetDefaultToolChainDir(WindowsCompiler.Intel, out _);
+		VersionNumber clangVersion = MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(FileReference.Combine(intelDir, "bin", "icx.exe"));
+
+		Assert.IsTrue(MicrosoftPlatformSDK.TryGetPGOToolChainDir(WindowsCompiler.Intel, clangVersion.ToString(), UnrealArch.X64, new TestLogger(), out DirectoryReference? toolChainDir));
+		Assert.AreEqual(intelDir, toolChainDir);
+	}
+
+	/// <summary>
+	/// Checks that TryGetPGOToolChainDir returns the x64 Intel toolchain that TryGetToolChainDir selects when the record has no version
+	/// </summary>
+	[TestMethod]
+	public void IntelPGOToolChainWithoutRecordedVersionIsDefault()
+	{
+		DirectoryReference intelDir = GetDefaultToolChainDir(WindowsCompiler.Intel, out _);
+
+		Assert.IsTrue(MicrosoftPlatformSDK.TryGetPGOToolChainDir(WindowsCompiler.Intel, null, UnrealArch.X64, new TestLogger(), out DirectoryReference? toolChainDir));
+		Assert.AreEqual(intelDir, toolChainDir);
+	}
+
+	/// <summary>
+	/// Checks that TryGetPGOToolChainDir throws a BuildException when no x64 Intel toolchain has Clang 1.0.0
+	/// </summary>
+	[TestMethod]
+	public void IntelPGOToolChainThrowsForUninstalledClangVersion()
+	{
+		AssertInconclusiveWithoutCompiler(WindowsCompiler.Intel);
+
+		Assert.ThrowsExactly<BuildException>(() => MicrosoftPlatformSDK.TryGetPGOToolChainDir(WindowsCompiler.Intel, new VersionNumber(1, 0, 0).ToString(), UnrealArch.X64, new TestLogger(), out _));
+	}
+
+	/// <summary>
+	/// Checks that VCEnvironment.GetClangToolPath of the x64 Intel toolchain that TryGetToolChainDir selects holds llvm-profdata.exe
+	/// </summary>
+	[TestMethod]
+	public void IntelClangToolPathHoldsLlvmProfdata()
+	{
+		DirectoryReference intelDir = GetDefaultToolChainDir(WindowsCompiler.Intel, out _);
+
+		Assert.IsTrue(FileReference.Exists(FileReference.Combine(VCEnvironment.GetClangToolPath(WindowsCompiler.Intel, intelDir), "llvm-profdata.exe")));
+	}
+
+	/// <summary>
+	/// Checks that TryGetPGOToolChainDir returns the x64 EpicClang toolchain whose toolchain version is the recorded version
+	/// </summary>
+	[TestMethod]
+	public void EpicClangPGOToolChainMatchesRecordedVersion()
+	{
+		DirectoryReference epicClangDir = GetDefaultToolChainDir(WindowsCompiler.EpicClang, out VersionNumber epicClangVersion);
+
+		Assert.IsTrue(MicrosoftPlatformSDK.TryGetPGOToolChainDir(WindowsCompiler.EpicClang, epicClangVersion.ToString(), UnrealArch.X64, new TestLogger(), out DirectoryReference? toolChainDir));
+		Assert.AreEqual(epicClangDir, toolChainDir);
+	}
+
+	/// <summary>
 	/// Version of the EpicClang compiler in the toolchain validation and receipt tests
 	/// </summary>
 	private static readonly VersionNumber s_epicClangVersion = new(23, 1, 5);
@@ -454,6 +513,24 @@ public class UEBuildWindowsTests
 		{
 			Assert.Inconclusive($"No valid {compiler} compiler is installed for x64");
 		}
+	}
+
+	/// <summary>
+	/// Gets the x64 toolchain that TryGetToolChainDir selects without a version, and ends the test as inconclusive when there is none
+	/// </summary>
+	/// <param name="compiler">The compiler</param>
+	/// <param name="outVersion">Receives the version of the toolchain</param>
+	/// <returns>The directory of the toolchain</returns>
+	private static DirectoryReference GetDefaultToolChainDir(WindowsCompiler compiler, out VersionNumber outVersion)
+	{
+		AssertInconclusiveWithoutCompiler(compiler);
+		if (!MicrosoftPlatformSDK.TryGetToolChainDir(compiler, null, UnrealArch.X64, new TestLogger(), out VersionNumber? version, out DirectoryReference? toolChainDir, out _))
+		{
+			Assert.Inconclusive($"No {compiler} for x64 runs on this host");
+		}
+
+		outVersion = version;
+		return toolChainDir;
 	}
 
 	/// <summary>

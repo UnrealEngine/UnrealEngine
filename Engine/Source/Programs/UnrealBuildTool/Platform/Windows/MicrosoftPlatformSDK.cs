@@ -615,6 +615,34 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Determines the directory of the toolchain that an instrumented build recorded for its PGO profile
+		/// </summary>
+		/// <param name="compiler">The recorded compiler</param>
+		/// <param name="recordedVersion">The recorded version, which is the Clang version for an Intel toolchain, or null for the default toolchain</param>
+		/// <param name="architecture">Architecture that is required</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="outToolChainDir">Receives the directory containing the toolchain</param>
+		/// <returns>True if the toolchain directory was found, false if there is no recorded version and no toolchain of the compiler is installed. Throws a BuildException if no installed toolchain has the recorded version.</returns>
+		public static bool TryGetPGOToolChainDir(WindowsCompiler compiler, string? recordedVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out DirectoryReference? outToolChainDir)
+		{
+			if (!compiler.IsIntel() || String.IsNullOrEmpty(recordedVersion) || !VersionNumber.TryParse(recordedVersion, out VersionNumber? clangVersion))
+			{
+				return TryGetToolChainDir(compiler, recordedVersion, architecture, logger, out _, out outToolChainDir, out _);
+			}
+
+			List<ToolChainInstallation> toolChains = FindToolChainInstallations(compiler, logger);
+			ToolChainInstallation? toolChain = SelectToolChain(toolChains.Where(x => GetClangVersionForIntelCompiler(FileReference.Combine(x.BaseDir, "bin", "icx.exe")) == clangVersion), x => x, architecture);
+			if (toolChain == null)
+			{
+				DumpToolChains(toolChains, x => x, architecture, logger);
+				throw new BuildException("Unable to find valid {0} C++ toolchain with Clang {1} for {2}", GetCompilerName(compiler), clangVersion, architecture);
+			}
+
+			outToolChainDir = toolChain.BaseDir;
+			return true;
+		}
+
+		/// <summary>
 		/// Returns the human-readable name of the given compiler
 		/// </summary>
 		/// <param name="compiler">The compiler value</param>

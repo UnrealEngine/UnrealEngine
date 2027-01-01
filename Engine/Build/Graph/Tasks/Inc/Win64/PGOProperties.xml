@@ -7,9 +7,9 @@
 	<!-- set platform-specific properties -->
 	<Property Name="PGOBinaryStagingPathWin64" Value="$(ProjectName)/Binaries/Win64/"/>
 	<Property Name="PGOProfileOutputWin64" Value="$(ProjectPath)/Platforms/Windows/Build/PGO"/>
-	<Property Name="PGOProfileOutputFilterWin64" Value="*.pgd;*.pgc"/>
+	<Property Name="PGOProfileOutputFilterWin64" Value="*.pgd;*.pgc;*.txt;*.profdata"/>
 	<Property Name="PGOProfileCommandLineWin64" Value=""/>
-	<Property Name="PGOProfileRunTestArgsWin64" Value=""/>
+	<Property Name="PGOProfileRunTestArgsWin64" Value="-MergeRawProfiles"/>
 	<Property Name="PGOProfileCompileArgsWin64" Value="-PGOProfile"/>
 	<Property Name="PGOOptimizeCompileArgsWin64" Value="-PGOOptimize"/>
 	<Property Name="PGOCompileExtraBinariesWin64" Value="*.pgd"/>

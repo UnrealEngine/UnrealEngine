@@ -155,6 +155,19 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Determines the directory of the toolchain that an instrumented build recorded for its PGO profile
+		/// </summary>
+		/// <param name="compiler">The recorded compiler</param>
+		/// <param name="recordedVersion">The recorded version, which is the Clang version for an Intel toolchain, or null for the default toolchain</param>
+		/// <param name="architecture">Architecture that is required</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="outToolChainDir">Receives the directory containing the toolchain</param>
+		/// <returns>True if the toolchain directory was found, false if there is no recorded version and no toolchain of the compiler is installed. Throws a BuildException if no installed toolchain has the recorded version.</returns>
+		[SupportedOSPlatform("windows")]
+		public static bool TryGetPGOToolChainDir(WindowsCompiler compiler, string? recordedVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out DirectoryReference? outToolChainDir)
+			=> MicrosoftPlatformSDK.TryGetPGOToolChainDir(compiler, recordedVersion, architecture, logger, out outToolChainDir);
+
+		/// <summary>
 		/// Gets the directory containing the tool binaries (llvm-profdata etc.) for a Clang toolchain directory returned by TryGetToolChainDir
 		/// </summary>
 		/// <param name="compiler">The compiler the toolchain directory belongs to</param>

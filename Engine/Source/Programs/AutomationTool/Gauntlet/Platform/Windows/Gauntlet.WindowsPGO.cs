@@ -4,6 +4,7 @@
 using AutomationTool;
 using EpicGames.Core;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using UnrealBuildTool;
@@ -14,11 +15,12 @@ namespace Gauntlet
 	/// <summary>
 	/// Skeleton Windows PGO platform implementation (primarily used to test PGO locally with editor builds)
 	/// </summary>
-	internal abstract class WinBasePGOPlatform : IPGOPlatform
+	internal abstract class WinBasePGOPlatform : IPGOPlatform, IPGOProfileMerger
 	{
 		string LocalOutputDirectory;
 		string PgcFilenamePrefix;
 		string ExpectedProfrawFileName;
+		bool MergeRawProfiles;
 
 		UnrealTargetPlatform Platform;
 
@@ -78,6 +80,14 @@ namespace Gauntlet
 		{
 			// We've already verified the file was written to the desired path.
 			Log.Info("Found expected .profraw file: {0}", ExpectedProfrawFileName);
+
+			if (MergeRawProfiles)
+			{
+				string OutputProfile = Path.Join(LocalOutputDirectory, Path.GetFileNameWithoutExtension(ExpectedProfrawFileName) + ".profdata");
+				MergeProfiles([ExpectedProfrawFileName], OutputProfile);
+				Log.Info("Merged \"{0}\" into \"{1}\"", ExpectedProfrawFileName, OutputProfile);
+				File.Delete(ExpectedProfrawFileName);
+			}
 		}
 
 		public void GatherResults(string ArtifactPath)
@@ -106,6 +116,7 @@ namespace Gauntlet
 		{
 			PgcFilenamePrefix = Settings.PgcFilenamePrefix;
 			LocalOutputDirectory = Path.GetFullPath(Settings.ProfileOutputDirectory);
+			MergeRawProfiles = Settings.MergeRawProfiles;
 			ExpectedProfrawFileName = Environment.GetEnvironmentVariable("LLVM_PROFILE_FILE");
 			if (ExpectedProfrawFileName == null && !string.IsNullOrWhiteSpace(PgcFilenamePrefix))
 			{
@@ -116,6 +127,14 @@ namespace Gauntlet
 			ClientRole.CommandLine += $" -PGOSweepToSaveDir"; // this means the PGC files will be created in the Gauntlet artifact folder
 			ClientRole.ConfigureDevice += ConfigureDevice;
 		}
+
+		/// <inheritdoc/>
+		public void MergeProfiles(IReadOnlyList<string> InputProfiles, string OutputProfile)
+			=> ClangExports.MergeProfiles(WindowsPGOProfileCompiler.GetMergeToolPath(OutputProfile), InputProfiles, OutputProfile, EpicGames.Core.Log.Logger);
+
+		/// <inheritdoc/>
+		public VersionNumber GetMergeToolVersion(string PlatformProfile)
+			=> ClangExports.GetProfdataVersion(WindowsPGOProfileCompiler.GetMergeToolPath(PlatformProfile));
 
 		protected abstract string GetLocalCachePath(ITargetDevice Device);
 

@@ -235,6 +235,11 @@ namespace UnrealBuildTool
 				return DirectoryReference.Combine(clangToolChainDir, "bin", "x64");
 			}
 
+			if (compiler == WindowsCompiler.Intel)
+			{
+				return DirectoryReference.Combine(clangToolChainDir, "bin", "compiler");
+			}
+
 			// If on an arm64 host, use arm64 binaries if available, otherwise use x64
 			if (!MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64 && DirectoryReference.Exists(DirectoryReference.Combine(clangToolChainDir, "bin-woa64")))
 			{

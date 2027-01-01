@@ -32,6 +32,11 @@ namespace Gauntlet
 		/// Optional account sandbox for the profiled client, on platforms that support it.
 		/// </summary>
 		public string PGOAccountSandbox;
+
+		/// <summary>
+		/// Whether to merge the collected raw profiles into the profile the build uses, on platforms that otherwise leave them for the caller to merge.
+		/// </summary>
+		public bool MergeRawProfiles;
 	}
 
 	public class PGOConfig : UnrealTestConfiguration, IAutoParamNotifiable
@@ -54,9 +59,15 @@ namespace Gauntlet
 		[AutoParam("")]
 		public string PgcFilenamePrefix;		
 
+		/// <summary>
+		/// Whether to merge the collected raw profiles, on platforms that otherwise leave them for the caller to merge.
+		/// </summary>
+		[AutoParam(false)]
+		public bool MergeRawProfiles;
+
 		public PGOSettings GetPGOSettings()
 		{
-			return new PGOSettings { ProfileOutputDirectory = ProfileOutputDirectory, PgcFilenamePrefix = PgcFilenamePrefix, PGOAccountSandbox = PGOAccountSandbox };
+			return new PGOSettings { ProfileOutputDirectory = ProfileOutputDirectory, PgcFilenamePrefix = PgcFilenamePrefix, PGOAccountSandbox = PGOAccountSandbox, MergeRawProfiles = MergeRawProfiles };
 		}
 
 		public virtual void ParametersWereApplied(string[] Params)
@@ -338,7 +349,7 @@ namespace Gauntlet
 				throw new AutomationException("A PGO profile output directory must be specified");
 			}
 
-			PGOSettings ResolvedSettings = new PGOSettings { ProfileOutputDirectory = Path.GetFullPath(Settings.ProfileOutputDirectory), PgcFilenamePrefix = Settings.PgcFilenamePrefix, PGOAccountSandbox = Settings.PGOAccountSandbox };
+			PGOSettings ResolvedSettings = new PGOSettings { ProfileOutputDirectory = Path.GetFullPath(Settings.ProfileOutputDirectory), PgcFilenamePrefix = Settings.PgcFilenamePrefix, PGOAccountSandbox = Settings.PGOAccountSandbox, MergeRawProfiles = Settings.MergeRawProfiles };
 			Directory.CreateDirectory(ResolvedSettings.ProfileOutputDirectory);
 
 			IPGOPlatform PGOPlatform = GetPGOPlatform(Platform);
