@@ -15,16 +15,18 @@
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/MaterialProfileType.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialToonProfiles.h"
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace MaterialProxyProfileSyncTests
@@ -39,7 +41,7 @@ namespace MaterialProxyProfileSyncTests
 	};
 }
 
-// One update of an instance sends the specular profiles that the material holds and the toon profiles that Engine's data holds. The render
+// One update of an instance sends the specular and the toon profiles that the material holds. The render
 // thread gets the settings as they were at the update, not as they are when it runs.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialProxyProfileSyncTest,
 	"System.Engine.Materials.ProxyProfileSync.InstanceSendsSpecularAndToonProfiles",
@@ -66,7 +68,7 @@ bool FMaterialProxyProfileSyncTest::RunTest(const FString& Parameters)
 	const FName ToonParameter(TEXT("TestToonProfile"));
 	TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
 	Material->SpecularProfiles.Add(Specular.Get());
-	FDefaultToonProfileEntry& ToonEntry = Material->GetPartial<FMaterialInterfaceEngineData>().ToonProfiles.AddDefaulted_GetRef();
+	FDefaultToonProfileEntry& ToonEntry = Material->GetPartial<FMaterialInterfaceEffectiveToonProfiles>().ToonProfiles.AddDefaulted_GetRef();
 	ToonEntry.ToonProfile = Toon.Get();
 	ToonEntry.ParameterName = ToonParameter;
 
@@ -133,9 +135,104 @@ bool FMaterialProxyProfileSyncTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The specular profile has the settings from the update"), SpecularId < 0.0f);
 	TestTrue(TEXT("The specular override has the settings from the update"), SpecularOverrideId < 0.0f);
 
-	UTEST_EQUAL(TEXT("The proxy has the toon profile of Engine's data"), int32(Proxy->NumToonProfileRT()), 1);
-	TestTrue(TEXT("It is the one the material's Engine data holds"), Proxy->GetToonProfileRT(0).Profile == Toon.Get());
+	UTEST_EQUAL(TEXT("The proxy has the material's toon profile"), int32(Proxy->NumToonProfileRT()), 1);
+	TestTrue(TEXT("It is the toon profile the material holds"), Proxy->GetToonProfileRT(0).Profile == Toon.Get());
 	TestEqual(TEXT("It has the parameter name of the entry"), Proxy->GetToonProfileParameterNameRT(0), ToonParameter);
+	return true;
+}
+
+// The toon profiles are in a RenderAssets partial whose name keeps them right before the neural profile, which is in an Engine one.
+// Another order changes the saved and cooked bytes of every material that uses either kind of profile.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialToonProfilePropertyOrderTest,
+	"System.Engine.Materials.ToonProfiles.PropertyOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialToonProfilePropertyOrderTest::RunTest(const FString& Parameters)
+{
+	const FProperty* ToonProfiles = FindFProperty<FProperty>(UMaterialInterface::StaticClass(), TEXT("ToonProfiles"));
+	UTEST_NOT_NULL(TEXT("Materials have toon profiles"), ToonProfiles);
+	UTEST_NOT_NULL(TEXT("A property follows the toon profiles"), ToonProfiles->Next);
+	TestEqual(TEXT("It is the neural profile"), ToonProfiles->Next->GetFName(), FName(TEXT("NeuralProfile")));
+	return true;
+}
+
+// Updating the shading models of a Substrate material collects the toon profiles of its graph, and drops those that have left it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialToonProfilesFromGraphTest,
+	"System.Engine.Materials.ToonProfiles.CollectedFromTheGraph",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialToonProfilesFromGraphTest::RunTest(const FString& Parameters)
+{
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	const FName ToonParameter(TEXT("TestToonProfile"));
+	TStrongObjectPtr<UToonProfile> Toon(NewObject<UToonProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+	FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+
+	UMaterialExpressionSubstrateToonProfileParameter* Parameter = NewObject<UMaterialExpressionSubstrateToonProfileParameter>(Material.Get());
+	Parameter->Material = Material.Get();
+	Parameter->ToonProfile = Toon.Get();
+	Parameter->ParameterName = ToonParameter;
+	BuildData.GetExpressionCollection().AddExpression(Parameter);
+
+	UMaterialExpressionSubstrateToonBSDF* Bsdf = NewObject<UMaterialExpressionSubstrateToonBSDF>(Material.Get());
+	Bsdf->Material = Material.Get();
+	Bsdf->ToonProfile.Connect(0, Parameter);
+	BuildData.GetExpressionCollection().AddExpression(Bsdf);
+	Material->GetEditorOnlyData()->FrontMaterial.Connect(0, Bsdf);
+
+	const TArray<FDefaultToonProfileEntry>& ToonProfiles = Material->GetPartial<FMaterialInterfaceEffectiveToonProfiles>().ToonProfiles;
+	Material->GetPartial<FMaterialBuildEngineData>().RebuildShadingModelField();
+	UTEST_EQUAL(TEXT("The material has the toon profile of its graph"), ToonProfiles.Num(), 1);
+	TestTrue(TEXT("It is the profile of the parameter"), ToonProfiles[0].ToonProfile == Toon.Get());
+	TestEqual(TEXT("It has the name of the parameter"), ToonProfiles[0].ParameterName, ToonParameter);
+
+	Bsdf->ToonProfile.Expression = nullptr;
+	Material->GetPartial<FMaterialBuildEngineData>().RebuildShadingModelField();
+	TestEqual(TEXT("A toon profile that has left the graph is gone"), ToonProfiles.Num(), 0);
+	return true;
+}
+
+// An instance that replaces a toon profile of its parent can't be rendered with the parent's proxy.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialToonProfileRedundancyTest,
+	"System.Engine.Materials.ToonProfiles.OverrideMakesAnInstanceNonRedundant",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialToonProfileRedundancyTest::RunTest(const FString& Parameters)
+{
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	const FName ToonParameter(TEXT("TestToonProfile"));
+	TStrongObjectPtr<UToonProfile> Toon(NewObject<UToonProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UToonProfile> Override(NewObject<UToonProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+	TArray<FDefaultToonProfileEntry>& ToonProfiles = Material->GetPartial<FMaterialInterfaceEffectiveToonProfiles>().ToonProfiles;
+	FDefaultToonProfileEntry& Entry = ToonProfiles.AddDefaulted_GetRef();
+	Entry.ToonProfile = Toon.Get();
+	Entry.ParameterName = ToonParameter;
+
+	TStrongObjectPtr<UMaterialInstanceConstant> Instance(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+	Instance->Parent = Material.Get();
+	FMaterialInstanceToonProfiles& InstanceProfiles = Instance->GetPartial<FMaterialInstanceToonProfiles>();
+
+	InstanceProfiles.UpdateFromParent();
+	UTEST_EQUAL(TEXT("The instance has the profile of its parent"), InstanceProfiles.MaterialInstanceToonProfiles.Num(), 1);
+	TestTrue(TEXT("An instance with the profile of its parent is render redundant"), Instance->AreRenderRelevantNonParameterOverridesRedundant());
+
+	Instance->ToonProfileParameterValues.Emplace(FMaterialParameterInfo(ToonParameter), Override.Get());
+	InstanceProfiles.UpdateFromParent();
+	TestFalse(TEXT("An instance with another profile is not"), Instance->AreRenderRelevantNonParameterOverridesRedundant());
+
+	Instance->ToonProfileParameterValues.Empty();
+	InstanceProfiles.UpdateFromParent();
+	ToonProfiles.AddDefaulted();
+	TestFalse(TEXT("An instance with fewer profiles than its parent is not"), Instance->AreRenderRelevantNonParameterOverridesRedundant());
 	return true;
 }
 

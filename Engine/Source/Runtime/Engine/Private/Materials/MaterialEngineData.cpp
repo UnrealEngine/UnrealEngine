@@ -22,6 +22,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialToonProfiles.h"
 #include "MaterialShared.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicalMaterials/PhysicalMaterialMask.h"
@@ -189,21 +190,6 @@ void FMaterialInterfaceEngineData::OverrideBlendableSettings(FSceneView& View, f
 	}
 }
 
-uint32 FMaterialInterfaceEngineData::NumToonProfile_Internal() const
-{
-	return 0u;
-}
-
-UToonProfile* FMaterialInterfaceEngineData::GetToonProfile_Internal(uint32 Index) const
-{
-	return nullptr;
-}
-
-const FDefaultToonProfileEntry* FMaterialInterfaceEngineData::GetToonProfileEntry_Internal(uint32 Index) const
-{
-	return nullptr;
-}
-
 UToonProfile* FMaterialInterfaceEngineData::GetToonProfileOverride_Internal() const
 {
 	return nullptr;
@@ -344,25 +330,6 @@ UNeuralProfile* FMaterialEngineData::GetNeuralProfile_Internal() const
 	return NeuralProfile;
 }
 
-uint32 FMaterialEngineData::NumToonProfile_Internal() const
-{
-	return ToonProfiles.Num();
-}
-
-UToonProfile* FMaterialEngineData::GetToonProfile_Internal(uint32 Index) const
-{
-	checkSlow(IsInGameThread());
-	check(Index < uint32(ToonProfiles.Num()));
-	return ToonProfiles[Index].ToonProfile;
-}
-
-const FDefaultToonProfileEntry* FMaterialEngineData::GetToonProfileEntry_Internal(uint32 Index) const
-{
-	checkSlow(IsInGameThread());
-	check(Index < uint32(ToonProfiles.Num()));
-	return &ToonProfiles[Index];
-}
-
 TArrayView<const TObjectPtr<UPhysicalMaterial>> FMaterialEngineData::GetRenderTracePhysicalMaterialOutputs() const
 {
 	return MakeArrayView(GetOwner().GetPartial<FMaterialEngineProperties>().RenderTracePhysicalMaterialOutputs);
@@ -426,31 +393,6 @@ UPhysicalMaterial* FMaterialInstanceEngineData::GetPhysicalMaterialFromMap(int32
 		return nullptr;
 	}
 	return GetOwner().GetPartial<FMaterialInstanceEngineProperties>().PhysicalMaterialMap[Index];
-}
-
-uint32 FMaterialInstanceEngineData::NumToonProfile_Internal() const
-{
-	// Return the toon profile count form the root material.
-	checkSlow(IsInGameThread());
-	return GetOwner().GetPartial<FMaterialInstanceEngineProperties>().MaterialInstanceToonProfiles.Num();
-}
-
-UToonProfile* FMaterialInstanceEngineData::GetToonProfile_Internal(uint32 Index) const
-{
-	// Return the Toon profile from the root material.
-	checkSlow(IsInGameThread());
-	const FMaterialInstanceEngineProperties& EngineProps = GetOwner().GetPartial<FMaterialInstanceEngineProperties>();
-	check(Index < uint32(EngineProps.MaterialInstanceToonProfiles.Num()));
-	return EngineProps.MaterialInstanceToonProfiles[Index].ToonProfile;
-}
-
-const FDefaultToonProfileEntry* FMaterialInstanceEngineData::GetToonProfileEntry_Internal(uint32 Index) const
-{
-	// Return the Toon profile from the root material.
-	checkSlow(IsInGameThread());
-	const FMaterialInstanceEngineProperties& EngineProps = GetOwner().GetPartial<FMaterialInstanceEngineProperties>();
-	check(Index < uint32(EngineProps.MaterialInstanceToonProfiles.Num()));
-	return &EngineProps.MaterialInstanceToonProfiles[Index];
 }
 
 UToonProfile* FMaterialInstanceEngineData::GetToonProfileOverride_Internal() const
@@ -539,19 +481,17 @@ void FMaterialInterfaceEngineData::BeginDestroy()
 
 bool FMaterialInstanceEngineExtension::AreRenderRelevantExtensionOverridesRedundant(const UMaterialInterface& Parent) const
 {
-	const FMaterialInterfaceEngineData& EngineData = GetOwner().GetPartial<FMaterialInterfaceEngineData>();
-	const FMaterialInterfaceEngineData& ParentEngineData = Parent.GetPartial<FMaterialInterfaceEngineData>();
-
 	if (Substrate::IsSubstrateEnabled())
 	{
-		const uint32 NumToonProfiles = EngineData.NumToonProfile_Internal();
-		if (NumToonProfiles > 0)
+		const TConstArrayView<FDefaultToonProfileEntry> ToonProfiles = GetOwner().GetPartial<FMaterialInterfaceEffectiveToonProfiles>().GetResolvedProfiles();
+		if (ToonProfiles.Num() > 0)
 		{
-			if (NumToonProfiles == ParentEngineData.NumToonProfile_Internal())
+			const TConstArrayView<FDefaultToonProfileEntry> ParentToonProfiles = Parent.GetPartial<FMaterialInterfaceEffectiveToonProfiles>().GetResolvedProfiles();
+			if (ToonProfiles.Num() == ParentToonProfiles.Num())
 			{
-				for (uint32 i = 0; i < NumToonProfiles; ++i)
+				for (int32 i = 0; i < ToonProfiles.Num(); ++i)
 				{
-					if (EngineData.GetToonProfileEntry_Internal(i)->ToonProfile != ParentEngineData.GetToonProfileEntry_Internal(i)->ToonProfile)
+					if (ToonProfiles[i].ToonProfile != ParentToonProfiles[i].ToonProfile)
 					{
 						return false;
 					}
@@ -598,43 +538,9 @@ const UE::Materials::FMaterialProfileType* FMaterialInstanceEngineExtension::Get
 	return ToonProfile::GetMaterialProfileType();
 }
 
-void FMaterialInstanceEngineExtension::PropagateInstanceToonProfiles()
-{
-	UMaterialInstance& Instance = GetOwner();
-	FMaterialInstanceEngineProperties& EngineProps = Instance.GetPartial<FMaterialInstanceEngineProperties>();
-	EngineProps.MaterialInstanceToonProfiles.Empty();
-	if (Instance.Parent)
-	{
-		// For toon profiles, we need to cache the overridden profiles on the instance proxy, or the parent profiles if not overriden.
-		const FMaterialInterfaceEngineData& ParentEngineData = Instance.Parent->GetPartial<FMaterialInterfaceEngineData>();
-		const uint32 NumProfileParameters = ParentEngineData.NumToonProfile_Internal();
-		EngineProps.MaterialInstanceToonProfiles.Reserve(NumProfileParameters);
-		for (uint32 Index = 0; Index < NumProfileParameters; ++Index)
-		{
-			const FDefaultToonProfileEntry* ParentEntry = ParentEngineData.GetToonProfileEntry_Internal(Index);
-			if (ParentEntry)
-			{
-				FDefaultToonProfileEntry& NewEntry = EngineProps.MaterialInstanceToonProfiles.AddDefaulted_GetRef();
-
-				UToonProfile* OverrideProfile = nullptr;
-				if (Instance.GetPartial<FMaterialInterfaceEngineData>().GetToonProfileParameterValue(FHashedMaterialParameterInfo(ParentEntry->ParameterName), OverrideProfile)
-					&& OverrideProfile != nullptr)
-				{
-					NewEntry.ToonProfile = OverrideProfile;
-					NewEntry.ParameterName = ParentEntry->ParameterName;
-				}
-				else
-				{
-					NewEntry = *ParentEntry;
-				}
-			}
-		}
-	}
-}
-
 namespace UE::Materials::Private
 {
-/** Sends the profiles of the Engine data of Material to Proxy on the render thread. */
+/** Sends the neural and toon profiles of Material to Proxy on the render thread. */
 static void SyncEngineRenderProxyProfiles(UMaterialInterface& Material, FMaterialRenderProxy& Proxy)
 {
 	const FMaterialInterfaceEngineData& EngineData = Material.GetPartial<FMaterialInterfaceEngineData>();
@@ -686,16 +592,15 @@ static void SyncEngineRenderProxyProfiles(UMaterialInterface& Material, FMateria
 				FGuid Guid;
 			};
 			TArray<FEntry> Entries;
-			for (int32 It = 0, Count = EngineData.NumToonProfile_Internal(); It < Count; ++It)
+			for (const FDefaultToonProfileEntry& ToonProfileEntry : Material.GetPartial<FMaterialInterfaceEffectiveToonProfiles>().GetResolvedProfiles())
 			{
 				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				const FDefaultToonProfileEntry* ToonProfileEntry = EngineData.GetToonProfileEntry_Internal(It);
-				if (ToonProfileEntry && ToonProfileEntry->ToonProfile)
+				if (ToonProfileEntry.ToonProfile)
 				{
-					Entry.Profile = ToonProfileEntry->ToonProfile;
-					Entry.Settings = ToonProfileEntry->ToonProfile->Settings;
-					Entry.Guid = ToonProfileEntry->ToonProfile->Guid;
-					Entry.ParameterName = ToonProfileEntry->ParameterName;
+					Entry.Profile = ToonProfileEntry.ToonProfile;
+					Entry.Settings = ToonProfileEntry.ToonProfile->Settings;
+					Entry.Guid = ToonProfileEntry.ToonProfile->Guid;
+					Entry.ParameterName = ToonProfileEntry.ParameterName;
 				}
 			}
 

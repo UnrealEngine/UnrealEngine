@@ -17,7 +17,6 @@
 class UNeuralProfile;
 class UPhysicalMaterial;
 class UPhysicalMaterialMask;
-class UToonProfile;
 
 /**
  * Standalone Engine-layer property partial for UMaterial (physical materials and RenderTrace outputs).
@@ -66,9 +65,6 @@ struct FMaterialEngineData : public FMaterialInterfaceEngineData
 	UE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
 
 	UE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const override;
-	UE_API virtual uint32 NumToonProfile_Internal() const override;
-	UE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
-	UE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
 
 	/**
 	 * Return the array of physical materials associated with the RenderTrace material outputs.

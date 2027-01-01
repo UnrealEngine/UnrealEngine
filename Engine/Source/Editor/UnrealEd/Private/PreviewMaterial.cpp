@@ -31,6 +31,7 @@
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionInstanceBuildData.h"
+#include "Materials/MaterialToonProfiles.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
@@ -1048,7 +1049,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->bOverrideSpecularProfile = bOverrideSpecularProfile;
 		SourceInstance->SpecularProfileOverride = SpecularProfile;
 
-		SourceInstance->GetPartial<FMaterialInterfaceEngineData>().ToonProfiles = ToonProfiles;
+		SourceInstance->GetPartial<FMaterialInterfaceEffectiveToonProfiles>().ToonProfiles = ToonProfiles;
 
 		// Update object references and parameter names.
 		SourceInstance->GetPartial<FMaterialInstanceBuildData>().UpdateParameterNames();
@@ -1309,7 +1310,7 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 			SpecularProfile = SourceInstance->GetSpecularProfileOverride_Internal();
 		}
 
-		ToonProfiles = SourceInstance->GetPartial<FMaterialInterfaceEngineData>().ToonProfiles;
+		ToonProfiles = SourceInstance->GetPartial<FMaterialInterfaceEffectiveToonProfiles>().ToonProfiles;
 	}
 
 	// Post process blendable location and priority overrides

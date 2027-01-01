@@ -18,6 +18,7 @@
 #include "Materials/MaterialInstanceUpdateParameterSet.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
+#include "Materials/MaterialToonProfiles.h"
 #include "RenderUtils.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
@@ -1371,13 +1372,13 @@ void FMaterialBuildEngineFixups::RebuildShadingModelField(UMaterial& Owner)
 		}
 
 		// Set Toon profile if any
-		FMaterialInterfaceEngineData& EngineData = Owner.GetPartial<FMaterialInterfaceEngineData>();
-		EngineData.ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
+		TArray<FDefaultToonProfileEntry>& ToonProfiles = Owner.GetPartial<FMaterialInterfaceEffectiveToonProfiles>().ToonProfiles;
+		ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountToonProfiles(); It < Count; ++It)
 		{
 			const FSubstrateMaterialInfo::FDefaultToonProfileEntry* Entry = SubstrateMaterialInfo.GetToonProfile(It);
-			EngineData.ToonProfiles[It].ToonProfile = Entry->ToonProfile;
-			EngineData.ToonProfiles[It].ParameterName = Entry->ParameterName;
+			ToonProfiles[It].ToonProfile = Entry->ToonProfile;
+			ToonProfiles[It].ParameterName = Entry->ParameterName;
 		}
 	}
 	// If using shading model from material expression, go through the expressions and look for the ShadingModel expression to figure out what shading models need to be supported in this material.

@@ -19,6 +19,7 @@
 #include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInterfaceEngineData.h"
+#include "Materials/MaterialToonProfiles.h"
 #include "MaterialEditorInstanceConstant.generated.h"
 
 class UDEditorParameterValue;

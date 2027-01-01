@@ -26,31 +26,9 @@ struct FMaterialCachedTexturesSamplingInfo;
 struct FMeshUVChannelInfo;
 struct FStreamingRenderAssetPrimitiveInfo;
 
-USTRUCT()
-struct FDefaultToonProfileEntry
-{
-	GENERATED_USTRUCT_BODY()
-
-	FDefaultToonProfileEntry()
-		: ToonProfile(nullptr)
-		, ParameterName()
-	{
-	}
-
-	FDefaultToonProfileEntry(ENoInit) {}
-
-	/** The toon profile used for this parameter name. */
-	UPROPERTY()
-	TObjectPtr<UToonProfile> ToonProfile;
-
-	/** The parameter name. Used for debugging and also to for quick matching of the entries. */
-	UPROPERTY()
-	FName ParameterName;
-};
-
 /**
  * Engine-layer partial for UMaterialInterface: post-process blendable interface, physical material accessors,
- * toon and neural profiles, and Engine-type material parameter getters.
+ * neural profile, and Engine-type material parameter getters.
  */
 UPARTIAL(UMaterialInterface)
 struct FMaterialInterfaceEngineData : public IBlendableInterface
@@ -62,10 +40,6 @@ struct FMaterialInterfaceEngineData : public IBlendableInterface
 
 	/** Tells the editor's object cache the material is going away. Called by the partial lifecycle, also from modules with material subclasses. */
 	UE_API void BeginDestroy();
-
-	/** Toon Profile. For internal usage, not editable/visible */
-	UPROPERTY()
-	TArray<FDefaultToonProfileEntry> ToonProfiles;
 
 	/** Neural network profile. For internal usage, not editable/visible */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PostProcessMaterial, meta = (DisplayName = "Neural Profile"))
@@ -96,9 +70,6 @@ struct FMaterialInterfaceEngineData : public IBlendableInterface
 	UFUNCTION(BlueprintCallable, Category = "Physics|Material")
 	UE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const;
 
-	UE_API virtual uint32 NumToonProfile_Internal() const;
-	UE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const; // This could be deprecated in favor of GetToonProfileEntry_Internal.
-	UE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const;
 	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
 	UE_API virtual UToonProfile* GetToonProfileOverride_Internal() const;
 

@@ -20,7 +20,7 @@ class UPhysicalMaterialMask;
 class UToonProfile;
 
 /**
- * Standalone Engine-layer property partial for UMaterialInstance (physical materials and toon profiles).
+ * Standalone Engine-layer property partial for UMaterialInstance (physical materials and the old toon profile override).
  * Separate from FMaterialInstanceEngineData because overriding partials cannot declare UPROPERTYs.
  */
 UPARTIAL(UMaterialInstance)
@@ -48,11 +48,6 @@ struct FMaterialInstanceEngineProperties
 	/** Defines ToonProfile override used by this instance. If not set, it uses the parent ones. */
 	UPROPERTY()
 	TObjectPtr<class UToonProfile> ToonProfileOverride_DEPRECATED;
-
-	/**
-	 * Stores the toon profiles from the parents, with overrides applied from this material instance.
-	 */
-	TArray<FDefaultToonProfileEntry> MaterialInstanceToonProfiles;
 };
 
 /**
@@ -70,9 +65,6 @@ struct FMaterialInstanceEngineData : public FMaterialInterfaceEngineData
 	UE_API virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
 	UE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
 
-	UE_API virtual uint32 NumToonProfile_Internal() const override;
-	UE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
-	UE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
 	UE_DEPRECATED_OVERRIDE(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
 	UE_API virtual UToonProfile* GetToonProfileOverride_Internal() const override;
 };
@@ -87,7 +79,6 @@ struct FMaterialInstanceEngineExtension : public FMaterialInterfaceExtension
 	virtual bool AreNonRenderExtensionOverridesRedundant(const UMaterialInterface& Parent) const override;
 	virtual bool AreExtensionOverridesEquivalent(const UMaterialInstance& Other) const override;
 	virtual const UE::Materials::FMaterialProfileType* GetToonProfileType() const override;
-	virtual void PropagateInstanceToonProfiles() override;
 	virtual void SyncRenderProxyProfiles(FMaterialRenderProxy& Proxy) override;
 	virtual void SerializeLegacyExtensionData(FArchive& Ar) override;
 #if WITH_EDITORONLY_DATA
