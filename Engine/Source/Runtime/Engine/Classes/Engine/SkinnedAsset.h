@@ -238,8 +238,8 @@ public:
 	UE_DEPRECATED(5.6, "Use or override the overload that takes FSkeletalMeshRenderData instead")
 	virtual void BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex) final {}
 	
-	/* Build a LOD model for the given render data. */
-	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) {}
+	/* Build a LOD model for the given render data. Returns false if the build failed, and then its result isn't stored in the derived data cache. */
+	virtual bool BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) { return true; }
 
 	/** Get whether this mesh should use LOD streaming for the given platform. */
 	virtual bool GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) const

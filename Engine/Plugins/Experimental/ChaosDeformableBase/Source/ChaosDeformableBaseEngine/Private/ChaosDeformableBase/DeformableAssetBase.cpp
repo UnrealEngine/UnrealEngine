@@ -1069,7 +1069,7 @@ void UChaosDeformableAssetBase::StoreDerivedData()
 		StoreSeconds * 1000.0, *FormatDDCKeyTail(Key));
 }
 
-void UChaosDeformableAssetBase::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
+bool UChaosDeformableAssetBase::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
 {
 	UE_LOGF(LogChaosDeformableBase, Verbose,
 		"[%ls] BuildLODModel: LOD %d for [%ls].",
@@ -1084,6 +1084,7 @@ void UChaosDeformableAssetBase::BuildLODModel(FSkeletalMeshRenderData& RenderDat
 		GetImportedModel()->LODModels[LODIndex],
 		SourceRenderData->LODRenderData[LODIndex],
 		TargetPlatform);
+	return true;
 }
 
 void UChaosDeformableAssetBase::PrepareMeshModel()

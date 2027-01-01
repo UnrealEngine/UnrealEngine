@@ -669,12 +669,12 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 			// Meshes that convert their mesh descriptions directly build the LOD models of every LOD up front, so that LODs
 			// that do not depend on each other can be built in parallel.
 			USkeletalMesh* DirectConversionSkelMesh = bUseDirectConversion ? Cast<USkeletalMesh>(Owner) : nullptr;
-			bool bDirectBuildSucceeded = true;
+			bool bBuildSucceeded = true;
 
 			if (DirectConversionSkelMesh && !GetEditorMeshBuilderProvider()->BuildSkeletalMeshLODs(TargetPlatform, RenderData, DirectConversionSkelMesh))
 			{
 				UE_LOGF(LogSkeletalMesh, Error, "Failed to build the LOD models of skeletal mesh %ls.", *Owner->GetPathName());
-				bDirectBuildSucceeded = false;
+				bBuildSucceeded = false;
 			}
 
 			// If direct conversion is active with OptimizeForInstancing, append any bones introduced by direct LOD reduction
@@ -702,9 +702,9 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
-				if (!DirectConversionSkelMesh)
+				if (!DirectConversionSkelMesh && !Owner->BuildLODModel(RenderData, TargetPlatform, LODIndex))
 				{
-					Owner->BuildLODModel(RenderData, TargetPlatform, LODIndex);
+					bBuildSucceeded = false;
 				}
 
 				const FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
@@ -846,8 +846,8 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 				DerivedDataKey = BuiltDerivedDataKey;
 			}
 
-			// Store the data using the built key to avoid DDC corruption, unless the direct build failed (e.g. Nanite build error).
-			if (bDirectBuildSucceeded)
+			// Store the data using the built key to avoid DDC corruption, unless the build failed (e.g. Nanite build error).
+			if (bBuildSucceeded)
 			{
 				TArrayView64<const uint8> ArView(Ar.GetData(), Ar.TotalSize());
 				DDCUtils64Bit::Put(BuiltDerivedDataKey, Owner, ArView);

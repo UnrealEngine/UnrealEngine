@@ -16,9 +16,11 @@
 #include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "LODUtilities.h"
+#include "Logging/StructuredLog.h"
 #include "Memory/SharedBuffer.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/Guid.h"
 #include "ReferenceSkeleton.h"
 #include "RenderUtils.h"
@@ -35,6 +37,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -314,6 +317,54 @@ namespace SkeletalSimplifier::Tests
 		BuildUncached(Mesh);
 		return HashBuiltData(Mesh, Size);
 	}
+
+	/** Counts the errors logged about skeletal meshes while it exists. An expected warning also hides errors, so a test can't tell them apart without it. */
+	class FScopedSkeletalMeshErrorCounter final : public FFeedbackContext
+	{
+	public:
+		FScopedSkeletalMeshErrorCounter()
+			: Previous(GWarn)
+		{
+			GWarn = this;
+		}
+
+		virtual ~FScopedSkeletalMeshErrorCounter() override
+		{
+			GWarn = Previous;
+		}
+
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			Count(Verbosity, Category);
+			Previous->Serialize(V, Verbosity, Category);
+		}
+
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
+		{
+			Count(Verbosity, Category);
+			Previous->Serialize(V, Verbosity, Category, Time);
+		}
+
+		virtual void SerializeRecord(const UE::FLogRecord& Record) override
+		{
+			Count(Record.GetVerbosity(), Record.GetCategoryName());
+			Previous->SerializeRecord(Record);
+		}
+
+		// Meshes are built on worker threads
+		std::atomic<int32> NumErrors = 0;
+
+	private:
+		void Count(const ELogVerbosity::Type Verbosity, const FName& Category)
+		{
+			if (Verbosity == ELogVerbosity::Error && Category == TEXT("LogSkeletalMesh"))
+			{
+				++NumErrors;
+			}
+		}
+
+		FFeedbackContext* Previous;
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathDataTest, "System.SkeletalMeshReduction.BuildPaths.BuiltData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -421,63 +472,118 @@ bool FSkeletalMeshBuildPathFailedNaniteTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	// An assembly can't be built without the mesh of one of its parts. Without support for assemblies none can be built, which fails the same way.
+	enum class EFailure : uint8
+	{
+		// An assembly can't be built without the mesh of one of its parts. Without support for assemblies none can be built.
+		MissingPart,
+		// The Nanite builder rejects the materials of a mesh that is no assembly
+		TooManyMaterials,
+	};
+
 	const FSoftObjectPath MissingPartPath(TEXT("/Temp/SkeletalMeshBuildPathTests/MissingPart.MissingPart"));
 	constexpr int32 AnyNumber = 0;
 	AddExpectedMessagePlain(TEXT("Failed to build Nanite Assembly"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
-	AddExpectedMessagePlain(TEXT("MissingPart"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+	// The whole path, because an expected message also hides the errors of this test that contain it
+	AddExpectedMessagePlain(MissingPartPath.GetLongPackageName(), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+	AddExpectedMessagePlain(TEXT("Reduce the number of materials to enable Nanite"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+	AddExpectedMessagePlain(TEXT("Failed to build Nanite for skeletal mesh /Temp/SkeletalMeshBuildPathTests/"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
 	AddExpectedMessagePlain(TEXT("Failed to build the LOD models of skeletal mesh"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, AnyNumber);
 
-	for (const EMeshBuildPath Path : { EMeshBuildPath::ImportData, EMeshBuildPath::Direct })
-	{
-		const FString PathName = LexToString(Path);
-		const FName MorphName("BuildPathMorph");
-		const FName ProfileName("BuildPathProfile");
+	const FName MorphName("BuildPathMorph");
+	const FName ProfileName("BuildPathProfile");
+	FScopedSkeletalMeshErrorCounter ErrorCounter;
 
-		TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, Path, PathName + TEXT("FailedNanite")));
-		if (!TestBuildPath(*this, PathName, *Mesh, Path))
+	const auto TestFailure = [&](const EMeshBuildPath Path, const EFailure Failure, const bool bHasCharacterFeatures)
+	{
+		const FString What = FString::Printf(TEXT("%s%s%s"), LexToString(Path),
+			Failure == EFailure::MissingPart ? TEXT("MissingPart") : TEXT("TooManyMaterials"),
+			bHasCharacterFeatures ? TEXT("Character") : TEXT("Mesh"));
+
+		TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, Path, What));
+		if (!TestBuildPath(*this, What, *Mesh, Path))
 		{
-			continue;
+			return;
 		}
 		EnableNanite(*Mesh);
-
-		// Only the direct build gives a mesh its clothing back when Nanite fails
-		const bool bHasCharacterFeatures = Path == EMeshBuildPath::Direct;
 		if (bHasCharacterFeatures && !AddCharacterFeatures(*this, *Mesh, MorphName, ProfileName))
 		{
-			continue;
+			return;
 		}
 
 		// The first build may still correct the section data that is part of the key
 		BuildUncached(*Mesh);
 		const uint64 HashBefore = BuildAndHash(*Mesh);
-		TestNotEqual(PathName + TEXT(": the build before the failed one stores data"), HashBefore, uint64(0));
-		TestTrue(PathName + TEXT(": has Nanite data before the failed build"), HasNaniteData(*Mesh));
+		TestNotEqual(What + TEXT(": the build before the failed one stores data"), HashBefore, uint64(0));
+		TestTrue(What + TEXT(": has Nanite data before the failed build"), HasNaniteData(*Mesh));
 
-		FNaniteAssemblyData BrokenAssembly;
-		AddAssemblyPart(BrokenAssembly, *Mesh);
-		BrokenAssembly.Parts[0].MeshObjectPath = MissingPartPath;
-		EnableNanite(*Mesh, BrokenAssembly);
+		const TArray<FSkeletalMaterial> Materials = Mesh->GetMaterials();
+		if (Failure == EFailure::MissingPart)
+		{
+			FNaniteAssemblyData BrokenAssembly;
+			AddAssemblyPart(BrokenAssembly, *Mesh);
+			BrokenAssembly.Parts[0].MeshObjectPath = MissingPartPath;
+			EnableNanite(*Mesh, BrokenAssembly);
+		}
+		else
+		{
+			// Sections find their material by its name, so these move the materials in use past the last index Nanite supports
+			constexpr int32 NumExtraMaterials = 64;
+			TArray<FSkeletalMaterial> TooManyMaterials;
+			for (int32 Index = 0; Index < NumExtraMaterials; ++Index)
+			{
+				const FName SlotName("BuildPathExtraMaterial", Index + 1);
+				FSkeletalMaterial& Material = TooManyMaterials.AddDefaulted_GetRef();
+				Material.MaterialSlotName = SlotName;
+				Material.ImportedMaterialSlotName = SlotName;
+			}
+			TooManyMaterials.Append(Materials);
+			Mesh->SetMaterials(TooManyMaterials);
+		}
+		ErrorCounter.NumErrors = 0;
 		const uint64 HashOfFailure = BuildAndHash(*Mesh);
 
-		TestFalse(PathName + TEXT(": has Nanite data after the failed build"), HasNaniteData(*Mesh));
-		TestTrue(PathName + TEXT(": still has triangles after the failed build"), CountTriangles(*Mesh, 0) > 0);
-		if (Path == EMeshBuildPath::Direct)
-		{
-			TestEqual(PathName + TEXT(": the failed build stores no data"), HashOfFailure, uint64(0));
-		}
+		// An error fails a cook. The import data build completes the mesh without Nanite data, so it only warns.
+		TestEqual(What + TEXT(": the failed build logs an error"), ErrorCounter.NumErrors > 0, Path == EMeshBuildPath::Direct);
+
+		TestFalse(What + TEXT(": has Nanite data after the failed build"), HasNaniteData(*Mesh));
+		TestTrue(What + TEXT(": still has triangles after the failed build"), CountTriangles(*Mesh, 0) > 0);
+
+		// For a project without support for assemblies, the import data build of one without Nanite data is the right one.
+		// Clothing is part of the key: a build that loses it would store its data under another key than the one read here.
+		const bool bStoresData = Failure == EFailure::MissingPart && Path == EMeshBuildPath::ImportData && !NaniteAssembliesSupported();
+		TestEqual(What + TEXT(": the failed build stores data"), HashOfFailure != 0, bStoresData);
+
 		if (bHasCharacterFeatures)
 		{
-			TestTrue(PathName + TEXT(": still has clothing after the failed build"), Mesh->GetImportedModel()->LODModels[0].HasClothData());
+			if (Path == EMeshBuildPath::ImportData)
+			{
+				TestCharacterFeatures(*this, What + TEXT(" after the failed build"), *Mesh, MorphName, ProfileName);
+			}
+			else
+			{
+				TestTrue(What + TEXT(": still has clothing after the failed build"), Mesh->GetImportedModel()->LODModels[0].HasClothData());
+			}
 		}
 
 		// A failed build leaves nothing behind that changes the next one
 		EnableNanite(*Mesh);
-		TestEqual(PathName + TEXT(": the build after the failed one stores the same data as before"), BuildAndHash(*Mesh), HashBefore);
-		TestTrue(PathName + TEXT(": has Nanite data again"), HasNaniteData(*Mesh));
+		Mesh->SetMaterials(Materials);
+		TestEqual(What + TEXT(": the build after the failed one stores the same data as before"), BuildAndHash(*Mesh), HashBefore);
+		TestTrue(What + TEXT(": has Nanite data again"), HasNaniteData(*Mesh));
 		if (bHasCharacterFeatures)
 		{
-			TestCharacterFeatures(*this, PathName + TEXT(" after the failed build"), *Mesh, MorphName, ProfileName);
+			TestCharacterFeatures(*this, What + TEXT(" after the next build"), *Mesh, MorphName, ProfileName);
+		}
+	};
+
+	for (const EMeshBuildPath Path : { EMeshBuildPath::ImportData, EMeshBuildPath::Direct })
+	{
+		for (const EFailure Failure : { EFailure::MissingPart, EFailure::TooManyMaterials })
+		{
+			for (const bool bHasCharacterFeatures : { false, true })
+			{
+				TestFailure(Path, Failure, bHasCharacterFeatures);
+			}
 		}
 	}
 

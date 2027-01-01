@@ -59,7 +59,7 @@ public:
 	//~ Begin USkinnedAsset interface
 #if WITH_EDITOR
 	/* Build a LOD model for the targeted platform. */
-	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
+	UE_API virtual bool BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
 	virtual const TCHAR* GetDerivedDataPrefix() const override
 	{

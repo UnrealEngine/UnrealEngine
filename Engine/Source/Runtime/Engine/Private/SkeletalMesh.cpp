@@ -6589,7 +6589,7 @@ int32 USkeletalMesh::GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform
 	}
 }
 
-void USkeletalMesh::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
+bool USkeletalMesh::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
 {
 	FSkeletalMeshModel* SkelMeshModel = GetImportedModel();
 	check(SkelMeshModel);
@@ -6607,12 +6607,13 @@ void USkeletalMesh::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITa
 		SkelMeshModel->LODModels[LODIndex].MorphTargets.Reset();
 		constexpr bool bRegenDepLODs = true;
 		const FSkeletalMeshBuildParameters BuildParameters(this, TargetPlatform, LODIndex, bRegenDepLODs);
-		GetEditorMeshBuilderProvider()->BuildSkeletalMesh(TargetPlatform, RenderData, BuildParameters);
+		return GetEditorMeshBuilderProvider()->BuildSkeletalMesh(TargetPlatform, RenderData, BuildParameters);
 	}
 	else
 	{
 		//We need to synchronize when we are generated mesh or if we have load an old asset that was not re-imported
 		SkelMeshModel->LODModels[LODIndex].SyncronizeUserSectionsDataArray();
+		return true;
 	}
 }
 #endif

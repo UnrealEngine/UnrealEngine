@@ -72,6 +72,15 @@ public:
 		return true;
 	}
 
+	/**
+	 * Runs the same steps after the Nanite data couldn't be built, so that the mesh is complete without it and keeps its clothing.
+	 * Returns whether the build counts as successful: for a project without support for Nanite assemblies, this is the right build of one.
+	 */
+	bool FinalizeWithoutNanite(FScopedSlowTask& SlowTask)
+	{
+		return Finalize(SlowTask) && IsNaniteAssemblyBuild() && !NaniteAssembliesSupported();
+	}
+
 private:
 	void RestoreClothingFromBackup()
 	{
@@ -163,7 +172,7 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 	FMeshDescription* MeshDescriptionPtr = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshDescription(SkeletalMeshBuildParameters.LODIndex);
 	if (!MeshDescriptionPtr)
 	{
-		UE_LOGF(LogSkeletalMesh, Error, "Failed to build skeletal mesh. Invalid Mesh Description at LODIndex %d", SkeletalMeshBuildParameters.LODIndex);
+		UE_LOGF(LogSkeletalMesh, Error, "Failed to build skeletal mesh %ls. Invalid Mesh Description at LODIndex %d", *SkeletalMeshBuildParameters.SkeletalMesh->GetPathName(), SkeletalMeshBuildParameters.LODIndex);
 		return false;
 	}
 
@@ -216,7 +225,8 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 
 			if (!NaniteContext.BuildNanite(SlowTask, OutRenderData))
 			{
-				return false;
+				// There is no fallback mesh either, so LOD 0 stays the mesh that Nanite was given
+				return NaniteContext.FinalizeWithoutNanite(SlowTask);
 			}
 
 			NaniteFallbackMeshSections = MoveTemp(NaniteContext.NaniteFallbackMeshSections);
@@ -259,7 +269,7 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 		{
 			if (!Context.BuildNanite(SlowTask, OutRenderData))
 			{
-				return false;
+				return Context.FinalizeWithoutNanite(SlowTask);
 			}
 		}
 

@@ -2693,8 +2693,8 @@ bool FSkeletalMeshLODBuildContext::BuildNaniteAssemblyData()
 		if (!Resource.IsValid())
 		{
 			UE_LOGF(LogSkeletalMesh, Warning, 
-				"Failed to build Nanite Assembly part from skeletal mesh (%ls). See previous line(s) for details.",
-				*InAssemblyData.Parts[PartIndex].MeshObjectPath.GetAssetName());
+				"Failed to build Nanite Assembly part from skeletal mesh (%ls) for skeletal mesh %ls. See previous line(s) for details.",
+				*InAssemblyData.Parts[PartIndex].MeshObjectPath.GetAssetName(), *SkeletalMesh->GetPathName());
 			return false;
 		}
 
@@ -3243,7 +3243,8 @@ bool FSkeletalMeshLODBuildContext::BuildNanite(FScopedSlowTask& SlowTask, FSkele
 	bool bBuildSuccess = BuildNaniteMesh(OutRenderData);
 	if (!bBuildSuccess)
 	{
-		UE_LOGF(LogSkeletalMesh, Error, "Failed to build Nanite for skeletal mesh. See previous line(s) for details.");
+		// A warning, because the import data build completes the mesh without Nanite data. The direct build fails, and its caller logs the error.
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to build Nanite for skeletal mesh %ls. See previous line(s) for details.", *SkeletalMesh->GetPathName());
 	}
 
 	return bBuildSuccess;

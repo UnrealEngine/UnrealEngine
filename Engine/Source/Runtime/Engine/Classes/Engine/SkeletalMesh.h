@@ -1299,7 +1299,7 @@ public:
 	UE_API virtual int32 GetMaxNumOptionalLODs(const class ITargetPlatform* TargetPlatform) const override;
 
 	/* Build a LOD model for the given render data. USkinnedAsset Interface. */
-	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
+	UE_API virtual bool BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 #endif
 
 #if WITH_EDITORONLY_DATA

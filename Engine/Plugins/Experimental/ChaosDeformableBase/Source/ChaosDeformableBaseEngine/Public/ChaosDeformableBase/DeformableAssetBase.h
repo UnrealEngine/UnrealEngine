@@ -278,7 +278,7 @@ public:
 	}
 
 	/** Build the LOD model of the imported model from the running-platform render data, for assets that are merged from already built pieces. */
-	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
+	UE_API virtual bool BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 #endif
 #if WITH_EDITORONLY_DATA
 	/** Default GetImportedModel returns the inherited MeshModel; derived classes override to add async-property waits. */
