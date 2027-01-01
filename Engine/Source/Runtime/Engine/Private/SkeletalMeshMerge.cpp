@@ -491,6 +491,7 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 
 	uint32 SourceMaxBoneInfluences = 0;
 	bool bSourceUse16BitBoneIndex = false;
+	bool bSourceUse16BitBoneWeight = false;
 
 	for( int32 CreateIdx=0; CreateIdx < NewSectionArray.Num(); CreateIdx++ )
 	{
@@ -591,6 +592,7 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 			MergeLODInfo.BuildSettings.bUseFullPrecisionUVs |= SrcLODInfo.BuildSettings.bUseFullPrecisionUVs;
 			MergeLODInfo.BuildSettings.bUseBackwardsCompatibleF16TruncUVs |= SrcLODInfo.BuildSettings.bUseBackwardsCompatibleF16TruncUVs;
 			MergeLODInfo.BuildSettings.bUseHighPrecisionTangentBasis |= SrcLODInfo.BuildSettings.bUseHighPrecisionTangentBasis;
+			MergeLODInfo.BuildSettings.bUseHighPrecisionSkinWeights |= SrcLODInfo.BuildSettings.bUseHighPrecisionSkinWeights;
 
 			MergeLODInfo.LODHysteresis = FMath::Min<float>(MergeLODInfo.LODHysteresis,SrcLODInfo.LODHysteresis);
 
@@ -626,9 +628,11 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 			// update max number of influences
 			const uint32 MaxBoneInfluences = SrcLODData.GetSkinWeightVertexBuffer()->GetMaxBoneInfluences();
 			const bool bUse16BitBoneIndex = SrcLODData.GetSkinWeightVertexBuffer()->Use16BitBoneIndex();
+			const bool bUse16BitBoneWeight = SrcLODData.GetSkinWeightVertexBuffer()->Use16BitBoneWeight();
 
 			SourceMaxBoneInfluences = FMath::Max(SourceMaxBoneInfluences, MaxBoneInfluences);
 			bSourceUse16BitBoneIndex |= bUse16BitBoneIndex;
+			bSourceUse16BitBoneWeight |= bUse16BitBoneWeight;
 
 			// update RenderSection number of max influences
 			Section.MaxBoneInfluences = MaxBoneInfluences;
@@ -845,6 +849,7 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 
 	MergeLODData.SkinWeightVertexBuffer.SetMaxBoneInfluences(SourceMaxBoneInfluences);
 	MergeLODData.SkinWeightVertexBuffer.SetUse16BitBoneIndex(bSourceUse16BitBoneIndex);
+	MergeLODData.SkinWeightVertexBuffer.SetUse16BitBoneWeight(bSourceUse16BitBoneWeight);
 	MergeLODData.SkinWeightVertexBuffer.SetNeedsCPUAccess(bNeedsCPUAccess);
 
 	// copy vertex resource arrays
