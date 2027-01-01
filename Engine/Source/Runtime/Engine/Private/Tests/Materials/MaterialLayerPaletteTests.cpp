@@ -8,15 +8,18 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureCube.h"
 #include "Engine/TextureCollection.h"
+#include "HAL/IConsoleManager.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialLayerPalette.h"
 #include "Materials/MaterialLayerPaletteUtils.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionDeltaTime.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
+#include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
@@ -28,12 +31,15 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "RenderCooker/TextureBuildData.h"
 #include "RHIShaderPlatform.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticParameterSet.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 namespace UE::MaterialLayerPaletteTests
 {
@@ -89,6 +95,31 @@ namespace UE::MaterialLayerPaletteTests
 		Instance->SetParent(InParent);
 		Instance->bFinal = bInFinal;
 		Instance->StateId = FGuid::NewGuid();
+		return Instance;
+	}
+
+	// The ids hash object paths and the palette sorts by them, so the objects of the test that pins the ids have fixed names.
+	template <typename ObjectType>
+	static TStrongObjectPtr<ObjectType> CreateNamed(const TCHAR* Name)
+	{
+		return TStrongObjectPtr<ObjectType>(NewObject<ObjectType>(GetTransientPackage(), Name, RF_Transient));
+	}
+
+	template <typename FunctionType>
+	static TStrongObjectPtr<FunctionType> CreateNamedFunction(const TCHAR* Name, EMaterialFunctionUsage Usage, uint32 StateId)
+	{
+		TStrongObjectPtr<FunctionType> Function = CreateNamed<FunctionType>(Name);
+		Function->SetMaterialFunctionUsage(Usage);
+		Function->StateId = FGuid(StateId, 0, 0, 0);
+		return Function;
+	}
+
+	template <typename InstanceType>
+	static TStrongObjectPtr<InstanceType> CreateNamedFunctionInstance(const TCHAR* Name, UMaterialFunctionInterface& Parent)
+	{
+		TStrongObjectPtr<InstanceType> Instance = CreateNamed<InstanceType>(Name);
+		Instance->SetParent(&Parent);
+		Instance->bFinal = true;
 		return Instance;
 	}
 
@@ -582,6 +613,118 @@ bool FMaterialLayerPaletteShaderMapIdTest::RunTest(const FString& Parameters)
 		UTEST_TRUE(TEXT("Without a palette the id is the one of the instance before it had one"), AreIdsEqual(BuildShaderMapId(*Material, *Instance), IdWithoutPalette));
 	}
 
+	return true;
+}
+
+// The ids a palette adds to a shader map id, compared to fixed values. A change of these values gives every instance with a palette a
+// new shader map key, so all of their shaders compile again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerPaletteKeyPinnedTest,
+	"System.Engine.Materials.MaterialLayers.Palette.PinnedShaderMapId",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialLayerPaletteKeyPinnedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialLayerPaletteTests;
+
+	// Setting the palette recaches the instance, whose empty base material has no Dynamic Layers expression, so its translation
+	// fails and logs it. Only the ids are checked here.
+	AddExpectedMessagePlain(TEXT("it must have exactly one Dynamic Layers expression"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	// A layer that calls a function, a layer without one and a blend. The second layer instance has a parent instance.
+	const TStrongObjectPtr<UMaterialFunction> Called = CreateNamedFunction<UMaterialFunction>(TEXT("MF_PaletteKeyTest"), EMaterialFunctionUsage::Default, 1);
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayer> LayerA = CreateNamedFunction<UMaterialFunctionMaterialLayer>(TEXT("ML_PaletteKeyTest_A"), EMaterialFunctionUsage::MaterialLayer, 2);
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayer> LayerB = CreateNamedFunction<UMaterialFunctionMaterialLayer>(TEXT("ML_PaletteKeyTest_B"), EMaterialFunctionUsage::MaterialLayer, 3);
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayerBlend> Blend = CreateNamedFunction<UMaterialFunctionMaterialLayerBlend>(TEXT("MLB_PaletteKeyTest"), EMaterialFunctionUsage::MaterialLayerBlend, 4);
+	UMaterialExpressionMaterialFunctionCall* Call = NewObject<UMaterialExpressionMaterialFunctionCall>(LayerA.Get());
+	LayerA->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Call);
+	Call->Function = LayerA.Get();
+	Call->MaterialFunction = Called.Get();
+	LayerA->GetPartial<FMaterialFunctionBuildData>().UpdateDependentFunctionCandidates();
+
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayerInstance> LayerInstanceA = CreateNamedFunctionInstance<UMaterialFunctionMaterialLayerInstance>(TEXT("MLI_PaletteKeyTest_A"), *LayerA);
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayerInstance> ParentInstanceB = CreateNamedFunctionInstance<UMaterialFunctionMaterialLayerInstance>(TEXT("MLI_PaletteKeyTest_ParentB"), *LayerB);
+	// A final parent does not allow the static overrides of its child.
+	ParentInstanceB->bFinal = false;
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayerInstance> LayerInstanceB = CreateNamedFunctionInstance<UMaterialFunctionMaterialLayerInstance>(TEXT("MLI_PaletteKeyTest_B"), *ParentInstanceB);
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayerBlendInstance> BlendInstance = CreateNamedFunctionInstance<UMaterialFunctionMaterialLayerBlendInstance>(TEXT("MLBI_PaletteKeyTest"), *Blend);
+
+	// One override of each kind the ids hash.
+	const TStrongObjectPtr<UMaterialParameterCollection> Collection = CreateNamed<UMaterialParameterCollection>(TEXT("MPC_PaletteKeyTest"));
+	Collection->StateId = FGuid(5, 0, 0, 0);
+	const TStrongObjectPtr<UTextureCollection> TextureCollection = CreateNamed<UTextureCollection>(TEXT("TC_PaletteKeyTest"));
+	const TStrongObjectPtr<UTexture2D> Texture = CreateNamed<UTexture2D>(TEXT("T_PaletteKeyTest"));
+	Texture->AddressX = TA_Clamp;
+	Texture->AddressY = TA_Mirror;
+	FTextureSource& TextureSource = Texture->GetPartial<FTextureBuildData>().Source;
+	TextureSource.Init(8, 2, 1, 1, TSF_BGRA8);
+	const TStrongObjectPtr<UStaticSparseVolumeTexture> SparseVolumeTexture = CreateNamed<UStaticSparseVolumeTexture>(TEXT("SVT_PaletteKeyTest"));
+	SparseVolumeTexture->AddressX = TA_Clamp;
+	const TStrongObjectPtr<URuntimeVirtualTexture> RuntimeVirtualTexture = CreateNamed<URuntimeVirtualTexture>(TEXT("RVT_PaletteKeyTest"));
+	const FBoolProperty* AdaptiveProperty = FindFProperty<FBoolProperty>(URuntimeVirtualTexture::StaticClass(), TEXT("bAdaptive"));
+	if (!TestNotNull(TEXT("The adaptive property of a runtime virtual texture"), AdaptiveProperty))
+	{
+		return false;
+	}
+	AdaptiveProperty->SetPropertyValue_InContainer(RuntimeVirtualTexture.Get(), true);
+
+	LayerInstanceB->StaticSwitchParameterValues.Emplace(FMaterialParameterInfo(TEXT("Switch")), true, true, FGuid());
+	ParentInstanceB->StaticSwitchParameterValues.Emplace(FMaterialParameterInfo(TEXT("NotOverridden")), true, false, FGuid());
+	ParentInstanceB->StaticComponentMaskParameterValues.Emplace(FMaterialParameterInfo(TEXT("Mask")), true, false, true, false, true, FGuid());
+	LayerInstanceB->ParameterCollectionParameterValues.Emplace(FMaterialParameterInfo(TEXT("Collection")), Collection.Get());
+	LayerInstanceB->TextureCollectionParameterValues.Emplace(FMaterialParameterInfo(TEXT("TextureCollection")), TextureCollection.Get());
+	LayerInstanceB->TextureParameterValues.Emplace(FMaterialParameterInfo(TEXT("Texture")), Texture.Get());
+	LayerInstanceB->SparseVolumeTextureParameterValues.Emplace(FMaterialParameterInfo(TEXT("SparseVolumeTexture")), SparseVolumeTexture.Get());
+	LayerInstanceB->RuntimeVirtualTextureParameterValues.Emplace(FMaterialParameterInfo(TEXT("RuntimeVirtualTexture")), RuntimeVirtualTexture.Get());
+
+	const TStrongObjectPtr<UMaterial> Material = CreatePaletteMaterial();
+	const TStrongObjectPtr<UMaterialInstanceConstant> Instance = CreatePaletteInstance(*Material, true);
+	FMaterialLayerPalette Palette;
+	Palette.Layers.Add(LayerInstanceA.Get());
+	Palette.Layers.Add(LayerInstanceB.Get());
+	Palette.Blends.Add(BlendInstance.Get());
+	TArray<FText> Errors;
+	if (!UE::MaterialLayers::SetMaterialLayerPalette(*Instance, Palette, Errors))
+	{
+		AddError(FString::Printf(TEXT("The palette is not valid: %s"), Errors.IsEmpty() ? TEXT("no error given") : *Errors[0].ToString()));
+		return false;
+	}
+
+	const FMaterialShaderMapId Id = BuildShaderMapId(*Material, *Instance);
+	const FGuid ExpectedIds[] =
+	{
+		FGuid(0x00000002, 0x00000001, 0x444C4B30, 0x00000001), // Two layers and one blend
+		FGuid(2, 0, 0, 0), // Layer A
+		FGuid(1, 0, 0, 0), // The function it calls
+		FGuid(0xE006C169, 0xB0B5DE5B, 0x444C4B30, 0x00000000), // Its overrides, none
+		FGuid(3, 0, 0, 0), // Layer B
+		FGuid(0xE205A15A, 0x1BF87536, 0x444C4B30, 0x00000000), // Its overrides, one of each kind
+		FGuid(4, 0, 0, 0), // The blend
+		FGuid(0xE006C169, 0xB0B5DE5B, 0x444C4B30, 0x00000000), // Its overrides, none
+	};
+	TestEqual(TEXT("Number of ids of the palette"), Id.ReferencedFunctions.Num(), static_cast<int32>(UE_ARRAY_COUNT(ExpectedIds)));
+	for (int32 Index = 0; Index < Id.ReferencedFunctions.Num(); ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("Id %d of the palette, %s"), Index, *Id.ReferencedFunctions[Index].ToString()), Id.ReferencedFunctions[Index], Index < UE_ARRAY_COUNT(ExpectedIds) ? ExpectedIds[Index] : FGuid());
+	}
+	TestTrue(TEXT("The id holds only the collection an override binds"), Id.ReferencedParameterCollections == TArray<FGuid>({ Collection->StateId }));
+
+	// A virtual texture sample reads the aspect ratio of its texture's source, not its size.
+	TextureSource.Init(16, 4, 1, 1, TSF_BGRA8);
+	TestTrue(TEXT("A source of another size with the same aspect ratio keeps the ids"), BuildShaderMapId(*Material, *Instance).ReferencedFunctions == Id.ReferencedFunctions);
+	TextureSource.Init(8, 4, 1, 1, TSF_BGRA8);
+	TestFalse(TEXT("A source of another aspect ratio changes the ids"), BuildShaderMapId(*Material, *Instance).ReferencedFunctions == Id.ReferencedFunctions);
+
+	// The base material does not list what the expressions of an entry reference, so the palette adds it.
+	AddPaletteFunctionExpression<UMaterialExpressionDeltaTime>(*LayerB);
+	const FMaterialShaderMapId IdWithExternalCode = BuildShaderMapId(*Material, *Instance);
+	TestNotEqual(TEXT("The external code an expression of a layer uses changes the id"), IdWithExternalCode.ExternalCodeReferencesHash, Id.ExternalCodeReferencesHash);
+	UMaterialExpressionTextureSample* TextureSample = AddPaletteFunctionExpression<UMaterialExpressionTextureSample>(*LayerB);
+	TextureSample->Texture = Texture.Get();
+	const uint64 TextureStateHash = TextureSample->GetTexturesForceMaterialRecompileHash();
+	TestNotEqual(TEXT("The texture has state that a shader depends on"), TextureStateHash, uint64(0));
+	// The layer and both of its instances add it, unless the project turns the texture state off.
+	const IConsoleVariable* TextureStateInId = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.TextureStateInShaderMapHash"));
+	const uint64 ExpectedTextureStateHash = !TextureStateInId || TextureStateInId->GetBool() ? 3 * TextureStateHash : 0;
+	TestEqual(TEXT("The id holds the state of the texture an expression of a layer samples"), BuildShaderMapId(*Material, *Instance).TextureReferencesHash, IdWithExternalCode.TextureReferencesHash + ExpectedTextureStateHash);
 	return true;
 }
 
