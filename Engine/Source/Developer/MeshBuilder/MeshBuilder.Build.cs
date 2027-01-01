@@ -64,11 +64,14 @@ namespace UnrealBuildTool.Rules
 						"ClothingSystemRuntimeNv",
 						"Engine",
 						"MeshBoneReduction",
-						"MeshUtilities",
 						"SkeletalMeshDescription",
 						"SkeletalMeshUtilitiesCommon",
 					}
 				);
+
+				// The build of a skeletal mesh from import data. MeshUtilities links this module, so it is only loaded by name.
+				PrivateIncludePathModuleNames.Add("MeshUtilities");
+				DynamicallyLoadedModuleNames.Add("MeshUtilities");
 			}
 		}
 

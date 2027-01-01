@@ -3279,7 +3279,7 @@ public:
 		const TArray<SkeletalMeshImportData::FMeshFace>& InFaces,
 		const TArray<FVector3f>& InPoints,
 		const TArray<int32>& InPointToOriginalMap,
-		const IMeshUtilities::MeshBuildOptions& InBuildOptions,
+		const FSkeletalMeshBuildOptions& InBuildOptions,
 		TArray<FText>* InWarningMessages,
 		TArray<FName>* InWarningNames)
 		: MikkTUserData(InWedges, InFaces, InPoints, InBuildOptions.bComputeNormals, TangentX, TangentY, TangentZ)
@@ -3429,7 +3429,7 @@ public:
 	const TArray<FVector3f>& Points;
 	const TArray<int32>& PointToOriginalMap;
 
-	const IMeshUtilities::MeshBuildOptions& BuildOptions;
+	const FSkeletalMeshBuildOptions& BuildOptions;
 	TArray<FText>* OutWarningMessages;
 	TArray<FName>* OutWarningNames;
 	bool bTooManyVerts;
@@ -4406,7 +4406,7 @@ bool FMeshUtilities::BuildSkeletalMesh(
 	const TArray<SkeletalMeshImportData::FMeshFace>& Faces,
 	const TArray<FVector3f>& Points,
 	const TArray<int32>& PointToOriginalMap,
-	const MeshBuildOptions& BuildOptions,
+	const FSkeletalMeshBuildOptions& BuildOptions,
 	TArray<FText>* OutWarningMessages,
 	TArray<FName>* OutWarningNames
 )
