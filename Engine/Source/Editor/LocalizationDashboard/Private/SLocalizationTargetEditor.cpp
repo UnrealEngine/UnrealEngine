@@ -9,7 +9,7 @@
 #include "HAL/PlatformCrt.h"
 #include "IDetailsView.h"
 #include "Layout/Children.h"
-#include "LocalizationConfigurationScript.h"
+#include "LocalizationTargetSourceControl.h"
 #include "LocalizationTargetTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Modules/ModuleManager.h"
@@ -45,6 +45,6 @@ void SLocalizationTargetEditor::OnFinishedChangingProperties(const FPropertyChan
 	if (ULocalizationTarget* LocalizationTargetPtr = LocalizationTarget.Get())
 	{
 		// Update the exported gather INIs for this target to reflect the new settings
-		LocalizationConfigurationScript::GenerateAllConfigFiles(LocalizationTargetPtr);
+		FLocalizationTargetSourceControl::WriteAllConfigFiles(*LocalizationTargetPtr);
 	}
 }

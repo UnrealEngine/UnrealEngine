@@ -10,6 +10,7 @@
 #include "Internationalization/TextKey.h"
 #include "Internationalization/TextLocalizationResource.h"
 #include "LocalizationFileUtil.h"
+#include "LocalizationSourceControlUtil.h"
 #include "LocInfoFile.h"
 #include "LocTextHelper.h"
 #include "Logging/LogMacros.h"
@@ -138,7 +139,7 @@ bool FTextLocalizationResourceStep::Run(const FStepContext& Context)
 		}
 	}
 
-	const TSharedPtr<FLocalizationSCC>& SourceControlInfo = Context.SourceControlInfo;
+	const TSharedPtr<ILocFileNotifies> ResourceFileNotifies = MakeShared<FLocFileSCCNotifies>(Context.SourceControlInfo);
 
 	// Recorded next to the manifest the resources are compiled from. A dry run records nothing, as its output is temporary,
 	// and a failed compile may already have written some resources, so it still counts as a change. Run without a revision,
@@ -160,7 +161,7 @@ bool FTextLocalizationResourceStep::Run(const FStepContext& Context)
 			{
 				FTextLocalizationMetaDataResource LocMeta;
 				return FTextLocalizationResourceGenerator::GenerateLocMeta(LocTextHelper, ResourceName, LocMeta) && LocMeta.SaveToFile(Filename);
-			}, &UE::Localization::FileUtil::BinaryHash, SourceControlInfo);
+			}, &UE::Localization::FileUtil::BinaryHash, ResourceFileNotifies);
 
 		if (bLocMetaFileSaved)
 		{
@@ -184,11 +185,11 @@ bool FTextLocalizationResourceStep::Run(const FStepContext& Context)
 	// Generate the LocRes file for each culture
 	std::atomic<bool> bSuccess = true;
 	ParallelFor(TEXT("GenerateTextLocalizationResourceCommandlet"), CulturesToGenerate.Num(), 1,
-		[&CulturesToGenerate, &DestinationPath, &ResourceName, &LocTextHelper, &SourceControlInfo, GenerateFlags, &bSuccess](int32 Index)
+		[&CulturesToGenerate, &DestinationPath, &ResourceName, &LocTextHelper, &ResourceFileNotifies, GenerateFlags, &bSuccess](int32 Index)
 	{
 		const FString& CultureName = CulturesToGenerate[Index];
 
-		auto GenerateSingleLocRes = [&DestinationPath, &CultureName, &ResourceName, &SourceControlInfo](const FTextLocalizationResource& InLocRes, const FName InPlatformName) -> bool
+		auto GenerateSingleLocRes = [&DestinationPath, &CultureName, &ResourceName, &ResourceFileNotifies](const FTextLocalizationResource& InLocRes, const FName InPlatformName) -> bool
 		{
 			FString TextLocalizationResourcePath;
 			if (InPlatformName.IsNone())
@@ -204,7 +205,7 @@ bool FTextLocalizationResourceStep::Run(const FStepContext& Context)
 				[&InLocRes](const FString& Filename)
 				{
 					return InLocRes.SaveToFile(Filename);
-				}, &UE::Localization::FileUtil::BinaryHash, SourceControlInfo);
+				}, &UE::Localization::FileUtil::BinaryHash, ResourceFileNotifies);
 
 			if (bLocResFileSaved)
 			{

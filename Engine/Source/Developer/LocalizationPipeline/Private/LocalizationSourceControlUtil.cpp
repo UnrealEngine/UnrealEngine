@@ -7,12 +7,14 @@
 #include "HAL/PlatformFileManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
+#include "LocalizationSourceControlLog.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogLocalizationSourceControl, Log, All);
+DEFINE_LOG_CATEGORY(LogLocalizationSourceControl);
+
 namespace LocalizationSourceControlUtil
 {
 	static constexpr int32 LocalizationLogIdentifier = 304;
@@ -252,12 +254,6 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 	CheckedOutFiles.Add(MoveTemp(AbsoluteFilename));
 
 	return true;
-}
-
-int32 FLocalizationSCC::GetNumCheckedOutFiles() const
-{
-	UE::TScopeLock _(FilesMutex);
-	return CheckedOutFiles.Num();
 }
 
 bool FLocalizationSCC::IsTrackedFile(const FString& InFile) const

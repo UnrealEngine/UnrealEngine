@@ -5,7 +5,7 @@
 
 #include "Hash/xxhash.h"
 #include "HAL/FileManager.h"
-#include "LocalizationSourceControlUtil.h"
+#include "LocTextHelper.h"
 #include "Logging/LogMacros.h"
 #include "Memory/MemoryView.h"
 #include "Misc/FileHelper.h"
@@ -265,12 +265,6 @@ uint64 UE::Localization::FileUtil::PortableObjectHash(const FString& Filename)
 bool UE::Localization::FileUtil::WriteFileIfModified(const FString& Filename, TFunctionRef<bool(const FString&)> WriteFunc, TFunctionRef<uint64(const FString&)> HashFunc)
 {
 	return Private::WriteFileIfModified(Filename, WriteFunc, HashFunc, nullptr);
-}
-
-bool UE::Localization::FileUtil::WriteFileIfModified(const FString& Filename, TFunctionRef<bool(const FString&)> WriteFunc, TFunctionRef<uint64(const FString&)> HashFunc, const TSharedPtr<FLocalizationSCC>& SourceControlInfo)
-{
-	FLocFileSCCNotifies LocFileNotifies{SourceControlInfo};
-	return Private::WriteFileIfModified(Filename, WriteFunc, HashFunc, &LocFileNotifies);
 }
 
 bool UE::Localization::FileUtil::WriteFileIfModified(const FString& Filename, TFunctionRef<bool(const FString&)> WriteFunc, TFunctionRef<uint64(const FString&)> HashFunc, const TSharedPtr<ILocFileNotifies>& LocFileNotifies)

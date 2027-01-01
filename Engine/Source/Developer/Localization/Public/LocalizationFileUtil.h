@@ -10,7 +10,6 @@
 
 #define UE_API LOCALIZATION_API
 
-class FLocalizationSCC;
 class ILocFileNotifies;
 
 namespace UE::Localization::FileUtil
@@ -90,7 +89,6 @@ UE_API int32 DeleteDryRunFiles(const FString& Directory, bool bRecursive, int32*
  * @return True if the file was modified or up-to-date, or false if the file failed to write.
  */
 UE_API bool WriteFileIfModified(const FString& Filename, TFunctionRef<bool(const FString&)> WriteFunc, TFunctionRef<uint64(const FString&)> HashFunc);
-UE_API bool WriteFileIfModified(const FString& Filename, TFunctionRef<bool(const FString&)> WriteFunc, TFunctionRef<uint64(const FString&)> HashFunc, const TSharedPtr<FLocalizationSCC>& SourceControlInfo);
 UE_API bool WriteFileIfModified(const FString& Filename, TFunctionRef<bool(const FString&)> WriteFunc, TFunctionRef<uint64(const FString&)> HashFunc, const TSharedPtr<ILocFileNotifies>& LocFileNotifies);
 	
 }

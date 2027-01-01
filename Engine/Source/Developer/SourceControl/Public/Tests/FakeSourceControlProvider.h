@@ -18,6 +18,8 @@
 #include "Widgets/SNullWidget.h"
 #endif
 
+#define UE_API SOURCECONTROL_API
+
 namespace UE::SourceControl::Testing
 {
 	/// Local alias for the spelling ISourceControlRevision uses everywhere it's
@@ -71,6 +73,12 @@ namespace UE::SourceControl::Testing
 		bool bIsAdded = false;
 		/// What IsUnknown() reports.
 		bool bIsUnknown = false;
+		/// What IsDeleted() reports, for a file opened for delete.
+		bool bIsDeleted = false;
+		/// What CanAdd() reports. Providers report true for a file on disk that is not tracked.
+		bool bCanAdd = false;
+		/// What CanDelete() reports.
+		bool bCanDelete = false;
 		/// Revision history in newest-first order, matching how
 		/// ISourceControlState::GetHistoryItem(0) returns the newest revision.
 		TArray<FFakeAssetRevisionData> History;
@@ -216,13 +224,13 @@ namespace UE::SourceControl::Testing
 		virtual bool GetOtherBranchHeadModification(FString&, FString&, int32&) const override           { return false; }
 		virtual bool IsCurrent() const override                                                          { return true; }
 		virtual bool IsAdded() const override                                                            { return Data.bIsAdded; }
-		virtual bool IsDeleted() const override                                                          { return false; }
+		virtual bool IsDeleted() const override                                                          { return Data.bIsDeleted; }
 		virtual bool IsIgnored() const override                                                          { return false; }
 		virtual bool CanEdit() const override                                                            { return !Data.bIsCheckedOutOther; }
-		virtual bool CanDelete() const override                                                          { return false; }
+		virtual bool CanDelete() const override                                                          { return Data.bCanDelete; }
 		virtual bool IsUnknown() const override                                                          { return Data.bIsUnknown; }
 		virtual bool IsModified() const override                                                         { return Data.bIsModified; }
-		virtual bool CanAdd() const override                                                             { return false; }
+		virtual bool CanAdd() const override                                                             { return Data.bCanAdd; }
 		virtual bool CanRevert() const override                                                          { return Data.bIsCheckedOut || Data.bIsAdded; }
 
 	private:
@@ -244,7 +252,7 @@ namespace UE::SourceControl::Testing
 		/// Configures the state returned for a given local file path. Pass the value
 		/// returned by USourceControlHelpers::PackageFilename(AssetPath) so it matches
 		/// the lookup key used by the code under test.
-		SOURCECONTROL_API void SetStateFor(const FString& LocalFilePath, FFakeSourceControlStateData InState);
+		UE_API void SetStateFor(const FString& LocalFilePath, FFakeSourceControlStateData InState);
 
 		/// When true, Execute() returns Failed for async dispatch without firing the
 		/// completion delegate. Mirrors a provider rejecting the request synchronously
@@ -299,16 +307,16 @@ namespace UE::SourceControl::Testing
 		TArray<FString> LastConnectFiles;
 
 		/// Registers a pending changelist so GetChangelists() and GetState(changelists) report it.
-		SOURCECONTROL_API void AddChangelist(FFakeChangelistData InChangelist);
+		UE_API void AddChangelist(FFakeChangelistData InChangelist);
 
 		/// Changes the description of a registered changelist on the server, as a tool outside the editor does. Like Perforce,
 		/// the provider reports the new description only once a changelists update covering it has run: an FUpdatePendingChangelistsStatus,
 		/// or GetChangelists/GetState(changelists) with ForceUpdate.
-		SOURCECONTROL_API void SetServerChangelistDescription(const FString& Identifier, const FString& Description);
+		UE_API void SetServerChangelistDescription(const FString& Identifier, const FString& Description);
 
 		/// Removes a registered changelist on the server, as a submit or delete outside the editor does. The provider stops
 		/// reporting it once a changelists update covering it has run, as for SetServerChangelistDescription.
-		SOURCECONTROL_API void RemoveServerChangelist(const FString& Identifier);
+		UE_API void RemoveServerChangelist(const FString& Identifier);
 
 		/// Identifier and description of the most recent successful FEditChangelist op.
 		FString LastEditedChangelistId;
@@ -547,12 +555,12 @@ namespace UE::SourceControl::Testing
 
 	/// RAII helper that registers a FFakeSourceControlProvider as a modular feature,
 	/// makes it the active source-control provider for the test, and restores the
-	/// original provider on destruction. One per test that needs SC state.
+	/// original provider on destruction, connected again if it was connected. One per test that needs SC state.
 	class FScopedFakeSourceControl
 	{
 	public:
-		SOURCECONTROL_API FScopedFakeSourceControl();
-		SOURCECONTROL_API ~FScopedFakeSourceControl();
+		UE_API FScopedFakeSourceControl();
+		UE_API ~FScopedFakeSourceControl();
 
 		FScopedFakeSourceControl(const FScopedFakeSourceControl&) = delete;
 		FScopedFakeSourceControl& operator=(const FScopedFakeSourceControl&) = delete;
@@ -562,6 +570,7 @@ namespace UE::SourceControl::Testing
 	private:
 		TUniquePtr<FFakeSourceControlProvider> Fake;
 		FName PreviousProviderName;
+		bool bPreviousProviderWasAvailable = false;
 	};
 
 	/// RAII helper that replaces the registered pre-submit changelist validation delegate for its lifetime and restores
@@ -625,5 +634,7 @@ namespace UE::SourceControl::Testing
 		TArray<FText> Warnings;
 	};
 }
+
+#undef UE_API
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

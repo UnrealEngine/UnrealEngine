@@ -33,6 +33,7 @@ public class LocalizationDashboard : ModuleRules
                 "SourceControl",
                 "SharedSettingsWidgets",
 				"LocalizationCommandletExecution",
+				"LocalizationPipeline",
 				"LocalizationService",
 				"InternationalizationSettings",
 				"ToolMenus",

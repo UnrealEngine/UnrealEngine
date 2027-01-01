@@ -51,29 +51,4 @@ public:
 	static UE_API ULocalizationTargetSet* GetGameTargetSet();
 };
 
-/** Struct containing util functions for getting/setting the SCC settings for the localization dashboard */
-struct FLocalizationSourceControlSettings
-{
-public:
-	/** Checks to see whether source control is available based upon the current editor SCC settings. */
-	static UE_API bool IsSourceControlAvailable();
-
-	/** Check to see whether we should use SCC when running the localization commandlets. This should be used to optionally pass "-EnableSCC" to the commandlet. */
-	static UE_API bool IsSourceControlEnabled();
-
-	/** Check to see whether we should automatically submit changed files after running the commandlet. This should be used to optionally pass "-DisableSCCSubmit" to the commandlet. */
-	static UE_API bool IsSourceControlAutoSubmitEnabled();
-
-	/** Set whether we should use SCC when running the localization commandlets. */
-	static UE_API void SetSourceControlEnabled(const bool bIsEnabled);
-
-	/** Set whether we should automatically submit changed files after running the commandlet. */
-	static UE_API void SetSourceControlAutoSubmitEnabled(const bool bIsEnabled);
-
-private:
-	static const FString LocalizationSourceControlSettingsCategoryName;
-	static const FString SourceControlEnabledSettingName;
-	static const FString SourceControlAutoSubmitEnabledSettingName;
-};
-
 #undef UE_API

@@ -19,6 +19,7 @@ public class LocalizationPipeline : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Localization",
+				"SourceControl",
 			}
 		);
 
@@ -30,7 +31,6 @@ public class LocalizationPipeline : ModuleRules
 				"HTTP",
 				"Json",
 				"Projects",
-				"SourceControl",
 			}
 		);
 

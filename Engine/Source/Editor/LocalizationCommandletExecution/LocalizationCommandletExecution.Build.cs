@@ -29,6 +29,7 @@ public class LocalizationCommandletExecution : ModuleRules
 				"DesktopPlatform",
                 "SourceControl",
 				"Localization",
+				"LocalizationPipeline",
 			}
 		);
 	}

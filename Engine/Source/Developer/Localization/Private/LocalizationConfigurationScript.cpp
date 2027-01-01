@@ -5,85 +5,7 @@
 #include "LocalizationTargetTypes.h"
 #include "LocalizationSettings.h"
 #include "UObject/Package.h"
-#include "ISourceControlOperation.h"
-#include "SourceControlOperations.h"
-#include "ISourceControlProvider.h"
-#include "ISourceControlModule.h"
-#include "HAL/FileManager.h"
-#include "HAL/PlatformFileManager.h"
-#include "Misc/FileHelper.h"
-
-namespace LocalizationConfigSCC
-{
-
-void PreWriteFile(const FString& InFilename)
-{
-	const FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFilename);
-
-	if (!FPaths::FileExists(AbsoluteFilename))
-	{
-		return;
-	}
-
-	// Check out it if it's under SCC
-	if (FLocalizationSourceControlSettings::IsSourceControlAvailable() && FLocalizationSourceControlSettings::IsSourceControlEnabled())
-	{
-		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::ForceUpdate);
-
-		if (SourceControlState.IsValid() && SourceControlState->IsDeleted())
-		{
-			// If it's deleted, we need to revert that first
-			SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), AbsoluteFilename);
-			SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::ForceUpdate);
-		}
-
-		if (SourceControlState.IsValid())
-		{
-			if (SourceControlState->IsAdded() || SourceControlState->IsCheckedOut())
-			{
-				// Nothing to do
-			}
-			else if (SourceControlState->CanCheckout())
-			{
-				SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), AbsoluteFilename);
-			}
-		}
-	}
-
-	// Failing that, just make it writable
-	if (IFileManager::Get().IsReadOnly(*AbsoluteFilename))
-	{
-		FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*AbsoluteFilename, false);
-	}
-}
-
-void PostWriteFile(const FString& InFilename)
-{
-	const FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFilename);
-
-	if (!FPaths::FileExists(AbsoluteFilename))
-	{
-		return;
-	}
-
-	// Add the file if it's not already under SCC
-	if (FLocalizationSourceControlSettings::IsSourceControlAvailable() && FLocalizationSourceControlSettings::IsSourceControlEnabled())
-	{
-		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::ForceUpdate);
-
-		if (SourceControlState.IsValid())
-		{
-			if (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd())
-			{
-				SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), AbsoluteFilename);
-			}
-		}
-	}
-}
-
-}
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -96,11 +18,6 @@ namespace
 	{
 		return Target->IsMemberOfEngineTargetSet() ? FPaths::EngineContentDir() : FPaths::ProjectContentDir();
 	}
-}
-
-bool FLocalizationConfigurationScript::WriteWithSCC(const FString& InConfigFilename)
-{
-	return LocalizationConfigurationScript::WriteConfigFileWithSCC(InConfigFilename, *this);
 }
 
 namespace LocalizationConfigurationScript
@@ -138,18 +55,6 @@ namespace LocalizationConfigurationScript
 		Result.Add(GetCompileTextConfigPath(Target));
 		Result.Add(GetWordCountReportConfigPath(Target));
 		return Result;
-	}
-
-	void GenerateAllConfigFiles(const ULocalizationTarget* const Target)
-	{
-		GenerateGatherTextConfigFile(Target).WriteWithSCC(GetGatherTextConfigPath(Target));
-		GenerateImportTextConfigFile(Target).WriteWithSCC(GetImportTextConfigPath(Target));
-		GenerateExportTextConfigFile(Target).WriteWithSCC(GetExportTextConfigPath(Target));
-		GenerateImportDialogueScriptConfigFile(Target).WriteWithSCC(GetImportDialogueScriptConfigPath(Target));
-		GenerateExportDialogueScriptConfigFile(Target).WriteWithSCC(GetExportDialogueScriptConfigPath(Target));
-		GenerateImportDialogueConfigFile(Target).WriteWithSCC(GetImportDialogueConfigPath(Target));
-		GenerateCompileTextConfigFile(Target).WriteWithSCC(GetCompileTextConfigPath(Target));
-		GenerateWordCountReportConfigFile(Target).WriteWithSCC(GetWordCountReportConfigPath(Target));
 	}
 
 	TArray<FString> GetOutputFilePaths(const ULocalizationTarget* const Target)
@@ -1375,47 +1280,4 @@ namespace LocalizationConfigurationScript
 		return GetConfigDirectory(Target) / FString::Printf(TEXT("Regenerate%s.ini"), *(Target->Settings.Name));
 	}
 	
-	bool WriteConfigFileWithSCC(const FString& InConfigFilename, FLocalizationConfigurationScript& InConfigScript)
-	{
-		FString NewConfigContents;
-		{
-			// We only want to write the file if it's changed, but our config system can only write to files, so we have to use a temporary file :(
-			const FString TempConfigFilename = FPaths::CreateTempFilename(*(FPaths::ProjectIntermediateDir() / TEXT("Localization")), TEXT("Localization"));
-			if (!InConfigScript.Write(TempConfigFilename))
-			{
-				return false;
-			}
-
-			// Read the contents of the temp file back and clean it up
-			const bool bReadFile = FFileHelper::LoadFileToString(NewConfigContents, *TempConfigFilename);
-			IFileManager::Get().Delete(*TempConfigFilename);
-			if (!bReadFile)
-			{
-				return false;
-			}
-			else
-			{
-				NewConfigContents = TEXT("; THESE ARE GENERATED FILES, DO NOT EDIT DIRECTLY!\r\n; USE THE LOCALIZATION DASHBOARD IN THE UNREAL EDITOR TO EDIT THE CONFIGURATION\r\n") + NewConfigContents;
-			}
-		}
-
-		bool bWriteFile = true;
-		{
-			FString OldConfigContents;
-			if (FFileHelper::LoadFileToString(OldConfigContents, *InConfigFilename))
-			{
-				bWriteFile = !OldConfigContents.Equals(NewConfigContents, ESearchCase::CaseSensitive);
-			}
-		}
-
-		if (bWriteFile)
-		{
-			LocalizationConfigSCC::PreWriteFile(InConfigFilename);
-			const bool bWroteFile = FFileHelper::SaveStringToFile(NewConfigContents, *InConfigFilename);
-			LocalizationConfigSCC::PostWriteFile(InConfigFilename);
-			return bWroteFile;
-		}
-
-		return true;
-	}
 }

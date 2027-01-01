@@ -31,7 +31,8 @@ public class LocalizationPipelineTests : TestModuleRules
 				"HTTP",
 				"Localization",
 				"Projects",
-				"LocalizationPipeline"
+				"LocalizationPipeline",
+				"SourceControl"
 			});
 
 		// Most of the pipeline is private: only what the editor commandlets and a job host need is public, and the

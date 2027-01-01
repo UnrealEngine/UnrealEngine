@@ -15,15 +15,12 @@ public class Localization : ModuleRules
 			{
 				"Core",
                 "CoreUObject",
-				"SourceControl",
 			}
 		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"DesktopPlatform",
-				"DeveloperToolSettings",
 				"Json",
 				"JsonUtilities",
 				"Projects",

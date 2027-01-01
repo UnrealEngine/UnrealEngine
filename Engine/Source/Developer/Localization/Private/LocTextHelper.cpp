@@ -12,7 +12,6 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "PlatformInfo.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Serialization/JsonInternationalizationArchiveSerializer.h"
 #include "Serialization/JsonInternationalizationManifestSerializer.h"

@@ -17,6 +17,11 @@ public class LocalizationPipelineTestsTarget : TestTargetRules
 		// reaches Slate for its dialogs, which does not compile without ApplicationCore.
 		bCompileAgainstApplicationCore = true;
 
+		// SourceControl only has its fake provider when automation tests are compiled in. The tests use it to check
+		// what the pipeline opens, so that they never reach the provider of the workspace they run in. Test and
+		// Shipping leave out automation tests, and the tests that need the provider with them.
+		bForceDisableAutomationTests = false;
+
 		// These tests write and read real files, so they must reach the physical platform file rather
 		// than the stub TestTargetRules installs by default.
 		bUsePlatformFileStub = false;

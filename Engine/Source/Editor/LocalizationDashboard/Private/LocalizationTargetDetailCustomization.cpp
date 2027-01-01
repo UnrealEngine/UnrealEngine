@@ -38,6 +38,7 @@
 #include "LocalizationCommandletTasks.h"
 #include "LocalizationConfigurationScript.h"
 #include "LocalizationSettings.h"
+#include "LocalizationTargetSourceControl.h"
 #include "LocalizationTargetTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
@@ -590,7 +591,7 @@ void FLocalizationTargetDetailCustomization::OnTargetNameCommitted(const FText& 
 				TargetNamePropertyHandle->NotifyPreChange();
 			}
 
-			LocalizationTarget->RenameTargetAndFiles(NewText.ToString());
+			FLocalizationTargetSourceControl::RenameTargetAndFiles(*LocalizationTarget, NewText.ToString());
 
 			if (TargetNamePropertyHandle.IsValid() && TargetNamePropertyHandle->IsValidHandle())
 			{

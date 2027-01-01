@@ -11,6 +11,7 @@
 #include "LocalizationCommandletExecution.h"
 #include "LocalizationConfigurationScript.h"
 #include "LocalizationDelegates.h"
+#include "LocalizationTargetSourceControl.h"
 #include "LocalizationTargetTypes.h"
 #include "HAL/FileManager.h"
 
@@ -63,7 +64,7 @@ bool LocalizationCommandletTasks::GatherTextForTargets(const TSharedRef<SWindow>
 
 		const FText GatherTaskName = FText::Format(LOCTEXT("GatherTaskNameFormat", "Gather Text for {TargetName}"), Arguments);
 		const FString GatherScriptPath = LocalizationConfigurationScript::GetGatherTextConfigPath(Target);
-		LocalizationConfigurationScript::GenerateGatherTextConfigFile(Target).WriteWithSCC(GatherScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(GatherScriptPath, LocalizationConfigurationScript::GenerateGatherTextConfigFile(Target));
 		Tasks.Add(LocalizationCommandletExecution::FTask(GatherTaskName, GatherScriptPath, ShouldUseProjectFile));
 	}
 
@@ -76,7 +77,7 @@ bool LocalizationCommandletTasks::GatherTextForTarget(const TSharedRef<SWindow>&
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString GatherScriptPath = LocalizationConfigurationScript::GetGatherTextConfigPath(Target);
-	LocalizationConfigurationScript::GenerateGatherTextConfigFile(Target).WriteWithSCC(GatherScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(GatherScriptPath, LocalizationConfigurationScript::GenerateGatherTextConfigFile(Target));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("GatherTaskName", "Gather Text"), GatherScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;
@@ -101,12 +102,12 @@ bool LocalizationCommandletTasks::ImportTextForTargets(const TSharedRef<SWindow>
 		const FText ImportTaskName = FText::Format(LOCTEXT("ImportTaskNameFormat", "Import Translations for {TargetName}"), Arguments);
 		const FString ImportScriptPath = LocalizationConfigurationScript::GetImportTextConfigPath(Target, TOptional<FString>());
 		const TOptional<FString> DirectoryPathForTarget = DirectoryPath.IsSet() ? DirectoryPath.GetValue() / Target->Settings.Name : TOptional<FString>();
-		LocalizationConfigurationScript::GenerateImportTextConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget).WriteWithSCC(ImportScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ImportScriptPath, LocalizationConfigurationScript::GenerateImportTextConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ImportTaskName, ImportScriptPath, ShouldUseProjectFile));
 
 		const FText ReportTaskName = FText::Format(LOCTEXT("ReportTaskNameFormat", "Generate Reports for {TargetName}"), Arguments);
 		const FString ReportScriptPath = LocalizationConfigurationScript::GetWordCountReportConfigPath(Target);
-		LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target).WriteWithSCC(ReportScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ReportScriptPath, LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ReportTaskName, ReportScriptPath, ShouldUseProjectFile));
 	}
 
@@ -119,11 +120,11 @@ bool LocalizationCommandletTasks::ImportTextForTarget(const TSharedRef<SWindow>&
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString ImportScriptPath = LocalizationConfigurationScript::GetImportTextConfigPath(Target, TOptional<FString>());
-	LocalizationConfigurationScript::GenerateImportTextConfigFile(Target, TOptional<FString>(), DirectoryPath).WriteWithSCC(ImportScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ImportScriptPath, LocalizationConfigurationScript::GenerateImportTextConfigFile(Target, TOptional<FString>(), DirectoryPath));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("ImportTaskName", "Import Translations"), ImportScriptPath, ShouldUseProjectFile));
 
 	const FString ReportScriptPath = LocalizationConfigurationScript::GetWordCountReportConfigPath(Target);
-	LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target).WriteWithSCC(ReportScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ReportScriptPath, LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("ReportTaskName", "Generate Reports"), ReportScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;
@@ -178,7 +179,7 @@ bool LocalizationCommandletTasks::ExportTextForTargets(const TSharedRef<SWindow>
 		const FText ExportTaskName = FText::Format(LOCTEXT("ExportTaskNameFormat", "Export Translations for {TargetName}"), Arguments);
 		const FString ExportScriptPath = LocalizationConfigurationScript::GetExportTextConfigPath(Target, TOptional<FString>());
 		const TOptional<FString> DirectoryPathForTarget = DirectoryPath.IsSet() ? DirectoryPath.GetValue() / Target->Settings.Name : TOptional<FString>();
-		LocalizationConfigurationScript::GenerateExportTextConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget).WriteWithSCC(ExportScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ExportScriptPath, LocalizationConfigurationScript::GenerateExportTextConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ExportTaskName, ExportScriptPath, ShouldUseProjectFile));
 	}
 
@@ -191,7 +192,7 @@ bool LocalizationCommandletTasks::ExportTextForTarget(const TSharedRef<SWindow>&
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString ExportScriptPath = LocalizationConfigurationScript::GetExportTextConfigPath(Target, TOptional<FString>());
-	LocalizationConfigurationScript::GenerateExportTextConfigFile(Target, TOptional<FString>(), DirectoryPath).WriteWithSCC(ExportScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ExportScriptPath, LocalizationConfigurationScript::GenerateExportTextConfigFile(Target, TOptional<FString>(), DirectoryPath));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("ExportTaskName", "Export Translations"), ExportScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;
@@ -242,12 +243,12 @@ bool LocalizationCommandletTasks::ImportDialogueScriptForTargets(const TSharedRe
 		const FText ImportTaskName = FText::Format(LOCTEXT("ImportDialogueScriptsTaskNameFormat", "Import Dialogue Scripts for {TargetName}"), Arguments);
 		const FString ImportScriptPath = LocalizationConfigurationScript::GetImportDialogueScriptConfigPath(Target, TOptional<FString>());
 		const TOptional<FString> DirectoryPathForTarget = DirectoryPath.IsSet() ? DirectoryPath.GetValue() / Target->Settings.Name : TOptional<FString>();
-		LocalizationConfigurationScript::GenerateImportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget).WriteWithSCC(ImportScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ImportScriptPath, LocalizationConfigurationScript::GenerateImportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ImportTaskName, ImportScriptPath, ShouldUseProjectFile));
 
 		const FText ReportTaskName = FText::Format(LOCTEXT("ReportTaskNameFormat", "Generate Reports for {TargetName}"), Arguments);
 		const FString ReportScriptPath = LocalizationConfigurationScript::GetWordCountReportConfigPath(Target);
-		LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target).WriteWithSCC(ReportScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ReportScriptPath, LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ReportTaskName, ReportScriptPath, ShouldUseProjectFile));
 	}
 
@@ -260,11 +261,11 @@ bool LocalizationCommandletTasks::ImportDialogueScriptForTarget(const TSharedRef
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString ImportScriptPath = LocalizationConfigurationScript::GetImportDialogueScriptConfigPath(Target, TOptional<FString>());
-	LocalizationConfigurationScript::GenerateImportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPath).WriteWithSCC(ImportScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ImportScriptPath, LocalizationConfigurationScript::GenerateImportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPath));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("ImportDialogueScriptsTaskName", "Import Dialogue Scripts"), ImportScriptPath, ShouldUseProjectFile));
 
 	const FString ReportScriptPath = LocalizationConfigurationScript::GetWordCountReportConfigPath(Target);
-	LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target).WriteWithSCC(ReportScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ReportScriptPath, LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("ReportTaskName", "Generate Reports"), ReportScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;
@@ -319,7 +320,7 @@ bool LocalizationCommandletTasks::ExportDialogueScriptForTargets(const TSharedRe
 		const FText ExportTaskName = FText::Format(LOCTEXT("ExportDialogueScriptsTaskNameFormat", "Export Dialogue Scripts for {TargetName}"), Arguments);
 		const FString ExportScriptPath = LocalizationConfigurationScript::GetExportDialogueScriptConfigPath(Target, TOptional<FString>());
 		const TOptional<FString> DirectoryPathForTarget = DirectoryPath.IsSet() ? DirectoryPath.GetValue() / Target->Settings.Name : TOptional<FString>();
-		LocalizationConfigurationScript::GenerateExportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget).WriteWithSCC(ExportScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ExportScriptPath, LocalizationConfigurationScript::GenerateExportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPathForTarget));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ExportTaskName, ExportScriptPath, ShouldUseProjectFile));
 	}
 
@@ -332,7 +333,7 @@ bool LocalizationCommandletTasks::ExportDialogueScriptForTarget(const TSharedRef
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString ExportScriptPath = LocalizationConfigurationScript::GetExportDialogueScriptConfigPath(Target, TOptional<FString>());
-	LocalizationConfigurationScript::GenerateExportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPath).WriteWithSCC(ExportScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ExportScriptPath, LocalizationConfigurationScript::GenerateExportDialogueScriptConfigFile(Target, TOptional<FString>(), DirectoryPath));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("ExportDialogueScriptsTaskName", "Export Dialogue Scripts"), ExportScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;
@@ -382,7 +383,7 @@ bool LocalizationCommandletTasks::ImportDialogueForTargets(const TSharedRef<SWin
 
 		const FText ImportDialogueTaskName = FText::Format(LOCTEXT("ImportDialogueTaskNameFormat", "Import Dialogue for {TargetName}"), Arguments);
 		const FString ImportDialogueScriptPath = LocalizationConfigurationScript::GetImportDialogueConfigPath(Target);
-		LocalizationConfigurationScript::GenerateImportDialogueConfigFile(Target).WriteWithSCC(ImportDialogueScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ImportDialogueScriptPath, LocalizationConfigurationScript::GenerateImportDialogueConfigFile(Target));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ImportDialogueTaskName, ImportDialogueScriptPath, ShouldUseProjectFile));
 	}
 
@@ -395,7 +396,7 @@ bool LocalizationCommandletTasks::ImportDialogueForTarget(const TSharedRef<SWind
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString ImportDialogueScriptPath = LocalizationConfigurationScript::GetImportDialogueConfigPath(Target);
-	LocalizationConfigurationScript::GenerateImportDialogueConfigFile(Target).WriteWithSCC(ImportDialogueScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ImportDialogueScriptPath, LocalizationConfigurationScript::GenerateImportDialogueConfigFile(Target));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("ImportDialogueTaskName", "Import Dialogue"), ImportDialogueScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;
@@ -445,7 +446,7 @@ bool LocalizationCommandletTasks::GenerateWordCountReportsForTargets(const TShar
 
 		const FText ReportTaskName = FText::Format(LOCTEXT("WordCountReportTaskNameFormat", "Generate Word Count Report for {TargetName}"), Arguments);
 		const FString ReportScriptPath = LocalizationConfigurationScript::GetWordCountReportConfigPath(Target);
-		LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target).WriteWithSCC(ReportScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(ReportScriptPath, LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target));
 		Tasks.Add(LocalizationCommandletExecution::FTask(ReportTaskName, ReportScriptPath, ShouldUseProjectFile));
 	}
 
@@ -458,7 +459,7 @@ bool LocalizationCommandletTasks::GenerateWordCountReportForTarget(const TShared
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString ReportScriptPath = LocalizationConfigurationScript::GetWordCountReportConfigPath(Target);
-	LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target).WriteWithSCC(ReportScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(ReportScriptPath, LocalizationConfigurationScript::GenerateWordCountReportConfigFile(Target));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("WordCountReportTaskName_NoTarget", "Generate Word Count Report"), ReportScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;
@@ -481,7 +482,7 @@ bool LocalizationCommandletTasks::CompileTextForTargets(const TSharedRef<SWindow
 
 		const FText CompileTaskName = FText::Format(LOCTEXT("CompileTaskNameFormat", "Compile Translations for {TargetName}"), Arguments);
 		const FString CompileScriptPath = LocalizationConfigurationScript::GetCompileTextConfigPath(Target);
-		LocalizationConfigurationScript::GenerateCompileTextConfigFile(Target).WriteWithSCC(CompileScriptPath);
+		FLocalizationTargetSourceControl::WriteConfigFile(CompileScriptPath, LocalizationConfigurationScript::GenerateCompileTextConfigFile(Target));
 		Tasks.Add(LocalizationCommandletExecution::FTask(CompileTaskName, CompileScriptPath, ShouldUseProjectFile));
 	}
 
@@ -494,7 +495,7 @@ bool LocalizationCommandletTasks::CompileTextForTarget(const TSharedRef<SWindow>
 	const bool ShouldUseProjectFile = !Target->IsMemberOfEngineTargetSet();
 
 	const FString CompileScriptPath = LocalizationConfigurationScript::GetCompileTextConfigPath(Target);
-	LocalizationConfigurationScript::GenerateCompileTextConfigFile(Target).WriteWithSCC(CompileScriptPath);
+	FLocalizationTargetSourceControl::WriteConfigFile(CompileScriptPath, LocalizationConfigurationScript::GenerateCompileTextConfigFile(Target));
 	Tasks.Add(LocalizationCommandletExecution::FTask(LOCTEXT("CompileTaskName", "Compile Translations"), CompileScriptPath, ShouldUseProjectFile));
 
 	FFormatNamedArguments Arguments;

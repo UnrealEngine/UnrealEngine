@@ -103,7 +103,7 @@ struct FGatherTextSearchDirectory
 	UPROPERTY(config, EditAnywhere, Category="Path")
 	FString Path;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -117,7 +117,7 @@ struct FGatherTextIncludePath
 	UPROPERTY(config, EditAnywhere, Category="Pattern")
 	FString Pattern;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -131,7 +131,7 @@ struct FGatherTextExcludePath
 	UPROPERTY(config, EditAnywhere, Category="Pattern")
 	FString Pattern;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 UENUM()
@@ -156,7 +156,7 @@ struct FGatherTextPathFilter
 	UPROPERTY(config, EditAnywhere, Category="Filter")
 	FString Pattern;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -167,7 +167,7 @@ struct FGatherTextFileExtension
 	UPROPERTY(config, EditAnywhere, Category="Pattern")
 	FString Pattern;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -178,9 +178,9 @@ struct FMetaDataTextKeyPattern
 	UPROPERTY(config, EditAnywhere, Category="Pattern")
 	FString Pattern;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 
-	LOCALIZATION_API static const TArray<FString>& GetPossiblePlaceHolders();
+	static UE_API const TArray<FString>& GetPossiblePlaceHolders();
 };
 
 USTRUCT()
@@ -191,7 +191,7 @@ struct FMetaDataKeyName
 	UPROPERTY(config, EditAnywhere, Category="Name")
 	FString Name;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -214,7 +214,7 @@ struct FMetaDataKeyGatherSpecification
 	UPROPERTY(config, EditAnywhere, Category = "Output")
 	FMetaDataTextKeyPattern TextKeyPattern;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -222,7 +222,7 @@ struct FGatherTextFromTextFilesConfiguration
 {
 	GENERATED_USTRUCT_BODY()
 
-	LOCALIZATION_API static const TArray<FGatherTextFileExtension>& GetDefaultTextFileExtensions();
+	static UE_API const TArray<FGatherTextFileExtension>& GetDefaultTextFileExtensions();
 
 	FGatherTextFromTextFilesConfiguration()
 		: IsEnabled(true)
@@ -255,7 +255,7 @@ struct FGatherTextFromTextFilesConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	bool ShouldGatherFromEditorOnlyData;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 
@@ -264,7 +264,7 @@ struct FGatherTextFromPackagesConfiguration
 {
 	GENERATED_USTRUCT_BODY()
 
-	LOCALIZATION_API static const TArray<FGatherTextFileExtension>& GetDefaultPackageFileExtensions();
+	static UE_API const TArray<FGatherTextFileExtension>& GetDefaultPackageFileExtensions();
 
 	FGatherTextFromPackagesConfiguration()
 		: IsEnabled(true)
@@ -367,7 +367,7 @@ struct FGatherTextFromPackagesConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Gather Text", AdvancedDisplay)
 	bool SkipGatherCache;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -405,7 +405,7 @@ struct FGatherTextFromVerseConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	bool bIncludeCurrentVerseProject;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -471,7 +471,7 @@ struct FGatherTextFromMetaDataConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
 	bool OnlyGatherUserFacingMetaData = false;
 
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+	UE_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 
 USTRUCT()
@@ -692,8 +692,6 @@ public:
 	UE_API bool IsMemberOfEngineTargetSet() const;
 	UE_API bool UpdateWordCountsFromCSV();
 	UE_API void UpdateStatusFromConflictReport();
-	UE_API bool RenameTargetAndFiles(const FString& NewName);
-	UE_API bool DeleteFiles(const FString* const Culture = nullptr) const;
 };
 
 UCLASS(MinimalAPI, Within=LocalizationSettings)

@@ -15,6 +15,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "IPropertyUtilities.h"
+#include "LocalizationTargetSourceControl.h"
 #include "LocalizationTargetTypes.h"
 #include "ITranslationEditor.h"
 #include "LocalizationConfigurationScript.h"
@@ -707,7 +708,7 @@ void SLocalizationTargetEditorCultureRow::Delete()
 			case EAppReturnType::Ok:
 				{
 					const FString CultureName = Culture->GetName();
-					LocalizationTarget->DeleteFiles(&CultureName);
+					FLocalizationTargetSourceControl::DeleteFiles(*LocalizationTarget, &CultureName);
 
 					// Remove this element from the parent array.
 					const TSharedPtr<IPropertyHandle> SupportedCulturesStatisticsPropertyHandle = TargetSettingsPropertyHandle.IsValid() && TargetSettingsPropertyHandle->IsValidHandle() ? TargetSettingsPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FLocalizationTargetSettings, SupportedCulturesStatistics)) : nullptr;

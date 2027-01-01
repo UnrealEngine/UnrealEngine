@@ -8,12 +8,11 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
 #include "LocalizationProjectInfo.h"
+#include "LocalizationSourceControlLog.h"
 #include "LocalizationSourceControlUtil.h"
-#include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "SourceControlOperations.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogLocalizationSourceControl, Log, All);
 namespace LocalizationSourceControlPrivate
 {
 	static constexpr int32 LocalizationLogIdentifier = 304;

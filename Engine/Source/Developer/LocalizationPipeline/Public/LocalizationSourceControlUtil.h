@@ -11,7 +11,7 @@
 #include "SourceControlOperations.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API LOCALIZATION_API
+#define UE_API LOCALIZATIONPIPELINE_API
 
 class FText;
 
@@ -35,7 +35,7 @@ public:
 	UE_API virtual ~FLocalizationSCC();
 
 	/** Create a FLocalizationSCC, but only if a SCC provider is enabled */
-	static UE_API TSharedPtr<FLocalizationSCC> CreateIfSCCEnabled(const EInitSCC InitSCC);
+	static TSharedPtr<FLocalizationSCC> CreateIfSCCEnabled(const EInitSCC InitSCC);
 
 	/** Start a block of parallel tasks (may be nested); this will defer check-out requests until the final EndParallelTasks is called */
 	UE_API void BeginParallelTasks();
@@ -49,17 +49,13 @@ public:
 	 * the run. The files must already be open; this only adds them to the set. */
 	UE_API virtual void TrackCheckedOutFiles(const TArray<FString>& InFiles);
 
-	/** How many files are tracked as checked-out. CheckinFiles succeeds when there is nothing to check in, which is
-	 * correct but indistinguishable from having checked something in. */
-	UE_API int32 GetNumCheckedOutFiles() const;
-
 	/** Whether this wrapper opened the file, or was told it had (see TrackCheckedOutFiles), as opposed to finding it
-	 * open: a file open in the workspace that it does not track belongs to whoever opened it. */
+	 * open: a file open in the workspace that it does not track belongs to whoever opened it. Exported for tests. */
 	UE_API bool IsTrackedFile(const FString& InFile) const;
 
 	/** Files this wrapper must never track: checking one out succeeds without tracking it, so it is neither submitted nor
 	 * reverted by this wrapper. For files already open in the workspace before its owner started, which are someone
-	 * else's change. */
+	 * else's change. Exported for tests. */
 	UE_API void SetFilesNotToTrack(const TArray<FString>& InFiles);
 
 	/** Attempt to check-in every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
@@ -95,6 +91,7 @@ public:
 	 * Lets this be used from another thread while the game thread keeps ticking: whatever has to be done on the game
 	 * thread is passed to the dispatcher, which runs it there and returns once it has. Without one, as by default, those
 	 * calls must be made on the game thread. Set and cleared on the game thread, while nothing else is using this.
+	 * Exported for tests.
 	 */
 	UE_API void SetGameThreadDispatcher(TFunction<void(TFunctionRef<void()>)> InDispatcher);
 

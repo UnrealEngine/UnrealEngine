@@ -564,6 +564,7 @@ namespace UE::SourceControl::Testing
 	{
 		ISourceControlModule& Module = ISourceControlModule::Get();
 		PreviousProviderName = Module.GetProvider().GetName();
+		bPreviousProviderWasAvailable = Module.GetProvider().IsAvailable();
 
 		IModularFeatures::Get().RegisterModularFeature(SourceControlFeatureName, Fake.Get());
 		Module.SetProvider(Fake->GetName());
@@ -577,6 +578,12 @@ namespace UE::SourceControl::Testing
 		// (the default "None" provider always is; live providers stay registered for
 		// the editor lifetime).
 		Module.SetProvider(PreviousProviderName);
+		if (bPreviousProviderWasAvailable && !Module.GetProvider().IsAvailable())
+		{
+			// Replacing a provider closes its connection, and SetProvider does not open it again. Init can be asked to
+			// connect, but not every provider does so.
+			Module.GetProvider().Login(FString(), EConcurrency::Synchronous);
+		}
 		IModularFeatures::Get().UnregisterModularFeature(SourceControlFeatureName, Fake.Get());
 	}
 

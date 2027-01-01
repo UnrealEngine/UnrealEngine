@@ -20,6 +20,7 @@
 #include "LocalizationCommandletTasks.h"
 #include "LocalizationConfigurationScript.h"
 #include "LocalizationDashboard.h"
+#include "LocalizationTargetSourceControl.h"
 #include "LocalizationTargetTypes.h"
 #include "Misc/Attribute.h"
 #include "Misc/MessageDialog.h"
@@ -553,7 +554,7 @@ void SLocalizationDashboardTargetRow::Delete()
 			{
 			case EAppReturnType::Ok:
 				{
-					LocalizationTarget->DeleteFiles();
+					FLocalizationTargetSourceControl::DeleteFiles(*LocalizationTarget);
 
 					// Close target editor.
 					if (TargetEditorDockTab.IsValid())

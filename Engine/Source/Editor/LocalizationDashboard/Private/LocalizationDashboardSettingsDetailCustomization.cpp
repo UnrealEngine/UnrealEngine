@@ -17,7 +17,7 @@
 #include "ILocalizationServiceModule.h"
 #include "ILocalizationServiceProvider.h"
 #include "Internationalization/Internationalization.h"
-#include "LocalizationSettings.h"
+#include "LocalizationTargetSourceControl.h"
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
 #include "Serialization/Archive.h"

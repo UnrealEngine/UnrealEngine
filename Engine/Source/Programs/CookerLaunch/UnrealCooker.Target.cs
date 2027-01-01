@@ -51,12 +51,13 @@ public class UnrealCookerTarget : TargetRules
 		DisallowEngineModules(this);
 	}
 
-	// Makes the build fail when a module of the target uses Engine, or one of the UI, physics and editor modules that belong
-	// with it, in any way. Also for the game targets of projects that don't use Engine.
+	// Makes the build fail when a module of the target uses Engine, or one of the UI, physics, source control and editor
+	// modules that belong with it, in any way. Also for the game targets of projects that don't use Engine.
 	public static void DisallowEngineModules(TargetRules Rules)
 	{
 		Rules.DisallowedModules.UnionWith(["Engine", "Slate", "SlateCore", "SlateFileDialogs", "SlateFontDialog", "Settings", "PhysicsCore", "Chaos",
-			"D3D11RHI", "GeometryProcessingInterfaces", "LauncherPlatform", "ProfileVisualizer", "TargetDeviceServices"]);
+			"D3D11RHI", "GeometryProcessingInterfaces", "LauncherPlatform", "ProfileVisualizer", "SourceControl", "TargetDeviceServices",
+			"ToolsetCore"]);
 		Rules.DisallowedModuleDirectories.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Source", "Editor"));
 	}
 }
