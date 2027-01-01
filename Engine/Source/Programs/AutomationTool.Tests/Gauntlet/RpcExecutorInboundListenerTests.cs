@@ -992,7 +992,7 @@ namespace AutomationTool.Tests.Gauntlet
 			Assert.IsTrue(Registry.RecordedTargets.SequenceEqual(["EditorRpcTarget_0", SmokeClientId]));
 		}
 
-		private sealed class RecordingTargetRegistry : RpcTargetRegistry
+		private sealed class RecordingTargetRegistry() : RpcTargetRegistry(false)
 		{
 			public List<string> RecordedTargets = [];
 
