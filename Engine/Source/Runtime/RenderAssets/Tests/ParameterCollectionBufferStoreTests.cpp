@@ -4,6 +4,7 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "Materials/ParameterCollectionBufferStore.h"
+#include "RHICommandList.h"
 #include "TestHarness.h"
 
 namespace UE::RenderAssets::Tests
@@ -56,6 +57,10 @@ TEST_CASE("RenderAssets::ParameterCollectionBufferStore::Entries", "[RenderAsset
 		Store.RetainOnly({});
 		CHECK(Store.Num() == 0);
 	}
+
+	// A removed entry is freed by a command on the immediate command list. Nothing else runs the list in this process, and the
+	// list asserts at exit that it has no commands left.
+	FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 }
 
 // The store shaders fall back to when a collection has no scene is reachable without Engine.

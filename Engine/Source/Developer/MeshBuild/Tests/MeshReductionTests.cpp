@@ -8,16 +8,22 @@
 
 #include "TestHarness.h"
 
-TEST_CASE("MeshBuild::MeshReduction::NoModuleMeansNoReduction", "[MeshBuild][MeshReduction]")
+TEST_CASE("MeshBuild::MeshReduction::Only a program with the reduction module has a reduction", "[MeshBuild][MeshReduction]")
 {
-	// The tests program doesn't contain MeshReductionInterface, as a cooker without it wouldn't
-	REQUIRE_FALSE(FModuleManager::Get().ModuleExists(TEXT("MeshReductionInterface")));
+	// This program doesn't build MeshReductionInterface, as a cooker without it wouldn't. With editor code it can still have
+	// the module: test programs share their modules, and one that builds meshes, such as RenderCooker's, adds this one.
+	const bool bHasModule = FModuleManager::Get().ModuleExists(TEXT("MeshReductionInterface"));
+#if !WITH_EDITOR
+	REQUIRE_FALSE(bHasModule);
+#endif // !WITH_EDITOR
 
-	CHECK(UE::MeshBuild::FindStaticMeshReduction() == nullptr);
+	IMeshReduction* Reduction = UE::MeshBuild::FindStaticMeshReduction();
+	// The module finds its reductions in other modules, so having it doesn't promise one
+	CHECK((bHasModule || Reduction == nullptr));
 
-	// The failed load doesn't leave a module behind, so a second lookup answers the same
-	CHECK_FALSE(FModuleManager::Get().IsModuleLoaded(TEXT("MeshReductionInterface")));
-	CHECK(UE::MeshBuild::FindStaticMeshReduction() == nullptr);
+	// A failed load doesn't leave a module behind, so a second lookup answers the same
+	CHECK(FModuleManager::Get().IsModuleLoaded(TEXT("MeshReductionInterface")) == bHasModule);
+	CHECK(UE::MeshBuild::FindStaticMeshReduction() == Reduction);
 }
 
 #endif // WITH_LOW_LEVEL_TESTS

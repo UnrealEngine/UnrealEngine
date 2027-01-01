@@ -60,8 +60,9 @@ TEST_CASE("RenderAssets::MaterialEditorOnlyData::Materials without MaterialBuild
 	CHECK_FALSE(Instance->GetMaterialLayers(Layers));
 
 #if WITH_EDITOR
-	Instance->SwapLayerParameterIndices(0, 1);
-	Instance->RemoveLayerParameterIndex(0);
+	// Layer 0 is the background layer, which can't be moved or removed.
+	Instance->SwapLayerParameterIndices(1, 2);
+	Instance->RemoveLayerParameterIndex(1);
 	Instance->RemapLayerParameterIndices({ 0 });
 #endif // WITH_EDITOR
 }

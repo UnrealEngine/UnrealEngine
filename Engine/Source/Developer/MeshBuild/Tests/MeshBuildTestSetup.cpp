@@ -6,6 +6,7 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
+#include "Editor/IEditorMeshBuilderProvider.h"
 #include "Misc/Optional.h"
 #include "TestRunner.h"
 
@@ -19,12 +20,63 @@ namespace UE::MeshBuild::Tests
 static TOptional<MainLoop::FContext> GContext;
 static TOptional<MainLoop::FLoop> GLoop;
 
+#if WITH_EDITORONLY_DATA
+
+/**
+ * Stands in for the MeshBuilder module, which depends on this module and isn't part of this process. With editor code, saving
+ * a static mesh asks for the builder's version, for the schema of the class. Nothing here builds a mesh, so every build fails.
+ */
+class FTestMeshBuilderProvider : public IEditorMeshBuilderProvider
+{
+public:
+	virtual void LoadForPlatform(const ITargetPlatform* TargetPlatform) override
+	{
+	}
+
+	virtual void AppendToDDCKey(const ITargetPlatform* TargetPlatform, FString& DDCKey, EMeshBuilderDDCKeyFlags Flags) override
+	{
+		DDCKey += TEXT("MeshBuildTests");
+	}
+
+	virtual bool BuildMesh(const ITargetPlatform* TargetPlatform, FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override
+	{
+		return false;
+	}
+
+	virtual bool BuildMeshVertexPositions(const ITargetPlatform* TargetPlatform, UObject* StaticMesh, TArray<uint32>& Indices, TArray<FVector3f>& Vertices, FStaticMeshSectionArray& Sections) override
+	{
+		return false;
+	}
+
+	virtual bool BuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override
+	{
+		return false;
+	}
+
+	virtual bool BuildSkeletalMeshLODs(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& OutRenderData, USkeletalMesh* SkeletalMesh) override
+	{
+		return false;
+	}
+
+	virtual void PostBuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData* SkeletalMeshRenderData, USkinnedAsset* SkinnedAsset) override
+	{
+	}
+};
+
+static FTestMeshBuilderProvider GMeshBuilderProvider;
+
+#endif // WITH_EDITORONLY_DATA
+
 } // namespace UE::MeshBuild::Tests
 
 GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
 	using namespace UE::MainLoop;
 	using namespace UE::MeshBuild::Tests;
+
+#if WITH_EDITORONLY_DATA
+	SetEditorMeshBuilderProvider(&GMeshBuilderProvider);
+#endif // WITH_EDITORONLY_DATA
 
 	GContext.Emplace(TEXTVIEW("-unattended"));
 	GLoop.Emplace(*GContext);
@@ -41,6 +93,10 @@ GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 
 	GLoop.Reset();
 	GContext.Reset();
+
+#if WITH_EDITORONLY_DATA
+	SetEditorMeshBuilderProvider(nullptr);
+#endif // WITH_EDITORONLY_DATA
 }
 
 #endif // WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
