@@ -159,14 +159,14 @@ namespace MaterialFinalTests
 	static TCHAR const* const FinalPermutationWarning = TEXT("so its overrides that generate shader permutations are blocked");
 }
 
-using namespace MaterialFinalTests;
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICChildCannotPermuteTest,
 	"Engine.Materials.Final.MICChildCannotPermute",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMaterialFinalMICChildCannotPermuteTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalParent = CreateInstance(Material.Get(), true);
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(FinalParent.Get(), false);
@@ -192,6 +192,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICGrandchildCannotPermuteTest,
 
 bool FMaterialFinalMICGrandchildCannotPermuteTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalGrandparent = CreateInstance(Material.Get(), true);
 	TStrongObjectPtr<UMaterialInstanceConstant> Middle = CreateInstance(FinalGrandparent.Get(), false);
@@ -218,6 +220,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICToggleRefreshesDescendantsTest
 
 bool FMaterialFinalMICToggleRefreshesDescendantsTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> Parent = CreateInstance(Material.Get(), false);
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(Parent.Get(), false);
@@ -254,6 +258,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICChildPermutationOverridesStash
 
 bool FMaterialFinalMICChildPermutationOverridesStashedTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalParent = CreateInstance(Material.Get(), true);
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(FinalParent.Get(), false);
@@ -308,6 +314,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalPermutingOverridesClassifiedTest,
 
 bool FMaterialFinalPermutingOverridesClassifiedTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	// Walks the reflected flags, so an override added later fails here until ClearPermutingOverrides and IsPermutingOverride agree on it
 	int32 NumOverrideFlags = 0;
 	for (TFieldIterator<FBoolProperty> It(FMaterialInstanceBasePropertyOverrides::StaticStruct()); It; ++It)
@@ -352,6 +360,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCopyLayeredUniformsTest,
 
 bool FMaterialCopyLayeredUniformsTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> OtherLayer = CreateLayerWithStaticSwitch(SwitchGuid);
@@ -464,6 +474,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalLayerStackStashedTest,
 
 bool FMaterialFinalLayerStackStashedTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
@@ -603,6 +615,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalStaticMeshUsagePreviewTest,
 
 bool FMaterialFinalStaticMeshUsagePreviewTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	// New materials have static mesh usage, the preview's override would then change nothing
 	Material->SetUsageByFlag(MATUSAGE_StaticMesh, false);
@@ -643,6 +657,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICDataValidationTest,
 
 bool FMaterialFinalMICDataValidationTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalParent = CreateInstance(Material.Get(), true);
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(FinalParent.Get(), false);
@@ -681,6 +697,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalTransientMICDoesNotWarnTest,
 
 bool FMaterialFinalTransientMICDoesNotWarnTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalParent = CreateInstance(Material.Get(), true);
 
@@ -723,6 +741,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICRegistryTagsTest,
 
 bool FMaterialFinalMICRegistryTagsTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalInstance = CreateInstance(Material.Get(), true);
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(FinalInstance.Get(), false);
@@ -758,6 +778,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICClearStashedOverridesTest,
 
 bool FMaterialFinalMICClearStashedOverridesTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalParent = CreateInstance(Material.Get(), true);
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(FinalParent.Get(), false);
@@ -805,6 +827,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICBuildDataHelpersTest,
 
 bool FMaterialFinalMICBuildDataHelpersTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> Parent = CreateInstance(Material.Get(), false);
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(Parent.Get(), false);
@@ -840,6 +864,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFIDescendantOverridesStashedTest
 
 bool FMaterialFinalMFIDescendantOverridesStashedTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
 	TStrongObjectPtr<UMaterialFunctionMaterialLayerInstance> FinalInstance = CreateLayerInstance(Layer.Get(), TEXT("MLI_FinalTest_Final"), true);
@@ -913,6 +939,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFINonOverrideEntriesAllowedTest,
 
 bool FMaterialFinalMFINonOverrideEntriesAllowedTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
 	TStrongObjectPtr<UMaterialFunctionMaterialLayerInstance> FinalInstance = CreateLayerInstance(Layer.Get(), TEXT("MLI_FinalNoOverride_Final"), true);
@@ -933,6 +961,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFIRegistryTagsTest,
 
 bool FMaterialFinalMFIRegistryTagsTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
 	TStrongObjectPtr<UMaterialFunctionMaterialLayerInstance> FinalInstance = CreateLayerInstance(Layer.Get(), TEXT("MLI_FinalTags_Final"), true);
@@ -969,6 +999,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFIClearStashedOverridesTest,
 
 bool FMaterialFinalMFIClearStashedOverridesTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
 	TStrongObjectPtr<UMaterialFunctionMaterialLayerInstance> FinalInstance = CreateLayerInstance(Layer.Get(), TEXT("MLI_FinalClear_Final"), true);
@@ -1008,6 +1040,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalUsageFlagGoesToFinalAncestorTest,
 
 bool FMaterialFinalUsageFlagGoesToFinalAncestorTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	if (!CanAutoSetUsageFlags())
 	{
 		AddWarning(TEXT("Usage flags are only auto set in an editor that is not playing, skipping."));
@@ -1053,6 +1087,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalUsageFlagWithoutFinalUnchangedTes
 
 bool FMaterialFinalUsageFlagWithoutFinalUnchangedTest::RunTest(const FString& Parameters)
 {
+	using namespace MaterialFinalTests;
+
 	if (!CanAutoSetUsageFlags())
 	{
 		AddWarning(TEXT("Usage flags are only auto set in an editor that is not playing, skipping."));
