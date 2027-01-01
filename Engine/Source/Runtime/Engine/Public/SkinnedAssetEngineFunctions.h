@@ -3,9 +3,13 @@
 
 #pragma once
 
+#include "BoneIndices.h"
 #include "Containers/Array.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
+#include "Math/MathFwd.h"
+#include "PSOPrecacheFwd.h"
+#include "RHIFeatureLevel.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
@@ -18,13 +22,16 @@ class UMeshDeformerCollection;
 class UPhysicsAsset;
 class USkeletalMeshSocket;
 class USkeleton;
+class USkinnedMeshComponent;
 
 /**
  * The Engine objects of a skinned asset, for code that has a USkinnedAsset and not its type: the skeleton, the physics assets, the sockets
  * and the mesh deformers. An asset type that has them overrides these functions in a partial of its class that derives from this one,
  * which is constructed in place of this one. The functions here are for the types that have none.
  *
- * Code that has a USkeletalMesh uses FSkeletalMeshEngineData, which has the data and needs no virtual call.
+ * Code that has a USkeletalMesh uses FSkeletalMeshEngineData for these, which has the data and needs no virtual call.
+ *
+ * The functions that aren't virtual work for every asset type: the pose of its bones and sockets, and the PSO precaching of its materials.
  */
 UPARTIAL(USkinnedAsset)
 struct FSkinnedAssetEngineFunctions
@@ -62,6 +69,24 @@ struct FSkinnedAssetEngineFunctions
 
 	/** More deformers that components may use at runtime, so that the cook adds the data they need. */
 	UE_API virtual UMeshDeformerCollection* GetTargetMeshDeformers() const;
+
+	/** Precaches the PSOs of the asset's materials. Derived partials inherit it, one with a PostLoad of its own has to call this one. */
+	UE_API void PostLoad();
+
+	/** The reference pose of a bone or else of a socket, in component space. The identity if the asset has neither. */
+	UE_API FMatrix GetComposedRefPoseMatrix(FName InBoneName) const;
+
+	/**
+	 * Computes the component space transforms of the required bones from the transforms relative to their parents.
+	 * The required bones are sorted, so that each one comes after its parent, and the first is the root.
+	 */
+	UE_API void FillComponentSpaceTransforms(const TArray<FTransform>& InBoneSpaceTransforms, const TArray<FBoneIndexType>& InFillComponentSpaceTransformsRequiredBones, TArray<FTransform>& OutComponentSpaceTransforms) const;
+
+	/**
+	 * Adds the vertex factories that each material of the LODs from MinLODIndex on can be drawn with, for PSO precaching.
+	 * The component is the one that draws the asset, or null if it isn't known. The asset must have render data.
+	 */
+	UE_API void GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList, USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel);
 };
 
 /** Gives skeletal meshes the functions above, from their FSkeletalMeshEngineData. */

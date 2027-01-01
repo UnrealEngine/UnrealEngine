@@ -21,6 +21,7 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
+#include "SkeletalMeshEngineData.h"
 #include "StaticMeshResources.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
@@ -550,7 +551,7 @@ namespace UE::AssetCache::Private
 		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object))
 		{
 			SkeletalMesh->CalculateInvRefMatrices();
-			SkeletalMesh->InitMorphTargetsAndRebuildRenderData();
+			SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().InitMorphTargetsAndRebuildRenderData();
 		}
 #endif	  // WITH_EDITOR
 		if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))

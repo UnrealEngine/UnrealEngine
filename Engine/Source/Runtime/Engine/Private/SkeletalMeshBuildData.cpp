@@ -180,7 +180,7 @@ bool FSkeletalMeshBuildData::RemoveMorphTargets(TConstArrayView<FName> InMorphTa
 		if (IsInGameThread())
 		{
 			Mesh.MarkPackageDirty();
-			Mesh.RefreshComponentMorphTargets();
+			Mesh.GetPartial<FSkeletalMeshEngineData>().RefreshComponentMorphTargets();
 		}
 
 		if (bInRebuildRenderMesh)
@@ -364,7 +364,7 @@ bool FSkeletalMeshBuildData::RenameMorphTarget(FName InOldName, FName InNewName)
 	if (IsInGameThread())
 	{
 		Mesh.MarkPackageDirty();
-		Mesh.RefreshComponentMorphTargets();
+		Mesh.GetPartial<FSkeletalMeshEngineData>().RefreshComponentMorphTargets();
 	}
 
 	return true;

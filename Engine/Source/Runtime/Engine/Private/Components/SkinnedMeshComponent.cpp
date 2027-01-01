@@ -787,7 +787,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 	const bool bCPUSkin = bRenderStatic;
 
 	FPSOPrecacheVertexFactoryDataPerMaterialIndexList VFsPerMaterials;
-	GetSkinnedAsset()->GetVertexFactoryTypesPerMaterialIndex(VFsPerMaterials, this, MinLODIndex, bCPUSkin, FeatureLevel);
+	GetSkinnedAsset()->GetPartial<FSkinnedAssetEngineFunctions>().GetVertexFactoryTypesPerMaterialIndex(VFsPerMaterials, this, MinLODIndex, bCPUSkin, FeatureLevel);
 	bool bAnySectionCastsShadows = RenderData->AnyRenderSectionCastsShadows(MinLODIndex);
 
 	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;

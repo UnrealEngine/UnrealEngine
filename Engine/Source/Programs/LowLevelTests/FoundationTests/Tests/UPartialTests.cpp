@@ -2667,6 +2667,49 @@ TEST_CASE("Partials CrossModule", "[CoreUObject][Partials][UHT]")
 		CHECK(Cast<ICrossModulePartialInterface>(Derived) == static_cast<ICrossModulePartialInterface*>(&Derived->GetPartial<FCrossModulePartial>()));
 		CHECK(CallUFunction(Derived, TEXT("GetOwnerAndPartialValue")) == 38);
 	}
+	SECTION("A partial in this module overrides the one of the lower module for one of its classes only")
+	{
+		UClass* OverriddenClass = UCrossModuleOverriddenOwnerObject::StaticClass();
+		UClass* OtherClass = UCrossModuleNotOverriddenOwnerObject::StaticClass();
+		REQUIRE(OverriddenClass->GetOutermost() == Class->GetOutermost());
+		REQUIRE(OtherClass->GetOutermost() == Class->GetOutermost());
+
+		// Calls go through the base class and the base partial, as they do in the module of the class
+		auto GetKind = [](const UCrossModulePartialOwnerObject* Owner) { return Owner->GetPartial<FCrossModuleOwnerModulePartial>().GetKind(); };
+		UCrossModuleOverriddenOwnerObject* Overridden = NewObject<UCrossModuleOverriddenOwnerObject>();
+		UCrossModuleNotOverriddenOwnerObject* Other = NewObject<UCrossModuleNotOverriddenOwnerObject>();
+		CHECK(GetKind(Overridden) == 3);
+		CHECK(GetKind(Other) == 1);
+		CHECK(GetKind(Obj) == 1);
+		CHECK(CallUFunction(Overridden, TEXT("GetKindUFunction")) == 3);
+		CHECK(CallUFunction(Other, TEXT("GetKindUFunction")) == 1);
+		CHECK(GetKind(GetDefault<UCrossModuleOverriddenOwnerObject>()) == 3);
+		CHECK(GetKind(GetDefault<UCrossModuleNotOverriddenOwnerObject>()) == 1);
+		CHECK(GetKind(GetDefault<UCrossModulePartialOwnerObject>()) == 1);
+
+		FCrossModuleHigherModuleOverride& Override = Overridden->GetPartial<FCrossModuleHigherModuleOverride>();
+		CHECK(&Overridden->GetPartial<FCrossModuleOwnerModulePartial>() == &Override);
+		CHECK(&Override.GetOwner() == Overridden);
+		CHECK(Override.OwnerModuleValue == 21);
+		CHECK(Overridden->GetPartial<FCrossModulePartial>().CrossModuleValue == 31);
+		CHECK(Other->GetPartial<FCrossModulePartial>().CrossModuleValue == 31);
+
+		const int32 PostLoadCountBefore = FCrossModuleHigherModuleOverride::PostLoadCount;
+		for (UObject* Loaded : TArray<UObject*>{ Overridden, Other, Obj })
+		{
+			Loaded->SetFlags(RF_NeedPostLoad);
+			Loaded->ConditionalPostLoad();
+		}
+		CHECK(FCrossModuleHigherModuleOverride::PostLoadCount == PostLoadCountBefore + 1);
+
+		const int32 BeginDestroyCountBefore = FCrossModuleHigherModuleOverride::BeginDestroyCount;
+		TWeakObjectPtr<UObject> WeakOverridden = Overridden;
+		TWeakObjectPtr<UObject> WeakOther = Other;
+		CollectGarbage(RF_NoFlags);
+		CHECK(!WeakOverridden.IsValid());
+		CHECK(!WeakOther.IsValid());
+		CHECK(FCrossModuleHigherModuleOverride::BeginDestroyCount == BeginDestroyCountBefore + 1);
+	}
 	SECTION("An exported BeginDestroy of a partial runs for the class and for a subclass in this module")
 	{
 		Obj->AddToRoot();

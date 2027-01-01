@@ -13,6 +13,7 @@
 
 #include "SkeletalDebugRendering.h"
 #include "SkeletalMeshEngineData.h"
+#include "SkinnedAssetEngineFunctions.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "AnimCustomInstanceHelper.h"
 #include "ControlRigObjectBinding.h"
@@ -1683,7 +1684,7 @@ void UControlRigComponent::TransferOutputs()
 
 						TArray<FTransform> OutSpaceBases;
 						OutSpaceBases.SetNumUninitialized(BoneSpaceTransforms.Num());
-						SkeletalMesh->FillComponentSpaceTransforms(BoneSpaceTransforms, SkeletalMeshComponent->FillComponentSpaceTransformsRequiredBones, SkeletalMeshComponent->GetEditableComponentSpaceTransforms());
+						SkeletalMesh->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(BoneSpaceTransforms, SkeletalMeshComponent->FillComponentSpaceTransformsRequiredBones, SkeletalMeshComponent->GetEditableComponentSpaceTransforms());
 
 						if (Proxy)
 						{

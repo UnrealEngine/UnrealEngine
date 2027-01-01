@@ -171,10 +171,6 @@ public:
 	UE_API virtual const FReferenceSkeleton& GetRefSkeleton() const override;
 	UE_API virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index) override;
 	UE_API virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const override;
-	virtual FMatrix GetComposedRefPoseMatrix(FName BoneName) const override
-	{
-		return FMatrix::Identity;
-	}
 	virtual FMatrix GetComposedRefPoseMatrix(int32 BoneIndex) const override
 	{
 		return FMatrix::Identity;

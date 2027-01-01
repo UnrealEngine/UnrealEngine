@@ -25,9 +25,6 @@
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
-#include "Engine/World.h"
-#include "GameFramework/Actor.h"
-#include "Math/RotationTranslationMatrix.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/NiagaraObjectVersion.h"
@@ -65,7 +62,6 @@
 #include "UObject/DevObjectVersion.h"
 #include "UnrealEngine.h"
 #include "EditorFramework/AssetImportData.h"
-#include "Engine/SkeletalMeshSocket.h"
 #include "ClothingAssetBase.h"
 #include "Async/Async.h"
 #include "Misc/UObjectToken.h"
@@ -80,7 +76,6 @@
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 #include "Animation/MeshDeformerCollection.h"
 #include "Animation/MeshDeformer.h"
-#include "ObjectCacheContext.h"
 #include "Nanite/NaniteEngineUtilities.h"
 
 #if WITH_EDITOR
@@ -2847,7 +2842,7 @@ bool USkeletalMesh::CommitMeshDescription(
 				if (IsInGameThread())
 				{
 					const FSkinnedMeshComponentRecreateRenderStateContext RecreateContext(this);
-					RefreshComponentMorphTargets();
+					GetPartial<FSkeletalMeshEngineData>().RefreshComponentMorphTargets();
 				}
 			}
 		}
@@ -3042,9 +3037,10 @@ void USkeletalMesh::ClearMeshDescriptionAndBulkData(const int32 InLODIndex)
 
 void USkeletalMesh::Clear()
 {
+	FSkeletalMeshEngineData& EngineData = GetPartial<FSkeletalMeshEngineData>();
 	if (GetNumMorphTargets() > 0)
 	{
-		UnregisterAllMorphTarget();
+		EngineData.UnregisterAllMorphTarget();
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -3059,7 +3055,6 @@ void USkeletalMesh::Clear()
 	SetNumSourceModels(0);
 	GetMaterials().Empty();
 	GetRefSkeleton().Empty();
-	FSkeletalMeshEngineData& EngineData = GetPartial<FSkeletalMeshEngineData>();
 	EngineData.SetSkeleton(nullptr);
 	EngineData.SetPhysicsAsset(nullptr);
 	GetRefBasesInvMatrix().Empty();
@@ -5131,48 +5126,6 @@ void USkeletalMesh::DebugVerifySkeletalMeshLOD()
 	}
 }
 
-void USkeletalMesh::InitMorphTargetsAndRebuildRenderData()
-{
-#if WITH_EDITOR
-	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(this);
-#endif
-	
-	// need to refresh the map
-	InitMorphTargets();
-
-	if (IsInGameThread())
-	{
-		MarkPackageDirty();
-		RefreshComponentMorphTargets();
-	}
-}
-
-void USkeletalMesh::RefreshComponentMorphTargets()
-{
-	for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-	{
-		if (It->GetSkeletalMeshAsset() == this)
-		{
-			It->RefreshMorphTargets();
-		}
-	}
-}
-
-void USkeletalMesh::UnregisterAllMorphTarget()
-{
-#if WITH_EDITOR
-	if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
-	{
-		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
-		{
-			SkelMeshModel->LODModels[LODIndex].MorphTargets.Empty();
-		}
-	}
-#endif
-	SetMorphTargetNames({});
-	InitMorphTargetsAndRebuildRenderData();
-}
-
 void USkeletalMesh::RebuildMorphTargetIndexMap()
 {
 	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
@@ -5286,37 +5239,6 @@ FMatrix USkeletalMesh::GetRefPoseMatrix( int32 BoneIndex ) const
 	// Make sure quaternion is normalized!
 	BoneTransform.NormalizeRotation();
 	return BoneTransform.ToMatrixWithScale();
-}
-
-FMatrix USkeletalMesh::GetComposedRefPoseMatrix( FName InBoneName ) const
-{
-	FMatrix LocalPose( FMatrix::Identity );
-
-	if ( InBoneName != NAME_None )
-	{
-		int32 BoneIndex = GetRefSkeleton().FindBoneIndex(InBoneName);
-		if (BoneIndex != INDEX_NONE)
-		{
-			return GetComposedRefPoseMatrix(BoneIndex);
-		}
-		else
-		{
-			USkeletalMeshSocket const* Socket = GetPartial<FSkeletalMeshEngineData>().FindSocket(InBoneName);
-
-			if(Socket != nullptr)
-			{
-				BoneIndex = GetRefSkeleton().FindBoneIndex(Socket->BoneName);
-
-				if(BoneIndex != INDEX_NONE)
-				{
-					const FRotationTranslationMatrix SocketMatrix(Socket->RelativeRotation, Socket->RelativeLocation);
-					LocalPose = SocketMatrix * GetComposedRefPoseMatrix(BoneIndex);
-				}
-			}
-		}
-	}
-
-	return LocalPose;
 }
 
 FMatrix USkeletalMesh::GetComposedRefPoseMatrix(int32 InBoneIndex) const
@@ -6423,59 +6345,6 @@ void USkeletalMesh::AddSkinWeightProfile(const FSkinWeightProfileInfo& Profile)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SkinWeightProfiles.Add(Profile); 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void USkeletalMesh::ReleaseSkinWeightProfileResources()
-{
-	// Mark every component using this mesh dirty so its render state is
-	// recreated, dropping cached pointers into the profile buffers
-	// (FSkeletalMeshObjectLOD::MeshObjectWeightBuffer, FVertexFactory::Streams,
-	// cached FMeshDrawCommands) before we release them.
-	// The recreate re-reads FSkelMeshComponentLODInfo::OverrideProfileSkinWeights, so those
-	// references are dropped too and the active profiles requested again once released.
-	TArray<TPair<TWeakObjectPtr<USkinnedMeshComponent>, FSkinWeightProfileStack>> ProfileStacksToRestore;
-	{
-		FObjectCacheContextScope ObjectCacheScope;
-		for (ISkinnedMeshComponent* Component :
-			 ObjectCacheScope.GetContext().GetSkinnedMeshComponents(this))
-		{
-			IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
-			if (USkinnedMeshComponent* SkinnedMeshComponent = PrimitiveComponent->GetUObject<USkinnedMeshComponent>())
-			{
-				const FSkinWeightProfileStack ProfileStack = SkinnedMeshComponent->PrepareForSkinWeightProfileBufferRelease();
-				// Components being destroyed or whose world is tearing down don't need their profiles back.
-				const UWorld* World = SkinnedMeshComponent->GetWorld();
-				const AActor* Owner = SkinnedMeshComponent->GetOwner();
-				const bool bLeavingWorld = SkinnedMeshComponent->IsBeingDestroyed() || (World && World->bIsTearingDown)
-					|| (Owner && Owner->IsActorBeingDestroyed());
-				if (!ProfileStack.IsEmpty() && !bLeavingWorld)
-				{
-					ProfileStacksToRestore.Emplace(SkinnedMeshComponent, ProfileStack);
-				}
-			}
-
-			if (PrimitiveComponent->IsRenderStateCreated())
-			{
-				PrimitiveComponent->MarkRenderStateDirty();
-			}
-		}
-	}
-
-	if (FSkeletalMeshRenderData* RenderData = GetResourceForRendering())
-	{
-		for (FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
-		{
-			LODData.SkinWeightProfilesData.ReleaseResources();
-		}
-	}
-
-	for (const TPair<TWeakObjectPtr<USkinnedMeshComponent>, FSkinWeightProfileStack>& ProfileStackToRestore : ProfileStacksToRestore)
-	{
-		if (USkinnedMeshComponent* SkinnedMeshComponent = ProfileStackToRestore.Key.Get())
-		{
-			SkinnedMeshComponent->RestoreSkinWeightProfileStack(ProfileStackToRestore.Value);
-		}
-	}
 }
 
 TArray<FString> USkeletalMesh::K2_GetAllSkinWeightProfileNames() const

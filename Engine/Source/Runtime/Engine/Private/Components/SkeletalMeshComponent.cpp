@@ -33,6 +33,7 @@
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalRender.h"
 #include "SkinnedAssetCompiler.h"
+#include "SkinnedAssetEngineFunctions.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "AutoRTFM.h"
@@ -151,7 +152,7 @@ namespace UE::SkeletalMeshComponent::Private
 	}
 }
 
-// Deprecated. Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and "a.SkinnedAsset.ISPC", see SkinnedAsset.cpp.
+// Deprecated. Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and "a.SkinnedAsset.ISPC", see SkinnedAssetEngineFunctions.cpp.
 #if !defined(ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT)
 #define ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT 1
 #endif
@@ -2640,7 +2641,7 @@ void USkeletalMeshComponent::PerformAnimationProcessing(const USkeletalMesh* InS
 		}
 
 		// Fill SpaceBases from LocalAtoms
-		InSkeletalMesh->FillComponentSpaceTransforms(OutBoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, OutSpaceBases);
+		InSkeletalMesh->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(OutBoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, OutSpaceBases);
 	}
 }
 
@@ -3325,7 +3326,7 @@ void USkeletalMeshComponent::PostAnimEvaluation(FAnimationEvaluationContext& Eva
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FAnimationRuntime::LerpBoneTransforms(BoneSpaceTransforms, CachedBoneSpaceTransforms, Alpha, RequiredBones);
-			GetSkeletalMeshAsset()->FillComponentSpaceTransforms(BoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, GetEditableComponentSpaceTransforms());
+			GetSkeletalMeshAsset()->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(BoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, GetEditableComponentSpaceTransforms());
 
 			// interpolate curve
 			AnimCurves.LerpTo(CachedCurve, Alpha);
@@ -3858,7 +3859,7 @@ void USkeletalMeshComponent::ResetToRefPose()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		BoneSpaceTransforms = SkelMesh->GetRefSkeleton().GetRefBonePose();
 		//Mini RefreshBoneTransforms (the bit we actually care about)
-		SkelMesh->FillComponentSpaceTransforms(BoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, GetEditableComponentSpaceTransforms());
+		SkelMesh->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(BoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, GetEditableComponentSpaceTransforms());
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bNeedToFlipSpaceBaseBuffers = true; // Have updated space bases so need to flip
 		FlipEditableSpaceBases();
@@ -5020,7 +5021,7 @@ void USkeletalMeshComponent::ParallelDuplicateAndInterpolate(FAnimationEvaluatio
 			}
 
 			FAnimationRuntime::LerpBoneTransforms(InAnimEvaluationContext.BoneSpaceTransforms, InAnimEvaluationContext.CachedBoneSpaceTransforms, Alpha, RequiredBones);
-			InAnimEvaluationContext.SkeletalMesh->FillComponentSpaceTransforms(InAnimEvaluationContext.BoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, InAnimEvaluationContext.ComponentSpaceTransforms);
+			InAnimEvaluationContext.SkeletalMesh->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(InAnimEvaluationContext.BoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, InAnimEvaluationContext.ComponentSpaceTransforms);
 
 			// interpolate curve
 			InAnimEvaluationContext.Curve.LerpTo(InAnimEvaluationContext.CachedCurve, Alpha);

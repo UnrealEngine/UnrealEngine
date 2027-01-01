@@ -62,7 +62,7 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 
 		if (NewSkeletalMesh->GetNumMorphTargets() > 0)
 		{
-			NewSkeletalMesh->UnregisterAllMorphTarget();
+			NewSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().UnregisterAllMorphTarget();
 		}
 
 		FSkeletalMeshModel* ImportedResource = NewSkeletalMesh->GetImportedModel();

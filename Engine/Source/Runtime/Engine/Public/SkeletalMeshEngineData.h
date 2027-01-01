@@ -31,7 +31,8 @@ class UThumbnailInfo;
 /**
  * The Engine part of a skeletal mesh: its skeleton, sockets, physics assets and per poly collision, clothing assets, post process
  * animation blueprint, node mappings and mesh deformers. With editor-only data it also holds where the mesh was imported from, how its
- * thumbnail is drawn, the assets attached to its preview and the control rig it is animated with.
+ * thumbnail is drawn, the assets attached to its preview and the control rig it is animated with. Changes of the mesh that components
+ * using it must follow, such as the release of its skin weight profiles, are here too.
  *
  * It implements the mesh's IInterface_CollisionDataProvider, for the per poly collision, and INodeMappingProviderInterface.
  * Cast<IInterface_CollisionDataProvider>(Mesh) returns this partial.
@@ -186,6 +187,26 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	UE_API FDelegateHandle RegisterOnClothingChange(const FSimpleMulticastDelegate::FDelegate& InDelegate);
 	UE_API void UnregisterOnClothingChange(const FDelegateHandle& InHandle);
 #endif
+
+	// Components that use the mesh
+
+	/** Initializes the morph targets, rebuilds the render data in the editor, and makes the components look up their morph targets again. */
+	UE_API void InitMorphTargetsAndRebuildRenderData();
+
+	/**
+	 * Removes all morph targets, and updates the render data and the components as InitMorphTargetsAndRebuildRenderData does.
+	 * In the editor, that rebuild adds the morph targets of the source meshes again.
+	 */
+	UE_API void UnregisterAllMorphTarget();
+
+	/** Makes all components that use the mesh look up their active morph targets again. */
+	void RefreshComponentMorphTargets();
+
+	/**
+	 * Releases the resources of all skin weight profiles of the mesh. Components that use them drop their references first and request
+	 * their active profiles again afterwards.
+	 */
+	UE_API void ReleaseSkinWeightProfileResources();
 
 	/** Null without editor-only data. */
 	UFUNCTION(BlueprintGetter)

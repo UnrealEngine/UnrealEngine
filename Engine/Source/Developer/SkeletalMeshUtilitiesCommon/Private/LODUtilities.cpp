@@ -1317,7 +1317,7 @@ void CreateLODMorphTarget(
 		SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels(SkeletalMesh->IsCompiling());
 		if (IsInGameThread() && !SkeletalMesh->IsCompiling())
 		{
-			SkeletalMesh->InitMorphTargetsAndRebuildRenderData();
+			SkeletalMesh->GetPartial<FSkeletalMeshEngineData>().InitMorphTargetsAndRebuildRenderData();
 		}
 	}
 }
@@ -3566,7 +3566,7 @@ static void BuildMorphTargetsInternal(
 		BaseSkelMesh->GetPartial<FSkeletalMeshBuildData>().RebuildMorphTargetNamesFromLODModels(true);
 		if (IsInGameThread() && !BaseSkelMesh->IsCompiling())
 		{
-			BaseSkelMesh->InitMorphTargetsAndRebuildRenderData();
+			BaseSkelMesh->GetPartial<FSkeletalMeshEngineData>().InitMorphTargetsAndRebuildRenderData();
 		}
 	}
 }

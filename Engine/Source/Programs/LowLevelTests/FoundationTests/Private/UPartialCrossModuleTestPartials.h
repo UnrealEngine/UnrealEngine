@@ -68,3 +68,18 @@ struct FCrossModuleOverridingPartial : public FCrossModuleOwnerModulePartial
 	UFUNCTION()
 	int32 GetDerivedOwnerValue() const { return GetOwner().DerivedOwnerValue; }
 };
+
+// Overrides a partial of another module for one class of that module. Code there calls it through the base partial, without knowing of it
+UPARTIAL(UCrossModuleOverriddenOwnerObject)
+struct FCrossModuleHigherModuleOverride : public FCrossModuleOwnerModulePartial
+{
+	GENERATED_BODY()
+
+	virtual int32 GetKind() const override { return 3; }
+
+	void PostLoad() { ++PostLoadCount; }
+	void BeginDestroy() { ++BeginDestroyCount; }
+
+	static inline int32 PostLoadCount = 0;
+	static inline int32 BeginDestroyCount = 0;
+};

@@ -3384,7 +3384,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(UMetaHumanCharacter* InCh
 	// delete morph targets if there are any
 	if (CharacterData->FaceMesh->GetNumMorphTargets() > 0)
 	{
-		CharacterData->FaceMesh->UnregisterAllMorphTarget();
+		CharacterData->FaceMesh->GetPartial<FSkeletalMeshEngineData>().UnregisterAllMorphTarget();
 	}
 
 	// set the face mesh DNA back to the archetype
@@ -3438,7 +3438,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 	// delete morph targets if there are any
 	if (CharacterData->BodyMesh->GetNumMorphTargets() > 0)
 	{
-		CharacterData->BodyMesh->UnregisterAllMorphTarget();
+		CharacterData->BodyMesh->GetPartial<FSkeletalMeshEngineData>().UnregisterAllMorphTarget();
 	}
 
 	// set the body mesh DNA back to the archetype

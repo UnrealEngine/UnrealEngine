@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinnedAssetEngineFunctions.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "DeformerGroomDomainsSource.h"
@@ -105,7 +106,7 @@ namespace UE::Groom::Private
 									// Get the component space transforms
 									BonesTransforms.Init(FTransform::Identity, RefBasesInvMatrix->Num());
 								
-									SkelMesh->GetSkinnedAsset()->FillComponentSpaceTransforms(
+									SkelMesh->GetSkinnedAsset()->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(
 										SkelMesh->GetBoneSpaceTransforms(), GuidesBones, BonesTransforms);
 
 									// Fill ref to local and bind matrices

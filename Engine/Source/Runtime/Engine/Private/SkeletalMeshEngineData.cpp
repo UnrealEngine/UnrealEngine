@@ -11,15 +11,22 @@
 #include "Animation/Skeleton.h"
 #include "AnimationRuntime.h"
 #include "ClothingAssetBase.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "ObjectCacheContext.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
+#include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
 #endif
 
@@ -630,6 +637,105 @@ int32 FSkeletalMeshEngineData::GetClothingAssetIndex(const FGuid& InAssetGuid) c
 		}
 	}
 	return INDEX_NONE;
+}
+
+void FSkeletalMeshEngineData::InitMorphTargetsAndRebuildRenderData()
+{
+	USkeletalMesh& Mesh = GetOwner();
+
+#if WITH_EDITOR
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(&Mesh);
+#endif
+
+	// need to refresh the map
+	Mesh.InitMorphTargets();
+
+	if (IsInGameThread())
+	{
+		Mesh.MarkPackageDirty();
+		RefreshComponentMorphTargets();
+	}
+}
+
+void FSkeletalMeshEngineData::UnregisterAllMorphTarget()
+{
+	USkeletalMesh& Mesh = GetOwner();
+
+#if WITH_EDITOR
+	if (FSkeletalMeshModel* SkelMeshModel = Mesh.GetImportedModel())
+	{
+		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+		{
+			SkelMeshModel->LODModels[LODIndex].MorphTargets.Empty();
+		}
+	}
+#endif
+	Mesh.SetMorphTargetNames({});
+	InitMorphTargetsAndRebuildRenderData();
+}
+
+void FSkeletalMeshEngineData::RefreshComponentMorphTargets()
+{
+	for (TObjectIterator<USkinnedMeshComponent> It; It; ++It)
+	{
+		if (It->GetSkinnedAsset() == &GetOwner())
+		{
+			It->RefreshMorphTargets();
+		}
+	}
+}
+
+void FSkeletalMeshEngineData::ReleaseSkinWeightProfileResources()
+{
+	// Mark every component using this mesh dirty so its render state is
+	// recreated, dropping cached pointers into the profile buffers
+	// (FSkeletalMeshObjectLOD::MeshObjectWeightBuffer, FVertexFactory::Streams,
+	// cached FMeshDrawCommands) before we release them.
+	// The recreate re-reads FSkelMeshComponentLODInfo::OverrideProfileSkinWeights, so those
+	// references are dropped too and the active profiles requested again once released.
+	TArray<TPair<TWeakObjectPtr<USkinnedMeshComponent>, FSkinWeightProfileStack>> ProfileStacksToRestore;
+	{
+		FObjectCacheContextScope ObjectCacheScope;
+		for (ISkinnedMeshComponent* Component :
+			 ObjectCacheScope.GetContext().GetSkinnedMeshComponents(&GetOwner()))
+		{
+			IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+			if (USkinnedMeshComponent* SkinnedMeshComponent = PrimitiveComponent->GetUObject<USkinnedMeshComponent>())
+			{
+				const FSkinWeightProfileStack ProfileStack = SkinnedMeshComponent->PrepareForSkinWeightProfileBufferRelease();
+				// Components being destroyed or whose world is tearing down don't need their profiles back.
+				const UWorld* World = SkinnedMeshComponent->GetWorld();
+				const AActor* Owner = SkinnedMeshComponent->GetOwner();
+				const bool bLeavingWorld = SkinnedMeshComponent->IsBeingDestroyed() || (World && World->bIsTearingDown)
+					|| (Owner && Owner->IsActorBeingDestroyed());
+				if (!ProfileStack.IsEmpty() && !bLeavingWorld)
+				{
+					ProfileStacksToRestore.Emplace(SkinnedMeshComponent, ProfileStack);
+				}
+			}
+
+			if (PrimitiveComponent->IsRenderStateCreated())
+			{
+				PrimitiveComponent->MarkRenderStateDirty();
+			}
+		}
+	}
+
+	if (FSkeletalMeshRenderData* RenderData = GetOwner().GetResourceForRendering())
+	{
+		for (FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
+		{
+			LODData.SkinWeightProfilesData.ReleaseResources();
+		}
+	}
+
+	for (const TPair<TWeakObjectPtr<USkinnedMeshComponent>, FSkinWeightProfileStack>& ProfileStackToRestore : ProfileStacksToRestore)
+	{
+		if (USkinnedMeshComponent* SkinnedMeshComponent = ProfileStackToRestore.Key.Get())
+		{
+			SkinnedMeshComponent->RestoreSkinWeightProfileStack(ProfileStackToRestore.Value);
+		}
+	}
 }
 
 void FSkeletalMeshEngineData::GetClothingAssetsInUse(TArray<UClothingAssetBase*>& OutClothingAssets) const

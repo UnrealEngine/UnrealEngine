@@ -16,6 +16,7 @@
 #include "PSOPrecacheComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinnedAssetEngineFunctions.h"
 #include "Stats/Stats.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeformableComponentBase)
@@ -711,7 +712,7 @@ void UChaosDeformableComponentBase::UpdateComponentSpaceTransforms()
 		if (RenderData && RenderData->LODRenderData.IsValidIndex(LODIndex))
 		{
 			FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
-			Asset->FillComponentSpaceTransforms(Asset->GetRefSkeleton().GetRefBonePose(), LODData.RequiredBones, GetEditableComponentSpaceTransforms());
+			Asset->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(Asset->GetRefSkeleton().GetRefBonePose(), LODData.RequiredBones, GetEditableComponentSpaceTransforms());
 
 			bNeedToFlipSpaceBaseBuffers = true;  // Have updated space bases so need to flip
 			FlipEditableSpaceBases();

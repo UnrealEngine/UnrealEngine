@@ -10,13 +10,20 @@
 #include "BoneWeights.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 #include "Misc/SecureHash.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshVertexBuffer.h"
+#include "Rendering/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfileDefaults.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "ScopedTransaction.h"
 #include "Serialization/MemoryReader.h"
@@ -26,6 +33,7 @@
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "SkinnedAssetCompiler.h"
 #include "StripDataFlags.h"
+#include "Tests/AutomationCommon.h"
 #include "UObject/Package.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
@@ -250,6 +258,121 @@ bool FBlueprintFunctionsTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("RemoveSkinWeightProfile succeeds"), BuildData.RemoveSkinWeightProfile(HeavyProfile, true));
 	TestEqual(TEXT("The other profile stays"), GetProfileNames(*Mesh), TArray<FName>({ LightProfile }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMorphTargetRefreshTest, "System.Engine.SkeletalMeshBuildData.MorphTargetRefresh", TestFlags)
+bool FMorphTargetRefreshTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	FSkeletalMeshEngineData& EngineData = Mesh->GetPartial<FSkeletalMeshEngineData>();
+
+	// The components aren't registered, so only the mesh refreshes their active morph targets.
+	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	Component->SetSkeletalMeshAsset(Mesh);
+	Component->SetMorphTarget(AuthoredMorph, 1.0f);
+	USkeletalMesh* OtherMesh = MakeCheckedMesh(*this);
+	if (!OtherMesh)
+	{
+		return false;
+	}
+	USkeletalMeshComponent* OtherComponent = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	OtherComponent->SetSkeletalMeshAsset(OtherMesh);
+	OtherComponent->SetMorphTarget(AuthoredMorph, 1.0f);
+	TestEqual(TEXT("No morph target is active before the refresh"), Component->ActiveMorphTargets.Num(), 0);
+
+	EngineData.InitMorphTargetsAndRebuildRenderData();
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
+	TestEqual(TEXT("The morph target can be looked up"), Mesh->FindMorphTargetIndex(AuthoredMorph), 0);
+	TestEqual(TEXT("The morph target is active on the component"), Component->ActiveMorphTargets.Num(), 1);
+	TestEqual(TEXT("A component with another mesh isn't refreshed"), OtherComponent->ActiveMorphTargets.Num(), 0);
+
+	// The rebuild would bring back a morph target that the source meshes still have. The LOD models keep it here.
+	for (int32 LODIndex = 0; LODIndex < Mesh->GetLODNum(); ++LODIndex)
+	{
+		Mesh->ModifyMeshDescription(LODIndex);
+		FMeshDescription* Description = Mesh->GetMeshDescription(LODIndex);
+		if (!TestNotNull(TEXT("The LOD has a source mesh"), Description) || !Description)
+		{
+			return false;
+		}
+		FSkeletalMeshAttributes(*Description).UnregisterMorphTargetAttribute(AuthoredMorph);
+		USkeletalMesh::FCommitMeshDescriptionParams Params;
+		Params.bUpdateMorphTargets = false;
+		Mesh->CommitMeshDescription(LODIndex, Params);
+	}
+	TestEqual(TEXT("The mesh still has the morph target"), Mesh->GetNumMorphTargets(), 1);
+
+	EngineData.UnregisterAllMorphTarget();
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
+	TestEqual(TEXT("The mesh has no morph target"), Mesh->GetNumMorphTargets(), 0);
+	TestEqual(TEXT("A removed morph target can't be looked up"), Mesh->FindMorphTargetIndex(AuthoredMorph), static_cast<int32>(INDEX_NONE));
+	for (const FSkeletalMeshLODModel& Model : Mesh->GetImportedModel()->LODModels)
+	{
+		TestEqual(TEXT("The LOD has no morph target"), Model.MorphTargets.Num(), 0);
+	}
+	TestEqual(TEXT("No morph target is active on the component"), Component->ActiveMorphTargets.Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReleaseSkinWeightProfilesTest, "System.Engine.SkeletalMeshBuildData.ReleaseSkinWeightProfiles", TestFlags)
+bool FReleaseSkinWeightProfilesTest::RunTest(const FString& Parameters)
+{
+	// Without the CPU copy of the base weights, a buffer needs a readback from the GPU
+	const FScopedCVar<int32> AllowCPU(TEXT("r.SkinWeightProfile.AllowCPU"), 1);
+	const FScopedCVar<bool> OnRenderThread(TEXT("r.SkinnedMesh.SkinWeightProfilesOnRenderThread"), false);
+	// These are set directly, because setting the console variables changes every loaded mesh
+	const TGuardValue<int32> ModeGuard(GSkinWeightProfilesLoadByDefaultMode, -1);
+	const TGuardValue<int32> AllowedLODGuard(GSkinWeightProfilesAllowedFromLOD, -1);
+
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+	if (!TestNotNull(TEXT("The mesh has render data"), RenderData) || !RenderData)
+	{
+		return false;
+	}
+
+	FTestWorldWrapper World;
+	if (!TestTrue(TEXT("The world is created"), World.CreateTestWorld(EWorldType::Game)))
+	{
+		return false;
+	}
+	AActor* Actor = World.GetTestWorld()->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("The actor is spawned"), Actor) || !Actor)
+	{
+		return false;
+	}
+	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(Actor);
+	Component->SetSkeletalMeshAsset(Mesh);
+	Component->RegisterComponent();
+
+	// The component uses the buffers of a profile at once when they exist.
+	const FSkinWeightProfileStack Stack(HeavyProfile);
+	for (FSkeletalMeshLODRenderData& LOD : RenderData->LODRenderData)
+	{
+		TestNotNull(TEXT("The profile has a buffer"), LOD.GetSkinWeightProfileVertexBuffer(Stack));
+	}
+	TestTrue(TEXT("The component uses the profile"), Component->SetSkinWeightProfile(HeavyProfile) && Component->IsUsingSkinWeightProfile());
+
+	Mesh->GetPartial<FSkeletalMeshEngineData>().ReleaseSkinWeightProfileResources();
+	for (const FSkeletalMeshLODRenderData& LOD : RenderData->LODRenderData)
+	{
+		TestFalse(TEXT("The buffer is released"), LOD.SkinWeightProfilesData.ContainsOverrideBuffer(Stack));
+		TestTrue(TEXT("The profile itself stays"), LOD.SkinWeightProfilesData.ContainsProfile(HeavyProfile));
+	}
+	TestFalse(TEXT("The component doesn't use the released buffer"), Component->IsUsingSkinWeightProfile());
+	TestTrue(TEXT("The component asks for its profile again"), Component->IsSkinWeightProfilePending());
+
+	Component->DestroyComponent();
+	World.DestroyTestWorld(true);
 	return true;
 }
 

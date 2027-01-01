@@ -2063,7 +2063,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 		FSkeletalMeshEngineData& EngineData = SkeletalMesh->GetPartial<FSkeletalMeshEngineData>();
 		EngineData.SetSkeleton(nullptr);
 		EngineData.SetPhysicsAsset(nullptr);
-		SkeletalMesh->UnregisterAllMorphTarget();
+		EngineData.UnregisterAllMorphTarget();
 
 		SkeletalMesh->ReleaseResources();
 	}
@@ -2788,7 +2788,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ReimportSkeletalMesh(USkeletalMesh* Mesh, UF
 		//Do not empty the morph if we import weights only
 		if (Mesh->GetNumMorphTargets() > 0 && !ImportOptions->bImportAsSkeletalSkinning)
 		{
-			Mesh->UnregisterAllMorphTarget();
+			Mesh->GetPartial<FSkeletalMeshEngineData>().UnregisterAllMorphTarget();
 		}
 
 		// set import options, how about others?

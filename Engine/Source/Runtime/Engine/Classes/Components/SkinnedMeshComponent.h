@@ -2265,6 +2265,7 @@ public:
 
 	friend class FSkinnedMeshComponentHelper;
 	friend class FRenderStateRecreator;
+	friend struct FSkeletalMeshEngineData;
 	friend class FSkeletalMeshStreamOut;
 	friend struct UE::Anim::FSkinnedMeshComponentExtensions;
 

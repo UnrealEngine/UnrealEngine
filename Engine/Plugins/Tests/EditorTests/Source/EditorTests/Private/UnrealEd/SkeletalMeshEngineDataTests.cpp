@@ -12,14 +12,20 @@
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/AssetUserData.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "Factories/FbxSkeletalMeshImportData.h"
+#include "HAL/IConsoleManager.h"
 #include "ImportUtils/SkeletalMeshImportUtils.h"
 #include "ImportUtils/SkelImport.h"
+#include "LocalVertexFactory.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "PSOPrecacheVertexFactoryData.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Serialization/CookedPropertyOrder.h"
@@ -594,6 +600,224 @@ bool FSkinnedAssetEngineFunctionsTest::RunTest(const FString& Parameters)
 	Index = 0;
 	TestNull(TEXT("FindSocketInfo finds none on a cloth asset"), ClothFunctions.FindSocketInfo(TEXT("Socket"), Transform, BoneIndex, Index));
 	TestTrue(TEXT("FindSocketInfo sets its results for a cloth asset"), Transform.Equals(FTransform::Identity) && BoneIndex == INDEX_NONE && Index == INDEX_NONE);
+	return true;
+}
+
+/** The reference pose is found by the name of a bone or socket, and is the identity for a name that the asset has neither of. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinnedAssetRefPoseByNameTest, "Editor.Meshes.SkeletalMesh.RefPoseByName", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSkinnedAssetRefPoseByNameTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::SkeletalMeshEngineDataTest;
+
+	USkeletalMesh* Mesh = CreateBuiltMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Mesh->MarkAsGarbage(); };
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const int32 BoneIndex = RefSkeleton.GetNum() - 1;
+	if (!TestTrue(TEXT("The mesh has bones"), BoneIndex > 0))
+	{
+		return false;
+	}
+	const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+
+	USkeletalMeshSocket* Socket = CreateSocket(Mesh, TEXT("TestSocket"), BoneName);
+	Socket->RelativeLocation = FVector(1.0, 2.0, 3.0);
+	Socket->RelativeRotation = FRotator(10.0, 20.0, 30.0);
+	TArray<TObjectPtr<USkeletalMeshSocket>>& Sockets = Mesh->GetPartial<FSkeletalMeshEngineData>().GetMeshOnlySocketList();
+	Sockets.Add(Socket);
+	Sockets.Add(CreateSocket(Mesh, TEXT("SocketWithoutBone"), TEXT("NoSuchBone")));
+
+	// The transforms from each bone to the root, multiplied here
+	FTransform Expected = RefSkeleton.GetRefBonePose()[BoneIndex];
+	for (int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex); ParentIndex != INDEX_NONE; ParentIndex = RefSkeleton.GetParentIndex(ParentIndex))
+	{
+		Expected = Expected * RefSkeleton.GetRefBonePose()[ParentIndex];
+	}
+	constexpr double Tolerance = 0.01;
+	const FSkinnedAssetEngineFunctions& Functions = static_cast<USkinnedAsset*>(Mesh)->GetPartial<FSkinnedAssetEngineFunctions>();
+	TestTrue(TEXT("The pose of a bone"), Functions.GetComposedRefPoseMatrix(BoneName).Equals(Expected.ToMatrixWithScale(), Tolerance));
+	TestFalse(TEXT("The pose of the bone isn't the identity"), Functions.GetComposedRefPoseMatrix(BoneName).Equals(FMatrix::Identity, Tolerance));
+	const FTransform SocketTransform(Socket->RelativeRotation, Socket->RelativeLocation);
+	TestTrue(TEXT("The pose of a socket"), Functions.GetComposedRefPoseMatrix(TEXT("TestSocket")).Equals(SocketTransform.ToMatrixNoScale() * Expected.ToMatrixWithScale(), Tolerance));
+	TestTrue(TEXT("The identity for a socket without its bone"), Functions.GetComposedRefPoseMatrix(TEXT("SocketWithoutBone")).Equals(FMatrix::Identity));
+	TestTrue(TEXT("The identity for an unknown name"), Functions.GetComposedRefPoseMatrix(TEXT("NoSuchBone")).Equals(FMatrix::Identity));
+	TestTrue(TEXT("The identity for no name"), Functions.GetComposedRefPoseMatrix(NAME_None).Equals(FMatrix::Identity));
+
+	UClass* ClothClass = LoadClass<USkinnedAsset>(nullptr, TEXT("/Script/ChaosClothAssetEngine.ChaosClothAsset"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!ClothClass)
+	{
+		AddInfo(TEXT("The cloth asset plugin isn't enabled, so its pose isn't checked."));
+		return true;
+	}
+	const USkinnedAsset* ClothAsset = NewObject<USkinnedAsset>(GetTransientPackage(), ClothClass, NAME_None, RF_Transient);
+	TestTrue(TEXT("The identity for a cloth asset without the bone"), ClothAsset->GetPartial<FSkinnedAssetEngineFunctions>().GetComposedRefPoseMatrix(BoneName).Equals(FMatrix::Identity));
+	return true;
+}
+
+/** The ISPC and C++ versions of FillComponentSpaceTransforms both multiply the transform of each required bone with that of its parent. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinnedAssetFillComponentSpaceTransformsTest, "Editor.Meshes.SkeletalMesh.FillComponentSpaceTransforms", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSkinnedAssetFillComponentSpaceTransformsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::SkeletalMeshEngineDataTest;
+
+	USkeletalMesh* Mesh = CreateBuiltMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Mesh->MarkAsGarbage(); };
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const int32 NumBones = RefSkeleton.GetNum();
+	if (!TestTrue(TEXT("The mesh has bones"), NumBones > 2))
+	{
+		return false;
+	}
+
+	// Every bone but the last one is required. The bones turn, move and scale, so that the order of the multiplication matters.
+	const FTransform Untouched(FVector(-1.0, -2.0, -3.0));
+	TArray<FTransform> BoneSpace;
+	TArray<FTransform> Expected;
+	TArray<FBoneIndexType> RequiredBones;
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const FTransform& Transform = BoneSpace.Emplace_GetRef(FRotator(BoneIndex * 7.0, BoneIndex * 11.0, 5.0), FVector(BoneIndex, 2.0, -BoneIndex), FVector(1.0 + 0.01 * (BoneIndex % 3)));
+		const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
+		Expected.Add(ParentIndex == INDEX_NONE ? Transform : Transform * Expected[ParentIndex]);
+		if (BoneIndex + 1 < NumBones)
+		{
+			RequiredBones.Add(static_cast<FBoneIndexType>(BoneIndex));
+		}
+	}
+	Expected.Last() = Untouched;
+
+	const auto TestFill = [&](const TCHAR* Version)
+	{
+		TArray<FTransform> ComponentSpace;
+		ComponentSpace.Init(Untouched, NumBones);
+		Mesh->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(BoneSpace, RequiredBones, ComponentSpace);
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			if (!ComponentSpace[BoneIndex].Equals(Expected[BoneIndex], 0.001))
+			{
+				AddError(FString::Printf(TEXT("%s: bone %d is %s instead of %s"), Version, BoneIndex, *ComponentSpace[BoneIndex].ToString(), *Expected[BoneIndex].ToString()));
+			}
+		}
+	};
+
+	IConsoleVariable* ISPC = IConsoleManager::Get().FindConsoleVariable(TEXT("a.SkinnedAsset.ISPC"));
+	if (!ISPC)
+	{
+		AddInfo(TEXT("This build can't switch between ISPC and C++, so only one version is checked."));
+		TestFill(TEXT("Default"));
+		return true;
+	}
+	for (const bool bUseISPC : { true, false })
+	{
+		const FScopedCVar<bool> Scope(TEXT("a.SkinnedAsset.ISPC"), bUseISPC);
+		// A value that was typed in the console wins over this
+		if (TestEqual(TEXT("The version that the test asks for is used"), ISPC->GetBool(), bUseISPC))
+		{
+			TestFill(bUseISPC ? TEXT("ISPC") : TEXT("C++"));
+		}
+	}
+	return true;
+}
+
+/** The vertex factories for PSO precaching are listed for the material that each section draws with, from the first LOD asked for on. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinnedAssetVertexFactoriesTest, "Editor.Meshes.SkeletalMesh.VertexFactoriesPerMaterial", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSkinnedAssetVertexFactoriesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::SkeletalMeshEngineDataTest;
+
+	USkeletalMesh* Mesh = CreateBuiltMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Mesh->MarkAsGarbage(); };
+	const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+	FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(0);
+	if (!RenderData || RenderData->LODRenderData.IsEmpty() || RenderData->LODRenderData[0].RenderSections.IsEmpty() || !LODInfo)
+	{
+		AddError(TEXT("The mesh has no sections"));
+		return false;
+	}
+	FSkinnedAssetEngineFunctions& Functions = static_cast<USkinnedAsset*>(Mesh)->GetPartial<FSkinnedAssetEngineFunctions>();
+
+	// A material that no section uses by itself
+	const int32 RemappedMaterial = Mesh->GetMaterials().Add(FSkeletalMaterial());
+	LODInfo->LODMaterialMap.Reset();
+	const auto GetMaterialIndices = [](const FPSOPrecacheVertexFactoryDataPerMaterialIndexList& List)
+	{
+		TSet<int32> Indices;
+		for (const FPSOPrecacheVertexFactoryDataPerMaterialIndex& Entry : List)
+		{
+			Indices.Add(Entry.MaterialIndex);
+		}
+		return Indices;
+	};
+	const auto GetSectionMaterialIndices = [RenderData](int32 MinLODIndex)
+	{
+		TSet<int32> Indices;
+		for (int32 LODIndex = MinLODIndex; LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
+		{
+			for (const FSkelMeshRenderSection& Section : RenderData->LODRenderData[LODIndex].RenderSections)
+			{
+				Indices.Add(Section.MaterialIndex);
+			}
+		}
+		return Indices;
+	};
+	const auto IsSame = [](const TSet<int32>& A, const TSet<int32>& B)
+	{
+		return A.Num() == B.Num() && A.Includes(B);
+	};
+
+	FPSOPrecacheVertexFactoryDataPerMaterialIndexList GPUList;
+	Functions.GetVertexFactoryTypesPerMaterialIndex(GPUList, nullptr, 0, /*bCPUSkin*/ false, GMaxRHIFeatureLevel);
+	TestTrue(TEXT("Each material that a section uses is listed once"), IsSame(GetMaterialIndices(GPUList), GetSectionMaterialIndices(0)) && GPUList.Num() == GetSectionMaterialIndices(0).Num());
+	for (const FPSOPrecacheVertexFactoryDataPerMaterialIndex& Entry : GPUList)
+	{
+		// Draws from the skinning cache can use the local vertex factory too
+		TestTrue(TEXT("A material has a vertex factory for GPU skinning"),
+			Entry.VertexFactoryDataList.ContainsByPredicate([](const FPSOPrecacheVertexFactoryData& Data) { return Data.VertexFactoryType != &FLocalVertexFactory::StaticType; }));
+	}
+
+	FPSOPrecacheVertexFactoryDataPerMaterialIndexList CPUList;
+	Functions.GetVertexFactoryTypesPerMaterialIndex(CPUList, nullptr, 0, /*bCPUSkin*/ true, GMaxRHIFeatureLevel);
+	TestTrue(TEXT("CPU skinning uses the same materials"), IsSame(GetMaterialIndices(CPUList), GetMaterialIndices(GPUList)));
+	for (const FPSOPrecacheVertexFactoryDataPerMaterialIndex& Entry : CPUList)
+	{
+		TestTrue(TEXT("CPU skinning uses only the local vertex factory"), Entry.VertexFactoryDataList.Num() > 0
+			&& !Entry.VertexFactoryDataList.ContainsByPredicate([](const FPSOPrecacheVertexFactoryData& Data) { return Data.VertexFactoryType != &FLocalVertexFactory::StaticType; }));
+	}
+
+	for (int32 MinLODIndex = 1; MinLODIndex <= RenderData->LODRenderData.Num(); ++MinLODIndex)
+	{
+		FPSOPrecacheVertexFactoryDataPerMaterialIndexList List;
+		Functions.GetVertexFactoryTypesPerMaterialIndex(List, nullptr, MinLODIndex, /*bCPUSkin*/ false, GMaxRHIFeatureLevel);
+		TestTrue(FString::Printf(TEXT("Only the materials from LOD %d on are listed"), MinLODIndex), IsSame(GetMaterialIndices(List), GetSectionMaterialIndices(MinLODIndex)));
+	}
+
+	LODInfo->LODMaterialMap = { RemappedMaterial };
+	FPSOPrecacheVertexFactoryDataPerMaterialIndexList RemappedList;
+	Functions.GetVertexFactoryTypesPerMaterialIndex(RemappedList, nullptr, 0, /*bCPUSkin*/ false, GMaxRHIFeatureLevel);
+	// The map has an entry for the first section of LOD 0 only
+	TSet<int32> RemappedIndices = GetSectionMaterialIndices(1);
+	RemappedIndices.Add(RemappedMaterial);
+	for (int32 SectionIndex = 1; SectionIndex < RenderData->LODRenderData[0].RenderSections.Num(); ++SectionIndex)
+	{
+		RemappedIndices.Add(RenderData->LODRenderData[0].RenderSections[SectionIndex].MaterialIndex);
+	}
+	TestTrue(TEXT("The material map of the LOD replaces the material of its first section only"), IsSame(GetMaterialIndices(RemappedList), RemappedIndices));
+
+	LODInfo->LODMaterialMap = { INDEX_NONE };
+	FPSOPrecacheVertexFactoryDataPerMaterialIndexList UnmappedList;
+	Functions.GetVertexFactoryTypesPerMaterialIndex(UnmappedList, nullptr, 0, /*bCPUSkin*/ false, GMaxRHIFeatureLevel);
+	TestTrue(TEXT("An entry of the map without a material keeps that of the section"), IsSame(GetMaterialIndices(UnmappedList), GetMaterialIndices(GPUList)));
 	return true;
 }
 

@@ -25,12 +25,9 @@ struct FSkeletalMeshLODInfo;
 class FSkinnedAssetBuildContext;
 class FSkinnedAssetPostLoadContext;
 class FSkinnedAsyncTaskContext;
-class FVertexFactoryType;
 class ITargetPlatform;
-struct FPSOPrecacheVertexFactoryDataPerMaterialIndex;
 struct FSkinnedAssetAsyncBuildTask;
 enum class ESkeletalMeshVertexFlags : uint8;
-typedef TArray<FPSOPrecacheVertexFactoryDataPerMaterialIndex, TInlineAllocator<4> > FPSOPrecacheVertexFactoryDataPerMaterialIndexList;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkinnedAsset, Log, All)
 
@@ -70,11 +67,7 @@ public:
 	/** Return the number of materials of this mesh. */
 	UE_API virtual int32 GetNumMaterials() const;
 
-	/** Return the component orientation of a bone or socket. */
-	virtual FMatrix GetComposedRefPoseMatrix(FName InBoneName) const
-	PURE_VIRTUAL(USkinnedAsset::GetComposedRefPoseMatrix, return FMatrix::Identity;);
-
-	/** Return the component orientation of a bone or socket. */
+	/** Return the component orientation of a bone. FSkinnedAssetEngineFunctions has one that takes the name of a bone or socket. */
 	virtual FMatrix GetComposedRefPoseMatrix(int32 InBoneIndex) const
 	PURE_VIRTUAL(USkinnedAsset::GetComposedRefPoseMatrix, return FMatrix::Identity;);
 
@@ -137,8 +130,8 @@ public:
 	virtual FBoxSphereBounds GetBounds() const
 	PURE_VIRTUAL(USkinnedAsset::GetBounds, return FBoxSphereBounds(););
 
-	// The skeleton, physics assets, sockets and mesh deformers are in FSkinnedAssetEngineFunctions (SkinnedAssetEngineFunctions.h).
-	// Use Asset->GetPartial<FSkinnedAssetEngineFunctions>().
+	// The skeleton, physics assets, sockets and mesh deformers, the component space transforms of a pose and the PSO precaching are in
+	// FSkinnedAssetEngineFunctions (SkinnedAssetEngineFunctions.h). Use Asset->GetPartial<FSkinnedAssetEngineFunctions>().
 
 	virtual bool HasHalfEdgeBuffer(int32 LODIndex) const
 	PURE_VIRTUAL(USkinnedAsset::HasHalfEdgeBuffer, return false;);
@@ -193,13 +186,6 @@ public:
 	/** Computes flags for building vertex buffers. */
 	UE_API virtual ESkeletalMeshVertexFlags GetVertexBufferFlags() const;
 
-	/**
-	 * Take the BoneSpaceTransforms array (translation vector, rotation quaternion and scale vector) and update the array of component-space bone transformation matrices (ComponentSpaceTransforms).
-	 * It will work down hierarchy multiplying the component-space transform of the parent by the relative transform of the child.
-	 * This code also applies any per-bone rotators etc. as part of the composition process
-	 */
-	UE_API void FillComponentSpaceTransforms(const TArray<FTransform>& InBoneSpaceTransforms, const TArray<FBoneIndexType>& InFillComponentSpaceTransformsRequiredBones, TArray<FTransform>& OutComponentSpaceTransforms) const;
-
 	//~ Begin UObject Interface
 	/**
 	* This will return detail info about this specific object. (e.g. AudioComponent will return the name of the cue,
@@ -213,8 +199,6 @@ public:
 	UE_API virtual void PostLoad() override;
 	//~ End UObject Interface
 		
-	UE_API void GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList, USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel);
-
 	/** Helper function for resource tracking, construct a string using the skinned asset's path name and LOD index . */
 	static FString GetLODPathName(const USkinnedAsset* Mesh, int32 LODIndex);
 

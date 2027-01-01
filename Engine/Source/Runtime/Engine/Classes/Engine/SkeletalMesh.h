@@ -2154,11 +2154,10 @@ public:
 	// @todo document
 	UE_API FMatrix GetRefPoseMatrix( int32 BoneIndex ) const;
 
-	/** 
-	 * Get the component orientation of a bone or socket. Transforms by parent bones.
+	/**
+	 * Get the component orientation of a bone. Transforms by parent bones.
 	 * USkinnedAsset interface.
 	 */
-	UE_API virtual FMatrix GetComposedRefPoseMatrix( FName InBoneName ) const override;
 	UE_API virtual FMatrix GetComposedRefPoseMatrix( int32 InBoneIndex ) const override;
 
 #if WITH_EDITOR
@@ -2176,11 +2175,6 @@ public:
 	*/
 	UE_DEPRECATED(5.5, "Use GetLODInfo()->ScreenSize to manually verify a LOD's screen size settings.")
 	UE_API void DebugVerifySkeletalMeshLOD();
-
-	/* Initialize morph targets and rebuild the render data */
-	UE_API void InitMorphTargetsAndRebuildRenderData();
-
-	UE_API void UnregisterAllMorphTarget();
 
 	/** Initialize MorphSets look up table : MorphTargetIndexMap */
 	UE_API void InitMorphTargets(bool bInKeepEmptyMorphTargets = false);
@@ -2455,9 +2449,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Releases all allocated Skin Weight Profile resources; components using them drop their references first and request their active profiles again afterwards */
-	UE_API void ReleaseSkinWeightProfileResources();
-
 	/**
 	 *	Returns the list of the names of all the skin weight profile on this skeletal mesh
 	 *  @return	The list of skin weight profiles.
@@ -2586,9 +2577,6 @@ private:
 
 private:
 	void RebuildMorphTargetIndexMap();
-
-	/** Makes all components that use this mesh look up their active morph targets again. */
-	void RefreshComponentMorphTargets();
 
 	/** Authoritative ordered morph target names defining morph indices across all LODs and render buffers. */
 	TArray<FName> MorphTargetNames;

@@ -4,36 +4,15 @@
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
-#include "Engine/World.h"
-#include "PSOPrecache.h"
 #include "SkinnedAssetCompiler.h"
-#include "Animation/AnimStats.h"
-#include "Materials/MaterialInterface.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
-#include "SkeletalRenderGPUSkin.h"
-#include "AutoRTFM.h"
 #if WITH_EDITORONLY_DATA
 #include "Streaming/UVChannelDensity.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedAsset)
-
-#if INTEL_ISPC
-#include "SkinnedAsset.ispc.generated.h"
-static_assert(sizeof(ispc::FTransform) == sizeof(FTransform), "sizeof(ispc::FTransform) != sizeof(FTransform)");
-#endif
-
-#if !defined(ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT)
-#define ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT 1
-#endif
-
-// Support run-time toggling on supported platforms in non-shipping configurations
-#if !INTEL_ISPC || UE_BUILD_SHIPPING
-static constexpr bool bAnim_SkinnedAsset_ISPC_Enabled = INTEL_ISPC && ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT;
-#else
-static bool bAnim_SkinnedAsset_ISPC_Enabled = ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT;
-static FAutoConsoleVariableRef CVarAnimSkinnedAssetISPCEnabled(TEXT("a.SkinnedAsset.ISPC"), bAnim_SkinnedAsset_ISPC_Enabled, TEXT("Whether to use ISPC optimizations on skinned assets"));
-#endif
 
 DEFINE_LOG_CATEGORY(LogSkinnedAsset)
 
@@ -160,96 +139,6 @@ void USkinnedAsset::PostLoad()
 	{
 		ExecutePostLoadInternal(Context);
 		FinishPostLoadInternal(Context);
-	}
-
-	if (IsResourcePSOPrecachingEnabled() &&
-		GetResourceForRendering() != nullptr)
-	{
-		// Assume GPU skinning when precaching PSOs
-		bool bCPUSkin = false;
-		ERHIFeatureLevel::Type FeatureLevel = GetWorld() ? GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
-		int32 MinLODIndex = GetMinLodIdx();
-		
-		FPSOPrecacheVertexFactoryDataPerMaterialIndexList VFsPerMaterials;
-		GetVertexFactoryTypesPerMaterialIndex(VFsPerMaterials, nullptr, MinLODIndex, bCPUSkin, FeatureLevel);
-		bool bAnySectionCastsShadows = GetResourceForRendering()->AnyRenderSectionCastsShadows(MinLODIndex);
-
-		// Precache using default material & PSO precache params but mark movable
-		const TArray<FSkeletalMaterial>& Materials = GetMaterials();
-		FPSOPrecacheParams PrecachePSOParams;
-		PrecachePSOParams.SetMovable(IsMovableForPSOPrecache(EComponentMobility::Movable));
-		PrecachePSOParams.bCastShadow = bAnySectionCastsShadows;
-
-		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
-		for (auto VFsPerMaterial : VFsPerMaterials)
-		{
-			UMaterialInterface* MaterialInterface = Materials[VFsPerMaterial.MaterialIndex].MaterialInterface;
-			if (MaterialInterface)
-			{
-				MaterialInterface->PrecachePSOs(VFsPerMaterial.VertexFactoryDataList, PrecachePSOParams, EPSOPrecachePriority::Medium, MaterialPSOPrecacheRequestIDs);
-			}
-		}
-	}
-}
-
-void USkinnedAsset::GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList,
-	USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel)
-{
-	FSkeletalMeshRenderData* SkelMeshRenderData = GetResourceForRendering();
-	for (int32 LODIndex = MinLODIndex; LODIndex < SkelMeshRenderData->LODRenderData.Num(); LODIndex++)
-	{
-		FSkeletalMeshLODRenderData& LODRenderData = SkelMeshRenderData->LODRenderData[LODIndex];
-		const FSkeletalMeshLODInfo& Info = *(GetLODInfo(LODIndex));
-
-		// Check all render sections for the used material indices
-		for (int32 SectionIndex = 0; SectionIndex < LODRenderData.RenderSections.Num(); SectionIndex++)
-		{
-			FSkelMeshRenderSection& RenderSection = LODRenderData.RenderSections[SectionIndex];
-
-			// By default use the material index of the render section
-			uint16 MaterialIndex = RenderSection.MaterialIndex;
-
-			// Can be remapped by the LODInfo
-			if (SectionIndex < Info.LODMaterialMap.Num() && IsValidMaterialIndex(Info.LODMaterialMap[SectionIndex]))
-			{
-				MaterialIndex = Info.LODMaterialMap[SectionIndex];
-				MaterialIndex = FMath::Clamp(MaterialIndex, 0, GetNumMaterials());
-			}
-
-			FPSOPrecacheVertexFactoryDataPerMaterialIndex* VFsPerMaterial = OutList.FindByPredicate(
-				[MaterialIndex](const FPSOPrecacheVertexFactoryDataPerMaterialIndex& Other) { return Other.MaterialIndex == MaterialIndex; });
-			if (VFsPerMaterial == nullptr)
-			{
-				VFsPerMaterial = &OutList.AddDefaulted_GetRef();
-				VFsPerMaterial->MaterialIndex = MaterialIndex;
-			}
-
-			// Find all the possible used vertex factory types needed to render this render section
-			if (bCPUSkin)
-			{
-				// Force static from GPU point of view
-				const FVertexFactoryType* CPUSkinVFType = &FLocalVertexFactory::StaticType;
-				bool bSupportsManualVertexFetch = CPUSkinVFType->SupportsManualVertexFetch(FeatureLevel);
-				if (!bSupportsManualVertexFetch)
-				{
-					FVertexDeclarationElementList VertexElements;
-					bool bOverrideColorVertexBuffer = false;
-					FLocalVertexFactory::FDataType Data;
-					LODRenderData.StaticVertexBuffers.InitComponentVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
-					FLocalVertexFactory::GetVertexElements(FeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, VertexElements);
-					VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(CPUSkinVFType, VertexElements));
-				}
-				else
-				{
-					VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(CPUSkinVFType));
-				}
-			}
-			else
-			{
-				// Add all the vertex factories which can be used for gpu skinning
-				FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(SkelMeshRenderData, LODIndex, SkinnedMeshComponent, RenderSection, FeatureLevel, VFsPerMaterial->VertexFactoryDataList);
-			}
-		}
 	}
 }
 
@@ -432,128 +321,9 @@ void USkinnedAsset::WaitUntilAsyncPropertyReleasedInternal(uint64 AsyncPropertie
 #endif
 }
 
-extern bool bAnim_SkeletalMesh_ISPC_Enabled;
-static bool IsISPCEnabled()
-{
-	// By default when ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT and CVarAnimSkeletalMeshISPCEnabled are not set, bAnim_SkeletalMesh_ISPC_Enabled should be true,
-	// so when it is false it means one of the two settings are changed. To be backwards compatible, its overridden value takes priority.
-	if (!bAnim_SkeletalMesh_ISPC_Enabled)
-	{
-#if INTEL_ISPC
-		static bool bWarningLogged = false;
-		if (!bWarningLogged)
-		{
-			UE_LOGF(
-				LogSkinnedAsset,
-				Warning,
-				"ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT and CVar 'a.SkeletalMesh.ISPC' are deprecated and will be removed in future releases."
-					"Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and 'a.SkinnedAsset.ISPC'"
-			);
-			bWarningLogged = true;
-		}
-#endif
-		return false;
-	}
-
-	// No old values detected, use the new setting
-	return bAnim_SkinnedAsset_ISPC_Enabled;
-}
-
 ESkeletalMeshVertexFlags USkinnedAsset::GetVertexBufferFlags() const
 {
 	return GetHasVertexColors() ? ESkeletalMeshVertexFlags::HasVertexColors : ESkeletalMeshVertexFlags::None;
-}
-
-void USkinnedAsset::FillComponentSpaceTransforms(const TArray<FTransform>& InBoneSpaceTransforms,
-												 const TArray<FBoneIndexType>& InFillComponentSpaceTransformsRequiredBones, 
-												 TArray<FTransform>& OutComponentSpaceTransforms) const
-{
-	ANIM_MT_SCOPE_CYCLE_COUNTER(FillComponentSpaceTransforms, !IsInGameThread());
-
-	// right now all this does is populate DestSpaceBases
-	checkf(GetRefSkeleton().GetNum() == InBoneSpaceTransforms.Num(),
-		TEXT("RefSkeleton bone count (%d) and input bone transforms array count (%d) mismatches. Skinned Asset: [%s]"), GetRefSkeleton().GetNum(), InBoneSpaceTransforms.Num(), *GetPathName());
-	checkf(GetRefSkeleton().GetNum() == OutComponentSpaceTransforms.Num(),
-		TEXT("RefSkeleton bone count (%d) and output bone transforms array count (%d) mismatches. Skinned Asset: [%s]"), GetRefSkeleton().GetNum(), OutComponentSpaceTransforms.Num(), *GetPathName());
-
-	const int32 NumBones = InBoneSpaceTransforms.Num();
-	
-	if (!NumBones)
-	{
-		return;
-	}
-
-#if DO_GUARD_SLOW
-	/** Keep track of which bones have been processed for fast look up */
-	TArray<uint8, TInlineAllocator<256>> BoneProcessed;
-	BoneProcessed.AddZeroed(NumBones);
-#endif
-
-	const FTransform* LocalTransformsData = InBoneSpaceTransforms.GetData();
-	FTransform* ComponentSpaceData = OutComponentSpaceTransforms.GetData();
-
-	// First bone (if we have one) is always root bone, and it doesn't have a parent.
-	{
-		check(InFillComponentSpaceTransformsRequiredBones.Num() == 0 || InFillComponentSpaceTransformsRequiredBones[0] == 0);
-		OutComponentSpaceTransforms[0] = InBoneSpaceTransforms[0];
-
-#if DO_GUARD_SLOW
-		// Mark bone as processed
-		BoneProcessed[0] = 1;
-#endif
-	}
-
-	if (IsISPCEnabled())
-	{
-#if INTEL_ISPC
-		// Disable validation as open writes can cause false-positives with
-		// the AutoRTFM sanitizer.
-		UE_AUTORTFM_OPEN_NO_SANITIZE
-		{
-			AutoRTFM::RecordOpenWrite(
-				ComponentSpaceData,
-				OutComponentSpaceTransforms.Num() * sizeof(FTransform));
-			ispc::FillComponentSpaceTransforms(
-				reinterpret_cast<ispc::FTransform*>(ComponentSpaceData),
-				reinterpret_cast<const ispc::FTransform*>(LocalTransformsData),
-				InFillComponentSpaceTransformsRequiredBones.GetData(),
-				reinterpret_cast<const uint8*>(GetRefSkeleton().GetRefBoneInfo().GetData()),
-				sizeof(FMeshBoneInfo),
-				offsetof(FMeshBoneInfo, ParentIndex),
-				InFillComponentSpaceTransformsRequiredBones.Num());
-		};
-#endif
-	}
-	else
-	{
-		for (int32 i = 1; i < InFillComponentSpaceTransformsRequiredBones.Num(); i++)
-		{
-			const int32 BoneIndex = InFillComponentSpaceTransformsRequiredBones[i];
-			FTransform* SpaceBase = ComponentSpaceData + BoneIndex;
-
-			FPlatformMisc::Prefetch(SpaceBase);
-
-#if DO_GUARD_SLOW
-			// Mark bone as processed
-			BoneProcessed[BoneIndex] = 1;
-#endif
-			// For all bones below the root, final component-space transform is relative transform * component-space transform of parent.
-			const int32 ParentIndex = GetRefSkeleton().GetParentIndex(BoneIndex);
-			FTransform* ParentSpaceBase = ComponentSpaceData + ParentIndex;
-			FPlatformMisc::Prefetch(ParentSpaceBase);
-
-#if DO_GUARD_SLOW
-			// Check the precondition that Parents occur before Children in the RequiredBones array.
-			checkSlow(BoneProcessed[ParentIndex] == 1);
-#endif
-			FTransform::Multiply(SpaceBase, LocalTransformsData + BoneIndex, ParentSpaceBase);
-
-			SpaceBase->NormalizeRotation();
-
-			checkSlow(SpaceBase->IsRotationNormalized());
-			checkSlow(!SpaceBase->ContainsNaN());
-		}
-	}
 }
 
 TArray<FSkeletalMeshLODInfo>& USkinnedAsset::GetMeshLodInfoDummyArray()

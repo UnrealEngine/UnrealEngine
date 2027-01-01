@@ -26,6 +26,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalMeshEngineData.h"
+#include "SkinnedAssetEngineFunctions.h"
 
 #if WITH_EDITOR
 #include "Rendering/SkeletalMeshModel.h"
@@ -338,7 +339,7 @@ FTransform UDeformableTetrahedralComponent::GetSimSpaceRestTransform() const
 	TArray<FTransform> ComponentTransforms;
 	ComponentTransforms.SetNum(SimulationSpace.SimSpaceSkeletalMesh->GetRefSkeleton().GetNum());
 
-	SimulationSpace.SimSpaceSkeletalMesh->FillComponentSpaceTransforms(
+	SimulationSpace.SimSpaceSkeletalMesh->GetPartial<FSkinnedAssetEngineFunctions>().FillComponentSpaceTransforms(
 		SimulationSpace.SimSpaceSkeletalMesh->GetRefSkeleton().GetRefBonePose(),
 		SimulationSpace.SimSpaceSkeletalMesh->GetResourceForRendering()->LODRenderData[0].RequiredBones,
 		ComponentTransforms);
