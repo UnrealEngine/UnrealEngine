@@ -11,6 +11,8 @@
 #include "Containers/Array.h"
 #include "GPUSkinPublicDefs.h"
 
+#define UE_API MESHBUILD_API
+
 namespace SkeletalMeshImportData
 {
 	struct FVertInfluence;
@@ -23,7 +25,8 @@ struct FRawSkinWeight
 	FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES];
 	uint16 InfluenceWeights[MAX_TOTAL_INFLUENCES];
 
-	friend FArchive& operator<<(FArchive& Ar, FRawSkinWeight& OverrideEntry);
+	// Exported for the tests
+	UE_API friend FArchive& operator<<(FArchive& Ar, FRawSkinWeight& OverrideEntry);
 };
 
 /** Editor only representation of a skin weight profile, stored as part of FSkeletalMeshLODModel. The mesh build makes the FRuntimeSkinWeightProfileData from it. */
@@ -35,7 +38,10 @@ struct FImportedSkinWeightProfileData
 	//We use this data every time we need to re-chunk the skeletal mesh
 	TArray<SkeletalMeshImportData::FVertInfluence> SourceModelInfluences;
 
-	friend FArchive& operator<<(FArchive& Ar, FImportedSkinWeightProfileData& ProfileData);
+	// Exported for the tests
+	UE_API friend FArchive& operator<<(FArchive& Ar, FImportedSkinWeightProfileData& ProfileData);
 };
+
+#undef UE_API
 
 #endif // WITH_EDITOR
