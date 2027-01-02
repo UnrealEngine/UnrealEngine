@@ -325,6 +325,8 @@ void InitScreenPercentage();
 void InitCustomDepth();
 void InitStaticMeshQualityLevelCVarBindings();
 void ShutdownStaticMeshQualityLevelCVarBindings();
+void InitSkeletalMeshQualityLevelCVarBinding();
+void ShutdownSkeletalMeshQualityLevelCVarBinding();
 
 namespace UE::Transaction
 {
@@ -379,6 +381,7 @@ void FEngineModule::StartupModule()
 	InitScreenPercentage();
 	InitCustomDepth();
 	InitStaticMeshQualityLevelCVarBindings();
+	InitSkeletalMeshQualityLevelCVarBinding();
 	FSkeletalMeshUpdater::InitDynamicDataPoolEmptyMode();
 	InitPSOShaderPreloadCVarBindings();
 
@@ -493,6 +496,7 @@ void FEngineModule::ShutdownModule()
 	FSkeletalMeshUpdater::ShutdownDynamicDataPoolEmptyMode();
 	ShutdownPSOShaderPreloadCVarBindings();
 	ShutdownStaticMeshQualityLevelCVarBindings();
+	ShutdownSkeletalMeshQualityLevelCVarBinding();
 
 	IPrimitiveComponent::RemoveImplementer(UPrimitiveComponent::StaticClass());
 	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());

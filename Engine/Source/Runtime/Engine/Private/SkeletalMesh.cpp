@@ -15,6 +15,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/StaticMeshMinLODSettings.h"
 #include "MaterialShared.h"
@@ -51,7 +52,6 @@
 #include "Rendering/SkeletalMeshVertexBuffer.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/RenderCommandPipes.h"
-#include "Rendering/SkinWeightProfileDefaults.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimSequence.h"
 #include "Streaming/SkeletalMeshUpdate.h"
@@ -74,9 +74,6 @@
 #include "BoneWeights.h"
 #include "SkeletalMeshAttributes.h"
 #include "Algo/AnyOf.h"
-#include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
-#include "Animation/MeshDeformerCollection.h"
-#include "Animation/MeshDeformer.h"
 #include "Nanite/NaniteEngineUtilities.h"
 
 #if WITH_EDITOR
@@ -149,7 +146,6 @@ static FAutoConsoleVariableRef CVarSkeletalMeshMinLodQualityLevel(
 	GSkeletalMeshMinLodQualityLevelCVarName,
 	GSkeletalMeshMinLodQualityLevel,
 	TEXT("The quality level for the Min stripping LOD. \n"),
-	FConsoleVariableDelegate::CreateStatic(&USkeletalMesh::OnLodStrippingQualityLevelChanged),
 	ECVF_Scalability);
 
 #if WITH_EDITORONLY_DATA
@@ -1520,11 +1516,8 @@ void USkeletalMesh::PreEditUndo()
 	// compilation ongoing plus any dependency (i.e. UGroomBindings).
 	FAssetCompilingManager::Get().FinishCompilationForObjects({ this });
 
-	// Remove any cached linkup in case the reference skeleton changes
-	if (USkeleton* Skel = GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
-	{
-		Skel->RemoveLinkup(this);
-	}
+	// The undo can change the reference skeleton
+	GetPartial<FSkinnedAssetExtension>().OnReferenceSkeletonChanged();
 
 	bTransacting = true;
 
@@ -1535,12 +1528,8 @@ void USkeletalMesh::PostEditUndo()
 {
 	check(IsInGameThread());
 
-	// Rebuild the reference skeleton before Super::PostEditUndo builds the mesh and re-registers its components.
-	if (const USkeleton* Skeleton = GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
-	{
-		constexpr bool bRebuildNameMap = false;
-		USkeleton::RebuildRefSkeleton(GetRefSkeleton(), Skeleton, bRebuildNameMap);
-	}
+	// Before Super::PostEditUndo builds the mesh and re-registers its components.
+	GetPartial<FSkinnedAssetExtension>().UpdateReferenceSkeleton();
 
 	Super::PostEditUndo();
 	
@@ -1709,11 +1698,7 @@ void USkeletalMesh::BeginDestroy()
 	ClearCachedNaniteAssemblyReferences();
 #endif
 
-	// remove the cache of link up
-	if (USkeleton* Skeleton = GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
-	{
-		Skeleton->RemoveLinkup(this);
-	}
+	GetPartial<FSkinnedAssetExtension>().OnReferenceSkeletonChanged();
 
 	// Release the mesh's render resources now if no pending streaming op.
 	if (!HasPendingInitOrStreaming())
@@ -2119,13 +2104,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 	}
 #endif
 
-	FSkeletalMeshEngineData& EngineData = GetPartial<FSkeletalMeshEngineData>();
-	if (EngineData.GetEnablePerPolyCollision())
-	{
-		UBodySetup* LocalBodySetup = EngineData.GetBodySetup();
-		Ar << LocalBodySetup;
-		EngineData.SetBodySetup(LocalBodySetup);
-	}
+	GetPartial<FSkinnedAssetExtension>().SerializeEnd(Ar);
 
 #if WITH_EDITORONLY_DATA
 	if (Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::RefactorMeshEditorMaterials)
@@ -2188,6 +2167,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 	// Preload MeshClothingAssets because we call ConditionalPostLoad on them in our PostLoad. The PostLoad of these assets requires the data to actually have been loaded already
 	if (Ar.IsLoading() && !Ar.IsTransacting())
 	{
+		FSkeletalMeshEngineData& EngineData = GetPartial<FSkeletalMeshEngineData>();
 		for (UClothingAssetBase* MeshClothingAsset : EngineData.GetMeshClothingAssets())
 		{
 			if (MeshClothingAsset)
@@ -2224,7 +2204,7 @@ void USkeletalMesh::DeclareCustomVersions(FArchive& Ar, const UClass* SpecificSu
 void USkeletalMesh::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	Super::GetPreloadDependencies(OutDeps);
-	OutDeps.Add(GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
+	GetPartial<FSkinnedAssetExtension>().AddPreloadDependencies(OutDeps);
 }
 
 void USkeletalMesh::FlushRenderState()
@@ -3993,24 +3973,7 @@ bool USkeletalMesh::HasHalfEdgeBuffer(int32 LODIndex) const
 		return true;
 	}
 	
-	const FSkeletalMeshEngineData& EngineData = GetPartial<FSkeletalMeshEngineData>();
-	if (SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(EngineData.GetDefaultMeshDeformer()))
-	{
-		return true;
-	}
-
-	if (EngineData.GetTargetMeshDeformers())
-	{
-		for (const TSoftObjectPtr<UMeshDeformer>& MeshDeformer : EngineData.GetTargetMeshDeformers()->GetMeshDeformers())
-		{
-			if (SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(MeshDeformer))
-			{
-				return true;
-			}
-		}	
-	}
-	
-	return false;
+	return GetPartial<FSkinnedAssetExtension>().NeedsHalfEdgeBuffer();
 }
 
 void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
@@ -4465,14 +4428,7 @@ void USkeletalMesh::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 	
-	// Rebuild the ref skeleton to match the skeleton
-	if (USkeleton* Skeleton = GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
-	{
-		Skeleton->ConditionalPostLoad();
-
-		constexpr bool bRebuildNameMap = false;
-		USkeleton::RebuildRefSkeleton(GetRefSkeleton(), Skeleton, bRebuildNameMap);
-	}
+	GetPartial<FSkinnedAssetExtension>().UpdateReferenceSkeleton();
 	
 	Super::PostLoad();
 }
@@ -6604,22 +6560,6 @@ int32 USkeletalMesh::GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform)
 #endif
 }
 
-void USkeletalMesh::SetSkinWeightProfilesData(int32 LODIndex, FSkinWeightProfilesData& SkinWeightProfilesData)
-{
-#if !WITH_EDITOR
-	if (GSkinWeightProfilesLoadByDefaultMode == 1)
-	{
-		// Only allow overriding the base buffer in non-editor builds as it could otherwise be serialized into the asset
-		FSkinWeightProfileDefaults::OverrideBaseBuffer(*this, SkinWeightProfilesData, LODIndex);
-	}
-	else
-#endif
-	if (GSkinWeightProfilesLoadByDefaultMode == 3)
-	{
-		FSkinWeightProfileDefaults::SetDynamicProfile(*this, SkinWeightProfilesData, LODIndex, true);
-	}
-}
-
 FSkinWeightProfilesData* USkeletalMesh::GetSkinWeightProfilesData(int32 LODIndex)
 {
 	FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
@@ -6630,22 +6570,6 @@ FSkinWeightProfilesData* USkeletalMesh::GetSkinWeightProfilesData(int32 LODIndex
 	}
 	
 	return nullptr;
-}
-
-void USkeletalMesh::OnLodStrippingQualityLevelChanged(IConsoleVariable* Variable) {
-#if WITH_EDITOR || PLATFORM_DESKTOP
-	if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
-	{
-		for (TObjectIterator<USkeletalMesh> It; It; ++It)
-		{
-			USkeletalMesh* SkeletalMesh = *It;
-			if (SkeletalMesh && SkeletalMesh->GetQualityLevelMinLod().PerQuality.Num() > 0)
-			{
-				FSkinnedMeshComponentRecreateRenderStateContext Context(SkeletalMesh, false);
-			}
-		}
-	}
-#endif
 }
 
 void USkeletalMesh::WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType) const
@@ -6666,11 +6590,7 @@ void USkeletalMesh::SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton)
 	RefSkeleton = InRefSkeleton;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Remove any cached linkup we might have as it might no longer be valid
-	if (USkeleton* Skel = GetPartial<FSkeletalMeshEngineData>().GetSkeleton())
-	{
-		Skel->RemoveLinkup(this);
-	}
+	GetPartial<FSkinnedAssetExtension>().OnReferenceSkeletonChanged();
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -60,6 +60,7 @@
 #include "Rendering/SkinWeightProfileDefaults.h"
 #include "SkinnedAssetEngineFunctions.h"
 #include "SkinnedMeshComponentHelper.h"
+#include "SkinnedMeshComponentScopes.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -5046,6 +5047,44 @@ void USkinnedMeshComponent::ReleaseResources()
 	}
 
 	DetachFence.BeginFence();
+}
+
+void USkinnedMeshComponent::OnLodStrippingQualityLevelChanged(IConsoleVariable* Variable)
+{
+#if WITH_EDITOR || PLATFORM_DESKTOP
+	if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+	{
+		for (TObjectIterator<USkeletalMesh> It; It; ++It)
+		{
+			if (It->GetQualityLevelMinLod().PerQuality.Num() > 0)
+			{
+				FSkinnedMeshComponentRecreateRenderStateContext Context(*It, false);
+			}
+		}
+	}
+#endif
+}
+
+// The handle of the binding that InitSkeletalMeshQualityLevelCVarBinding adds. The engine's automation test checks it.
+FDelegateHandle GSkeletalMeshMinLodQualityLevelBinding;
+
+void InitSkeletalMeshQualityLevelCVarBinding()
+{
+	IConsoleVariable* MinLodQualityLevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMesh.MinLodQualityLevel"));
+	if (!GSkeletalMeshMinLodQualityLevelBinding.IsValid()
+		&& ensureMsgf(MinLodQualityLevel, TEXT("r.SkeletalMesh.MinLodQualityLevel not found, its changes won't recreate the skeletal mesh components")))
+	{
+		GSkeletalMeshMinLodQualityLevelBinding = MinLodQualityLevel->OnChangedDelegate().AddStatic(&USkinnedMeshComponent::OnLodStrippingQualityLevelChanged);
+	}
+}
+
+void ShutdownSkeletalMeshQualityLevelCVarBinding()
+{
+	if (IConsoleVariable* MinLodQualityLevel = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMesh.MinLodQualityLevel")))
+	{
+		MinLodQualityLevel->OnChangedDelegate().Remove(GSkeletalMeshMinLodQualityLevelBinding);
+	}
+	GSkeletalMeshMinLodQualityLevelBinding.Reset();
 }
 
 void USkinnedMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& Callback, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn)

@@ -32,6 +32,7 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "Animation/MorphTarget.h"
 
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -884,7 +885,7 @@ namespace SkeletalMeshConversionUtils
 		}
 
 		LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
-		SkeletalMesh.SetSkinWeightProfilesData(LODIndex, LODResource.SkinWeightProfilesData);
+		SkeletalMesh.GetPartial<FSkinnedAssetExtension>().ApplyDefaultSkinWeightProfile(LODIndex, LODResource.SkinWeightProfilesData);
 	}
 
 
@@ -3806,7 +3807,7 @@ namespace SkeletalMeshConversionUtils
 						MergeSkinWeightProfiles(SkinWeightProfileScratch, SourceProfilesPerProfile[Index], NumVerticesPerMesh);
 					});
 
-				SkeletalMesh.SetSkinWeightProfilesData(LODIndex, LODResource.SkinWeightProfilesData);
+				SkeletalMesh.GetPartial<FSkinnedAssetExtension>().ApplyDefaultSkinWeightProfile(LODIndex, LODResource.SkinWeightProfilesData);
 			}
 		}
 	}

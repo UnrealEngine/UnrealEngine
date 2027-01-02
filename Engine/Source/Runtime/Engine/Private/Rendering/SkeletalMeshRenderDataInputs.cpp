@@ -6,6 +6,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "HAL/IConsoleManager.h"
 #include "NaniteStreamingManagerInterface.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -231,7 +232,7 @@ void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset&
 		},
 		[&Owner](int32 LODIndex, FSkinWeightProfilesData& SkinWeightProfilesData)
 		{
-			Owner.SetSkinWeightProfilesData(LODIndex, SkinWeightProfilesData);
+			Owner.GetPartial<FSkinnedAssetExtension>().ApplyDefaultSkinWeightProfile(LODIndex, SkinWeightProfilesData);
 		});
 }
 
@@ -240,7 +241,7 @@ void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& A
 	LODRenderData.SerializeStreamedData(Ar, GetLODSerializeParams(LODRenderData, Ar, Owner, LODIndex, bNeedsCPUAccess, bDerivedDataHasWireframe),
 		[&Owner, LODIndex](FSkinWeightProfilesData& SkinWeightProfilesData)
 		{
-			Owner.SetSkinWeightProfilesData(LODIndex, SkinWeightProfilesData);
+			Owner.GetPartial<FSkinnedAssetExtension>().ApplyDefaultSkinWeightProfile(LODIndex, SkinWeightProfilesData);
 		});
 }
 

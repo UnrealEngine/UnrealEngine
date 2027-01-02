@@ -42,6 +42,7 @@ class FSkeletalMeshRenderData;
 class FSkeletalMeshLODRenderData;
 struct FSkelMeshRenderSection;
 class FPositionVertexBuffer;
+class IConsoleVariable;
 class UMeshDeformer;
 class UMeshDeformerInstance;
 class UMeshDeformerInstanceSettings;
@@ -2255,6 +2256,9 @@ public:
 
 	/** Release any rendering resources owned by this component */
 	UE_API void ReleaseResources();
+
+	/** Recreates the render state of the components whose skeletal mesh has per-quality-level MinLODs, for a change of r.SkeletalMesh.MinLodQualityLevel. */
+	static UE_API void OnLodStrippingQualityLevelChanged(IConsoleVariable* Variable);
 
 #if WITH_EDITOR
 	/** Helpers allowing us to cache feature level */

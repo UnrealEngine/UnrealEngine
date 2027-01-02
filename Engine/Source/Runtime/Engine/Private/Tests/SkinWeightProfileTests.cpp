@@ -5,14 +5,18 @@
 #include "AssetCompilingManager.h"
 #include "ContentStreaming.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "Rendering/SkinWeightProfile.h"
 #include "Rendering/SkinWeightProfileDefaults.h"
 #include "RenderingThread.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -66,6 +70,12 @@ public:
 	FSkeletalMeshLODRenderData& GetLOD() const { return Mesh->GetResourceForRendering()->LODRenderData.Last(); }
 	FSkinWeightProfilesData& GetProfilesData() const { return GetLOD().SkinWeightProfilesData; }
 	FBoneIndexType GetBaseBone() const { return GetLOD().SkinWeightVertexBuffer.GetVertexSkinWeights(0).InfluenceBones[0]; }
+
+	/** What loading the last LOD does, with LODIndex as the index of that LOD. */
+	void ApplyDefaultProfile(int32 LODIndex) const
+	{
+		Mesh->GetPartial<FSkinnedAssetExtension>().ApplyDefaultSkinWeightProfile(LODIndex, GetProfilesData());
+	}
 
 	USkeletalMesh* Mesh;
 	const FSkinWeightProfileStack Stack;
@@ -148,20 +158,59 @@ bool FSkinWeightProfileDefaultsTest::RunTest(const FString& Parameters)
 
 	{
 		TGuardValue<int32> Guard(GSkinWeightProfilesLoadByDefaultMode, -1);
-		Mesh.SetSkinWeightProfilesData(2, ProfilesData);
+		TestMesh.ApplyDefaultProfile(2);
 		FDefaults::SetDynamicProfile(Mesh, ProfilesData, 2, true);
 		TestFalse(TEXT("Nothing is set while the mode is off"), ProfilesData.IsDefaultOverridden());
 	}
 
-	Mesh.SetSkinWeightProfilesData(1, ProfilesData);
+	TestMesh.ApplyDefaultProfile(1);
 	TestFalse(TEXT("Nothing is set for a LOD without a default profile"), ProfilesData.IsDefaultOverridden());
 
-	Mesh.SetSkinWeightProfilesData(2, ProfilesData);
+	TestMesh.ApplyDefaultProfile(2);
 	TestTrue(TEXT("The default profile is set"), ProfilesData.GetDefaultProfileStack() == Stack);
 	TestNotNull(TEXT("The default profile has a buffer"), ProfilesData.GetDefaultOverrideBuffer());
 
 	FDefaults::ClearDynamicProfile(Mesh, ProfilesData);
 	TestFalse(TEXT("The default profile is cleared"), ProfilesData.IsDefaultOverridden());
+
+#if WITH_EDITOR
+	{
+		// Catches: a mesh that loads, or streams in a LOD, without its default profile
+		const FSkinWeightProfileTestMesh SavedMesh(1);
+		USkeletalMesh& Owner = *SavedMesh.Mesh;
+		Owner.AddLODInfo();
+		FSkeletalMeshLODRenderData& SavedLOD = SavedMesh.GetLOD();
+		SavedLOD.MultiSizeIndexContainer.RebuildIndexBuffer(sizeof(uint16), { 0, 0, 0 });
+		SavedLOD.StaticVertexBuffers.PositionVertexBuffer.Init(1, true);
+		SavedLOD.StaticVertexBuffers.StaticMeshVertexBuffer.Init(1, 1, true);
+
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes, true);
+		UE::SkeletalMeshRenderData::Serialize(*Owner.GetResourceForRendering(), Writer, Owner);
+		FSkeletalMeshRenderData Loaded;
+		FMemoryReader Reader(Bytes, true);
+		UE::SkeletalMeshRenderData::Serialize(Loaded, Reader, Owner);
+		if (TestEqual(TEXT("The LOD is loaded"), Loaded.LODRenderData.Num(), 1) && Loaded.LODRenderData.Num() == 1)
+		{
+			FSkinWeightProfilesData& LoadedProfiles = Loaded.LODRenderData[0].SkinWeightProfilesData;
+			TestTrue(TEXT("Loading a mesh sets the default profile"), LoadedProfiles.GetDefaultProfileStack() == SavedMesh.Stack);
+			LoadedProfiles.ClearDefaultProfileStack();
+			LoadedProfiles.ReleaseResources();
+		}
+
+		TArray<uint8> StreamedBytes;
+		FMemoryWriter StreamedWriter(StreamedBytes, true);
+		UE::SkeletalMeshRenderData::SerializeStreamedLOD(SavedLOD, StreamedWriter, Owner, 0, true);
+		const TRefCountPtr<FSkeletalMeshLODRenderData> StreamedLOD = MakeRefCount<FSkeletalMeshLODRenderData>();
+		FMemoryReader StreamedReader(StreamedBytes, true);
+		UE::SkeletalMeshRenderData::SerializeStreamedLOD(*StreamedLOD, StreamedReader, Owner, 0, true);
+		FSkinWeightProfilesData& StreamedProfiles = StreamedLOD->SkinWeightProfilesData;
+		TestTrue(TEXT("Streaming in a LOD sets the default profile"), StreamedProfiles.GetDefaultProfileStack() == SavedMesh.Stack);
+		StreamedProfiles.ClearDefaultProfileStack();
+		StreamedProfiles.ReleaseResources();
+		FlushRenderingCommands();
+	}
+#endif
 
 	// After loading, a profile that already has a buffer is used at once
 	ProfilesData.ReleaseResources();
@@ -252,10 +301,10 @@ bool FSkinWeightProfileStaticDefaultsTest::RunTest(const FString& Parameters)
 		USkeletalMesh& Mesh = *TestMesh.Mesh;
 		FSkinWeightProfilesData& ProfilesData = TestMesh.GetProfilesData();
 
-		Mesh.SetSkinWeightProfilesData(1, ProfilesData);
+		TestMesh.ApplyDefaultProfile(1);
 		TestFalse(TEXT("A LOD without a default profile keeps its weights"), ProfilesData.IsStaticOverridden());
 
-		Mesh.SetSkinWeightProfilesData(2, ProfilesData);
+		TestMesh.ApplyDefaultProfile(2);
 		TestTrue(TEXT("The base buffer is overridden"), ProfilesData.IsStaticOverridden());
 		TestEqual(TEXT("The base buffer has the weights of the default profile"), static_cast<int32>(TestMesh.GetBaseBone()), 2);
 
@@ -279,16 +328,16 @@ bool FSkinWeightProfileStaticDefaultsTest::RunTest(const FString& Parameters)
 		const FSkinWeightProfileTestMesh TestMesh(3);
 		FSkinWeightProfilesData& ProfilesData = TestMesh.GetProfilesData();
 
-		TestMesh.Mesh->SetSkinWeightProfilesData(2, ProfilesData);
+		TestMesh.ApplyDefaultProfile(2);
 		TestFalse(TEXT("The game can pick no profile"), ProfilesData.IsStaticOverridden());
 
 		{
 			TGuardValue<int32> Guard(GSkinWeightProfilesAllowedFromLOD, 2);
-			TestMesh.Mesh->SetSkinWeightProfilesData(1, ProfilesData);
+			TestMesh.ApplyDefaultProfile(1);
 			TestFalse(TEXT("The game is not asked below the first LOD with profiles"), ProfilesData.IsStaticOverridden());
 		}
 
-		TestMesh.Mesh->SetSkinWeightProfilesData(1, ProfilesData);
+		TestMesh.ApplyDefaultProfile(1);
 		TestTrue(TEXT("The game picks the profile"), ProfilesData.IsStaticOverridden());
 		TestEqual(TEXT("The base buffer has the weights of the picked profile"), static_cast<int32>(TestMesh.GetBaseBone()), 3);
 	}

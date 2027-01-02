@@ -90,7 +90,7 @@ namespace StaticMeshComponentCookHelpers
 #include "PhysicsEngine/BodySetup.h"
 #include "UObject/LinkerLoad.h"
 #include "ComponentRecreateRenderStateContext.h"
-#include "Engine/SkeletalMesh.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshMinLODSettings.h"
 #include "HAL/IConsoleManager.h"
@@ -458,7 +458,7 @@ void InitStaticMeshQualityLevelCVarBindings()
 			if (GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
 			{
 				UStaticMeshComponent::OnMobileLODBiasOnDesktopChanged();
-				USkeletalMesh::OnLodStrippingQualityLevelChanged(Variable);
+				USkinnedMeshComponent::OnLodStrippingQualityLevelChanged(Variable);
 			}
 		});
 	}
