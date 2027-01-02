@@ -547,9 +547,12 @@ namespace UE::SourceControl::Testing
 		}
 		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("Sync"))
 		{
+			const TSharedRef<FSync> SyncOp = StaticCastSharedRef<FSync>(InOperation);
 			++NumSyncs;
 			LastSyncedFiles = InFiles;
-			LastSyncedRevision = StaticCastSharedRef<FSync>(InOperation)->GetRevision();
+			LastSyncedRevision = SyncOp->GetRevision();
+			bLastSyncWasForced = SyncOp->IsForced();
+			bLastSyncWasToLastSynced = SyncOp->IsLastSyncedFlagSet();
 		}
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, Outcome);
 		return ECommandResult::Succeeded;

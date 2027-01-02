@@ -353,10 +353,12 @@ namespace UE::SourceControl::Testing
 		/// Files a successful FSyncPreview op reports as affected.
 		TArray<FString> SyncPreviewAffectedFiles;
 
-		/// Number of successful FSync ops, and the files and revision of the most recent one.
+		/// Number of successful FSync ops, and the files, revision, force flag and last synced flag of the most recent one.
 		int32 NumSyncs = 0;
 		TArray<FString> LastSyncedFiles;
 		FString LastSyncedRevision;
+		bool bLastSyncWasForced = false;
+		bool bLastSyncWasToLastSynced = false;
 
 		/// Number of successful FMarkForAdd ops, and the files of the most recent one.
 		int32 NumMarkForAdds = 0;

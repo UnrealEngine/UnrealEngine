@@ -152,6 +152,60 @@ TEST_CASE("RenderAssets::MaterialProfileReferences::RenderProxy", "[RenderAssets
 		CHECK(GetScalar(InstanceProxy, UE::Materials::GetSubsurfaceProfileParameterName()) == InstanceProxy.GetSubsurfaceProfileRT().GetProfileId());
 	}
 
+	// Catches: an instance two levels below the material skipping the override of the instance between them.
+	SECTION("Without Substrate an instance takes the override of the instance above it")
+	{
+		FSubstrateScope Substrate(false);
+		// The proxy only gets a profile when the instance has the material's shading model.
+		Parent->UpdateOverridableBaseProperties();
+		Child->UpdateOverridableBaseProperties();
+		Parent->bOverrideSubsurfaceProfile = true;
+		Parent->SubsurfaceProfile = SubsurfaceOverride.Get();
+		FProxyUpdate::Run(*Child);
+		CHECK(ChildProxy.GetSubsurfaceProfileRT().Profile == SubsurfaceOverride.Get());
+
+		Parent->bOverrideSubsurfaceProfile = false;
+		FProxyUpdate::Run(*Child);
+		CHECK(ChildProxy.GetSubsurfaceProfileRT().Profile == Subsurface.Get());
+	}
+
+	// Catches: every slab of a layered material shading with the first profile, or with its neighbor's after an empty entry.
+	SECTION("With Substrate each of several profiles gives the shader its own id")
+	{
+		FSubstrateScope Substrate(true);
+		TStrongObjectPtr<USubsurfaceProfile> SecondSubsurface = NewProfile<USubsurfaceProfile>();
+		TStrongObjectPtr<USpecularProfile> SecondSpecular = NewProfile<USpecularProfile>();
+		Material->SubsurfaceProfiles.Add(nullptr);
+		Material->SubsurfaceProfiles.Add(SecondSubsurface.Get());
+		Material->SpecularProfiles.Add(nullptr);
+		Material->SpecularProfiles.Add(SecondSpecular.Get());
+
+		const FName SubsurfaceName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Subsurface.Get());
+		const FName SecondSubsurfaceName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(SecondSubsurface.Get());
+		const FName SpecularName = SpecularProfile::CreateSpecularProfileParameterName(Specular.Get());
+		const FName SecondSpecularName = SpecularProfile::CreateSpecularProfileParameterName(SecondSpecular.Get());
+		const FName OtherName(TEXT("NotAProfile"));
+		for (const FName Name : { SubsurfaceName, SecondSubsurfaceName, SpecularName, SecondSpecularName, OtherName })
+		{
+			SetNotFoundValue(*Instance, Name);
+		}
+		FProxyUpdate::Run(*Instance);
+
+		REQUIRE(InstanceProxy.NumSubsurfaceProfileRT() == 3);
+		REQUIRE(InstanceProxy.NumSpecularProfileRT() == 3);
+		CHECK(GetScalar(InstanceProxy, SubsurfaceName) == InstanceProxy.GetSubsurfaceProfileRT(0).GetProfileId());
+		CHECK(GetScalar(InstanceProxy, SecondSubsurfaceName) == InstanceProxy.GetSubsurfaceProfileRT(2).GetProfileId());
+		CHECK(GetScalar(InstanceProxy, SpecularName) == InstanceProxy.GetSpecularProfileRT(0).GetProfileId());
+		CHECK(GetScalar(InstanceProxy, SecondSpecularName) == InstanceProxy.GetSpecularProfileRT(2).GetProfileId());
+		CHECK(InstanceProxy.GetSubsurfaceProfileRT(2).Profile == SecondSubsurface.Get());
+		CHECK(InstanceProxy.GetSpecularProfileRT(2).Profile == SecondSpecular.Get());
+		CHECK(InstanceProxy.GetSubsurfaceProfileRT(0).GetProfileId() != InstanceProxy.GetSubsurfaceProfileRT(2).GetProfileId());
+		CHECK(InstanceProxy.GetSpecularProfileRT(0).GetProfileId() != InstanceProxy.GetSpecularProfileRT(2).GetProfileId());
+
+		// A name that is no profile gives the value the proxy holds for it.
+		CHECK(GetScalar(InstanceProxy, OtherName) == NoProfileId);
+	}
+
 	SECTION("With Substrate the proxy holds the material's profiles under the names a material build gives their parameters")
 	{
 		FSubstrateScope Substrate(true);

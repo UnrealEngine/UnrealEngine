@@ -336,6 +336,48 @@ TEST_CASE("System::Localization::Pipeline::TargetSourceControl::RenameTargetAndF
 		Provider.OperationsToFail.Add(TEXT("Delete"));
 		CHECK_FALSE(FLocalizationTargetSourceControl::RenameTargetAndFiles(*Target, NewName));
 	}
+
+	// Catches: files that were never added are handed to source control for delete, which fails and leaves the old ones on disk.
+	SECTION("Files source control doesn't know are deleted from disk")
+	{
+		TArray<FString> OldPaths = OldConfigPaths;
+		OldPaths.Append({ OldManifestPath, OldArchivePath, LocalizationConfigurationScript::GetArchivePath(Target, TEXT("en")) });
+		FFakeSourceControlStateData Untracked;
+		Untracked.bIsSourceControlled = false;
+		Untracked.bCanAdd = true;
+		for (const FString& Path : OldPaths)
+		{
+			SetFileState(Provider, Path, Untracked);
+		}
+
+		CHECK(FLocalizationTargetSourceControl::RenameTargetAndFiles(*Target, NewName));
+		CHECK(Provider.NumDeletes == 0);
+		CHECK(CountExistingFiles(OldPaths) == 0);
+	}
+
+	// Catches: a rename that is repeated after a failure fails on the files the first try already opened for delete.
+	SECTION("A config file that is already opened for delete is left alone")
+	{
+		FFakeSourceControlStateData Deleted;
+		Deleted.bIsDeleted = true;
+		for (const FString& ConfigPath : OldConfigPaths)
+		{
+			SetFileState(Provider, ConfigPath, Deleted);
+		}
+
+		CHECK(FLocalizationTargetSourceControl::RenameTargetAndFiles(*Target, NewName));
+		// Only the manifest and the two archives
+		CHECK(Provider.NumDeletes == 3);
+		CHECK(Provider.NumReverts == 0);
+	}
+
+	// Catches: a new file that isn't in source control goes unnoticed, so that it is missing from the next submit.
+	SECTION("A new file that can't be added is reported")
+	{
+		Provider.OperationsToFail.Add(TEXT("MarkForAdd"));
+		CHECK_FALSE(FLocalizationTargetSourceControl::RenameTargetAndFiles(*Target, NewName));
+		CHECK(Target->Settings.Name == NewName);
+	}
 }
 
 TEST_CASE("System::Localization::Pipeline::TargetSourceControl::DeleteFiles", "[LocalizationPipeline]")

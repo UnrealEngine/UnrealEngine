@@ -234,6 +234,83 @@ TEST_CASE("System::Localization::Pipeline::SourceControlUtil::FLocalizationSCC",
 		LocalizationSCC.SetGameThreadDispatcher(nullptr);
 	}
 
+	// Catches: a file that could not be checked out keeps the local changes and is later submitted, or the one that was
+	// checked out is forgotten and stays open.
+	SECTION("A parallel block that can't open a file restores that file, and keeps track of the others")
+	{
+		FFakeSourceControlStateData CheckedOutOther;
+		CheckedOutOther.bIsCheckedOutOther = true;
+		Provider.SetStateFor(FirstFile, Modified);
+		Provider.SetStateFor(SecondFile, CheckedOutOther);
+
+		LocalizationSCC.BeginParallelTasks();
+		REQUIRE(LocalizationSCC.CheckOutFile(FirstFile, Error));
+		REQUIRE(LocalizationSCC.CheckOutFile(SecondFile, Error));
+		CHECK_FALSE(LocalizationSCC.EndParallelTasks(Error));
+
+		CHECK(Error.ToString().Contains(SecondFile));
+		CHECK_FALSE(Error.ToString().Contains(FirstFile));
+		CHECK(Provider.NumSyncs == 1);
+		CHECK(Provider.LastSyncedFiles == TArray<FString>{ SecondFile });
+		// Only a forced sync replaces a changed file that isn't open, and another revision than the synced one could add changes
+		CHECK(Provider.bLastSyncWasForced);
+		CHECK(Provider.bLastSyncWasToLastSynced);
+		CHECK(LocalizationSCC.IsTrackedFile(FirstFile));
+		CHECK_FALSE(LocalizationSCC.IsTrackedFile(SecondFile));
+	}
+
+	// Catches: a reverted file is still submitted, or a failed revert makes the wrapper forget a file that is still open.
+	SECTION("A reverted file is no longer tracked, unless the revert failed")
+	{
+		REQUIRE(LocalizationSCC.CheckOutFile(FirstFile, Error));
+		REQUIRE(LocalizationSCC.CheckOutFile(SecondFile, Error));
+
+		Provider.OperationsToFail = { TEXT("Revert") };
+		CHECK_FALSE(LocalizationSCC.RevertFile(FirstFile, Error));
+		CHECK(LocalizationSCC.IsTrackedFile(FirstFile));
+
+		Provider.OperationsToFail.Reset();
+		CHECK(LocalizationSCC.RevertFile(FirstFile, Error));
+		CHECK(Provider.LastRevertedFiles == TArray<FString>{ FirstFile });
+		CHECK_FALSE(LocalizationSCC.IsTrackedFile(FirstFile));
+		CHECK(LocalizationSCC.IsTrackedFile(SecondFile));
+	}
+
+	// Catches: the files of a failed clean-up are forgotten, so that a second try reports success and leaves them open.
+	SECTION("A failed clean-up can be tried again")
+	{
+		REQUIRE(LocalizationSCC.CheckOutFile(FirstFile, Error));
+		Provider.SetStateFor(FirstFile, Modified);
+
+		Provider.OperationsToFail = { TEXT("Revert") };
+		CHECK_FALSE(LocalizationSCC.CleanUp(Error));
+		CHECK(Error.ToString().Contains(FirstFile));
+		CHECK(LocalizationSCC.IsTrackedFile(FirstFile));
+
+		Provider.OperationsToFail.Reset();
+		CHECK(LocalizationSCC.CleanUp(Error));
+		CHECK(Provider.LastRevertedFiles == TArray<FString>{ FirstFile });
+		CHECK_FALSE(LocalizationSCC.IsTrackedFile(FirstFile));
+	}
+
+	// Catches: a failed check-in is reported as done, or loses the files it should have submitted.
+	SECTION("A failed check-in submits nothing and can be tried again")
+	{
+		REQUIRE(LocalizationSCC.CheckOutFile(FirstFile, Error));
+		Provider.SetStateFor(FirstFile, Modified);
+
+		Provider.OperationsToFail = { TEXT("CheckIn") };
+		int32 NumCheckedIn = INDEX_NONE;
+		CHECK_FALSE(LocalizationSCC.CheckinFiles(FText::AsCultureInvariant(TEXT("Test description")), Error, NumCheckedIn));
+		CHECK_FALSE(Error.IsEmpty());
+		CHECK(NumCheckedIn == 0);
+
+		Provider.OperationsToFail.Reset();
+		CHECK(LocalizationSCC.CheckinFiles(FText::AsCultureInvariant(TEXT("Test description")), Error, NumCheckedIn));
+		CHECK(NumCheckedIn == 1);
+		CHECK(Provider.LastSubmittedFiles == TArray<FString>{ FirstFile });
+	}
+
 	SECTION("Nothing is checked out without a connection")
 	{
 		Provider.bIsAvailable = false;

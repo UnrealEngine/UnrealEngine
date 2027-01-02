@@ -52,6 +52,16 @@ namespace
 		return Entry && Entry->LocalizedString ? **Entry->LocalizedString : FString();
 	}
 
+	/** The directory the gather commandlet works in, which its config names. */
+	FString GetGatherDirectory(const FString& ConfigFilename)
+	{
+		FConfigFile GatherConfig;
+		GatherConfig.Read(ConfigFilename);
+		FString Directory;
+		REQUIRE(GatherConfig.GetString(TEXT("CommonSettings"), TEXT("DestinationPath"), Directory));
+		return Directory;
+	}
+
 	/** A content plugin on disk that the plugin manager knows, and whose localization target is called TargetName. */
 	class FScopedTestPlugin
 	{
@@ -174,6 +184,40 @@ TEST_CASE("System::Localization::UserGeneratedContent::MergeLocalization", "[Loc
 		REQUIRE(MergeLocalization(TargetName, SourceDirectory, TargetName, DestDirectory, EMergeLocalizationMode::Untranslated, /*bOnlyIfSourceFileNewer*/false));
 		CHECK(ReadPOFile(DestDirectory, TEXT("fr")) == ReadPOFile(SourceDirectory, TEXT("fr")));
 	}
+
+	// Catches: the comparison of the two times is the wrong way round, so that new translations never arrive.
+	SECTION("A source file newer than dest is merged when only newer ones are asked for")
+	{
+		REQUIRE(IFileManager::Get().SetTimeStamp(*GetLocalizationTargetPOFile(TargetName, DestDirectory, TEXT("de")), FDateTime(2020, 1, 1)));
+		CHECK(MergeLocalization(TargetName, SourceDirectory, TargetName, DestDirectory, EMergeLocalizationMode::All, /*bOnlyIfSourceFileNewer*/true));
+		CHECK(ReadPOFile(DestDirectory, TEXT("de")).Contains(TEXT("\"Source one\"")));
+	}
+
+	// Catches: merging the same translations again checks out every file.
+	SECTION("A file with the same translations is not checked out")
+	{
+		REQUIRE(WriteTestFile(GetLocalizationTargetPOFile(TargetName, DestDirectory, TEXT("de")), ReadPOFile(SourceDirectory, TEXT("de"))));
+		CHECK(MergeLocalization(TargetName, SourceDirectory, TargetName, DestDirectory, EMergeLocalizationMode::All, /*bOnlyIfSourceFileNewer*/false));
+		CHECK(SourceControl.GetFake().NumCheckOuts == 0);
+	}
+
+	// Catches: a damaged file counts as an empty one, and the merge reports success or writes over the translations.
+	SECTION("A file that can't be parsed fails the merge and changes nothing")
+	{
+		FString DamagedDirectory = SourceDirectory;
+		SECTION("Source")
+		{
+		}
+		SECTION("Dest")
+		{
+			DamagedDirectory = DestDirectory;
+		}
+		REQUIRE(WriteTestFile(GetLocalizationTargetPOFile(TargetName, DamagedDirectory, TEXT("de")), TEXT("msgctxt without quotes\n")));
+		const FString ContentsBefore = ReadPOFile(DestDirectory, TEXT("de"));
+		CHECK_FALSE(MergeLocalization(TargetName, SourceDirectory, TargetName, DestDirectory, EMergeLocalizationMode::All, /*bOnlyIfSourceFileNewer*/false));
+		CHECK(ReadPOFile(DestDirectory, TEXT("de")) == ContentsBefore);
+		CHECK(SourceControl.GetFake().NumCheckOuts == 0);
+	}
 }
 
 TEST_CASE("System::Localization::UserGeneratedContent::ExportAndCleanupLocalization", "[LocalizationPipeline]")
@@ -206,11 +250,8 @@ TEST_CASE("System::Localization::UserGeneratedContent::ExportAndCleanupLocalizat
 		FString ScratchDirectory;
 		const bool bExported = ExportLocalization(Plugins, ExportOptions, [&ScratchDirectory](const FString& ConfigFilename, FString&)
 		{
-			FConfigFile GatherConfig;
-			GatherConfig.Read(ConfigFilename);
-			const bool bWritten = GatherConfig.GetString(TEXT("CommonSettings"), TEXT("DestinationPath"), ScratchDirectory)
-				&& WritePOFile(ScratchDirectory, TEXT("de"), MakePOEntry(TEXT("Hello"), TEXT("Hello"), TEXT("Hallo")));
-			return bWritten ? 0 : 1;
+			ScratchDirectory = GetGatherDirectory(ConfigFilename);
+			return WritePOFile(ScratchDirectory, TEXT("de"), MakePOEntry(TEXT("Hello"), TEXT("Hello"), TEXT("Hallo"))) ? 0 : 1;
 		});
 		REQUIRE(bExported);
 
@@ -257,6 +298,73 @@ TEST_CASE("System::Localization::UserGeneratedContent::ExportAndCleanupLocalizat
 		CHECK(Plugins[0]->GetDescriptor().LocalizationTargets.IsEmpty());
 		CHECK(Provider.NumCheckOuts == 2);
 		CHECK(Provider.LastCheckedOutFiles == TArray<FString>{ TestPlugin.Filename });
+	}
+
+	// Catches: the gather starts from nothing and the plugin loses its translations, or every export checks out every file.
+	SECTION("The gather starts from the plugin's translations, and only the files it changed are checked out")
+	{
+		REQUIRE(WritePOFile(TargetDirectory, TEXT("de"), MakePOEntry(TEXT("Hello"), TEXT("Hello"), TEXT("Hallo"))));
+		FString SeededTranslations;
+		// The editor can fail after the gather itself went well
+		REQUIRE(ExportLocalization(Plugins, ExportOptions, [&SeededTranslations](const FString& ConfigFilename, FString& Output)
+		{
+			const FString ScratchDirectory = GetGatherDirectory(ConfigFilename);
+			SeededTranslations = ReadPOFile(ScratchDirectory, TEXT("de"));
+			Output = TEXT("GatherText completed with exit code 0");
+			return WritePOFile(ScratchDirectory, TEXT("en"), MakePOEntry(TEXT("Hello"), TEXT("Hello"), TEXT("Hello"))) ? 3 : 1;
+		}));
+
+		CHECK(SeededTranslations.Contains(TEXT("\"Hallo\"")));
+		CHECK(ReadPOFile(TargetDirectory, TEXT("de")).Contains(TEXT("\"Hallo\"")));
+		CHECK(FPaths::FileExists(GetLocalizationTargetPOFile(TargetName, TargetDirectory, TEXT("en"))));
+
+		CHECK(Provider.NumCheckOuts == 1);
+		CHECK(Provider.LastCheckedOutFiles.Num() == 3);
+		CHECK_FALSE(Provider.LastCheckedOutFiles.Contains(GermanPOFile));
+	}
+
+	// Catches: an export to another directory changes the plugin, or mixes up which of the two sets of translations wins.
+	SECTION("With another root directory the plugin only fills in what is missing there, and doesn't change")
+	{
+		const FScopedTestDirectory OtherRoot;
+		ExportOptions.LocalizationTargetRootDirectoryOverride = FPaths::ConvertRelativePathToFull(OtherRoot.GetPath());
+		ExportOptions.MergeProjectDataWithRootDirectoryOverrideData = EMergeLocalizationMode::Untranslated;
+		const FString OtherDirectory = GetLocalizationTargetDirectory(Plugins[0], ExportOptions.LocalizationTargetRootDirectoryOverride);
+
+		REQUIRE(WritePOFile(OtherDirectory, TEXT("de"), MakePOEntry(TEXT("Hello"), TEXT("Hello"), TEXT("Servus")) + MakePOEntry(TEXT("Bye"), TEXT("Bye"), TEXT(""))));
+		REQUIRE(WritePOFile(TargetDirectory, TEXT("de"), MakePOEntry(TEXT("Hello"), TEXT("Hello"), TEXT("Hallo")) + MakePOEntry(TEXT("Bye"), TEXT("Bye"), TEXT("Ade"))));
+		// The export works on a copy of the other file. The plugin's file only counts as newer if that copy keeps the time.
+		REQUIRE(IFileManager::Get().SetTimeStamp(*GetLocalizationTargetPOFile(TargetName, OtherDirectory, TEXT("de")), FDateTime(2020, 1, 1)));
+		REQUIRE(IFileManager::Get().SetTimeStamp(*GermanPOFile, FDateTime(2021, 1, 1)));
+
+		const FString PluginTranslations = ReadPOFile(TargetDirectory, TEXT("de"));
+		REQUIRE(ExportLocalization(Plugins, ExportOptions, [](const FString&, FString&) { return 0; }));
+
+		const FString Exported = ReadPOFile(OtherDirectory, TEXT("de")).Replace(TEXT("\r\n"), TEXT("\n"));
+		CHECK(Exported.Contains(TEXT("msgid \"Hello\"\nmsgstr \"Servus\"")));
+		CHECK_FALSE(Exported.Contains(TEXT("\"Hallo\"")));
+		CHECK(Exported.Contains(TEXT("msgid \"Bye\"\nmsgstr \"Ade\"")));
+
+		CHECK(ReadPOFile(TargetDirectory, TEXT("de")) == PluginTranslations);
+		CHECK_FALSE(FPaths::FileExists(UGCLocFile));
+		CHECK(Plugins[0]->GetDescriptor().LocalizationTargets.IsEmpty());
+		CHECK(Provider.NumCheckOuts == 0);
+	}
+
+	// Catches: without source control nothing is deleted, or a project without cultures keeps a target that has no data.
+	SECTION("Without source control and cultures the clean-up removes the files and the plugin's target")
+	{
+		Provider.bIsEnabled = false;
+		REQUIRE(WritePOFile(TargetDirectory, TEXT("de"), MakePOEntry(TEXT("Hello"), TEXT("Hello"), TEXT("Hallo"))));
+		REQUIRE(ExportLocalization(Plugins, ExportOptions, [](const FString&, FString&) { return 0; }));
+		REQUIRE(FPaths::FileExists(UGCLocFile));
+		REQUIRE(Plugins[0]->GetDescriptor().LocalizationTargets.Num() == 1);
+
+		CleanupLocalization(Plugins, {}, FUserGeneratedContentLocalizationDescriptor(), /*bSilent*/true);
+		CHECK_FALSE(FPaths::DirectoryExists(FPaths::GetPath(GermanPOFile)));
+		CHECK_FALSE(FPaths::FileExists(UGCLocFile));
+		CHECK(Plugins[0]->GetDescriptor().LocalizationTargets.IsEmpty());
+		CHECK(Provider.NumDeletes == 0);
 	}
 }
 
