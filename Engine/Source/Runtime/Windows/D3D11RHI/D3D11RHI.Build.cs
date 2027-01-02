@@ -10,12 +10,12 @@ public class D3D11RHI : ModuleRules
 	public D3D11RHI(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateIncludePathModuleNames.AddAll(
+			"HeadMountedDisplay", // The HMD interface is found through modular features, so only its header is needed.
 			"Shaders"
 		);
 
 		PrivateDependencyModuleNames.AddAll(
 			"CoreUObject",
-			"Engine",
 			"RHICore",
 			"RenderCore",
 			"TraceLog"
@@ -33,7 +33,6 @@ public class D3D11RHI : ModuleRules
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			PublicDependencyModuleNames.Add("WindowsD3D");
-			PrivateDependencyModuleNames.Add("HeadMountedDisplay");
 		}
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "AMD_AGS");

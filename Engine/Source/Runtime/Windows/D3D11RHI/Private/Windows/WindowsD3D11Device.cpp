@@ -521,13 +521,10 @@ bool FD3D11DynamicRHI::SetupDisplayHDRMetaData(bool bForceRefresh)
 	return bSupportsHDROutput;
 }
 
-extern void HDRSettingChangedSinkCallback();
 void FD3D11DynamicRHI::RHIHandleDisplayChange()
 {
 	RHIBlockUntilGPUIdle();
 	GRHISupportsHDROutput = SetupDisplayHDRMetaData(/*bForceRefresh*/ true);
-	// make sure CVars are being updated properly
-	HDRSettingChangedSinkCallback();
 }
 
 static bool IsDeviceOverclocked()

@@ -1831,6 +1831,11 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 	{
 		FlushRenderingCommands();
 		RHIHandleDisplayChange();
+
+		// The RHI might support HDR output now, or no longer. Update the HDR console variables before the windows are drawn.
+		extern ENGINE_API void HDRSettingChangedSinkCallback();
+		HDRSettingChangedSinkCallback();
+
 		bUpdateHDRDisplayInformation = false;
 	}
 
