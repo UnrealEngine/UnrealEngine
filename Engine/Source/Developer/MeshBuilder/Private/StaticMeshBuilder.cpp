@@ -1015,11 +1015,13 @@ static void PutNaniteMeshCacheRecord(
 
 	// The build is a pure function of the key inputs, so racing builds for the same key produce
 	// identical content; no response reconciliation is needed, as an already-present record is
-	// equivalent to ours. On a backend failure, clear the streaming-in-cache state so the pages
-	// stay resident.
+	// equivalent to ours. The exception is a record whose pages failed to load: without the query
+	// flag, the put replaces it. On a backend failure, clear the streaming-in-cache state so the
+	// pages stay resident.
 	bool bSavedToCache = false;
 	{
-		const FCachePutRequest PutRequest{ UE::FSharedString(Context.StaticMesh->GetPathName()), RecordBuilder.Build() };
+		const ECachePolicy Policy = NaniteBuildData.EditorData.HasBuildFromDDCError() ? ECachePolicy::Store : ECachePolicy::Default;
+		const FCachePutRequest PutRequest{ UE::FSharedString(Context.StaticMesh->GetPathName()), RecordBuilder.Build(), Policy };
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		GetCache().Put(MakeArrayView(&PutRequest, 1), BlockingOwner,
 			[&bSavedToCache](FCachePutResponse&& Response)

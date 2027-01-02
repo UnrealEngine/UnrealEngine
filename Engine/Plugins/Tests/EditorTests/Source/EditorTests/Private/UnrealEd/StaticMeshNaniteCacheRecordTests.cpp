@@ -16,6 +16,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Memory/SharedBuffer.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -361,9 +362,10 @@ bool FStaticMeshLostNanitePagesTest::RunTest(const FString& Parameters)
 	const FValueId PagesId = UE::StaticMesh::GetNaniteStreamingDataValueId();
 	const FIoHash BuiltRawHash = DerivedData.FindBuildData(*StaticMesh->GetRenderData())->NaniteBuildData->EditorData.DDCRawHash;
 
-	// Replaces the record with one whose pages have no data in the cache, and drops the pages that are in memory. The raw hash of
-	// the pages changes too, because the cache can serve them by that alone.
-	auto LosePages = [this, StaticMesh, &DerivedData, &GetRecord, &PagesId]()
+	// Replaces the pages in the record with a hash that has no data in the cache, or with other data, and drops the pages that are in
+	// memory. The raw hash the mesh asks for changes too, because the cache can serve the pages by that alone.
+	enum class ERecordPages { NoData, OtherData };
+	auto LosePages = [this, StaticMesh, &DerivedData, &GetRecord, &PagesId, &BuiltRawHash](const ERecordPages RecordPages)
 	{
 		const FOptionalCacheRecord Record = GetRecord();
 		if (!TestTrue(TEXT("The record is in the cache before the pages are lost"), Record.IsValid()))
@@ -375,7 +377,19 @@ bool FStaticMeshLostNanitePagesTest::RunTest(const FString& Parameters)
 		FCacheRecordBuilder RecordBuilder(Record.Get().GetKey());
 		for (const FValueWithId& Value : Record.Get().GetValues())
 		{
-			RecordBuilder.AddValue(Value.GetId(), Value.GetId() == PagesId ? FValue(MissingHash, Value.GetRawSize()) : FValue(Value));
+			if (Value.GetId() != PagesId)
+			{
+				RecordBuilder.AddValue(Value);
+			}
+			else if (RecordPages == ERecordPages::NoData)
+			{
+				RecordBuilder.AddValue(PagesId, FValue(MissingHash, Value.GetRawSize()));
+			}
+			else
+			{
+				const FGuid Other = FGuid::NewGuid();
+				RecordBuilder.AddValue(PagesId, FSharedBuffer::Clone(&Other, sizeof(Other)));
+			}
 		}
 
 		// Shared caches are written in the background: wait, so that no copy of the complete record arrives there after this one.
@@ -385,7 +399,9 @@ bool FStaticMeshLostNanitePagesTest::RunTest(const FString& Parameters)
 		GetCache().Put(MakeArrayView(&Request, 1), BlockingOwner);
 		BlockingOwner.Wait();
 		GetCache().WaitForIdle();
-		if (!TestFalse(TEXT("The pages are lost"), GetRecord().IsValid()))
+		const FOptionalCacheRecord Damaged = GetRecord();
+		if (!TestEqual(TEXT("The damaged record has data for all its values"), Damaged.IsValid(), RecordPages == ERecordPages::OtherData)
+			|| !TestFalse(TEXT("The pages are lost"), Damaged.IsValid() && Damaged.Get().GetValue(PagesId).GetRawHash() == BuiltRawHash))
 		{
 			return false;
 		}
@@ -410,10 +426,11 @@ bool FStaticMeshLostNanitePagesTest::RunTest(const FString& Parameters)
 		return true;
 	};
 
-	// The build ended with no attempts counted, so the render data can be rebuilt twice.
+	// The build ended with no attempts counted, so the render data can be rebuilt twice. The second time the cache has a complete
+	// record with other pages, which it keeps unless the rebuild asks to overwrite it.
 	for (int32 Attempt = 1; Attempt <= 2; ++Attempt)
 	{
-		if (!LosePages())
+		if (!LosePages(Attempt == 1 ? ERecordPages::NoData : ERecordPages::OtherData))
 		{
 			return false;
 		}
@@ -428,7 +445,7 @@ bool FStaticMeshLostNanitePagesTest::RunTest(const FString& Parameters)
 	}
 
 	AddExpectedErrorPlain(TEXT("Failed to recover Nanite streaming from DDC"), EAutomationExpectedErrorFlags::Contains, 1);
-	if (!LosePages())
+	if (!LosePages(ERecordPages::NoData))
 	{
 		return false;
 	}
