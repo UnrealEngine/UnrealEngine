@@ -24,6 +24,7 @@
 #include "MuT/NodeSkeletalMeshObjectConditional.h"
 #include "GenerateMutableSourceMacro.h"
 #include "Animation/Skeleton.h"
+#include "Engine/SkeletalMeshMinLODSettings.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -98,7 +99,7 @@ namespace UE::Mutable::Private
 		else
 		{
 			// Find the MinLOD available for the target platform
-			if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+			if (UE::SkeletalMesh::FSkeletalMeshMinLODSettings::UsePerQualityLevel())
 			{
 				FirstLODAvailable = Result->MinQualityLevelLODs.Default;
 			}

@@ -41,6 +41,7 @@
 #include "IndexBufferOptimization.h"
 #include "StaticMeshBuildVersion.h"
 #include "SkeletalMeshBuildData.h"
+#include "SkeletalMeshProjectSettings.h"
 #include "SkeletalMeshTools.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -4194,7 +4195,7 @@ public:
 		VertIndexAndZ.Empty(BuildData.Faces.Num() * 3);
 		RawVertices.Reserve(BuildData.Faces.Num() * 3);
 
-		const int32 InfluenceLimit = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(
+		const int32 InfluenceLimit = FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(
 			BuildData.BuildOptions.BoneInfluenceLimit, BuildData.BuildOptions.TargetPlatform);
 
 		bool bIsFirstBoneInfluenceTruncation = true;

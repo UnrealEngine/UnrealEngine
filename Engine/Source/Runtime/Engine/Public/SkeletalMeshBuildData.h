@@ -267,6 +267,8 @@ struct FSkeletalMeshBuildFunctions : public FSkinnedAssetBuildFunctions
 	virtual void InvalidateImportedModel() override;
 	virtual void SetNumReductionCaches(int32 NumLODs) override;
 	virtual void RemoveReductionCache(int32 LODIndex) override;
+	virtual bool StreamsLODsByDefault(const ITargetPlatform& TargetPlatform) const override;
+	virtual bool DiscardsOptionalLODsByDefault(const ITargetPlatform& TargetPlatform) const override;
 };
 
 #endif // WITH_EDITOR

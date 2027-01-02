@@ -45,6 +45,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
+#include "SkeletalMeshProjectSettings.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "Tasks/Task.h"
 #include "UObject/GarbageCollection.h"
@@ -2362,7 +2363,7 @@ void FLODUtilities::GenerateImportedSkinWeightProfileData(
 	SkinWeights.Empty(DestinationSoftVertices.Num());
 
 	const int32 MaxBoneInfluencesFromProjectSettings = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MAX_TOTAL_INFLUENCES, TargetPlatform) ? MAX_TOTAL_INFLUENCES : EXTRA_BONE_INFLUENCES;
-	const int32 MaxBoneInfluencesFromAsset = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(BoneInfluenceLimit, TargetPlatform);
+	const int32 MaxBoneInfluencesFromAsset = FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(BoneInfluenceLimit, TargetPlatform);
 
 	//Get the maximum allow bone influence, so we can cut lowest weight properly and get the same result has the sk build
 	const int32 MaxInfluenceCount = FMath::Min(MaxBoneInfluencesFromProjectSettings, MaxBoneInfluencesFromAsset);

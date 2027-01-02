@@ -18,11 +18,11 @@
 #include "SkeletalRenderGPUSkin.h"
 
 #if WITH_EDITOR
-#include "Engine/RendererSettings.h"
 #include "Engine/SkinnedAssetExtension.h"
-#include "GPUSkinCache.h"
 #include "GPUSkinVertexFactory.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Rendering/SkinDuplicatedVerticesSettings.h"
+#include "SkeletalMeshProjectSettings.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedAssetEngineFunctions)
@@ -357,12 +357,11 @@ void FSkinnedAssetEngineFunctions::GetVertexFactoryTypesPerMaterialIndex(FPSOPre
 FSkinnedAssetBuildSettings FSkinnedAssetEngineFunctions::MakeBuildSettings(const ITargetPlatform& TargetPlatform)
 {
 	FSkinnedAssetBuildSettings Settings;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Settings.MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(&TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	Settings.DefaultBoneInfluenceLimit = GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(*TargetPlatform.IniPlatformName());
+	const FName IniPlatformName(*TargetPlatform.IniPlatformName());
+	Settings.MaxGPUSkinBones = FSkeletalMeshProjectSettings::GetMaxSkinBonesForKey(IniPlatformName);
+	Settings.DefaultBoneInfluenceLimit = FSkeletalMeshProjectSettings::GetDefaultBoneInfluenceLimitForKey(IniPlatformName);
 	Settings.bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(&TargetPlatform);
-	Settings.bStoreDuplicatedVertices = GPUSkinCacheStoreDuplicatedVertices();
+	Settings.bStoreDuplicatedVertices = FSkinDuplicatedVerticesSettings::StoreForAllSections();
 	return Settings;
 }
 

@@ -82,6 +82,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialShaderRecache.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/SkeletalMeshMinLODSettings.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshMinLODSettings.h"
 #include "DistanceFieldVolumeData.h"
@@ -4350,9 +4351,10 @@ void UEngine::PostInitProperties()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		// Static meshes below Engine read the MinLOD mode through this. Set here rather than in Init, which some engines
-		// override without calling the base, so it is in place before the engine loads any mesh.
+		// Mesh code reads the MinLOD mode through these. Set here rather than in Init, which some engines override without calling
+		// the base, so they are in place before the engine loads any mesh.
 		UE::StaticMesh::FStaticMeshMinLODSettings::SetPerQualityLevelSetting(&UseStaticMeshMinLODPerQualityLevels);
+		UE::SkeletalMesh::FSkeletalMeshMinLODSettings::SetPerQualityLevelSetting(&UseSkeletalMeshMinLODPerQualityLevels);
 	}
 }
 
@@ -4369,6 +4371,7 @@ void UEngine::FinishDestroy()
 		// shut down all subsystems.
 		GEngine = NULL;
 		UE::StaticMesh::FStaticMeshMinLODSettings::ClearPerQualityLevelSetting(&UseStaticMeshMinLODPerQualityLevels);
+		UE::SkeletalMesh::FSkeletalMeshMinLODSettings::ClearPerQualityLevelSetting(&UseSkeletalMeshMinLODPerQualityLevels);
 		ReleaseAudioDeviceManager();
 
 		FURL::StaticExit();

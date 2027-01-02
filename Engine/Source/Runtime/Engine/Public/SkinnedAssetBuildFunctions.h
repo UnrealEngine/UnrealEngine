@@ -66,6 +66,12 @@ struct FSkinnedAssetBuildFunctions
 
 	/** Removes what the reduction of an LOD kept, when the LOD is removed. */
 	virtual void RemoveReductionCache(int32 LODIndex);
+
+	/** Returns whether an asset that doesn't override the project's setting streams its LODs on the platform. */
+	virtual bool StreamsLODsByDefault(const ITargetPlatform& TargetPlatform) const;
+
+	/** Returns whether the cook for the platform leaves out the optional LODs of an asset that doesn't override the project's setting. */
+	virtual bool DiscardsOptionalLODsByDefault(const ITargetPlatform& TargetPlatform) const;
 };
 
 #endif // WITH_EDITOR

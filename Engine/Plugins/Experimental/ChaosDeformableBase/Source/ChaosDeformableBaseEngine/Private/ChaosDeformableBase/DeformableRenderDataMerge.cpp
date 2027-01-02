@@ -17,6 +17,7 @@
 #include "GPUSkinVertexFactory.h"
 #include "MeshBuild.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "SkeletalMeshProjectSettings.h"
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogChaosDeformableRenderDataMerge, Log, All);
@@ -651,7 +652,7 @@ namespace UE::Chaos::DeformableAssetBase
 		const int32 MaxBoneInfluencesFromUnlimitedBoneInfluences =
 			FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform) ? MAX_TOTAL_INFLUENCES : EXTRA_BONE_INFLUENCES;
 		const int32 MaxBoneInfluencesFromPlatformProjectSettings =
-			FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(0, TargetPlatform);
+			FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(0, TargetPlatform);
 		const int32 MaxNumInfluences = FMath::Min(MaxBoneInfluencesFromUnlimitedBoneInfluences, MaxBoneInfluencesFromPlatformProjectSettings);
 
 		// Read the global index buffer

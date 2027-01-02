@@ -45,6 +45,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
+#include "SkeletalMeshProjectSettings.h"
 #include "SkinnedAssetCompiler.h"
 #include "StripDataFlags.h"
 #include "Tests/AutomationCommon.h"
@@ -1003,7 +1004,13 @@ bool FDerivedDataKeyTest::RunTest(const FString& Parameters)
 		const TGuardValue<FPerPlatformInt> Guard(RendererSettings->DefaultBoneInfluenceLimit, FPerPlatformInt(CurrentLimit == 7 ? 6 : 7));
 		TestNotEqual(TEXT("The project's bone influence limit is in the key"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
 	}
-	TestEqual(TEXT("The key is back after the project's setting is"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+	{
+		// Both are below what the two skinning console variables limit the key to
+		const int32 CurrentMax = RendererSettings->MaxSkinBones.GetValueForPlatform(*Platform->IniPlatformName());
+		const TGuardValue<FPerPlatformInt> Guard(RendererSettings->MaxSkinBones, FPerPlatformInt(CurrentMax == 20 ? 21 : 20));
+		TestNotEqual(TEXT("The project's maximum number of bones is in the key"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+	}
+	TestEqual(TEXT("The key is back after the project's settings are"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
 
 	FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(1);
 	if (!TestNotNull(TEXT("LOD 1 has settings"), LODInfo))
@@ -1017,6 +1024,61 @@ bool FDerivedDataKeyTest::RunTest(const FString& Parameters)
 
 	BuildData.InvalidateImportedModel();
 	TestNotEqual(TEXT("A new id of the imported model changes the key"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectSettingsTest, "System.Engine.SkeletalMeshBuildData.ProjectSettings", TestFlags)
+bool FProjectSettingsTest::RunTest(const FString& Parameters)
+{
+	const ITargetPlatform* StreamingPlatform = nullptr;
+	for (const ITargetPlatform* Platform : GetTargetPlatformManagerRef().GetTargetPlatforms())
+	{
+		if (Platform->SupportsFeature(ETargetPlatformFeatures::MeshLODStreaming) && !Platform->HasEditorOnlyData())
+		{
+			StreamingPlatform = Platform;
+			break;
+		}
+	}
+	if (!TestNotNull(TEXT("There is a platform that streams mesh LODs"), StreamingPlatform))
+	{
+		return false;
+	}
+
+	// Builds on other threads read the settings
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	const FScopedCVar<int32> MeshStreaming(TEXT("r.MeshStreaming"), 1);
+	URendererSettings* Settings = GetMutableDefault<URendererSettings>();
+	const TGuardValue<FPerPlatformInt> LimitGuard(Settings->DefaultBoneInfluenceLimit, FPerPlatformInt(5));
+	const TGuardValue<FPerPlatformBool> StreamGuard(Settings->bStreamSkeletalMeshLODs, FPerPlatformBool(false));
+	const TGuardValue<FPerPlatformBool> DiscardGuard(Settings->bDiscardSkeletalMeshOptionalLODs, FPerPlatformBool(false));
+
+	// The project's settings are those of the default object, not of any other that is created
+	URendererSettings* OtherSettings = NewObject<URendererSettings>(GetTransientPackage(), NAME_None, RF_Transient);
+	OtherSettings->DefaultBoneInfluenceLimit = FPerPlatformInt(7);
+	OtherSettings->bStreamSkeletalMeshLODs = FPerPlatformBool(true);
+	OtherSettings->bDiscardSkeletalMeshOptionalLODs = FPerPlatformBool(true);
+
+	TestEqual(TEXT("A mesh without a bone influence limit has the project's"), FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(0, StreamingPlatform), 5);
+	TestEqual(TEXT("A mesh's own bone influence limit comes first"), FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(3, StreamingPlatform), 3);
+
+	// The two settings have different values each time, so that reading one for the other fails
+	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestFalse(TEXT("The mesh leaves LOD streaming to the project"), Mesh->GetOverrideLODStreamingSettings());
+	TestFalse(TEXT("LODs aren't streamed when neither setting is on"), Mesh->GetEnableLODStreaming(StreamingPlatform));
+	TestEqual(TEXT("Optional LODs are kept when neither setting is on"), Mesh->GetMaxNumOptionalLODs(StreamingPlatform), static_cast<int32>(MAX_MESH_LOD_COUNT));
+
+	Settings->bStreamSkeletalMeshLODs = FPerPlatformBool(true);
+	TestTrue(TEXT("LODs are streamed when the project streams them"), Mesh->GetEnableLODStreaming(StreamingPlatform));
+	TestEqual(TEXT("Optional LODs are kept when LODs are streamed"), Mesh->GetMaxNumOptionalLODs(StreamingPlatform), static_cast<int32>(MAX_MESH_LOD_COUNT));
+
+	Settings->bStreamSkeletalMeshLODs = FPerPlatformBool(false);
+	Settings->bDiscardSkeletalMeshOptionalLODs = FPerPlatformBool(true);
+	TestFalse(TEXT("LODs aren't streamed when optional LODs are discarded"), Mesh->GetEnableLODStreaming(StreamingPlatform));
+	TestEqual(TEXT("Optional LODs are discarded when the project discards them"), Mesh->GetMaxNumOptionalLODs(StreamingPlatform), 0);
+
+	// A platform's own value wins over the default
+	Settings->bStreamSkeletalMeshLODs.PerPlatform.Add(*StreamingPlatform->IniPlatformName(), true);
+	TestTrue(TEXT("The value for the platform is read"), Mesh->GetEnableLODStreaming(StreamingPlatform));
 	return true;
 }
 
@@ -1276,6 +1338,12 @@ bool FNoBuildCodeTest::RunTest(const FString& Parameters)
 	FMemoryReader LegacyReader(Bytes);
 	Functions.SkipLegacySourceModel(LegacyReader);
 	TestTrue(TEXT("Loading an old asset without its source model is an error"), LegacyReader.IsError());
+
+	AddExpectedErrorPlain(TEXT("doesn't stream its LODs"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("The LODs aren't streamed"), Functions.StreamsLODsByDefault(*Platform));
+
+	AddExpectedErrorPlain(TEXT("keeps its optional LODs"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("The optional LODs are kept"), Functions.DiscardsOptionalLODsByDefault(*Platform));
 	return true;
 }
 

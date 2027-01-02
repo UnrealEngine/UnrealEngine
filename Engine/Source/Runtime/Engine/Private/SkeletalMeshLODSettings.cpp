@@ -5,6 +5,7 @@
 #include "Streaming/NoRefStreamingLODBias.h"
 #include "Engine/DataAsset.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshMinLODSettings.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkeletalMeshEngineData.h"
 #include "UObject/UObjectIterator.h"
@@ -19,8 +20,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkeletalMeshLODSettings, Warning, All)
 
-extern const TCHAR* GSkeletalMeshMinLodQualityLevelCVarName;
-extern const TCHAR* GSkeletalMeshMinLodQualityLevelScalabilitySection;
 extern const TCHAR* GNoRefBiasQualityLevelCVarName;
 extern const TCHAR* GNoRefBiasQualityLevelScalabilitySection;
 
@@ -32,7 +31,7 @@ USkeletalMeshLODSettings::USkeletalMeshLODSettings(const FObjectInitializer& Obj
 	// TODO: support saving some but not all optional LODs
 	MaxNumOptionalLODs.Default = 0;
 
-	MinQualityLevelLod.SetQualityLevelCVarForCooking(GSkeletalMeshMinLodQualityLevelCVarName, GSkeletalMeshMinLodQualityLevelScalabilitySection);
+	MinQualityLevelLod.SetQualityLevelCVarForCooking(UE::SkeletalMesh::FSkeletalMeshMinLODSettings::MinLodQualityLevelCVarName, UE::SkeletalMesh::FSkeletalMeshMinLODSettings::MinLodQualityLevelScalabilitySection);
 
 	NoRefStreamingLODBias.Default = -1;
 	NoRefStreamingLODBias.SetQualityLevelCVarForCooking(GNoRefBiasQualityLevelCVarName, GNoRefBiasQualityLevelScalabilitySection);

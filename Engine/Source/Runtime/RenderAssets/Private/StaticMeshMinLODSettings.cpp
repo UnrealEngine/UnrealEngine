@@ -15,24 +15,21 @@ static FAutoConsoleVariableRef CVarStaticMeshMinLodQualityLevel(
 	TEXT("The quality level for the Min stripping LOD. \n"),
 	ECVF_Scalability);
 
-const bool* FStaticMeshMinLODSettings::PerQualityLevelSetting = nullptr;
+UE::RenderAssets::FMinLODPerQualityLevelSetting FStaticMeshMinLODSettings::PerQualityLevelSetting;
 
 bool FStaticMeshMinLODSettings::UsePerQualityLevel()
 {
-	return PerQualityLevelSetting && *PerQualityLevelSetting;
+	return PerQualityLevelSetting.IsEnabled();
 }
 
 void FStaticMeshMinLODSettings::SetPerQualityLevelSetting(const bool* InSetting)
 {
-	PerQualityLevelSetting = InSetting;
+	PerQualityLevelSetting.Set(InSetting);
 }
 
 void FStaticMeshMinLODSettings::ClearPerQualityLevelSetting(const bool* InSetting)
 {
-	if (PerQualityLevelSetting == InSetting)
-	{
-		PerQualityLevelSetting = nullptr;
-	}
+	PerQualityLevelSetting.Clear(InSetting);
 }
 
 int32 FStaticMeshMinLODSettings::GetMinLodQualityLevel()

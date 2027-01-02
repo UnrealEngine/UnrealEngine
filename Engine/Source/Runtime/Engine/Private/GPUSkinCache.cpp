@@ -12,6 +12,7 @@ GPUSkinCache.cpp: Performs skinning on a compute shader into a buffer to avoid v
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "Rendering/SkinDuplicatedVerticesSettings.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "MeshDrawShaderBindings.h"
 #include "ShaderParameterUtils.h"
@@ -139,15 +140,6 @@ static FAutoConsoleVariableRef CVarGPUSkinNumTangentIntermediateBuffers(
 	ECVF_RenderThreadSafe
 );
 
-static int32 GStoreDuplicatedVerticesForRecomputeTangents = 0;
-static FAutoConsoleVariableRef CVarGPUSkinCacheStoreDuplicatedVerticesForRecomputeTangents(
-	TEXT("r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents"),
-	GStoreDuplicatedVerticesForRecomputeTangents,
-	TEXT("0: Don't store duplicated vertices for all skeletal mesh render sections. It will still be stored if the render section has bRecomputeTangent set. (default)\n")
-	TEXT("1: Store duplicated vertices for all skeletal mesh render sections.\n"),
-	ECVF_ReadOnly
-);
-
 static int32 GUseDuplicatedVerticesForRecomputeTangents = 1;
 static FAutoConsoleVariableRef CVarGPUSkinCacheAllowDupedVertesForRecomputeTangents(
 	TEXT("r.SkinCache.UseDuplicatedVerticesForRecomputeTangents"),
@@ -223,20 +215,6 @@ ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior()
 	return ESkinCacheDefaultBehavior(CVarDefaultGPUSkinCacheBehavior->GetInt()) == ESkinCacheDefaultBehavior::Inclusive
 		? ESkinCacheDefaultBehavior::Inclusive
 		: ESkinCacheDefaultBehavior::Exclusive;
-}
-
-ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices()
-{
-#if WITH_EDITOR // Duplicated vertices are used in the editor when merging meshes
-	return true;
-#else
-	return GPUSkinCacheStoreDuplicatedVertices();
-#endif
-}
-
-ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices()
-{
-	return GStoreDuplicatedVerticesForRecomputeTangents > 0;
 }
 
 RDG_REGISTER_BLACKBOARD_STRUCT(FGPUSkinCache::FTaskData);
@@ -1109,7 +1087,7 @@ FGPUSkinCache::FGPUSkinCache(EShaderPlatform InShaderPlatform, UWorld* InWorld)
 {
 	check(World);
 
-	if (GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel) == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
+	if (GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel) == 1 && !FSkinDuplicatedVerticesSettings::StoreForAllSections())
 	{
 		UE_LOGF(LogSkinCache, Warning, "r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1.");
 	}
@@ -2721,7 +2699,7 @@ static void WarnIfDuplicatedVerticesAreMissing()
 {
 	// GSkinCacheRecomputeTangents follows on the render thread
 	const IConsoleVariable* RecomputeTangents = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.RecomputeTangents"));
-	if (RecomputeTangents && RecomputeTangents->GetInt() == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
+	if (RecomputeTangents && RecomputeTangents->GetInt() == 1 && !FSkinDuplicatedVerticesSettings::StoreForAllSections())
 	{
 		UE_LOGF(LogSkinCache, Warning, "r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1.");
 	}

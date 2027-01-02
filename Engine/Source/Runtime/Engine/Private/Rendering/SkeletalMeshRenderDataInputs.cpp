@@ -17,13 +17,13 @@
 
 #if WITH_EDITOR
 #include "Animation/MorphTarget.h"
-#include "GPUSkinCache.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MeshLODCookDecisions.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkinDuplicatedVerticesSettings.h"
 #include "RenderUtils.h"
 #endif
 
@@ -162,7 +162,7 @@ FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& 
 		{
 			return IsGPUSkinCacheAvailable(ShaderPlatform) || UE::SkinningCache::IsRecomputeTangentsAvailable(ShaderPlatform);
 		});
-		Params.bCookDuplicatedVerticesForAllSections = GPUSkinCacheStoreDuplicatedVertices();
+		Params.bCookDuplicatedVerticesForAllSections = FSkinDuplicatedVerticesSettings::StoreForAllSections();
 	}
 
 	Params.bDerivedDataHasWireframe = bDerivedDataHasWireframe;

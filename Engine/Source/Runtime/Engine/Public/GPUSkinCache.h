@@ -46,6 +46,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SkinnedAssetCommon.h"
 
+#define UE_API ENGINE_API
+
 enum class EGPUSkinCacheDispatchFlags : uint8;
 enum class EGPUSkinCacheBufferBits : uint8;
 
@@ -64,15 +66,10 @@ struct FVertexBufferAndSRV;
 struct FRayTracingGeometrySegment;
 struct FGlobalShaderPermutationParameters;
 
-UE_DEPRECATED(5.6, "Use GPUSkinCacheStoreDuplicatedVertices instead to check if duplicate vertices need to be stored.")
-extern ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices();
-
-extern ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices();
-
-extern ENGINE_API ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior();
+extern UE_API ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior();
 
 UE_DEPRECATED(5.8, "Use FGPUSkinCache::IsGPUSkinCacheEnabled()" )
-extern ENGINE_API int32 GEnableGPUSkinCache;
+extern UE_API int32 GEnableGPUSkinCache;
 
 class FGPUSkinCacheEntry;
 
@@ -102,20 +99,20 @@ enum class EGPUSkinCacheEntryMode
 	RayTracing
 };
 
-BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshBoundsShaderParameters, ENGINE_API)
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshBoundsShaderParameters, UE_API)
 	SHADER_PARAMETER(uint32, DynamicMeshBoundsMax)
 	SHADER_PARAMETER_SRV(StructuredBuffer<int4>, DynamicMeshBoundsBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 // Get the dynamic mesh bounds assigned by GPU skin cache on this graph builder, or dummy values otherwise.
-ENGINE_API FDynamicMeshBoundsShaderParameters GetDynamicMeshBoundsShaderParameters(FRDGBuilder& GraphBuilder);
+UE_API FDynamicMeshBoundsShaderParameters GetDynamicMeshBoundsShaderParameters(FRDGBuilder& GraphBuilder);
 
 // Whether shaders on the platform compile dynamic mesh bounds support (r.SkinCache.DynamicMeshBounds).
-ENGINE_API bool DoesPlatformSupportDynamicMeshBounds(EShaderPlatform ShaderPlatform);
+UE_API bool DoesPlatformSupportDynamicMeshBounds(EShaderPlatform ShaderPlatform);
 
 // Set required shader defines for any shader using the dynamic mesh bounds (through FDynamicMeshBoundsShaderParameters), 
 // without this the operations are compiled out as well as if r.SkinCache.DynamicMeshBounds is off.
-ENGINE_API void DynamicMeshBoundsModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+UE_API void DynamicMeshBoundsModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 
 UE_DEPRECATED(5.7, "This is just a stub. Use the above version that takes a FGlobalShaderPermutationParameters argument.")
 inline void DynamicMeshBoundsModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment) { };
@@ -146,8 +143,8 @@ public:
 		: FGPUSkinCache(GetFeatureLevelShaderPlatform(InFeatureLevel), InWorld)
 	{}
 
-	ENGINE_API FGPUSkinCache(EShaderPlatform InShaderPlatform, UWorld* InWorld);
-	ENGINE_API ~FGPUSkinCache();
+	UE_API FGPUSkinCache(EShaderPlatform InShaderPlatform, UWorld* InWorld);
+	UE_API ~FGPUSkinCache();
 
 	static void UpdateSkinWeightBuffer(FGPUSkinCacheEntry* Entry);
 	static void SetEntryGPUSkin(FGPUSkinCacheEntry* Entry, FSkeletalMeshObject* Skin);
@@ -185,9 +182,9 @@ public:
 	static bool IsEntryValid(FGPUSkinCacheEntry* SkinCacheEntry, int32 Section);
 	static FColor GetVisualizationDebugColor(const FName& GPUSkinCacheVisualizationMode, FGPUSkinCacheEntry* Entry, FGPUSkinCacheEntry* RayTracingEntry, uint32 SectionIndex);
 	/** Calls DrawLine once per line of the active visualization mode's legend, top to bottom. */
-	ENGINE_API void DrawVisualizationInfoText(const FName& GPUSkinCacheVisualizationMode, TFunctionRef<void(const FString& Message, const FColor& Color)> DrawLine) const;
+	UE_API void DrawVisualizationInfoText(const FName& GPUSkinCacheVisualizationMode, TFunctionRef<void(const FString& Message, const FColor& Color)> DrawLine) const;
 
-	ENGINE_API static bool IsGPUSkinCacheEnabled(ERHIFeatureLevel::Type FeatureLevel);
+	UE_API static bool IsGPUSkinCacheEnabled(ERHIFeatureLevel::Type FeatureLevel);
 	static int32 GetGPUSkinCacheRecomputeTangentsMode(ERHIFeatureLevel::Type FeatureLevel);
 	static bool IsGPUSkinCacheRayTracingSupported(ERHIFeatureLevel::Type FeatureLevel);
 
@@ -199,12 +196,12 @@ public:
 	void ProcessRayTracingGeometryToUpdate(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* SkinCacheEntry);
 #endif // RHI_RAYTRACING
 	
-	ENGINE_API static ERHIPipeline GetDispatchPipeline(FRDGBuilder& GraphBuilder);
+	UE_API static ERHIPipeline GetDispatchPipeline(FRDGBuilder& GraphBuilder);
 
-	ENGINE_API UE::Tasks::FTask Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask, ERHIPipeline Pipeline);
+	UE_API UE::Tasks::FTask Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask, ERHIPipeline Pipeline);
 
-	ENGINE_API static void AddAsyncComputeSignal(FRDGBuilder& GraphBuilder);
-	ENGINE_API static void AddAsyncComputeWait(FRDGBuilder& GraphBuilder);
+	UE_API static void AddAsyncComputeSignal(FRDGBuilder& GraphBuilder);
+	UE_API static void AddAsyncComputeWait(FRDGBuilder& GraphBuilder);
 
 	inline ERHIFeatureLevel::Type GetFeatureLevel() const
 	{
@@ -254,10 +251,10 @@ public:
 	}
 
 	// Allocates a new slot for dynamic bounds for a mesh with NumSlots sections.
-	ENGINE_API int32 AllocateDynamicMeshBoundsSlot(int32 NumSlots);
+	UE_API int32 AllocateDynamicMeshBoundsSlot(int32 NumSlots);
 
 	// Releases the dynamic mesh bounds slot associated with a mesh.
-	ENGINE_API void ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots);
+	UE_API void ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots);
 
 	static void OnCVarUpdate();
 
@@ -335,3 +332,5 @@ DECLARE_MEMORY_STAT_EXTERN(TEXT("Total Memory Bytes Used"), STAT_GPUSkinCache_To
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Intermediate buffer for Recompute Tangents"), STAT_GPUSkinCache_TangentsIntermediateMemUsed, STATGROUP_GPUSkinCache, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Triangles for Recompute Tangents"), STAT_GPUSkinCache_NumTrianglesForRecomputeTangents, STATGROUP_GPUSkinCache, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Sections Processed"), STAT_GPUSkinCache_NumSectionsProcessed, STATGROUP_GPUSkinCache, );
+
+#undef UE_API

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Engine/MinLODPerQualityLevelSetting.h"
 #include "HAL/Platform.h"
 
 #define UE_API RENDERASSETS_API
@@ -39,7 +40,7 @@ public:
 	static constexpr const TCHAR* MinLodQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
 
 private:
-	static const bool* PerQualityLevelSetting;
+	static UE::RenderAssets::FMinLODPerQualityLevelSetting PerQualityLevelSetting;
 };
 
 } // namespace UE::StaticMesh

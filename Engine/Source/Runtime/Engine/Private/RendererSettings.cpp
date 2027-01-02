@@ -21,6 +21,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/PlatformFileManager.h"
+#include "SkeletalMeshProjectSettings.h"
 #include "UnrealEngine.h"
 
 #if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
@@ -106,6 +107,27 @@ URendererSettings::URendererSettings(const FObjectInitializer& ObjectInitializer
 	}
 #endif // #if WITH_EDITOR
 }
+
+#if WITH_EDITOR
+// Supplies the project's settings to the mesh build below Engine. The default object is asked for at each read, because some
+// processes create it on first use.
+static struct FMeshProjectSettingsRegistration
+{
+	FMeshProjectSettingsRegistration()
+	{
+		FSkeletalMeshProjectSettings::SetProjectSettings([]() -> FSkeletalMeshProjectSettings::FValues
+		{
+			const URendererSettings& Settings = *GetDefault<URendererSettings>();
+			return { Settings.DefaultBoneInfluenceLimit, Settings.MaxSkinBones, Settings.bStreamSkeletalMeshLODs, Settings.bDiscardSkeletalMeshOptionalLODs };
+		});
+	}
+
+	~FMeshProjectSettingsRegistration()
+	{
+		FSkeletalMeshProjectSettings::SetProjectSettings(nullptr);
+	}
+} GMeshProjectSettingsRegistration;
+#endif // WITH_EDITOR
 
 void URendererSettings::PostInitProperties()
 {

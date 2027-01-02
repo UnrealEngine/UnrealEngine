@@ -24,6 +24,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshLODBuildContext.h"
 #include "SkeletalMeshLODsBuild.h"
+#include "SkeletalMeshProjectSettings.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -139,7 +140,7 @@ static int32 GetMaxBoneInfluences(
 	)
 {
 	const int32 MaxBoneInfluencesFromProjectSettings = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MAX_TOTAL_INFLUENCES, InBuildOptions.TargetPlatform) ? MAX_TOTAL_INFLUENCES : EXTRA_BONE_INFLUENCES;
-	const int32 MaxBoneInfluencesFromAsset = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(InBuildOptions.BoneInfluenceLimit, InBuildOptions.TargetPlatform);
+	const int32 MaxBoneInfluencesFromAsset = FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(InBuildOptions.BoneInfluenceLimit, InBuildOptions.TargetPlatform);
 
 	//Get the maximum allow bone influence, so we can cut lowest weight properly and get the same result has the sk build
 	return FMath::Min(MaxBoneInfluencesFromProjectSettings, MaxBoneInfluencesFromAsset);

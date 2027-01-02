@@ -20,29 +20,12 @@
 #include "RenderGraphResources.h"
 #include "RenderUtils.h"
 #include "ShaderPlatformCachedIniValue.h"
-#include "Engine/RendererSettings.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkinBoneInfluencesConsoleVariables.h"
 
 #if INTEL_ISPC
 #include "GPUSkinVertexFactory.ispc.generated.h"
 #endif
-
-// Deprecated 5.8: These CVars no longer affect section splitting or bone count limits.
-// They are preserved only for DDC key backward compatibility via GetMaxGPUSkinBones().
-static int32 GCVarMaxGPUSkinBones = FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones;
-static FAutoConsoleVariableRef CVarMaxGPUSkinBones(
-	TEXT("Compat.MAX_GPUSKIN_BONES"),
-	GCVarMaxGPUSkinBones,
-	TEXT("Deprecated. Preserved for DDC key backward compatibility only."),
-	ECVF_ReadOnly);
-
-static int32 GCVarSupport16BitBoneIndex = 0;
-static FAutoConsoleVariableRef CVarSupport16BitBoneIndex(
-	TEXT("r.GPUSkin.Support16BitBoneIndex"),
-	GCVarSupport16BitBoneIndex,
-	TEXT("Deprecated. All platforms now support 16-bit bone indices. Preserved for DDC key backward compatibility only."),
-	ECVF_ReadOnly);
 
 // Whether to use 2 bones influence instead of default 4 for GPU skinning
 // Changing this causes a full shader recompile
@@ -248,10 +231,6 @@ TStatId FClothBufferPool::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FClothBufferPool, STATGROUP_Tickables);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-uint32 FGPUBaseSkinVertexFactory::FShaderDataType::MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool SupportsNoOverwriteBuffers()
 {
 	// Disabling SupportsNoOverwriteBuffers() that has caused motion blur issues due to incorrect buffer recyling (UE-389459).
@@ -394,61 +373,6 @@ FGPUBaseSkinVertexFactory::FGPUBaseSkinVertexFactory(const FInitializer& Initial
 	ShaderData.bUnifiedBoneBuffer = Initializer.bUnifiedBoneBuffer;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-int32 FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(const ITargetPlatform* TargetPlatform /*= nullptr*/)
-{
-	const bool bUseGlobalMaxGPUSkinBones = (GCVarMaxGPUSkinBones != FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
-	if (bUseGlobalMaxGPUSkinBones)
-	{
-		static bool bIsLogged = false;
-		if (!bIsLogged)
-		{
-			UE_LOGF(LogSkeletalMesh, Display, "The Engine config variable [SystemSettings] Compat.MAX_GPUSKIN_BONES (%d) is deprecated, please remove the variable from any engine .ini file. Instead use the per platform project settings - Engine - Rendering - Skinning - Maximum bones per sections. Until the variable is remove we will clamp the per platform value",
-				   GCVarMaxGPUSkinBones);
-			bIsLogged = true;
-		}
-	}
-	//Use the default value in case there is no valid target platform
-	int32 MaxGPUSkinBones = GetDefault<URendererSettings>()->MaxSkinBones.GetValue();
-	
-#if WITH_EDITOR
-	const ITargetPlatform* TargetPlatformTmp = TargetPlatform;
-	if (!TargetPlatformTmp)
-	{
-		//Get the running platform if the caller did not supply a platform
-		ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
-		TargetPlatformTmp = TargetPlatformManager.GetRunningTargetPlatform();
-	}
-	if (TargetPlatformTmp)
-	{
-		//Get the platform value
-		MaxGPUSkinBones = GetDefault<URendererSettings>()->MaxSkinBones.GetValueForPlatform(*TargetPlatformTmp->IniPlatformName());
-	}
-#endif
-
-	if (bUseGlobalMaxGPUSkinBones)
-	{
-		//Make sure we do not go over the global ini console variable GCVarMaxGPUSkinBones
-		MaxGPUSkinBones = FMath::Min(MaxGPUSkinBones, GCVarMaxGPUSkinBones);
-		
-	}
-
-	//We cannot go under MAX_TOTAL_INFLUENCES
-	MaxGPUSkinBones = FMath::Max(MaxGPUSkinBones, MAX_TOTAL_INFLUENCES);
-
-	if (GCVarSupport16BitBoneIndex > 0)
-	{
-		// 16-bit bone index is supported
-		return MaxGPUSkinBones;
-	}
-	else
-	{
-		// 16-bit bone index is not supported, clamp the max bones to 8-bit
-		return FMath::Min(MaxGPUSkinBones, 256);
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 static FUnlimitedBoneInfluencesSettings GetUnlimitedBoneInfluencesSettings(const ITargetPlatform* TargetPlatform)
 {
 	FUnlimitedBoneInfluencesSettings Settings = FUnlimitedBoneInfluencesSettings::GetForRunningProcess();
@@ -482,42 +406,6 @@ bool FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(uint32 MaxBoneInfluen
 bool FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(const ITargetPlatform* TargetPlatform)
 {
 	return GetUnlimitedBoneInfluencesSettings(TargetPlatform).bEnabled;
-}
-
-int32 FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(int32 AssetProvidedLimit, const ITargetPlatform* TargetPlatform /*= nullptr*/)
-{
-	if (AssetProvidedLimit > 0)
-	{
-		// The asset provided an explicit limit
-		return AssetProvidedLimit;
-	}
-
-	int32 GlobalDefaultLimit = GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValue();
-
-#if WITH_EDITOR
-	const ITargetPlatform* TargetPlatformTmp = TargetPlatform;
-	if (!TargetPlatformTmp)
-	{
-		// Get the running platform if the caller did not supply a platform
-		ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
-		TargetPlatformTmp = TargetPlatformManager.GetRunningTargetPlatform();
-	}
-
-	if (TargetPlatformTmp)
-	{
-		// Get the platform value
-		GlobalDefaultLimit = GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(*TargetPlatformTmp->IniPlatformName());
-	}
-#endif
-
-	if (GlobalDefaultLimit > 0)
-	{
-		// A global default limit has been set for this platform
-		return GlobalDefaultLimit;
-	}
-
-	// No limit has been set. Return the maximum possible value.
-	return MAX_TOTAL_INFLUENCES;
 }
 
 bool FGPUBaseSkinVertexFactory::GetAlwaysUseDeformerForUnlimitedBoneInfluences(EShaderPlatform Platform)

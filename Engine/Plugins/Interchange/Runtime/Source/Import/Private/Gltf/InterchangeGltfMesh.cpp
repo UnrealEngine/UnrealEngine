@@ -18,8 +18,11 @@
 
 #include "InterchangeImportLog.h"
 
-#include "GPUSkinVertexFactory.h"
 #include "Rendering/SkinBoneInfluences.h"
+
+#if WITH_EDITOR
+#include "SkeletalMeshProjectSettings.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "InterchangeGltfMesh"
 
@@ -249,10 +252,16 @@ namespace UE::Interchange::Gltf::Private
 			}
 		}
 
-		// Set() keeps the ImportInfluenceLimit heaviest influences per vertex. The skeletal mesh build then applies the project's limit
-		// per vertex, as MeshUtilities does; the per-LOD limit set by the pipeline isn't known yet here.
+		// Set() keeps the ImportInfluenceLimit heaviest influences per vertex.
 		const int32 ImportInfluenceLimit = FBoneWeightsSettings().GetMaxWeightCount();
-		const int32 ProjectInfluenceLimit = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(0);
+
+		int32 NumVerticesAboveImportLimit = 0;
+		int32 HighestInfluenceCount = 0;
+
+#if WITH_EDITOR
+		// The skeletal mesh build, which only the editor has, then applies the project's limit per vertex, as MeshUtilities does; the
+		// per-LOD limit set by the pipeline isn't known yet here.
+		const int32 ProjectInfluenceLimit = FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(0);
 		auto GetBuiltInfluenceCount = [ProjectInfluenceLimit](int32 ImportedInfluenceCount)
 		{
 			const int32 BuiltInfluenceCount = FMath::Min(ImportedInfluenceCount, ProjectInfluenceLimit);
@@ -261,11 +270,10 @@ namespace UE::Interchange::Gltf::Private
 				: BuiltInfluenceCount;
 		};
 
-		int32 NumVerticesAboveImportLimit = 0;
-		int32 HighestInfluenceCount = 0;
 		int32 NumVerticesAboveBuildLimit = 0;
 		int32 HighestBuildLimitedInfluenceCount = 0;
 		int32 BuildInfluenceLimit = ImportInfluenceLimit;
+#endif
 
 		// Add all the raw bone weights, normalized. This will cause the weights to be sorted and re-normalized after culling to max influences.
 		TArray<FBoneWeight> BoneWeights;
@@ -292,6 +300,7 @@ namespace UE::Interchange::Gltf::Private
 				++NumVerticesAboveImportLimit;
 			}
 
+#if WITH_EDITOR
 			const int32 ImportedInfluenceCount = FMath::Min(InfluenceCount, ImportInfluenceLimit);
 			const int32 BuiltInfluenceCount = GetBuiltInfluenceCount(ImportedInfluenceCount);
 			if (BuiltInfluenceCount < ImportedInfluenceCount)
@@ -303,6 +312,7 @@ namespace UE::Interchange::Gltf::Private
 					BuildInfluenceLimit = BuiltInfluenceCount;
 				}
 			}
+#endif
 		}
 
 		if (OutWarningMessages)
@@ -317,6 +327,7 @@ namespace UE::Interchange::Gltf::Private
 					HighestInfluenceCount));
 			}
 
+#if WITH_EDITOR
 			if (NumVerticesAboveBuildLimit > 0)
 			{
 				OutWarningMessages->Add(FText::Format(LOCTEXT("BoneInfluencesAboveBuildLimit",
@@ -326,6 +337,7 @@ namespace UE::Interchange::Gltf::Private
 					HighestBuildLimitedInfluenceCount,
 					BuildInfluenceLimit));
 			}
+#endif
 		}
 
 		PrintGltfMessages(MeshFactory);

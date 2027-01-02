@@ -31,6 +31,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
+#include "SkeletalMeshProjectSettings.h"
 #include "SkinnedAssetCompiler.h"
 #include "SkinnedMeshComponentScopes.h"
 #endif
@@ -1116,6 +1117,16 @@ void FSkeletalMeshBuildFunctions::SetNumReductionCaches(int32 NumLODs)
 void FSkeletalMeshBuildFunctions::RemoveReductionCache(int32 LODIndex)
 {
 	GetOwner().GetPartial<FSkeletalMeshBuildData>().RemoveReductionCache(LODIndex);
+}
+
+bool FSkeletalMeshBuildFunctions::StreamsLODsByDefault(const ITargetPlatform& TargetPlatform) const
+{
+	return FSkeletalMeshProjectSettings::StreamsLODs(*TargetPlatform.IniPlatformName());
+}
+
+bool FSkeletalMeshBuildFunctions::DiscardsOptionalLODsByDefault(const ITargetPlatform& TargetPlatform) const
+{
+	return FSkeletalMeshProjectSettings::DiscardsOptionalLODs(*TargetPlatform.IniPlatformName());
 }
 
 #endif // WITH_EDITOR

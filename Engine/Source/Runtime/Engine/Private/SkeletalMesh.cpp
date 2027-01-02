@@ -17,6 +17,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkinnedAssetExtension.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "Engine/SkeletalMeshMinLODSettings.h"
 #include "Engine/StaticMeshMinLODSettings.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
@@ -58,7 +59,6 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/ICookInfo.h"
-#include "GPUSkinCache.h"
 #include "UObject/DevObjectVersion.h"
 #include "UnrealEngine.h"
 #include "EditorFramework/AssetImportData.h"
@@ -85,7 +85,6 @@
 #include "SkinnedAssetCompiler.h"
 #include "MeshUtilities.h"
 #include "Engine/SkeletalMeshEditorData.h"
-#include "Engine/RendererSettings.h"
 #include "Misc/DataValidation.h"
 #include "SkeletalMeshBuildData.h"
 #include "SkinnedAssetBuildFunctions.h"
@@ -126,15 +125,6 @@ static TAutoConsoleVariable<int32> CVarMemoryForSkeletalMeshAssetCompile(
 	1024 * 4, // 4GiB
 	TEXT("Memory in MiB set aside for a SkeletalMeshAsset compile job\n"),
 	ECVF_Default);
-
-const TCHAR* GSkeletalMeshMinLodQualityLevelCVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
-const TCHAR* GSkeletalMeshMinLodQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
-int32 GSkeletalMeshMinLodQualityLevel = -1;
-static FAutoConsoleVariableRef CVarSkeletalMeshMinLodQualityLevel(
-	GSkeletalMeshMinLodQualityLevelCVarName,
-	GSkeletalMeshMinLodQualityLevel,
-	TEXT("The quality level for the Min stripping LOD. \n"),
-	ECVF_Scalability);
 
 #if WITH_EDITORONLY_DATA
 static TAutoConsoleVariable<int32> CVarSkeletalMeshDirectConversionOverride(
@@ -252,7 +242,7 @@ USkeletalMesh::USkeletalMesh(const FObjectInitializer& ObjectInitializer)
 #endif
 	SetMinLod(FPerPlatformInt(0));
 	SetQualityLevelMinLod(0);
-	MinQualityLevelLOD.SetQualityLevelCVarForCooking(GSkeletalMeshMinLodQualityLevelCVarName, GSkeletalMeshMinLodQualityLevelScalabilitySection);
+	MinQualityLevelLOD.SetQualityLevelCVarForCooking(UE::SkeletalMesh::FSkeletalMeshMinLODSettings::MinLodQualityLevelCVarName, UE::SkeletalMesh::FSkeletalMeshMinLODSettings::MinLodQualityLevelScalabilitySection);
 	SetDisableBelowMinLodStripping(FPerPlatformBool(false));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bSupportRayTracing = true;
@@ -4065,7 +4055,7 @@ void USkeletalMesh::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context
 	// Also test default value, since PerPLatformData can have Default !=0 and no PerPlaform data overrides.
 	bool bConvertMinLODData = (PerQualityLevelData.PerQuality.Num() == 0 && PerQualityLevelData.Default == 0) && (PerPlatformData.PerPlatform.Num() != 0 || PerPlatformData.Default != 0);
 
-	if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels && bConvertMinLODData)
+	if (UE::SkeletalMesh::FSkeletalMeshMinLODSettings::UsePerQualityLevel() && bConvertMinLODData)
 	{
 		// get the platform groups
 		const TArray<FName>& PlatformGroupNameArray = PlatformInfo::GetAllPlatformGroupNames();
@@ -5311,7 +5301,7 @@ bool USkeletalMesh::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform)
 	}
 	else
 	{
-		return GetDefault<URendererSettings>()->bStreamSkeletalMeshLODs.GetValueForPlatform(*TargetPlatform->IniPlatformName());
+		return GetPartial<FSkinnedAssetBuildFunctions>().StreamsLODsByDefault(*TargetPlatform);
 	}
 }
 
@@ -5337,7 +5327,7 @@ int32 USkeletalMesh::GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform
 	}
 	else
 	{
-		return GetDefault<URendererSettings>()->bDiscardSkeletalMeshOptionalLODs.GetValueForPlatform(*TargetPlatform->IniPlatformName()) ? 0 : MAX_MESH_LOD_COUNT;
+		return GetPartial<FSkinnedAssetBuildFunctions>().DiscardsOptionalLODsByDefault(*TargetPlatform) ? 0 : MAX_MESH_LOD_COUNT;
 	}
 }
 
@@ -5422,7 +5412,7 @@ int32 USkeletalMesh::GetMinLodIdx(bool bForceLowestLODIdx) const
 {
 	if (IsMinLodQualityLevelEnable())
 	{
-		int32 CurrentMinLodQualityLevel = GSkeletalMeshMinLodQualityLevel;
+		int32 CurrentMinLodQualityLevel = UE::SkeletalMesh::FSkeletalMeshMinLODSettings::GetMinLodQualityLevel();
 #if PLATFORM_DESKTOP
 		if (GUseMobileLODBiasOnDesktopES31 != 0 && GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
 		{
@@ -5464,7 +5454,7 @@ void USkeletalMesh::SetMinLodIdx(int32 InMinLOD)
 
 bool USkeletalMesh::IsMinLodQualityLevelEnable() const
 {
-	return (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels);
+	return UE::SkeletalMesh::FSkeletalMeshMinLODSettings::UsePerQualityLevel();
 }
 
 int32 USkeletalMesh::GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const

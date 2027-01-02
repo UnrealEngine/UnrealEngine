@@ -249,8 +249,6 @@ public:
 		FShaderDataType()
 		{
 			// BoneDataOffset and BoneTextureSize are not set as they are only valid if IsValidRef(BoneTexture)
-			MaxGPUSkinBones = GetMaxGPUSkinBones();
-			check(MaxGPUSkinBones <= GHardwareMaxGPUSkinBones);
 			FMemory::Memset(&SkinningHeader, 0, sizeof(FSkinningHeader));
 		}
 
@@ -335,8 +333,6 @@ public:
 		uint32 PreviousRevisionNumber = 0;
 		uint32 CurrentRevisionNumber = 0;
 
-		static uint32 MaxGPUSkinBones;
-
 		bool GetPreviousForRead(bool bPrevious) const
 		{
 			// If the revision number has incremented too much, ignore the request and use the current buffer.
@@ -415,8 +411,6 @@ public:
 		return BaseVertexIndex;
 	}
 
-	UE_API static int32 GetMaxGPUSkinBones(const class ITargetPlatform* TargetPlatform = nullptr);
-
 	static const uint32 GHardwareMaxGPUSkinBones = 65536;
 	
 	/**
@@ -425,17 +419,6 @@ public:
 	 */
 	UE_API static bool UseUnlimitedBoneInfluences(uint32 MaxBoneInfluences, const ITargetPlatform* TargetPlatform);
 	UE_API static bool GetUnlimitedBoneInfluences(const ITargetPlatform* TargetPlatform);
-
-	/*
-	 * Returns the maximum number of bone influences that should be used for a skeletal mesh, given
-	 * the user-requested limit.
-	 * 
-	 * If the requested limit is 0, the limit will be determined from the project settings.
-	 * 
-	 * The return value is guaranteed to be greater than zero, but note that it may be higher than
-	 * the maximum supported bone influences.
-	 */
-	UE_API static int32 GetBoneInfluenceLimitForAsset(int32 AssetProvidedLimit, const ITargetPlatform* TargetPlatform = nullptr);
 
 	/**
 	 * Returns true if mesh LODs with Unlimited Bone Influences must always be rendered using a

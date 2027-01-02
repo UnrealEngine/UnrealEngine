@@ -26,6 +26,7 @@
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinDuplicatedVerticesSettings.h"
 #include "RenderingThread.h"
 #include "RHIShaderPlatform.h"
 #include "Serialization/LargeMemoryReader.h"
@@ -565,7 +566,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FMorphTargetRecomputeTangentsCVarCallbackTest::RunTest(const FString& Parameters)
 {
 	const TCHAR* VariableName = TEXT("r.SkinCache.RecomputeTangents");
-	if (GPUSkinCacheStoreDuplicatedVertices())
+	if (FSkinDuplicatedVerticesSettings::StoreForAllSections())
 	{
 		AddInfo(TEXT("Skipped: this project stores the duplicated vertices, so the callback doesn't log anything."));
 		return true;

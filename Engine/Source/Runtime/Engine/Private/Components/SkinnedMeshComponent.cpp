@@ -23,6 +23,7 @@
 #include "Animation/AnimStats.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "Engine/MaterialOverlayHelper.h"
+#include "Engine/SkeletalMeshMinLODSettings.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -5052,7 +5053,7 @@ void USkinnedMeshComponent::ReleaseResources()
 void USkinnedMeshComponent::OnLodStrippingQualityLevelChanged(IConsoleVariable* Variable)
 {
 #if WITH_EDITOR || PLATFORM_DESKTOP
-	if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+	if (UE::SkeletalMesh::FSkeletalMeshMinLODSettings::UsePerQualityLevel())
 	{
 		for (TObjectIterator<USkeletalMesh> It; It; ++It)
 		{

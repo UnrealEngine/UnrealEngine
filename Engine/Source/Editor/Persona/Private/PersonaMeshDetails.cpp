@@ -52,6 +52,7 @@
 #include "Widgets/Input/STextComboBox.h"
 
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "Engine/SkeletalMeshMinLODSettings.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "IPersonaToolkit.h"
@@ -3806,7 +3807,7 @@ void FPersonaMeshDetails::OnLODSettingsSelected(const FAssetData& AssetData)
 
 bool FPersonaMeshDetails::IsQualityLevelMinLodEnabled() const
 {
-	return GEngine->UseSkeletalMeshMinLODPerQualityLevels;
+	return UE::SkeletalMesh::FSkeletalMeshMinLODSettings::UsePerQualityLevel();
 }
 
 bool FPersonaMeshDetails::IsLODInfoEditingEnabled(int32 LODIndex) const

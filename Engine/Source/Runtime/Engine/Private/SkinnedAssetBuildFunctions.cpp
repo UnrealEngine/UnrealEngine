@@ -75,4 +75,16 @@ void FSkinnedAssetBuildFunctions::RemoveReductionCache(int32 LODIndex)
 {
 }
 
+bool FSkinnedAssetBuildFunctions::StreamsLODsByDefault(const ITargetPlatform& TargetPlatform) const
+{
+	UE_LOGF(LogSkinnedAsset, Error, "%ls doesn't stream its LODs: no partial of its class reads the project's setting.", *GetOwner().GetPathName());
+	return false;
+}
+
+bool FSkinnedAssetBuildFunctions::DiscardsOptionalLODsByDefault(const ITargetPlatform& TargetPlatform) const
+{
+	UE_LOGF(LogSkinnedAsset, Error, "%ls keeps its optional LODs: no partial of its class reads the project's setting.", *GetOwner().GetPathName());
+	return false;
+}
+
 #endif // WITH_EDITOR

@@ -19,6 +19,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "SkeletalMeshProjectSettings.h"
 #include "Utils/ClothingMeshUtils.h"
 #include "BoneWeights.h"
 #include "MeshUtilities.h"
@@ -306,7 +307,7 @@ void UChaosClothAsset::FBuilder::BuildLod(FSkeletalMeshLODModel& LODModel, const
 
 				// Conform to the platform max number of influences
 				const int32 MaxBoneInfluencesFromUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform) ? MAX_TOTAL_INFLUENCES : EXTRA_BONE_INFLUENCES;
-				const int32 MaxBoneInfluencesFromPlatformProjectSettings = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(0, TargetPlatform);
+				const int32 MaxBoneInfluencesFromPlatformProjectSettings = FSkeletalMeshProjectSettings::GetBoneInfluenceLimit(0, TargetPlatform);
 				const int32 MaxNumInfluences = FMath::Min(MaxBoneInfluencesFromUnlimitedBoneInfluences, MaxBoneInfluencesFromPlatformProjectSettings);
 
 				TArray<int32> BoneIndices;
