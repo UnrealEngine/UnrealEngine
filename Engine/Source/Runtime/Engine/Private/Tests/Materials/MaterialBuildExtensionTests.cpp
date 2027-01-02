@@ -20,6 +20,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterfaceBuildData.h"
+#include "Materials/MaterialInterfaceEditorEvents.h"
 #include "Materials/MaterialInterfaceExtension.h"
 #include "Materials/MaterialShaderRecache.h"
 #include "Misc/App.h"
@@ -263,8 +264,8 @@ bool FMaterialBuildExtensionInstanceTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(*Parent);
 
 	// An instance of a material without parameters has none to update.
-	FMaterialInterfaceExtension& ChildExtension = Child->GetPartial<FMaterialInterfaceExtension>();
-	TestFalse(TEXT("An instance without parameters has none to update"), ChildExtension.UpdateParameters());
+	FMaterialInterfaceEditorEvents& ChildEvents = Child->GetPartial<FMaterialInterfaceEditorEvents>();
+	TestFalse(TEXT("An instance without parameters has none to update"), ChildEvents.UpdateParameters());
 
 	// An override whose parameter was renamed in the material takes the new name, found by the parameter's expression guid.
 	UMaterialExpressionScalarParameter* Roughness = AddExpression<UMaterialExpressionScalarParameter>(*Material);
@@ -275,9 +276,9 @@ bool FMaterialBuildExtensionInstanceTest::RunTest(const FString& Parameters)
 	FScalarParameterValue& Override = Child->ScalarParameterValues.AddDefaulted_GetRef();
 	Override.ParameterInfo.Name = TEXT("OldRoughness");
 	Override.ExpressionGUID = Roughness->ExpressionGUID;
-	TestTrue(TEXT("A renamed parameter is updated"), ChildExtension.UpdateParameters());
+	TestTrue(TEXT("A renamed parameter is updated"), ChildEvents.UpdateParameters());
 	TestEqual(TEXT("The override takes the parameter's new name"), Child->ScalarParameterValues[0].ParameterInfo.Name, FName(TEXT("Roughness")));
-	TestFalse(TEXT("An updated override has nothing more to update"), ChildExtension.UpdateParameters());
+	TestFalse(TEXT("An updated override has nothing more to update"), ChildEvents.UpdateParameters());
 
 	// The state of an instance hashes the parameter state of every constant instance above it.
 	const uint32 CRCBefore = Child->ComputeAllStateCRC();

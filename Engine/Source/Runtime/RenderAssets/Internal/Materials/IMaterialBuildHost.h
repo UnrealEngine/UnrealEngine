@@ -27,7 +27,6 @@ class FMaterial;
 class FMaterialCompiler;
 class FMaterialEmitter;
 class FMaterialResource;
-class FMaterialShaderMapId;
 class FMaterialUpdateContext;
 class FObjectPreSaveContext;
 class FProperty;
@@ -50,7 +49,6 @@ enum EMaterialProperty : int;
 
 struct FExpressionInput;
 struct FMaterialAttributesInput;
-struct FMaterialLayerPalette;
 struct FMaterialParameterInfo;
 struct FMaterialShaderParameters;
 struct FPreshaderStats;
@@ -97,9 +95,6 @@ public:
 	virtual bool FMaterialResource_CheckInValidStateForCompilation(const FMaterialResource& Resource, FMaterialCompiler* Compiler) = 0;
 	virtual int32 FMaterialResource_CompilePropertyAndSetMaterialProperty(const FMaterialResource& Resource, EMaterialProperty Property, FMaterialCompiler* Compiler, EShaderFrequency OverrideShaderFrequency, bool bUsePreviousFrameTime) = 0;
 	virtual int32 FMaterialResource_CompileCustomAttribute(const FMaterialResource& Resource, const FGuid& AttributeID, FMaterialCompiler* Compiler) = 0;
-
-	// Adds what identifies the code of the material layer palette InPalette to InOutId.
-	virtual void AppendMaterialLayerPaletteToShaderMapId(FMaterialLayerPalette const& InPalette, FMaterialShaderMapId& InOutId) = 0;
 
 	// FMaterialAsyncCacheTracker hooks
 	virtual void AsyncCache_FinishPendingFor(const UMaterialInterface& Interface) = 0;

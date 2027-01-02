@@ -1212,7 +1212,7 @@ void UMaterialInstance::RemapLayerParameterIndices(TArray<int32> const& InRemapL
 bool UMaterialInstance::UpdateParameters()
 {
 #if WITH_EDITOR
-	return GetPartial<FMaterialInterfaceExtension>().UpdateParameters();
+	return GetPartial<FMaterialInterfaceEditorEvents>().UpdateParameters();
 #else
 	return false;
 #endif

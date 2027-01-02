@@ -15,7 +15,6 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceEngineData.h"
-#include "Materials/MaterialInstanceUpdateParameterSet.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/MaterialToonProfiles.h"
@@ -27,28 +26,16 @@
 #include "Materials/MaterialBuildLoadFixups.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
-#include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialExpressionDoubleVectorParameter.h"
-#include "Materials/MaterialExpressionFontSampleParameter.h"
-#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
-#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
-#include "Materials/MaterialExpressionStaticBoolParameter.h"
-#include "Materials/MaterialExpressionStaticComponentMaskParameter.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
-#include "Materials/MaterialExpressionTextureCollectionParameter.h"
-#include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
-#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #endif
@@ -1686,53 +1673,6 @@ bool FMaterialBuildEngineFixups::IsRefractionPinPluggedIn(UMaterial& Material, c
 	}
 
 	return false;
-}
-
-bool FMaterialBuildEngineFixups::UpdateParameterSets(UMaterialInstance& Instance, UMaterial* ParentMaterial)
-{
-	UMaterialInstanceEditorOnlyData* EditorOnly = Instance.GetEditorOnlyData();
-	bool bDirty = false;
-
-	// Scalar parameters
-	bDirty = UpdateParameterSet<FScalarParameterValue, UMaterialExpressionScalarParameter>(Instance.ScalarParameterValues, ParentMaterial) || bDirty;
-
-	// Vector parameters
-	bDirty = UpdateParameterSet<FVectorParameterValue, UMaterialExpressionVectorParameter>(Instance.VectorParameterValues, ParentMaterial) || bDirty;
-
-	// Double Vector parameters
-	bDirty = UpdateParameterSet<FDoubleVectorParameterValue, UMaterialExpressionDoubleVectorParameter>(Instance.DoubleVectorParameterValues, ParentMaterial) || bDirty;
-
-	// Texture parameters
-	bDirty = UpdateParameterSet<FTextureParameterValue, UMaterialExpressionTextureSampleParameter>(Instance.TextureParameterValues, ParentMaterial) || bDirty;
-
-	// Texture Collection parameters
-	bDirty = UpdateParameterSet<FTextureCollectionParameterValue, UMaterialExpressionTextureCollectionParameter>(Instance.TextureCollectionParameterValues, ParentMaterial) || bDirty;
-
-	// Parameter Collection parameters
-	bDirty = UpdateParameterSet<FParameterCollectionParameterValue, UMaterialExpressionCollectionParameter>(Instance.ParameterCollectionParameterValues, ParentMaterial) || bDirty;
-
-	// Runtime Virtual Texture parameters
-	bDirty = UpdateParameterSet<FRuntimeVirtualTextureParameterValue, UMaterialExpressionRuntimeVirtualTextureSampleParameter>(Instance.RuntimeVirtualTextureParameterValues, ParentMaterial) || bDirty;
-
-	// Sparse Volume Texture parameters
-	bDirty = UpdateParameterSet<FSparseVolumeTextureParameterValue, UMaterialExpressionSparseVolumeTextureSampleParameter>(Instance.SparseVolumeTextureParameterValues, ParentMaterial) || bDirty;
-
-	// Toon Profile parameters
-	bDirty = UpdateParameterSet<FToonProfileParameterValue, UMaterialExpressionSubstrateToonProfileParameter>(Instance.ToonProfileParameterValues, ParentMaterial) || bDirty;
-
-	// Material cache field parameters
-	bDirty = UpdateParameterSet<FMaterialCacheFieldParameterValue, UMaterialExpressionMaterialCacheFieldParameter>(Instance.MaterialCacheFieldParameterValues, ParentMaterial) || bDirty;
-
-	// Font parameters
-	bDirty = UpdateParameterSet<FFontParameterValue, UMaterialExpressionFontSampleParameter>(Instance.FontParameterValues, ParentMaterial) || bDirty;
-
-	// Static switch parameters
-	bDirty = UpdateParameterSet<FStaticSwitchParameter, UMaterialExpressionStaticBoolParameter>(Instance.StaticParametersRuntime.StaticSwitchParameters, ParentMaterial) || bDirty;
-
-	// Static component mask parameters
-	bDirty = UpdateParameterSet<FStaticComponentMaskParameter, UMaterialExpressionStaticComponentMaskParameter>(EditorOnly->StaticParameters.StaticComponentMaskParameters, ParentMaterial) || bDirty;
-
-	return bDirty;
 }
 
 #endif // WITH_EDITOR

@@ -17,13 +17,11 @@
 #include "Materials/IMaterialHost.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
-#include "Materials/MaterialBuildEngineFixups.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInstanceSupport.h"
-#include "Materials/MaterialInstanceUpdateParameterSet.h"
 #include "Materials/MaterialShaderRecache.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Misc/PathViews.h"
@@ -53,10 +51,7 @@ RENDERASSETS_API extern bool bEnableRestrictiveMaterialMode;
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Misc/DataValidation.h"
 #include "Misc/TransactionObjectEvent.h"
-#include "ObjectCacheEventSink.h"
 #include "String/ParseTokens.h"
-#include "UObject/ObjectKey.h"
-#include <atomic>
 #endif
 
 #if WITH_EDITOR
@@ -67,180 +62,8 @@ static FAutoConsoleVariableRef CVarCleanupTextureOverrides(
 	TEXT("If enabled, stale texture overrides whose parameter is unreachable (removed from the base material,"
 		" or behind a disabled static switch branch) are removed on editor save.\n"));
 
-static bool GMICParameterLookupCache = false;
-static FAutoConsoleVariableRef CVarMICParameterLookupCache(
-	TEXT("cook.MICParameterLookupCache"),
-	GMICParameterLookupCache,
-	TEXT("UMaterialInstance::UpdateParameters: hash the parent's cached parameter GUIDs for large parameter sets and, in the cook commandlet, ")
-	TEXT("memoize the by-name expression search per base material and parameter type. Same results as the uncached search.\n"),
-	ECVF_Default);
-
-static int32 GMICParameterLookupCacheMinWork = 1024;
-static FAutoConsoleVariableRef CVarMICParameterLookupCacheMinWork(
-	TEXT("cook.MICParameterLookupCache.MinWork"),
-	GMICParameterLookupCacheMinWork,
-	TEXT("With cook.MICParameterLookupCache enabled, the minimum NumParameters * NumCachedParams product for which UMaterialInstance::UpdateParameters builds the cached parameter GUID hash index instead of using the linear scan.\n"),
-	ECVF_Default);
-
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CleanStaleTextureOverrides"), STAT_MaterialInstance_CleanStaleTextureOverrides, STATGROUP_Shaders);
 
-namespace MaterialInstance_Private
-{
-	namespace ParameterLookupCache
-	{
-		struct FKey
-		{
-			FObjectKey Material;
-			const UClass* ExpressionClass = nullptr;
-
-			bool operator==(const FKey& Other) const
-			{
-				return Material == Other.Material && ExpressionClass == Other.ExpressionClass;
-			}
-
-			friend uint32 GetTypeHash(const FKey& Key)
-			{
-				return HashCombineFast(GetTypeHash(Key.Material), GetTypeHash(Key.ExpressionClass));
-			}
-		};
-
-		static bool AffectsParameterLookup(const UObject* Object)
-		{
-			return Object && (Object->IsA<UMaterial>() || Object->IsA<UMaterialFunctionInterface>() || Object->IsA<UMaterialExpression>());
-		}
-
-		/**
-		 * Memoized UpdateParameter_FullTraversal answers. Entries are read and written on the game thread only. An entry is only
-		 * added once every object its traversal visited has finished loading; after that the graph changes only through editor
-		 * operations, which broadcast the delegates below and drop the whole cache. Entries are keyed weakly and pruned after GC.
-		 */
-		class FCache
-		{
-		public:
-			static FCache& Get()
-			{
-				// Leaked on purpose so the delegate bindings never outlive the cache during static destruction.
-				static FCache* Instance = new FCache();
-				return *Instance;
-			}
-
-			struct FEntry
-			{
-				TSharedRef<const FParameterGuidsByName> Guids;
-				bool bHasLayersExpression = false;
-			};
-
-			TSharedPtr<const FParameterGuidsByName> Find(const FKey& Key, bool& bOutHasLayersExpression)
-			{
-				if (bInvalidatePending.exchange(false))
-				{
-					Entries.Reset();
-				}
-				const FEntry* Found = Entries.Find(Key);
-				bOutHasLayersExpression = Found && Found->bHasLayersExpression;
-				return Found ? TSharedPtr<const FParameterGuidsByName>(Found->Guids) : TSharedPtr<const FParameterGuidsByName>();
-			}
-
-			void Add(const FKey& Key, const TSharedRef<const FParameterGuidsByName>& Guids, bool bHasLayersExpression)
-			{
-				Entries.Add(Key, FEntry{ Guids, bHasLayersExpression });
-			}
-
-		private:
-			FCache()
-			{
-				FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FCache::OnPostGarbageCollect);
-				FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FCache::OnObjectPropertyChanged);
-				FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FCache::OnObjectsReplaced);
-				FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FCache::OnPackageReloaded);
-			}
-
-			void Invalidate()
-			{
-				// Resolvers hold shared references, so dropping entries never invalidates a lookup in progress.
-				if (IsInGameThread())
-				{
-					Entries.Reset();
-				}
-				else
-				{
-					bInvalidatePending = true;
-				}
-			}
-
-			void OnPostGarbageCollect()
-			{
-				for (TMap<FKey, FEntry>::TIterator It = Entries.CreateIterator(); It; ++It)
-				{
-					if (!It.Key().Material.ResolveObjectPtr())
-					{
-						It.RemoveCurrent();
-					}
-				}
-			}
-
-			void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
-			{
-				if (AffectsParameterLookup(Object))
-				{
-					Invalidate();
-				}
-			}
-
-			void OnObjectsReplaced(const FCoreUObjectDelegates::FReplacementObjectMap& ReplacementMap)
-			{
-				for (const TPair<UObject*, UObject*>& Replacement : ReplacementMap)
-				{
-					if (AffectsParameterLookup(Replacement.Key))
-					{
-						Invalidate();
-						return;
-					}
-				}
-			}
-
-			void OnPackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event)
-			{
-				Invalidate();
-			}
-
-			TMap<FKey, FEntry> Entries;
-			std::atomic<bool> bInvalidatePending = false;
-		};
-	}
-
-	bool IsParameterLookupCacheEnabled()
-	{
-		return GMICParameterLookupCache && IsRunningCookCommandlet() && IsInGameThread();
-	}
-
-	bool IsParameterGuidIndexEnabled()
-	{
-		return GMICParameterLookupCache;
-	}
-
-	bool FCachedParameterGuidIndex::IsWorthBuilding(int32 NumParameters, int32 NumCachedParams)
-	{
-		return int64(NumParameters) * int64(NumCachedParams) >= int64(GMICParameterLookupCacheMinWork);
-	}
-
-	TSharedPtr<const FParameterGuidsByName> FindCachedParameterGuidsByName(const UMaterial* Material, const UClass* ExpressionClass, bool& bOutHasLayersExpression)
-	{
-		check(IsInGameThread());
-		return ParameterLookupCache::FCache::Get().Find(ParameterLookupCache::FKey{ FObjectKey(Material), ExpressionClass }, bOutHasLayersExpression);
-	}
-
-	void AddCachedParameterGuidsByName(const UMaterial* Material, const UClass* ExpressionClass, const TSharedRef<const FParameterGuidsByName>& Guids, bool bHasLayersExpression)
-	{
-		check(IsInGameThread());
-		ParameterLookupCache::FCache::Get().Add(ParameterLookupCache::FKey{ FObjectKey(Material), ExpressionClass }, Guids, bHasLayersExpression);
-	}
-}
-
-#endif // WITH_EDITOR
-
-
-#if WITH_EDITOR
 template <typename ParameterType>
 static void TrimToOverriddenOnlyBuild(TArray<ParameterType>& Parameters)
 {
@@ -1144,60 +967,6 @@ bool FMaterialInstanceEngineExtension::SetMaterialUsageEditor(int32 Usage)
 	// Rebuild any open material instance editors.
 	UE::MaterialBuild::GetEngineHost().RebuildMaterialInstanceEditors(UsageTarget.GetMaterial());
 	return true;
-}
-
-bool FMaterialInstanceEngineExtension::UpdateParameters()
-{
-	UMaterialInstance& Instance = GetOwner();
-	bool bDirty = false;
-	UMaterialInstanceEditorOnlyData* EditorOnly = Instance.GetEditorOnlyData();
-	if (Instance.IsTemplate(RF_ClassDefaultObject) == false && EditorOnly)
-	{
-		// Get a pointer to the parent material.
-		UMaterial* ParentMaterial = NULL;
-		UMaterialInstance* ParentInst = &Instance;
-		while (ParentInst && ParentInst->Parent)
-		{
-			if (ParentInst->Parent->IsA(UMaterial::StaticClass()))
-			{
-				ParentMaterial = Cast<UMaterial>(ParentInst->Parent);
-				break;
-			}
-			else
-			{
-				ParentInst = Cast<UMaterialInstance>(ParentInst->Parent);
-			}
-		}
-
-		if (ParentMaterial)
-		{
-			bDirty = UE::Materials::Private::FMaterialBuildEngineFixups::UpdateParameterSets(Instance, ParentMaterial);
-		}
-
-		if (Instance.StaticParametersRuntime.bHasMaterialLayers && Instance.Parent)
-		{
-			FMaterialLayersFunctions ParentLayers;
-			if (Instance.Parent->GetMaterialLayers(ParentLayers))
-			{
-				TArray<int32> RemapLayerIndices;
-				if (FMaterialLayersFunctions::ResolveParent(ParentLayers,
-					ParentLayers.EditorOnly,
-					Instance.StaticParametersRuntime.MaterialLayers,
-					EditorOnly->StaticParameters.MaterialLayers,
-					RemapLayerIndices))
-				{
-					Instance.RemapLayerParameterIndices(RemapLayerIndices);
-					bDirty = true;
-				}
-			}
-		}
-
-		if (bDirty)
-		{
-			FObjectCacheEventSink::NotifyMaterialChanged_Concurrent(&Instance);
-		}
-	}
-	return bDirty;
 }
 
 bool FMaterialInstanceEngineExtension::HasStashedStaticPermutationOverrides() const

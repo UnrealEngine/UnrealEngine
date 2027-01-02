@@ -13,7 +13,9 @@
 #define UE_API RENDERASSETS_API
 
 class FArchive;
+class FMaterialShaderMapId;
 struct FMaterialCachedExpressionData;
+struct FMaterialLayerPalette;
 struct FMaterialLayersFunctions;
 struct FStaticParameterSet;
 
@@ -23,8 +25,8 @@ struct FStaticParameterSet;
  * analysis and check of cached expression data. A partial PostLoad runs after the owner's whole PostLoad, too late for these,
  * so the owner calls them where they belong.
  * These defaults leave a material without its editor build: no cached expression data is built when it loads.
- * MaterialBuild overrides them in a partial of UMaterial that derives from this one, and overrides the steps of Serialize and
- * the check for material instances in a partial of UMaterialInstance.
+ * MaterialBuild overrides them in a partial of UMaterial that derives from this one, and overrides the steps of Serialize, the
+ * check, the layer palette ids and the parameter update for material instances in a partial of UMaterialInstance.
  */
 UPARTIAL(UMaterialInterface)
 struct FMaterialInterfaceEditorEvents
@@ -89,6 +91,15 @@ struct FMaterialInterfaceEditorEvents
 	 * ShaderPlatform, before they go into a shader map id the new HLSL generator translates. The default removes none.
 	 */
 	virtual void RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const {}
+
+	/** Adds what identifies the code of Palette, which the owner, a material instance, declares, to ShaderMapId. The default adds nothing. */
+	virtual void AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId) const {}
+
+	/**
+	 * Matches the parameter overrides of the owner, a material instance, to the parameters of its base material, and its layers
+	 * to those of its parent. Returns whether anything changed. The default changes nothing.
+	 */
+	virtual bool UpdateParameters() { return false; }
 };
 #endif // WITH_EDITORONLY_DATA
 

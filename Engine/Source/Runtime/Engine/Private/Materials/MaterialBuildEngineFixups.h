@@ -8,7 +8,6 @@
 class FProperty;
 class UMaterial;
 class UMaterialEditorOnlyData;
-class UMaterialInstance;
 class UMaterialInterface;
 struct FMaterialCachedExpressionData;
 
@@ -17,7 +16,7 @@ namespace UE::Materials::Private
 
 /**
  * Material build steps that need Engine expression classes or Engine material data: legacy content fixups, the Substrate
- * conversion and shading-model walk, the material property edit rules and the instance parameter classes.
+ * conversion and shading-model walk, and the material property edit rules.
  * The rest of the material build reaches Engine-only code through these functions only.
  */
 struct FMaterialBuildEngineFixups
@@ -43,9 +42,6 @@ struct FMaterialBuildEngineFixups
 
 	/** The Engine load step of IMaterialBuildEngineHost: the post-propagate Substrate and volumetric cloud fixups. */
 	static void ApplyPostPropagateFixups(UMaterial& Material);
-
-	/** Resolves every parameter override of the instance against the parameters of its base material. Returns whether any changed. */
-	static bool UpdateParameterSets(UMaterialInstance& Instance, UMaterial* ParentMaterial);
 #endif // WITH_EDITOR
 };
 

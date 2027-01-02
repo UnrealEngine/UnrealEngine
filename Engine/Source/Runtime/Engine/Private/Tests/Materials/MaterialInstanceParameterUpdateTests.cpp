@@ -29,8 +29,8 @@
 #include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
+#include "Materials/MaterialInterfaceEditorEvents.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
-#include "Materials/MaterialInterfaceExtension.h"
 #include "Misc/ScopeExit.h"
 #include "StaticParameterSet.h"
 #include "UObject/Package.h"
@@ -90,7 +90,7 @@ namespace MaterialInstanceParameterUpdateTests
 	// UMaterialInstance::UpdateParameters is protected. This is what it calls.
 	static bool UpdateParameters(UMaterialInstance& Instance)
 	{
-		return Instance.GetPartial<FMaterialInterfaceExtension>().UpdateParameters();
+		return Instance.GetPartial<FMaterialInterfaceEditorEvents>().UpdateParameters();
 	}
 
 	// The cached data has no parameter with this name in a layer when the parameter is in the material or in a function it calls, so

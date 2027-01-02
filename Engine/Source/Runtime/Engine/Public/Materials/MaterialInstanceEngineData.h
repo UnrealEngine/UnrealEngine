@@ -97,7 +97,6 @@ struct FMaterialInstanceEngineExtension : public FMaterialInterfaceExtension
 	virtual void OnEditorReferencedTexturesChanged() override;
 	virtual void RecompileWithDependents() override;
 	virtual bool SetMaterialUsageEditor(int32 Usage) override;
-	virtual bool UpdateParameters() override;
 	virtual bool HasStashedStaticPermutationOverrides() const override;
 	virtual bool EnforceFinal() override;
 	virtual EDataValidationResult IsBuildDataValid(FDataValidationContext& Context) const override;

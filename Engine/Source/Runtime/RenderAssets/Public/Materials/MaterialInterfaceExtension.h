@@ -94,8 +94,6 @@ struct FMaterialInterfaceExtension
 	virtual bool SetMaterialUsageEditor(int32 Usage) { return false; }
 	/** Recomputes the shading models the material's graph produces. */
 	virtual void RebuildShadingModelField() {}
-	/** Recaches the instance's parameter overrides from its parent. Returns true if they changed. */
-	virtual bool UpdateParameters() { return false; }
 	virtual bool HasStashedStaticPermutationOverrides() const { return false; }
 	/** Restores the static permutation the instance stashed if a final ancestor forbids its own. Returns true if it changed anything. */
 	virtual bool EnforceFinal() { return false; }

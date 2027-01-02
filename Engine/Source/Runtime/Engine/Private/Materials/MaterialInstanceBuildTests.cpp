@@ -11,13 +11,9 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialBuildData.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceSupport.h"
-#include "Materials/MaterialInstanceUpdateParameterSet.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/PackageName.h"
@@ -28,33 +24,6 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectHash.h"
 
-// A null entry in a material's expressions is an expression whose class is missing. The traversal must skip it, as
-// GatherParameterGuidsByName does, or the two disagree about which expression a name matches.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialParameterFullTraversalSkipsMissingClassExpressionTest,
-	"System.Engine.Materials.ParameterLookup.FullTraversalSkipsMissingClassExpression",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMaterialParameterFullTraversalSkipsMissingClassExpressionTest::RunTest(const FString& Parameters)
-{
-	using namespace MaterialInstance_Private;
-
-	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
-	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().Expressions.Add(nullptr);
-	UMaterialExpressionScalarParameter* Expression = NewObject<UMaterialExpressionScalarParameter>(Material, NAME_None, RF_Transient);
-	Expression->ParameterName = FName("AfterMissingClass");
-	Expression->ExpressionGUID = FGuid::NewGuid();
-	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
-	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
-	UTEST_TRUE(TEXT("The missing-class entry precedes the parameter"), Expressions.Num() == 2 && !Expressions[0] && Expressions[1] == Expression);
-
-	FScalarParameterValue Parameter;
-	Parameter.ParameterInfo.Name = FName("AfterMissingClass");
-	const bool bFound = UpdateParameter_FullTraversal<FScalarParameterValue, UMaterialExpressionScalarParameter>(Parameter, Material);
-	UTEST_TRUE(TEXT("The parameter after the missing-class entry is found"), bFound);
-	UTEST_TRUE(TEXT("The found parameter is the expression after the missing-class entry"), Parameter.ExpressionGUID == Expression->ExpressionGUID);
-	return true;
-}
-
 // PostLoad's atlas-position value must not depend on whether something else loaded the atlas first. The atlas is saved
 // to disk and its in-memory package renamed away, so it is loadable but not resident.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialParameterCurveAtlasPositionIndependentOfAtlasLoadStateTest,
@@ -63,8 +32,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialParameterCurveAtlasPositionIndependent
 
 bool FMaterialParameterCurveAtlasPositionIndependentOfAtlasLoadStateTest::RunTest(const FString& Parameters)
 {
-	using namespace MaterialInstance_Private;
-
 	const FString PackageName = FString::Printf(TEXT("/Temp/ParameterLookup/CurveAtlas_%s"), *FGuid::NewGuid().ToString());
 	const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 

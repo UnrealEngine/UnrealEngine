@@ -3,8 +3,12 @@
 
 #include "Materials/MaterialInstanceEditorEvents.h"
 
+#include "Materials/Material.h"
 #include "Materials/MaterialCachedDataAnalysis.h"
+#include "Materials/MaterialInstanceParameterUpdate.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
+#include "Materials/MaterialInterfaceExtension.h"
+#include "Materials/MaterialLayerPaletteKey.h"
 #include "Serialization/Archive.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
@@ -47,6 +51,58 @@ void FMaterialInstanceEditorEvents::SerializeLegacyStaticParameters(FArchive& Ar
 void FMaterialInstanceEditorEvents::ValidateCachedExpressionData(FMaterialCachedExpressionData& CachedData)
 {
 	UE::MaterialBuild::ValidateMaterialCachedExpressionData(CachedData, GetOwner());
+}
+
+void FMaterialInstanceEditorEvents::AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId) const
+{
+	FMaterialLayerPaletteKey::AppendToShaderMapId(Palette, ShaderMapId);
+}
+
+bool FMaterialInstanceEditorEvents::UpdateParameters()
+{
+	UMaterialInstance& Instance = GetOwner();
+	UMaterialInstanceEditorOnlyData* EditorOnly = Instance.GetEditorOnlyData();
+	if (Instance.IsTemplate(RF_ClassDefaultObject) || !EditorOnly)
+	{
+		return false;
+	}
+
+	// The base material at the end of the parent chain.
+	UMaterialInterface* Base = Instance.Parent;
+	while (UMaterialInstance* ParentInstance = Cast<UMaterialInstance>(Base))
+	{
+		Base = ParentInstance->Parent;
+	}
+
+	bool bChanged = false;
+	if (UMaterial* BaseMaterial = Cast<UMaterial>(Base))
+	{
+		bChanged = FMaterialInstanceParameterUpdate::UpdateParameterSets(Instance, Instance.StaticParametersRuntime.StaticSwitchParameters, BaseMaterial);
+	}
+
+	if (Instance.StaticParametersRuntime.bHasMaterialLayers && Instance.Parent)
+	{
+		FMaterialLayersFunctions ParentLayers;
+		if (Instance.Parent->GetMaterialLayers(ParentLayers))
+		{
+			TArray<int32> RemapLayerIndices;
+			if (FMaterialLayersFunctions::ResolveParent(ParentLayers,
+				ParentLayers.EditorOnly,
+				Instance.StaticParametersRuntime.MaterialLayers,
+				EditorOnly->StaticParameters.MaterialLayers,
+				RemapLayerIndices))
+			{
+				Instance.RemapLayerParameterIndices(RemapLayerIndices);
+				bChanged = true;
+			}
+		}
+	}
+
+	if (bChanged)
+	{
+		Instance.GetPartial<FMaterialInterfaceExtension>().OnEditorMaterialChanged();
+	}
+	return bChanged;
 }
 
 #endif // WITH_EDITOR

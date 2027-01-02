@@ -223,7 +223,7 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 		// Each palette entry is a case of the dispatch code, so what identifies its code is part of the id.
 		if (!CompositedStaticParameters.MaterialLayerPalette.IsEmpty())
 		{
-			UE::Materials::GetMaterialBuildHost().AppendMaterialLayerPaletteToShaderMapId(CompositedStaticParameters.MaterialLayerPalette, OutId);
+			MaterialInstance->GetPartial<FMaterialInterfaceEditorEvents>().AppendMaterialLayerPaletteToShaderMapId(CompositedStaticParameters.MaterialLayerPalette, OutId);
 		}
 	}
 	else

@@ -21,7 +21,9 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterfaceEditorEvents.h"
 #include "Materials/MaterialInterfaceExtension.h"
+#include "Materials/MaterialLayerPalette.h"
 #include "Materials/MaterialParameters.h"
 #include "Materials/SharedSamplerStates.h"
 #include "RHI.h"
@@ -165,9 +167,8 @@ TEST_CASE("RenderAssets::MaterialHostDefaults::The hosts without Engine answer n
 #endif
 
 #if WITH_EDITOR
-		// Without Engine an instance has no parameters to update, no stash, no usage to set and adds nothing to the state CRC.
+		// Without Engine an instance has no stash, no usage to set and adds nothing to the state CRC.
 		FMaterialInterfaceExtension& InstanceExtension = Instance.GetPartial<FMaterialInterfaceExtension>();
-		CHECK_FALSE(InstanceExtension.UpdateParameters());
 		CHECK_FALSE(InstanceExtension.HasStashedStaticPermutationOverrides());
 		CHECK_FALSE(InstanceExtension.EnforceFinal());
 		CHECK_FALSE(InstanceExtension.SetMaterialUsageEditor(0));
@@ -175,6 +176,15 @@ TEST_CASE("RenderAssets::MaterialHostDefaults::The hosts without Engine answer n
 		TArray<FGuid> Guids;
 		InstanceExtension.AppendReferencedTextureGuids(Guids);
 		CHECK(Guids.IsEmpty());
+
+		// Without MaterialBuild an instance has no parameters to update, and a layer palette adds nothing to its shader map id.
+		FMaterialInterfaceEditorEvents& InstanceEvents = Instance.GetPartial<FMaterialInterfaceEditorEvents>();
+		CHECK_FALSE(InstanceEvents.UpdateParameters());
+		FMaterialLayerPalette Palette;
+		Palette.Layers.Add(Objects.Function.Get());
+		FMaterialShaderMapId ShaderMapId;
+		InstanceEvents.AppendMaterialLayerPaletteToShaderMapId(Palette, ShaderMapId);
+		CHECK(ShaderMapId.ReferencedFunctions.IsEmpty());
 #endif
 	}
 

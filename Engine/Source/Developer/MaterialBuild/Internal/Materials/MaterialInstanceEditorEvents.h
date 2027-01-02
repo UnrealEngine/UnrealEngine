@@ -22,7 +22,10 @@ struct FMaterialInstanceLegacyBuildData
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-/** The editor build steps of material instances: the load of legacy data, and the check of their cached expression data before the cook saves it. */
+/**
+ * The editor build steps of material instances: the load of legacy data, the check of their cached expression data before the cook
+ * saves it, the ids of their layer palette in their shader map id, and the update of their overrides when their parents changed.
+ */
 UPARTIAL(UMaterialInstance)
 struct FMaterialInstanceEditorEvents : public FMaterialInterfaceEditorEvents
 {
@@ -31,5 +34,7 @@ struct FMaterialInstanceEditorEvents : public FMaterialInterfaceEditorEvents
 	virtual void SerializeEditor(FArchive& Ar) override;
 	virtual void SerializeLegacyStaticParameters(FArchive& Ar) override;
 	virtual void ValidateCachedExpressionData(FMaterialCachedExpressionData& CachedData) override;
+	virtual void AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId) const override;
+	virtual bool UpdateParameters() override;
 };
 #endif // WITH_EDITOR

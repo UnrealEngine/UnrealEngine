@@ -63,7 +63,6 @@
 #if WITH_EDITOR
 #include "Editor/IEditorEngineProvider.h"
 #include "MaterialAsyncCacheTracker.h"
-#include "Materials/MaterialLayerPaletteUtils.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
@@ -460,11 +459,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 	virtual int32 FMaterialResource_CompileCustomAttribute(const FMaterialResource& Resource, const FGuid& AttributeID, FMaterialCompiler* Compiler) override
 	{
 		return FMaterialResource_CompileCustomAttributeImpl(Resource, AttributeID, Compiler);
-	}
-
-	virtual void AppendMaterialLayerPaletteToShaderMapId(FMaterialLayerPalette const& InPalette, FMaterialShaderMapId& InOutId) override
-	{
-		UE::MaterialLayers::AppendPaletteToShaderMapId(InPalette, InOutId);
 	}
 
 	virtual void AsyncCache_FinishPendingFor(const UMaterialInterface& Interface) override

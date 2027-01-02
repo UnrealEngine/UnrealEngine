@@ -43,6 +43,9 @@ struct FSharedShaderCompilerEnvironment;
 namespace UE::MaterialBuild
 {
 
+/** r.Material.TextureStateInShaderMapHash: whether the state of textures that a shader depends on is part of shader map ids. */
+extern bool GTextureStateInShaderMapHash;
+
 /**
  * Begins loading the shader map for Material from the derived data cache. If InShaderMap is valid, loads only the shaders
  * it lacks. Sets OutDDCKeyDesc to a description of the key, for debugging.

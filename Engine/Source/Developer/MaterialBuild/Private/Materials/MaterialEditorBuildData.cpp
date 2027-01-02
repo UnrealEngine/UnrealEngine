@@ -23,16 +23,17 @@
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterfaceUtils.h"
+#include "Materials/MaterialShaderMapBuildPrivate.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialEditorBuildData)
 
 #if WITH_EDITOR
-static bool GTextureStateInShaderMapHash = true;
+bool UE::MaterialBuild::GTextureStateInShaderMapHash = true;
 static FAutoConsoleVariableRef CVarTextureStateInShaderMapHash(
 	TEXT("r.Material.TextureStateInShaderMapHash"),
-	GTextureStateInShaderMapHash,
+	UE::MaterialBuild::GTextureStateInShaderMapHash,
 	TEXT("When enabled, compile-relevant texture state contributes to material shadermap DDC keys.\n")
 	TEXT("Modifying this invalidates all material shadermaps."),
 	ECVF_ReadOnly);
@@ -326,7 +327,7 @@ bool FMaterialBuildData::NeedsRecompileForTextureEdit(UTexture const* InTexture)
 {
 	const UMaterial& Owner = GetOwner();
 	// A real hash that happens to equal MAX_uint64 is treated as unset, which only costs a redundant recompile
-	const bool bCompareHash = GTextureStateInShaderMapHash && Owner.CachedForceRecompileTextureIdsHash != MAX_uint64;
+	const bool bCompareHash = UE::MaterialBuild::GTextureStateInShaderMapHash && Owner.CachedForceRecompileTextureIdsHash != MAX_uint64;
 
 	// Single walk that both finds InTexture and accumulates the same hash as GetForceRecompileTextureIdsHash
 	bool bReferencesTexture = false;
@@ -363,7 +364,7 @@ bool FMaterialBuildData::NeedsRecompileForTextureEdit(UTexture const* InTexture)
 uint64 FMaterialBuildData::GetForceRecompileTextureIdsHash() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::GetForceRecompileTextureIdsHash);
-	if (!GTextureStateInShaderMapHash)
+	if (!UE::MaterialBuild::GTextureStateInShaderMapHash)
 	{
 		return 0;
 	}
