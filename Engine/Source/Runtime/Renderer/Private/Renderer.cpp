@@ -49,7 +49,6 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneUniformBuffer.h"
 #include "SceneRenderTargetParameters.h"
-#include "EngineModule.h"
 #include "RendererInterface.h"
 #include "PrimitiveSceneShaderData.h"
 #include "MeshDrawCommandStats.h"

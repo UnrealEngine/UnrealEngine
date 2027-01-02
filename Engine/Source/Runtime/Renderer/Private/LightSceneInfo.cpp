@@ -7,8 +7,8 @@
 
 #include "LightSceneInfo.h"
 #include "ShowFlags/LightingShowFlags.h"
-#include "Components/LightComponent.h"
 #include "SceneCore.h"
+#include "SceneTypes.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "PrimitiveOctreeExtension.h"

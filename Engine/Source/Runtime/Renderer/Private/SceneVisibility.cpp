@@ -51,7 +51,6 @@
 #include "PathTracing.h"
 #include "SceneView.h"
 #include "SkyAtmosphereRendering.h"
-#include "Engine/LODActor.h"
 #include "GPUScene.h"
 #include "LODHierarchySceneExtension.h"
 #include "TranslucentRendering.h"

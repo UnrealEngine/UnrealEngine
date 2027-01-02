@@ -8,7 +8,6 @@
 #include "RenderGraphResources.h"
 #include "SceneView.h"
 #include "Containers/Array.h"
-#include "Components/AmbientLightingVolumeComponent.h"
 #include "AmbientLightingVolumeDefinitions.h"
 
 class FScene;

@@ -21,7 +21,6 @@
 #include "RayTracingPayloadType.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
-#include "Rendering/NaniteInterface.h"
 #include "RenderUtils.h"
 #include "RHI.h"
 #include "RHIResources.h"

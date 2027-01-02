@@ -7,7 +7,6 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceBoundsShapes.h"
 #include "Animation/AnimSequenceDecompressionContext.h"
-#include "Animation/AttributesRuntime.h"
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/Skeleton.h"

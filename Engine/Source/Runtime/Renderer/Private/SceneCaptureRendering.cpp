@@ -60,7 +60,6 @@
 #include "ViewFamilyRenderInputs.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
-#include "Engine/PostProcessUtils.h"
 #include "Components/ReflectionCaptureComponent.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "ReflectionEnvironmentCapture.h"

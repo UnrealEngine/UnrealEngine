@@ -7,7 +7,6 @@
 
 #include "CoreMinimal.h"
 #include "Engine/Level.h"
-#include "Engine/TextureLightProfile.h"
 #include "PostProcess/ACESUtils.h"
 #include "ShadowDepthCaptureView.h"
 #include "HAL/ThreadSafeCounter.h"
@@ -40,13 +39,10 @@
 #include "PrecomputedVolumetricLightmap.h"
 #include "Components/LightComponent.h"
 #include "GameFramework/WorldSettings.h"
-#include "Components/DecalComponent.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
-#include "Components/InstancedStaticMeshComponent.h"
 #include "ScenePrivateBase.h"
 #include "SceneCore.h"
 #include "RayTracing/RayTracingGeometryManager.h"
-#include "Rendering/MotionVectorSimulation.h"
 #include "PrimitiveSceneInfo.h"
 #include "LogRenderer.h"
 #include "LightSceneInfo.h"
@@ -58,7 +54,6 @@
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
 #include "PrimitiveSceneDesc.h"
-#include "LightSceneDesc.h"
 #include "LegacySceneProxyFactory.h"
 #include "ScenePrivate.h"
 #include "RendererModuleExtensions.h"
@@ -73,7 +68,6 @@
 #include "Materials/MaterialUpdateContext.h"
 #include "Materials/ParameterCollectionBufferStore.h"
 #include "DistanceFieldAmbientOcclusion.h"
-#include "EngineModule.h"
 #include "FXSystem.h"
 #include "FogRendering.h"
 #include "HairStrands/HairStrandsSceneExtension.h"
@@ -159,7 +153,6 @@
 
 #include "EditorSceneDataExtension.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
-#include "PrimitiveSceneShaderData.h"
 
 /** Affects BasePassPixelShader.usf so must relaunch editor to recompile shaders. */
 static TAutoConsoleVariable<int32> CVarEarlyZPassOnlyMaterialMasking(

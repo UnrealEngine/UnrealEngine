@@ -8,7 +8,8 @@
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveComponentId.h"
 #include "Components/ComponentInterfaces.h"
-#include "GameFramework/Actor.h"
+
+#define UE_API RENDERER_API
 
 #if !UE_BUILD_SHIPPING // TODO: Decide whether or not the struct should be entirely stripped out of shipping
 
@@ -28,9 +29,9 @@ struct FViewDebugInfo
 
 private:
 
-	static RENDERER_API FViewDebugInfo Instance;
+	static UE_API FViewDebugInfo Instance;
 
-	RENDERER_API FViewDebugInfo();
+	FViewDebugInfo();
 	
 public:
 
@@ -110,7 +111,7 @@ public:
 			return LOD >= 0 && LOD < Stats.LODStats.Num();
 		}
 
-		RENDERER_API int32 ComputeCurrentLODIndex(int32 PlayerIndex = 0, int32 ViewIndex = 0) const;
+		UE_API int32 ComputeCurrentLODIndex(int32 PlayerIndex = 0, int32 ViewIndex = 0) const;
 
 		inline FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0)
 		{
@@ -146,14 +147,7 @@ public:
 			return Stats.LODStats.Num();
 		}
 
-		inline FString GetOwnerName() const
-		{
-			if (const AActor* Actor = Cast<AActor>(Owner))
-			{
-				return Actor->GetHumanReadableName();
-			}
-			return ComponentInterface->GetOwnerName();
-		}
+		UE_API FString GetOwnerName() const;
 
 		inline FVector GetPrimitiveLocation() const
 		{
@@ -175,36 +169,36 @@ private:
 	
 	TMap<FPrimitiveComponentId, FPrimitiveInfo> Primitives;
 
-	RENDERER_API void ProcessPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FViewInfo& View, FScene* Scene, IPrimitiveComponent* DebugComponent);
+	void ProcessPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FViewInfo& View, FScene* Scene, IPrimitiveComponent* DebugComponent);
 
-	RENDERER_API void CaptureNextFrame();
+	UE_API void CaptureNextFrame();
 
-	RENDERER_API void EnableLiveCapture();
+	UE_API void EnableLiveCapture();
 
-	RENDERER_API void DisableLiveCapture();
+	UE_API void DisableLiveCapture();
 	
-	RENDERER_API void ClearCaptureData();
+	UE_API void ClearCaptureData();
 
 public:
-	RENDERER_API void ProcessPrimitives(FScene* Scene, const FViewInfo& View, const FViewCommands& ViewCommands);
+	void ProcessPrimitives(FScene* Scene, const FViewInfo& View, const FViewCommands& ViewCommands);
 
 	/**
 	 * Writes the draw call count of all currently tracked primitives to a csv file.
 	 * The file will be stored in /Saved/Profiling/Primitives/...
 	 */
-	RENDERER_API void DumpDrawCallsToCSV();
+	void DumpDrawCallsToCSV();
 
 	/**
 	 * Writes detailed information about all currently tracked primitives to a csv file.
 	 * The file will be stored in /Saved/Profiling/Primitives/...
 	 */
-	RENDERER_API void DumpToCSV() const;
+	UE_API void DumpToCSV() const;
 
 	/**
 	 * Same, with the file named PrimitivesDetailed-<FileTag>.csv (date and time when FileTag is empty) and, if bLogRows, every row echoed to
 	 * the log (DumpDetailedPrimitives <suffix> -log).
 	 */
-	RENDERER_API void DumpToCSV(const FString& FileTag, bool bLogRows) const;
+	void DumpToCSV(const FString& FileTag, bool bLogRows) const;
 
 	/**
 	 * Performs an operation for each primitive currently tracked.
@@ -229,13 +223,13 @@ public:
 	 * Checks if this debug information has ever been updated.
 	 * @returns True if the information has been updated at least once.
 	 */
-	RENDERER_API bool HasEverUpdated() const;
+	UE_API bool HasEverUpdated() const;
 
 	/**
 	 * Checks if current information is from an older frame.
 	 * @returns True if the data in this object is outdated.
 	 */
-	RENDERER_API bool IsOutOfDate() const;
+	bool IsOutOfDate() const;
 
 	template <typename UserClass>
 	FDelegateHandle AddUpdateHandler(UserClass* UserObject, void (UserClass::*Func)())
@@ -254,3 +248,5 @@ public:
 	}
 };
 #endif
+
+#undef UE_API

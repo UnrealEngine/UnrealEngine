@@ -16,15 +16,15 @@
 #include "MaterialShared.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/SkeletalMesh.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/Actor.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialInterface.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "StaticMeshResources.h"
 #include "SceneManagement.h"
 #include "CachedSystemScalabilityCVars.h"
@@ -131,6 +131,15 @@ int32 FViewDebugInfo::FPrimitiveInfo::ComputeCurrentLODIndex(int32 PlayerIndex, 
 		}
 	}
 	return INDEX_NONE;
+}
+
+FString FViewDebugInfo::FPrimitiveInfo::GetOwnerName() const
+{
+	if (const AActor* Actor = Cast<AActor>(Owner))
+	{
+		return Actor->GetHumanReadableName();
+	}
+	return ComponentInterface->GetOwnerName();
 }
 
 void FViewDebugInfo::ProcessPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FViewInfo& View, FScene* Scene, IPrimitiveComponent* DebugComponentInterface)

@@ -140,7 +140,6 @@
 #include "PrecomputedVolumetricLightmap.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
-#include "PrimitiveSceneShaderData.h"
 #include "PrimitiveViewRelevance.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -169,9 +168,6 @@
 #include "Rendering/NaniteStreamingManager.h"
 #include "Rendering/SkyAtmosphereCommonData.h"
 #include "Rendering/ToonProfileAtlas.h"
-#if WITH_EDITOR
-#include "Rendering/StaticLightingSystemInterface.h"
-#endif
 #include "RenderingThread.h"
 #include "RenderResource.h"
 #include "RenderUtils.h"

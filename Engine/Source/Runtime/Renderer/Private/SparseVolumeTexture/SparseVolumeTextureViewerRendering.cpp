@@ -14,7 +14,6 @@
 #include "SceneTextureParameters.h"
 #include "ShaderCompiler.h"
 #include "RendererUtils.h"
-#include "EngineAnalytics.h"
 #include "RenderingThread.h"
 
 IMPLEMENT_SCENE_EXTENSION(FSparseVolumeTextureViewerSceneExtension);

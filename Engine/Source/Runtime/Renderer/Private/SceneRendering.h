@@ -48,7 +48,6 @@
 #include "MegaLights/MegaLights.h"
 #include "MeshBatch.h"
 #include "MeshDrawCommands.h"
-#include "MeshElementCollector.h"
 #include "MeshMaterialShader.h"
 #include "MeshPassProcessor.h"
 #include "Misc/App.h"

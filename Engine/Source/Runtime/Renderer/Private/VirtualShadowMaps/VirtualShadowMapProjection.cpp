@@ -48,7 +48,6 @@
 #include "VirtualShadowMapCacheManager.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "VirtualShadowMaps/VirtualShadowMapShaders.h"
-#include "VirtualShadowMapVisualizationData.h"
 #include "HAL/Platform.h"
 
 

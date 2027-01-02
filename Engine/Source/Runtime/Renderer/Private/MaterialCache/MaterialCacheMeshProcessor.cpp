@@ -12,7 +12,6 @@
 #include "Nanite/NaniteShading.h"
 #include "Nanite/NaniteShared.h"
 #include "MeshPassProcessor.inl"
-#include "MaterialCache/MaterialCacheStackProvider.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "Materials/Material.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"

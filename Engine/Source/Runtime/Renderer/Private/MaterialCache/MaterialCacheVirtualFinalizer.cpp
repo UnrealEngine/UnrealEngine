@@ -3,7 +3,6 @@
 
 #include "MaterialCache/MaterialCacheVirtualFinalizer.h"
 #include "MaterialCache/MaterialCacheRenderer.h"
-#include "Components/PrimitiveComponent.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "RendererInterface.h"
 #include "RenderUtils.h"

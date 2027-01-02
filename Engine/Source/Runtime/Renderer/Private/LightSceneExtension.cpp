@@ -4,7 +4,6 @@
 #include "LightSceneExtension.h"
 
 #include "Lights/DirectionalLightSceneProxy.h"
-#include "Components/LightComponent.h"
 #include "GPUScene.h"
 #include "LightSceneInfo.h"
 #include "Lights/LightSceneProxy.h"
@@ -13,6 +12,7 @@
 #include "RenderCore.h"
 #include "RenderUtils.h"
 #include "SceneCore.h"
+#include "SceneTypes.h"
 #include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "StateStream/StateStreamRenderInterface.h"
 #include "StaticLightingSceneExtension.h"

@@ -4,7 +4,6 @@
 #pragma once
 
 #include "Animation/AnimSequenceTransformProviderData.h"
-#include "Animation/AnimSequenceBoundsShapes.h"
 #include "Animation/Skeleton.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/DelegateCombinations.h"

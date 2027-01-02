@@ -61,7 +61,6 @@
 #include "RenderCore.h"
 #include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
-#include "Rendering/NaniteInterface.h"
 #include "NaniteSceneProxy.h"
 #include "RayTracing/RayTracingGeometryManager.h"
 #include "RenderingThread.h"

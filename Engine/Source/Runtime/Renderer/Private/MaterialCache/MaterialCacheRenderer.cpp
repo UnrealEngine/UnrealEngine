@@ -24,7 +24,6 @@
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "MaterialCache/MaterialCachePrimitiveData.h"
 #include "MaterialCache/MaterialCacheSceneExtension.h"
-#include "MaterialCache/MaterialCacheStackProvider.h"
 #include "MaterialCache/MaterialCacheStats.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"

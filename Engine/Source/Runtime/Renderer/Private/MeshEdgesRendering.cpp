@@ -29,15 +29,12 @@
 #include "PostProcess/PostProcessing.h"
 #include "LightRendering.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "Components/SceneCaptureComponent.h"
-#include "Components/PlanarReflectionComponent.h"
 #include "Containers/ArrayView.h"
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
 #include "SceneTextureParameters.h"
 #include "SceneViewExtension.h"
 #include "PixelShaderUtils.h"
-#include "LegacyScreenPercentageDriver.h"
 #include "ScreenPass.h"
 #include "PostProcess/TemporalAA.h"
 #include "SceneRenderBuilder.h"
@@ -546,7 +543,7 @@ void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 	PassParameters->DepthTexture = SceneDepth.Texture;
 	PassParameters->DepthSampler = PointClampSampler;
 	PassParameters->DepthTextureJitter = FVector2f(View.TemporalJitterPixels);
-	PassParameters->Gamma = GEngine->DisplayGamma;
+	PassParameters->Gamma = FRenderTarget::GetDefaultDisplayGamma();
 	PassParameters->Opacity = ViewSettings.Opacity;
 	PassParameters->bShowBackfaceEdges = bUseBackfaceEdges ? 1 : 0;
 

@@ -6,7 +6,6 @@
 #include "SparseVolumeTexture/SparseVolumeTextureViewerSceneProxy.h"
 #include "SparseVolumeTexture/SparseVolumeTextureViewerRendering.h"
 #include "ScenePrivate.h"
-#include "Components/ArrowComponent.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "Internationalization/Text.h"

@@ -6,7 +6,6 @@
 
 #include "AmbientLightingVolumeRendering.h"
 #include "AmbientLightingVolumeSceneProxy.h"
-#include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
 #include "LogRenderer.h"
 #include "Math/ScaleMatrix.h"

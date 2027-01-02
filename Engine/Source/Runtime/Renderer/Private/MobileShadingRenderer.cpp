@@ -35,7 +35,6 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/ToonProfile.h"
 #include "Engine/World.h"
-#include "EngineModule.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "FinalPostProcessSettings.h"
 #include "FogRendering.h"
