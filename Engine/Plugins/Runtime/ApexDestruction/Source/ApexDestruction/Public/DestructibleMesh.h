@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "EngineDefines.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/CoreMiscDefines.h"
 #include "DestructibleMesh.generated.h"
@@ -465,12 +466,12 @@ public:
 public:
 
 	/** Fills DefaultDestructibleParameters with parameters from the NxDestructibleAsset. */
-	APEXDESTRUCTION_API void LoadDefaultDestructibleParametersFromApexAsset();
+	void LoadDefaultDestructibleParametersFromApexAsset();
 
 	/**
 	 * Create DestructibleFractureSettings for this DestructibleMesh if it doesn't have one.
 	 */
-	APEXDESTRUCTION_API void CreateFractureSettings();
+	void CreateFractureSettings();
 
 	/**
 	 * Imports FractureSettings data from a StaticMesh
@@ -478,7 +479,7 @@ public:
 	 * @param StaticMesh The StaticMesh to import
 	 * @return true on success, false otherwise.
 	 */
-	APEXDESTRUCTION_API bool BuildFractureSettingsFromStaticMesh(UStaticMesh* StaticMesh);
+	bool BuildFractureSettingsFromStaticMesh(UStaticMesh* StaticMesh);
 
 	/** 
 	 * Initializes this DestructibleMesh from a StaticMesh.
@@ -486,7 +487,7 @@ public:
 	 * @param StaticMesh The StaticMesh to import
 	 * @return true on success, false otherwise.
 	 */
-	APEXDESTRUCTION_API bool BuildFromStaticMesh(UStaticMesh& StaticMesh);
+	bool BuildFromStaticMesh(UStaticMesh& StaticMesh);
 
 	/** 
 	 * Initialized this DestructibleMesh from the StaticMesh it was created from and the passed
@@ -495,7 +496,7 @@ public:
 	 * @param ChunkMeshes Meshes to build the level1 chunks from
 	 * @return true on success, false otherwise.
 	 */
-	APEXDESTRUCTION_API bool SetupChunksFromStaticMeshes(const TArray<UStaticMesh*>& ChunkMeshes);
+	bool SetupChunksFromStaticMeshes(const TArray<UStaticMesh*>& ChunkMeshes);
 };
 
-APEXDESTRUCTION_API DECLARE_LOG_CATEGORY_EXTERN(LogDestructible, Warning, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogDestructible, Warning, All);

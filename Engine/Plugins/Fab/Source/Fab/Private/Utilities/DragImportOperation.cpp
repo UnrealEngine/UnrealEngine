@@ -17,6 +17,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 
 #include "Framework/Application/SlateApplication.h"
 

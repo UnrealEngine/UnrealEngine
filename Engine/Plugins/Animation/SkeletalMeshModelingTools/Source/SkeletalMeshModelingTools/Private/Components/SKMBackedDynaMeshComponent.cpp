@@ -3,6 +3,7 @@
 
 #include "Components/SKMBackedDynaMeshComponent.h"
 
+#include "Animation/AnimCurveMetadata.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"

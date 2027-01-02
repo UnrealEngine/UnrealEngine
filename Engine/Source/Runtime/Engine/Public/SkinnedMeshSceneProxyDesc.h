@@ -19,19 +19,22 @@
 
 #include <type_traits>
 
+#define UE_API ENGINE_API
+
 class IMaterial;
 class USkinnedAsset;
 class UPhysicsAsset;
 class UMaterialInterface;
 class FSkeletalMeshObject;
 struct FSkelMeshComponentLODInfo;
+struct FSkelMeshRefPoseOverride;
 class UMeshDeformerInstance;
 struct FMeshDeformerInstanceSet;
 
 struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 {
-	ENGINE_API static FSkeletalMeshObject* CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc);
-	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin);
+	UE_API static FSkeletalMeshObject* CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc);
+	UE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin);
 
 	UE_DEPRECATED(5.8, "MeshDesc now has MinLODLevel and InClampedLODIndex is unused")
 	static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 InClampedLODIndex)
@@ -42,25 +45,25 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	}
 
 	FSkinnedMeshSceneProxyDesc() = default;
-	ENGINE_API FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
-	ENGINE_API void InitializeFromSkinnedMeshComponent(const USkinnedMeshComponent*);
-	ENGINE_API USkinnedAsset* GetSkinnedAsset() const;
-	ENGINE_API UPhysicsAsset* GetPhysicsAsset() const;
+	UE_API FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
+	UE_API void InitializeFromSkinnedMeshComponent(const USkinnedMeshComponent*);
+	UE_API USkinnedAsset* GetSkinnedAsset() const;
+	UPhysicsAsset* GetPhysicsAsset() const;
 	FColor GetWireframeColor() const { return WireframeColor; }
-	ENGINE_API bool ShouldDrawDebugSkeleton() const;
-	ENGINE_API const TOptional<FLinearColor>& GetDebugDrawColor() const;
-	ENGINE_API void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
+	bool ShouldDrawDebugSkeleton() const;
+	const TOptional<FLinearColor>& GetDebugDrawColor() const;
+	void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
 	// The runtime material for a slot. Anything the asset decides (blend mode, usage flags) is queried on GetSourceAsset().
-	ENGINE_API IMaterial* GetMaterial(int32 MaterialIndex) const;
-	ENGINE_API int32 GetBoneIndex( FName BoneName ) const;
+	IMaterial* GetMaterial(int32 MaterialIndex) const;
+	int32 GetBoneIndex( FName BoneName ) const;
 	UE_DEPRECATED(5.7, "Please use GetMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
-	ENGINE_API FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
-	ENGINE_API FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
-	ENGINE_API float GetOverlayMaterialMaxDrawDistance() const;
-	ENGINE_API UMaterialInterface* GetOverlayMaterial() const;
+	FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
+	float GetOverlayMaterialMaxDrawDistance() const;
+	UMaterialInterface* GetOverlayMaterial() const;
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotsOverlayMaterial) const { OutMaterialSlotsOverlayMaterial = MaterialSlotsOverlayMaterial; }
 
-	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	UE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 
 	FVector GetComponentScale() const { return ComponentScale; }
 	int32 GetPredictedLODLevel() const { return PredictedLODLevel; }
@@ -69,17 +72,17 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	void SetLODInfo(TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) { LODInfo = InLODInfo; }
 
-	ENGINE_API bool ShouldNaniteSkin() const;
-	ENGINE_API bool HasValidNaniteData() const;
+	UE_API bool ShouldNaniteSkin() const;
+	bool HasValidNaniteData() const;
 
 	bool IsDisallowNanite() const { return bDisallowNanite; }
 	bool IsForceDisableNanite() const { return bForceDisableNanite; }
 	int32 GetWorldPositionOffsetDisableDistance() const { return WorldPositionOffsetDisableDistance; }
 	bool EvaluateWorldPositionOffset() const { return bEvaluateWorldPositionOffset; }
-	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx) const;
-	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstance() const;
+	bool IsSkinCacheAllowed(int32 LodIdx) const;
+	UMeshDeformerInstance* GetMeshDeformerInstance() const;
 
-	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
+	UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
 
 	UE_DEPRECATED(5.5, "Use InitializeFromSkinnedMeshComponent instead.")
 	void InitializeFrom(const USkinnedMeshComponent* InComponent) { InitializeFromSkinnedMeshComponent(InComponent); }
@@ -100,7 +103,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	// Non-owning snapshot of the slot override materials; the producer keeps the objects alive.
 	TArray<IMaterial*> OverrideMaterials;
 
-	ENGINE_API void SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials);
+	UE_API void SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials);
 
 	/** Stores any IMaterial-implementing element type; templated because implementers can live in modules this desc cannot name. */
 	template <typename MaterialType UE_REQUIRES(std::is_convertible_v<MaterialType*, IMaterial*>)>
@@ -171,13 +174,13 @@ using FExternalMorphSets = TMap<int32, TSharedPtr<FExternalMorphSet>>;
 
 struct FSkinnedMeshSceneProxyDynamicData
 {
-	ENGINE_API FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent);
-	ENGINE_API FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent, const USkinnedMeshComponent* InLeaderPoseComponent);
-	ENGINE_API FSkinnedMeshSceneProxyDynamicData();
-	ENGINE_API bool IsValidExternalMorphSetLODIndex(uint32 InLODIndex) const;
-	ENGINE_API const FExternalMorphSets& GetExternalMorphSets(uint32 InLODIndex) const;
-	ENGINE_API int32 GetMeshDeformerMaxLOD() const;
-	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
+	FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent);
+	FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent, const USkinnedMeshComponent* InLeaderPoseComponent);
+	UE_API FSkinnedMeshSceneProxyDynamicData();
+	bool IsValidExternalMorphSetLODIndex(uint32 InLODIndex) const;
+	const FExternalMorphSets& GetExternalMorphSets(uint32 InLODIndex) const;
+	int32 GetMeshDeformerMaxLOD() const;
+	UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
 
 	const FName& GetFName() const { return Name; }
 
@@ -232,5 +235,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	uint8 bUseReferenceToLocalMatrices : 1 = false;
 
 	UE_DEPRECATED(5.7, "IsSkinCacheAllowed is deprecated")
-	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;
+	bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;
 };
+
+#undef UE_API

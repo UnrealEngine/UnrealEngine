@@ -9,6 +9,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
 #if WITH_EDITORONLY_DATA
+#include "Streaming/TextureStreamingLimits.h"
 #include "Streaming/UVChannelDensity.h"
 #endif
 

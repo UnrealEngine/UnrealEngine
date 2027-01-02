@@ -7,6 +7,7 @@
 #include "Engine/SkeletalMesh.h"
 
 #if WITH_EDITOR
+#include "Engine/EngineTypes.h"
 #include "PrimitiveDrawInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SkeletalMeshEngineData.h"

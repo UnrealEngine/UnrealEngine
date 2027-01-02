@@ -14,6 +14,7 @@
 #include "GPUSkinCache.h"
 #include "SkinningCacheEligibility.h"
 #include "SkinningSceneExtensionInterface.h"
+#include "Rendering/MorphTargetData.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "ShaderParameterUtils.h"

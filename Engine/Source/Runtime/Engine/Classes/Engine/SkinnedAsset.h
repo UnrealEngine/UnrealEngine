@@ -11,8 +11,6 @@
 #include "Containers/ArrayView.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/StreamableRenderAsset.h"
-#include "Engine/TextureStreamingTypes.h"
-#include "PerQualityLevelProperties.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "ReferenceSkeleton.h"
 #include "UObject/PerPlatformProperties.h"
@@ -20,6 +18,7 @@
 
 #define UE_API ENGINE_API
 
+struct FMeshUVChannelInfo;
 struct FSkeletalMaterial;
 struct FSkeletalMeshLODInfo;
 class FSkinnedAssetBuildContext;

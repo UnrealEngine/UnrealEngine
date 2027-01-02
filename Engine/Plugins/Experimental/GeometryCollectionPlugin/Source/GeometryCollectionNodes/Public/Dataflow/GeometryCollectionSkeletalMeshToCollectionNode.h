@@ -12,6 +12,7 @@
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 
 class USkeletalMesh;
+class USkeleton;
 class UMaterialInterface;
 
 

@@ -180,7 +180,7 @@ bool UDestructibleMesh::BuildFractureSettingsFromStaticMesh(UStaticMesh* StaticM
 	return false;
 }
 
-APEXDESTRUCTION_API bool UDestructibleMesh::BuildFromStaticMesh( UStaticMesh& StaticMesh )
+bool UDestructibleMesh::BuildFromStaticMesh( UStaticMesh& StaticMesh )
 {
 #if WITH_EDITOR
 	PreEditChange(NULL);
@@ -205,7 +205,7 @@ APEXDESTRUCTION_API bool UDestructibleMesh::BuildFromStaticMesh( UStaticMesh& St
 	return true;
 }
 
-APEXDESTRUCTION_API bool UDestructibleMesh::SetupChunksFromStaticMeshes( const TArray<UStaticMesh*>& ChunkMeshes )
+bool UDestructibleMesh::SetupChunksFromStaticMeshes( const TArray<UStaticMesh*>& ChunkMeshes )
 {
 #if WITH_EDITOR
 	if (SourceStaticMesh == NULL)

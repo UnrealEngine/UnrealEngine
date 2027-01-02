@@ -17,6 +17,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "AssetCompilingManager.h"
 #include "ComponentReregisterContext.h"
+#include "Rendering/MorphTargetData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkeletalMeshEngineData.h"

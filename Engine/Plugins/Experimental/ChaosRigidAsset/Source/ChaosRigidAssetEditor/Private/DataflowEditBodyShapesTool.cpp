@@ -19,6 +19,7 @@
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "EditBodyShapesNode.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "InteractiveToolManager.h"
 #include "PhysicsAssetDataflowState.h"
 #include "Physics/PhysicsDataCollection.h"

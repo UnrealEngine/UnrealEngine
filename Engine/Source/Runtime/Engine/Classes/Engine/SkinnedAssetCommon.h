@@ -7,14 +7,15 @@
  * Contains the shared data that is used by skinned assets
  */
 
-#include "BoneContainer.h"
-#include "Components.h"
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "UObject/PerPlatformProperties.h"
-#include "SkeletalMeshReductionSettings.h"
+#include "Animation/BoneReference.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Async/Mutex.h"
+#include "Components.h"
+#include "CoreMinimal.h"
+#include "Engine/SkeletalMeshBuildSettings.h"
+#include "MeshUVChannelInfo.h"
+#include "SkeletalMeshReductionSettings.h"
+#include "UObject/PerPlatformProperties.h"
 
 #include "SkinnedAssetCommon.generated.h"
 

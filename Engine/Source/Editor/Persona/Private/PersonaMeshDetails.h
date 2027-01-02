@@ -26,6 +26,7 @@ class IDetailChildrenBuilder;
 class IDetailLayoutBuilder;
 class IPersonaToolkit;
 class SUniformGridPanel;
+class USkeleton;
 struct FSectionLocalizer;
 class IDetailCategoryBuilder;
 class IDetailGroup;

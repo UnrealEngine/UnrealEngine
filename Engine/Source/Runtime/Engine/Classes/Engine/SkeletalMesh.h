@@ -7,16 +7,10 @@
  * Contains the shared data that is used by all SkeletalMeshComponents (instances).
  */
 
-#include "Animation/MorphTarget.h"
-#include "Animation/NodeMappingProviderInterface.h"
-#include "Animation/PreviewAssetAttachComponent.h"
+#include "Engine/MeshNaniteSettings.h"
 #include "Engine/StreamableRenderAsset.h"
-#include "EngineDefines.h"
-#include "EngineTypes.h"
 #include "Interfaces/Interface_AssetUserData.h"
-#include "Interfaces/Interface_CollisionDataProvider.h"
 #include "Misc/EnumClassFlags.h"
-#include "UObject/PerPlatformProperties.h"
 #include "PerQualityLevelProperties.h"
 #include "ReferenceSkeleton.h"
 #include "RenderCommandFence.h"
@@ -27,6 +21,7 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/PerPlatformProperties.h"
 
 #include "SkeletalMesh.generated.h"
 

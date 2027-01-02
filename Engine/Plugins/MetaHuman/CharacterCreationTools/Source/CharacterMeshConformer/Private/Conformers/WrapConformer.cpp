@@ -8,6 +8,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 // Engine
+#include "Engine/EngineTypes.h"
 #include "Engine/SkeletalMesh.h"
 #include "PrimitiveDrawInterface.h"
 

@@ -7,6 +7,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowInstance.h"
+#include "PerQualityLevelProperties.h"
 #include "DeformableAssetBase.generated.h"
 
 #define UE_API CHAOSDEFORMABLEBASEENGINE_API

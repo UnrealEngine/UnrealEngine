@@ -14,6 +14,7 @@
 
 struct FAssetData;
 class IEditableSkeleton;
+class USkeleton;
 template <typename ItemType> class SListView;
 
 //////////////////////////////////////////////////////////////////////////

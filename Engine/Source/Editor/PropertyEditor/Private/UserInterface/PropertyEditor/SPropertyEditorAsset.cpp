@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/LevelScriptActor.h"
 #include "Engine/DataAsset.h"
+#include "Engine/World.h"
 #include "PropertyEditorEditorHooks.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"

@@ -14,6 +14,7 @@
 
 #include "GuidesToJointsNode.generated.h"
 
+class USkeleton;
 
 /** 
 * Generate joints/bones from a guide selection and save the resulting skeleton asset on disk 
