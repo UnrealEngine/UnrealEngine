@@ -26,7 +26,6 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "ScopedTransaction.h"
 #include "SkeletalMeshAttributes.h"
@@ -1054,8 +1053,7 @@ void FSkeletalMeshBuildData::GetMeshDescriptionFromLODModel(int32 LODIndex, FMes
 	TArray<FName> MaterialSlotNames;
 	Algo::Transform(Mesh.GetMaterials(), MaterialSlotNames, &FSkeletalMaterial::ImportedMaterialSlotName);
 
-	const bool bHasVertexColors = EnumHasAllFlags(Mesh.GetVertexBufferFlags(), ESkeletalMeshVertexFlags::HasVertexColors);
-	Mesh.GetImportedModel()->LODModels[LODIndex].GetMeshDescription(Mesh.GetMorphTargetNames(), Mesh.GetRefSkeleton(), MaterialSlotNames, bHasVertexColors, OutMeshDescription);
+	Mesh.GetImportedModel()->LODModels[LODIndex].GetMeshDescription(Mesh.GetMorphTargetNames(), Mesh.GetRefSkeleton(), MaterialSlotNames, Mesh.GetHasVertexColors(), OutMeshDescription);
 }
 
 #undef LOCTEXT_NAMESPACE

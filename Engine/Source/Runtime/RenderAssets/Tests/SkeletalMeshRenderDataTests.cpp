@@ -4,6 +4,7 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "CoreTypes.h"
+#include "Rendering/MorphTargetData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Serialization/MemoryReader.h"
@@ -18,6 +19,9 @@ namespace SkeletalMeshRenderDataTest
 {
 
 static const FName ProfileName("Heavy");
+
+/** Larger than the buffers of AddQuadLOD, so a size that was counted is never the same. */
+static constexpr uint32 PlaceholderBuffersSize = 1234;
 
 /** Adds a LOD with a quad in one section, and data in every buffer that a mesh without cloth and morph targets can have. */
 static FSkeletalMeshLODRenderData& AddQuadLOD(FSkeletalMeshRenderData& RenderData)
@@ -71,7 +75,7 @@ static FSkeletalMeshLODRenderData& AddQuadLOD(FSkeletalMeshRenderData& RenderDat
 	Section.BoneMap = FSkelMeshBoneMap(TArray<FBoneIndexType>{ 0, 1 });
 	LOD->RequiredBones = { 0, 1 };
 	LOD->ActiveBoneIndices = { 0, 1 };
-	LOD->BuffersSize = 1234;
+	LOD->BuffersSize = PlaceholderBuffersSize;
 	return *LOD;
 }
 
@@ -128,9 +132,9 @@ TEST_CASE("RenderAssets::SkeletalMeshRenderData::Cooked out, streamed and inline
 	{
 		AddQuadLOD(Source);
 	}
-	// Only an editor counts these when it saves
+	// A game writes the values it has. An editor counts them when it saves, and these are the numbers it finds.
 	Source.NumInlinedLODs = 1;
-	Source.NumNonOptionalLODs = 2;
+	Source.NumNonOptionalLODs = 3;
 
 	auto GetSaveParams = [](int32 LODIndex)
 	{
@@ -167,7 +171,7 @@ TEST_CASE("RenderAssets::SkeletalMeshRenderData::Cooked out, streamed and inline
 	REQUIRE(Loaded.LODRenderData.Num() == 3);
 	CHECK(LODsWithLoadedProfiles == TArray<int32>{ 2 });
 	CHECK(Loaded.NumInlinedLODs == 1);
-	CHECK(Loaded.NumNonOptionalLODs == 2);
+	CHECK(Loaded.NumNonOptionalLODs == 3);
 	CHECK(Loaded.CurrentFirstLODIdx == 2);
 	CHECK(Loaded.PendingFirstLODIdx == 2);
 	CHECK(!Loaded.bSupportRayTracing);
@@ -187,21 +191,21 @@ TEST_CASE("RenderAssets::SkeletalMeshRenderData::Cooked out, streamed and inline
 	FSkeletalMeshLODRenderData& Streamed = Loaded.LODRenderData[1];
 	CHECK(!Streamed.bStreamedDataInlined);
 	REQUIRE(Streamed.RenderSections.Num() == 1);
-	CHECK(Streamed.BuffersSize == 1234);
+	const TArray<uint8> StreamedBytes = SaveStreamedData(Source.LODRenderData[1]);
+#if WITH_EDITOR
+	// Catches: a save that doesn't count the size. The count leaves out the names of the skin weight profile and the vertex attribute.
+	CHECK(Streamed.BuffersSize > 0);
+	CHECK(Streamed.BuffersSize != PlaceholderBuffersSize);
+	CHECK(Streamed.BuffersSize <= static_cast<uint32>(StreamedBytes.Num()));
+#else
+	CHECK(Streamed.BuffersSize == PlaceholderBuffersSize);
+#endif
 	CHECK(Streamed.GetNumVertices() == 0);
 
 	CHECK(Loaded.LODRenderData[2].bStreamedDataInlined);
 	CheckQuadBuffers(Loaded.LODRenderData[2]);
 
-	TArray<uint8> SavedAgain;
-	{
-		FMemoryWriter Writer(SavedAgain, /*bIsPersistent=*/ true);
-		Loaded.Serialize(Writer, GetTransientPackage(), FSkeletalMeshRenderDataSerializeParams(), GetSaveParams, IgnoreLODProfiles);
-	}
-	CHECK(SavedAgain == Bytes);
-
 	// Catches: streamed data that differs from what an inlined LOD has, or that reads past its end
-	const TArray<uint8> StreamedBytes = SaveStreamedData(Source.LODRenderData[1]);
 	int32 NumProfileLoads = 0;
 	FMemoryReader StreamedReader(StreamedBytes, /*bIsPersistent=*/ true);
 	Streamed.SerializeStreamedData(StreamedReader, MakeLODParams(), [&NumProfileLoads](FSkinWeightProfilesData&) { ++NumProfileLoads; });
@@ -210,6 +214,13 @@ TEST_CASE("RenderAssets::SkeletalMeshRenderData::Cooked out, streamed and inline
 	CHECK(NumProfileLoads == 1);
 	CheckQuadBuffers(Streamed);
 	CHECK(SaveStreamedData(Streamed) == StreamedBytes);
+
+	TArray<uint8> SavedAgain;
+	{
+		FMemoryWriter Writer(SavedAgain, /*bIsPersistent=*/ true);
+		Loaded.Serialize(Writer, GetTransientPackage(), FSkeletalMeshRenderDataSerializeParams(), GetSaveParams, IgnoreLODProfiles);
+	}
+	CHECK(SavedAgain == Bytes);
 
 	// Catches: buffers that stay in memory when a LOD is streamed out
 	Streamed.ReleaseCPUResources(/*bForStreaming=*/ true);
@@ -231,17 +242,31 @@ TEST_CASE("RenderAssets::SkeletalMeshRenderData::A duplicate keeps the layout an
 	Source.NumInlinedLODs = 1;
 	Source.NumNonOptionalLODs = 2;
 
+#if WITH_EDITOR
+	// An editor takes the metadata from the morph targets of the asset when it saves
+	FMorphTargetLODModel MorphTarget;
+	MorphTarget.SectionIndices = { 0 };
+	MorphTarget.Vertices.SetNum(7);
+	InlinedLOD.MorphTargetMetadata.Reset();
+#endif
+
 	// Parameters that say the opposite must not change the layout
 	TArray<uint8> Bytes;
 	{
 		FMemoryWriter Writer(Bytes, /*bIsPersistent=*/ true);
 		Writer.SetPortFlags(PPF_Duplicate);
 		Source.Serialize(Writer, GetTransientPackage(), FSkeletalMeshRenderDataSerializeParams(),
-			[](int32 LODIndex)
+			[&](int32 LODIndex)
 			{
 				FSkeletalMeshLODSerializeParams Params = MakeLODParams();
 				Params.bIsLODCookedOut = true;
 				Params.bInlined = LODIndex == 1;
+#if WITH_EDITOR
+				if (LODIndex == 0)
+				{
+					Params.MorphTargets = { &MorphTarget };
+				}
+#endif
 				return Params;
 			},
 			[](int32, FSkinWeightProfilesData&) {});
@@ -266,6 +291,7 @@ TEST_CASE("RenderAssets::SkeletalMeshRenderData::A duplicate keeps the layout an
 	CHECK(Duplicate.LODRenderData[0].MorphTargetMetadata[0].NumDeltas == 7);
 	CHECK(Duplicate.LODRenderData[0].HasMorphTargetData(0));
 	CHECK(!Duplicate.LODRenderData[0].HasMorphTargetData(1));
+	CHECK(Duplicate.LODRenderData[1].MorphTargetMetadata.IsEmpty());
 }
 
 TEST_CASE("RenderAssets::SkeletalMeshRenderData::LODs without vertices are left out of the LOD choice", "[RenderAssets][SkeletalMeshRenderData]")

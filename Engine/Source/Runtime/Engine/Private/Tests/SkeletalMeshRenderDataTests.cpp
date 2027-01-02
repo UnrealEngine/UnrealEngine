@@ -9,6 +9,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Rendering/SkeletalMeshLODLoading.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataInputs.h"
@@ -408,6 +409,24 @@ bool FSkeletalMeshRenderDataOwnerInputsTest::RunTest(const FString& Parameters)
 	// A load reads the decisions from the archive.
 	FMemoryReader Reader(Bytes, bIsPersistent);
 	TestFalse(TEXT("A load decides nothing"), GetParams(Reader, 0).bIsLODCookedOut);
+
+	// A streamed LOD must be loaded with the same values as an inlined one, or it is read differently.
+	for (const TOptional<bool> bHasWireframe : { TOptional<bool>(), TOptional<bool>(true), TOptional<bool>(false) })
+	{
+		for (const bool bLoadNeedsCPUAccess : { true, false })
+		{
+			const FSkeletalMeshLODSerializeParams Inlined = UE::SkeletalMeshRenderData::GetLODSerializeParams(RenderData.LODRenderData[1], Reader, *Owner, 1, bLoadNeedsCPUAccess, bHasWireframe);
+			const FSkeletalMeshLODSerializeParams Streamed = UE::SkeletalMeshRenderData::GetLODLoadParams(*Owner, 1, bLoadNeedsCPUAccess, bHasWireframe);
+			for (const FSkeletalMeshLODSerializeParams* LoadParams : { &Inlined, &Streamed })
+			{
+				TestEqual(TEXT("Loading: the owner's name"), LoadParams->OwnerName, Owner->GetFName());
+				TestEqual(TEXT("Loading: vertex colors"), LoadParams->bHasVertexColors, Owner->GetHasVertexColors());
+				TestEqual(TEXT("Loading: CPU access"), LoadParams->bNeedsCPUAccess, bLoadNeedsCPUAccess);
+				TestEqual(TEXT("Loading: the LOD's morph target tolerance"), LoadParams->MorphTargetPositionErrorTolerance, 5.0f);
+				TestTrue(TEXT("Loading: the wireframe value"), LoadParams->Sections.bDerivedDataHasWireframe == bHasWireframe);
+			}
+		}
+	}
 
 	return true;
 }

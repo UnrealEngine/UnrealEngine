@@ -3,8 +3,23 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#if WITH_EDITOR
+
+#include "Animation/SkeletalMeshVertexAttribute.h"
+#include "BoneIndices.h"
+#include "Containers/ArrayView.h"
+#include "GPUSkinPublicDefs.h"
 #include "Misc/EnumClassFlags.h"
+#include "Rendering/SkeletalMeshBoneMap.h"
+
+#define UE_API ENGINE_API
+
+class FSkeletalMeshLODModel;
+class FSkeletalMeshLODRenderData;
+class FSkeletalMeshRenderData;
+class FSkinnedAssetCompilationContext;
+class ITargetPlatform;
+class USkinnedAsset;
 
 /** Flags used when building vertex buffers. */
 enum class ESkeletalMeshVertexFlags : uint8
@@ -17,23 +32,6 @@ enum class ESkeletalMeshVertexFlags : uint8
 	UseHighPrecisionWeights				= 0x10,
 };
 ENUM_CLASS_FLAGS(ESkeletalMeshVertexFlags);
-
-#if WITH_EDITOR
-
-#include "Animation/SkeletalMeshVertexAttribute.h"
-#include "BoneIndices.h"
-#include "Containers/ArrayView.h"
-#include "GPUSkinPublicDefs.h"
-#include "Rendering/SkeletalMeshBoneMap.h"
-
-#define UE_API ENGINE_API
-
-class FSkeletalMeshLODModel;
-class FSkeletalMeshLODRenderData;
-class FSkeletalMeshRenderData;
-class FSkinnedAssetCompilationContext;
-class ITargetPlatform;
-class USkinnedAsset;
 
 /** Builds skeletal mesh render data from the imported model of an asset. */
 namespace UE::SkeletalMeshRenderData

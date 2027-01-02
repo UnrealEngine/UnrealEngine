@@ -81,8 +81,11 @@ TEST_CASE("RenderAssets::SkeletalMeshSections::Sections serialize to the cooked 
 {
 	using namespace SkeletalMeshSectionTest;
 
-	// Only an editor can strip the duplicated vertices or write a wireframe, so a game's default parameters give the full layout.
-	const FSkelMeshRenderSectionSerializeParams Params;
+	FSkelMeshRenderSectionSerializeParams Params;
+#if WITH_EDITOR
+	// Cooked data has no wireframe values. Without a target platform to cook for, an editor writes them by default.
+	Params.bDerivedDataHasWireframe = false;
+#endif
 	TArray<FSkelMeshRenderSection> Sections;
 	Sections.Add(MakeSection(/*bUnifiedBoneMap=*/ true));
 	Sections.Add(MakeSection(/*bUnifiedBoneMap=*/ false));
@@ -133,6 +136,40 @@ TEST_CASE("RenderAssets::SkeletalMeshSections::Sections serialize to the cooked 
 	FSkelMeshRenderSection::SerializeArray(SecondWriter, Loaded, Params);
 	CHECK(SavedAgain == Bytes);
 }
+
+#if WITH_EDITOR
+TEST_CASE("RenderAssets::SkeletalMeshSections::An editor keeps the wireframe of a section", "[RenderAssets][SkeletalMeshSections]")
+{
+	using namespace SkeletalMeshSectionTest;
+
+	TArray<FSkelMeshRenderSection> Sections;
+	Sections.Add(MakeSection(/*bUnifiedBoneMap=*/ true));
+	Sections[0].WireframeBaseIndex = 21;
+	Sections[0].NumWireLines = 9;
+
+	// Catches: wireframe values that are lost, or that are written where the parameters say there are none
+	for (const bool bHasWireframe : { true, false })
+	{
+		CAPTURE(bHasWireframe);
+		FSkelMeshRenderSectionSerializeParams Params;
+		Params.bDerivedDataHasWireframe = bHasWireframe;
+
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		FSkelMeshRenderSection::SerializeArray(Writer, Sections, Params);
+
+		TArray<FSkelMeshRenderSection> Loaded;
+		FMemoryReader Reader(Bytes);
+		FSkelMeshRenderSection::SerializeArray(Reader, Loaded, Params);
+		CHECK(!Reader.IsError());
+		CHECK(Reader.Tell() == Bytes.Num());
+		REQUIRE(Loaded.Num() == 1);
+		const FSkelMeshRenderSection Default;
+		CHECK(Loaded[0].WireframeBaseIndex == (bHasWireframe ? 21 : Default.WireframeBaseIndex));
+		CHECK(Loaded[0].NumWireLines == (bHasWireframe ? 9 : Default.NumWireLines));
+	}
+}
+#endif // WITH_EDITOR
 
 TEST_CASE("RenderAssets::SkeletalMeshSections::A bad section count fails to load", "[RenderAssets][SkeletalMeshSections]")
 {

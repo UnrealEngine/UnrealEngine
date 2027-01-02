@@ -26,7 +26,6 @@ class FSkinnedAssetPostLoadContext;
 class FSkinnedAsyncTaskContext;
 class ITargetPlatform;
 struct FSkinnedAssetAsyncBuildTask;
-enum class ESkeletalMeshVertexFlags : uint8;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkinnedAsset, Log, All)
 
@@ -180,9 +179,6 @@ public:
 	PURE_VIRTUAL(USkinnedAsset::GetDisableBelowMinLodStripping, static const FPerPlatformBool Dummy; return Dummy;);
 
 	virtual struct FSkinWeightProfilesData* GetSkinWeightProfilesData(int32 LODIndex) { return nullptr; }
-
-	/** Computes flags for building vertex buffers. */
-	UE_API virtual ESkeletalMeshVertexFlags GetVertexBufferFlags() const;
 
 	//~ Begin UObject Interface
 	/**

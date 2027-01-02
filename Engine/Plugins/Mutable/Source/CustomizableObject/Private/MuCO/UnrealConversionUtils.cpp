@@ -28,8 +28,8 @@
 #include "GPUSkinVertexFactory.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkinnedAssetCompiler.h"
+#include "Rendering/SkeletalMeshLODLoading.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -1324,7 +1324,7 @@ namespace UnrealConversionUtils
 							FMemoryReaderView Ar(TArrayView<uint8>(BulkData, IORequest->GetSize()), true);
 
 							const bool bNeedsCPUAccess = false;
-							UE::SkeletalMeshRenderData::SerializeStreamedLOD(Context->StreamedLOD, Ar, *SkeletalMesh, LODIndex, bNeedsCPUAccess);
+							UE::SkeletalMeshRenderData::LoadStreamedLOD(Context->StreamedLOD, Ar, *SkeletalMesh, LODIndex, bNeedsCPUAccess);
 
 							if (!Ar.IsError() && !Ar.IsCriticalError())
 							{

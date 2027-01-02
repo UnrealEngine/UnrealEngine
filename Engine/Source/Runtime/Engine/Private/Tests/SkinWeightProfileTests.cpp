@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Rendering/SkeletalMeshLODLoading.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataInputs.h"
@@ -200,10 +201,10 @@ bool FSkinWeightProfileDefaultsTest::RunTest(const FString& Parameters)
 
 		TArray<uint8> StreamedBytes;
 		FMemoryWriter StreamedWriter(StreamedBytes, true);
-		UE::SkeletalMeshRenderData::SerializeStreamedLOD(SavedLOD, StreamedWriter, Owner, 0, true);
+		UE::SkeletalMeshRenderData::SaveStreamedLOD(SavedLOD, StreamedWriter, Owner, 0, true);
 		const TRefCountPtr<FSkeletalMeshLODRenderData> StreamedLOD = MakeRefCount<FSkeletalMeshLODRenderData>();
 		FMemoryReader StreamedReader(StreamedBytes, true);
-		UE::SkeletalMeshRenderData::SerializeStreamedLOD(*StreamedLOD, StreamedReader, Owner, 0, true);
+		UE::SkeletalMeshRenderData::LoadStreamedLOD(*StreamedLOD, StreamedReader, Owner, 0, true);
 		FSkinWeightProfilesData& StreamedProfiles = StreamedLOD->SkinWeightProfilesData;
 		TestTrue(TEXT("Streaming in a LOD sets the default profile"), StreamedProfiles.GetDefaultProfileStack() == SavedMesh.Stack);
 		StreamedProfiles.ClearDefaultProfileStack();

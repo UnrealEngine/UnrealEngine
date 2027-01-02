@@ -22,6 +22,7 @@
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Rendering/MorphTargetBuild.h"
+#include "Rendering/SkeletalMeshLODLoading.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -545,7 +546,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 				{
 					break;
 				}
-				SerializeStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex), bHasWireframe);
+				LoadStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex), bHasWireframe);
 			}
 
 			if (ContextPtr->FinishBuildMorphTargetData && ContextPtr->FinishBuildMorphTargetData->HasMorphBuildEntries())
@@ -722,7 +723,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 				LODRenderData.Add(LODData);
 				
 				// Get the UVs and tangents precision build settings flag specific for this LOD index
-				ESkeletalMeshVertexFlags VertexBufferBuildFlags = Owner->GetVertexBufferFlags();
+				ESkeletalMeshVertexFlags VertexBufferBuildFlags = Owner->GetHasVertexColors() ? ESkeletalMeshVertexFlags::HasVertexColors : ESkeletalMeshVertexFlags::None;
 				{
 					const bool bUseFullPrecisionUVs = LODInfo->BuildSettings.bUseFullPrecisionUVs;
 					const bool bUseHighPrecisionTangentBasis = LODInfo->BuildSettings.bUseHighPrecisionTangentBasis;
@@ -791,7 +792,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 				{
 					break;
 				}
-				SerializeStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex), bHasWireframe);
+				SaveStreamedLOD(LODData, Ar, *Owner, LODIndex, NeedsCPUAccess(*Owner, LODIndex), bHasWireframe);
 			}
 
 			const TConstArrayView<FName> OrderedMorphNames = Owner->GetMorphTargetNames();

@@ -7,7 +7,6 @@
 #include "SkinnedAssetCompiler.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshRenderDataBuild.h"
 #if WITH_EDITORONLY_DATA
 #include "Streaming/TextureStreamingLimits.h"
 #include "Streaming/UVChannelDensity.h"
@@ -320,11 +319,6 @@ void USkinnedAsset::WaitUntilAsyncPropertyReleasedInternal(uint64 AsyncPropertie
 		}
 	}
 #endif
-}
-
-ESkeletalMeshVertexFlags USkinnedAsset::GetVertexBufferFlags() const
-{
-	return GetHasVertexColors() ? ESkeletalMeshVertexFlags::HasVertexColors : ESkeletalMeshVertexFlags::None;
 }
 
 TArray<FSkeletalMeshLODInfo>& USkinnedAsset::GetMeshLodInfoDummyArray()

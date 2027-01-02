@@ -9,6 +9,7 @@
 #include "Engine/SkinnedAssetExtension.h"
 #include "HAL/IConsoleManager.h"
 #include "NaniteStreamingManagerInterface.h"
+#include "Rendering/SkeletalMeshLODLoading.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Templates/Function.h"
@@ -170,14 +171,7 @@ FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& 
 
 FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FSkeletalMeshLODRenderData& LODRenderData, const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe)
 {
-	FSkeletalMeshLODSerializeParams Params;
-	Params.OwnerName = Owner.GetFName();
-	Params.bHasVertexColors = Owner.GetHasVertexColors();
-	Params.bNeedsCPUAccess = bNeedsCPUAccess;
-	if (const FSkeletalMeshLODInfo* LODInfo = Owner.GetLODInfo(LODIndex))
-	{
-		Params.MorphTargetPositionErrorTolerance = LODInfo->MorphTargetPositionErrorTolerance;
-	}
+	FSkeletalMeshLODSerializeParams Params = GetLODLoadParams(Owner, LODIndex, bNeedsCPUAccess, bDerivedDataHasWireframe);
 	Params.Sections = GetSectionSerializeParams(Ar, bDerivedDataHasWireframe);
 #if WITH_EDITOR
 	if (!Ar.IsLoading())
@@ -236,33 +230,14 @@ void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset&
 		});
 }
 
-void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe)
-{
-	LODRenderData.SerializeStreamedData(Ar, GetLODSerializeParams(LODRenderData, Ar, Owner, LODIndex, bNeedsCPUAccess, bDerivedDataHasWireframe),
-		[&Owner, LODIndex](FSkinWeightProfilesData& SkinWeightProfilesData)
-		{
-			Owner.GetPartial<FSkinnedAssetExtension>().ApplyDefaultSkinWeightProfile(LODIndex, SkinWeightProfilesData);
-		});
-}
-
-bool ShouldForceKeepCPUResources()
-{
-#if !WITH_EDITOR
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FreeSkeletalMeshBuffers"));
-	if (CVar)
-	{
-		return !CVar->GetValueOnAnyThread();
-	}
-#endif
-	return true;
-}
-
-bool NeedsCPUAccess(const USkinnedAsset& Owner, int32 LODIndex)
-{
-	return ShouldForceKeepCPUResources() || Owner.NeedCPUData(LODIndex);
-}
-
 #if WITH_EDITOR
+void SaveStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe)
+{
+	check(!Ar.IsLoading());
+	// Only a load has skin weight profiles to apply.
+	LODRenderData.SerializeStreamedData(Ar, GetLODSerializeParams(LODRenderData, Ar, Owner, LODIndex, bNeedsCPUAccess, bDerivedDataHasWireframe), [](FSkinWeightProfilesData&) {});
+}
+
 /** Builds the morph target buffers of a LOD whose serialized data has none. */
 static void InitMorphTargets(FSkeletalMeshLODRenderData& LODRenderData, const USkinnedAsset& Owner, int32 LODIndex)
 {

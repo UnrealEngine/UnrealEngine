@@ -27,20 +27,11 @@ namespace UE::SkeletalMeshRenderData
  */
 UE_API void Serialize(FSkeletalMeshRenderData& RenderData, FArchive& Ar, USkinnedAsset& Owner, TOptional<bool> bDerivedDataHasWireframe = {});
 
-/** Serializes the part of a LOD that might be streamed. */
-UE_API void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe = {});
-
 /** Returns what sections are serialized with, for an asset that saves them without their LOD. */
 UE_API FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe = {});
 
 /** Returns what a LOD is serialized with. Loading doesn't read LODRenderData. */
 FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FSkeletalMeshLODRenderData& LODRenderData, const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe = {});
-
-/** Returns whether the buffers of a LOD stay in CPU memory after their render resources are initialized. */
-bool NeedsCPUAccess(const USkinnedAsset& Owner, int32 LODIndex);
-
-/** Returns whether the buffers of all LODs stay in CPU memory, whatever their asset needs. This supports merging of skeletal meshes. */
-bool ShouldForceKeepCPUResources();
 
 /** Initializes the rendering resources, unless they already are. */
 UE_API void InitResources(FSkeletalMeshRenderData& RenderData, bool bNeedsVertexColors, const USkinnedAsset& Owner);
@@ -49,6 +40,9 @@ UE_API void InitResources(FSkeletalMeshRenderData& RenderData, bool bNeedsVertex
 UE_API void ReleaseResources(FSkeletalMeshRenderData& RenderData);
 
 #if WITH_EDITOR
+/** Saves the part of a LOD that might be streamed. LoadStreamedLOD in SkeletalMeshLODLoading.h loads it. */
+void SaveStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe = {});
+
 /** Populates the LOD's inline morph target metadata from the owner's imported model, in the order of the owner's morph target names. */
 UE_API void SyncMorphTargetMetadata(FSkeletalMeshLODRenderData& LODRenderData, const USkinnedAsset& Owner, int32 LODIndex);
 #endif

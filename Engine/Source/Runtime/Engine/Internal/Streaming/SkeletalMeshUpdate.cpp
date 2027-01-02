@@ -12,8 +12,8 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "Streaming/TextureStreamingHelpers.h"
 #include "Serialization/MemoryReader.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "Rendering/SkeletalMeshLODLoading.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "RayTracingGeometryManagerInterface.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Streaming/RenderAssetUpdate.inl"
@@ -605,7 +605,7 @@ void FSkeletalMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 			const int32 AssetLODIndex = LODIndex + Context.AssetLODBias;
 			const bool bForceKeepCPUResources = UE::SkeletalMeshRenderData::ShouldForceKeepCPUResources();
 			const bool bNeedsCPUAccess = UE::SkeletalMeshRenderData::NeedsCPUAccess(*Mesh, AssetLODIndex);
-			UE::SkeletalMeshRenderData::SerializeStreamedLOD(LODResource, Ar, *const_cast<USkeletalMesh*>(Mesh), AssetLODIndex, bNeedsCPUAccess);
+			UE::SkeletalMeshRenderData::LoadStreamedLOD(LODResource, Ar, *const_cast<USkeletalMesh*>(Mesh), AssetLODIndex, bNeedsCPUAccess);
 
 			// Attempt to recover from possibly corrupted data
 			if (Ar.IsError())
