@@ -4,7 +4,6 @@
 #include "Materials/MaterialToonProfiles.h"
 
 #include "Engine/ToonProfile.h"
-#include "Materials/MaterialInterfaceExtension.h"
 #include "Materials/MaterialParameters.h"
 #include "Templates/Casts.h"
 
@@ -41,13 +40,5 @@ void FMaterialInstanceToonProfiles::UpdateFromParent()
 				NewEntry.ToonProfile = Override.Value.ToonProfile;
 			}
 		}
-	}
-}
-
-void FMaterialInterfaceExtension::PropagateInstanceToonProfiles()
-{
-	if (UMaterialInstance* Instance = Cast<UMaterialInstance>(&GetOwner()))
-	{
-		Instance->GetPartial<FMaterialInstanceToonProfiles>().UpdateFromParent();
 	}
 }

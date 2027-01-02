@@ -112,10 +112,9 @@ TEST_CASE("RenderAssets::MaterialHostDefaults::The hosts without Engine answer n
 		CHECK(Wrap == nullptr);
 		CHECK(Clamp == nullptr);
 
-		// Without Engine the extension has no overrides to compare, no toon profile type, and nothing to propagate.
+		// Without Engine the extension has no overrides to compare and no toon profile type.
 		CHECK(Instance.GetPartial<FMaterialInterfaceExtension>().AreExtensionOverridesEquivalent(*Objects.OtherInstance));
 		CHECK(Instance.GetPartial<FMaterialInterfaceExtension>().GetToonProfileType() == nullptr);
-		Instance.GetPartial<FMaterialInterfaceExtension>().PropagateInstanceToonProfiles();
 
 		// The optional renderer integrations report nothing registered.
 		CHECK(Host.RemoveAllVirtualTextureProducerDestroyedCallbacks(&Placeholder) == 0);

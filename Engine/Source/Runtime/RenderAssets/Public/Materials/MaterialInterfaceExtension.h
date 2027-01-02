@@ -7,8 +7,6 @@
 
 #include "MaterialInterfaceExtension.generated.h"
 
-#define UE_API RENDERASSETS_API
-
 class FArchive;
 class FDataValidationContext;
 class FMaterialRenderProxy;
@@ -46,8 +44,6 @@ struct FMaterialInterfaceExtension
 	virtual bool AreExtensionOverridesEquivalent(const UMaterialInstance& Other) const { return true; }
 	/** The profile type the render proxy resolves toon profile parameters with, null without a renderer that has one. */
 	virtual const UE::Materials::FMaterialProfileType* GetToonProfileType() const { return nullptr; }
-	/** Caches the toon profiles of the instance's parent, with this instance's toon profile parameters applied. Exported for the module's tests. */
-	UE_API void PropagateInstanceToonProfiles();
 	/** True when the material writes render trace outputs. */
 	virtual bool HasRenderTraceOutputs() const { return false; }
 	/** Sends the profiles in the extension data to Proxy on the render thread. The material sends its subsurface and specular profiles itself. */
@@ -111,5 +107,3 @@ struct FMaterialInterfaceExtension
 	virtual uint32 AppendParameterStateIdCRC(uint32 CurrentCRC) const { return CurrentCRC; }
 #endif
 };
-
-#undef UE_API

@@ -37,6 +37,7 @@
 #include "Materials/MaterialRenderProxyDeferredWork.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "Materials/MaterialSharedInternal.h"
+#include "Materials/MaterialToonProfiles.h"
 #include "Math/PerspectiveMatrix.h"
 #include "MeshUVChannelInfo.h"
 #include "Misc/ScopeExit.h"
@@ -654,7 +655,7 @@ void UMaterialInstance::PropagateDataToMaterialProxy()
 {
 	if (FMaterialInstanceRenderProxy* LocalRenderProxy = GetInstanceRenderProxy())
 	{
-		GetPartial<FMaterialInterfaceExtension>().PropagateInstanceToonProfiles();
+		GetPartial<FMaterialInstanceToonProfiles>().UpdateFromParent();
 		UpdateMaterialRenderProxy(*LocalRenderProxy);
 	}
 }
