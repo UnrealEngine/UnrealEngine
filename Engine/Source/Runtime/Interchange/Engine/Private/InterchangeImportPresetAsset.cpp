@@ -4,7 +4,6 @@
 #include "InterchangeImportPresetAsset.h"
 
 #include "InterchangeBlueprintPipelineBase.h"
-#include "InterchangeCustomVersion.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangePipelineUtilities.h"
 #include "InterchangeImportPresetUtilities.h"
@@ -14,6 +13,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/InterchangeCustomVersion.h"
 #include "UObject/ObjectSaveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportPresetAsset)

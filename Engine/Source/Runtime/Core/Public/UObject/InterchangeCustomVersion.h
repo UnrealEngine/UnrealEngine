@@ -3,9 +3,13 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "Misc/Guid.h"
 
-// Custom serialization version for changes to variant manager objects
+#define UE_API CORE_API
+
+// Custom serialization version for changes to Interchange objects. The import data that Interchange saves in the assets it imports has this
+// version, so it is in Core: a program without Interchange, such as a cooker without Engine, has to know it to accept those assets.
 struct FInterchangeCustomVersion
 {
 	enum Type
@@ -41,8 +45,10 @@ struct FInterchangeCustomVersion
 	};
 
 	// The GUID for this custom version number
-	INTERCHANGECORE_API const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FInterchangeCustomVersion() {}
 };
+
+#undef UE_API

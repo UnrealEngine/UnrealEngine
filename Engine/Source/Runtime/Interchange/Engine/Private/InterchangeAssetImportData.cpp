@@ -3,7 +3,6 @@
 
 #include "InterchangeAssetImportData.h"
 #include "InterchangeBlueprintPipelineBase.h"
-#include "InterchangeCustomVersion.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeManager.h"
 #include "InterchangePipelineBase.h"
@@ -13,6 +12,7 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/InterchangeCustomVersion.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 

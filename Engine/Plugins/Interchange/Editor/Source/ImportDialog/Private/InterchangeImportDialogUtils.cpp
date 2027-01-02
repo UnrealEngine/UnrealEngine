@@ -3,7 +3,6 @@
 
 #include "InterchangeImportDialogUtils.h"
 
-#include "InterchangeCustomVersion.h"
 #include "InterchangeImportDialogLog.h"
 #include "InterchangeImportDialogWithPreset.h"
 #include "InterchangePipelineBase.h"
@@ -19,6 +18,7 @@
 #include "PropertyHandle.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "UObject/InterchangeCustomVersion.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::Interchange::ImportDialog

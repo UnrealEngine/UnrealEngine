@@ -25,8 +25,8 @@
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "InterchangeCustomVersion.h"
 #include "SkeletalMeshEngineData.h"
+#include "UObject/InterchangeCustomVersion.h"
 
 #if WITH_EDITOR
 #include "StaticMeshEditorData.h"

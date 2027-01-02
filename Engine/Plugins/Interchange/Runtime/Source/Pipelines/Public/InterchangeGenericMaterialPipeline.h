@@ -4,10 +4,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "InterchangeCustomVersion.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangeSourceData.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "UObject/InterchangeCustomVersion.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
