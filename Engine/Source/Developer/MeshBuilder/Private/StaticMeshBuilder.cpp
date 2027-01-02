@@ -1069,12 +1069,11 @@ static bool BuildNanite(
 
 	// Try to satisfy the entire Nanite build — assembly part builds, input preparation, and the
 	// encode — from the NaniteMesh cache record. A chunk-fetch failure on a previous load
-	// (HasBuildFromDDCError) disables the probe so the rebuild genuinely re-puts fresh bytes.
-	const bool bUseCacheRecord = CVarNaniteMeshCacheRecord.GetValueOnAnyThread()
-		&& !NaniteBuildData.EditorData.HasBuildFromDDCError()
-		&& NaniteMeshCacheKey;
+	// (HasBuildFromDDCError) disables only the probe, so that the rebuild re-puts fresh bytes.
+	const bool bUseCacheRecord = CVarNaniteMeshCacheRecord.GetValueOnAnyThread() && NaniteMeshCacheKey;
 
 	if (bUseCacheRecord
+		&& !NaniteBuildData.EditorData.HasBuildFromDDCError()
 		&& TryFetchNaniteMeshCacheRecord(Context, *NaniteMeshCacheKey, bShouldBuildNaniteResources, bGenerateFallback, bGenerateRayTracingFallback,
 			LOD0Resources, LOD0MeshDescription, NaniteData, NaniteBuildData, RayTracingFallbackBuildContext))
 	{

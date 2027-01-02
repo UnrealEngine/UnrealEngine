@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "AssetCompilingManager.h"
 #include "CoreMinimal.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCacheKeyProxy.h"
 #include "DerivedDataCachePolicy.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataValue.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "HAL/IConsoleManager.h"
@@ -15,13 +19,16 @@
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "NaniteHelper.h"
 #include "Rendering/NaniteResources.h"
+#include "RenderingThread.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshCompiler.h"
 #include "StaticMeshDerivedData.h"
 #include "StaticMeshDescription.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshNaniteBuildData.h"
+#include "StaticMeshNaniteCacheIds.h"
 #include "StaticMeshNaniteData.h"
 #include "StaticMeshNaniteDataCache.h"
 #include "StaticMeshResources.h"
@@ -291,6 +298,142 @@ bool FStaticMeshNaniteCacheRecordTest::RunTest(const FString& Parameters)
 		FCacheKey PlainKey;
 		UTEST_FALSE(TEXT("Non-Nanite mesh has no NaniteMesh cache key"), UE::StaticMesh::TryMakeNaniteMeshCacheKey(RunningPlatform, PlainMesh, PlainKey));
 	}
+
+	return true;
+}
+
+/**
+ * The cooker's load poll when the cache has lost the streaming pages of a mesh: it rebuilds the render data, which gives the save
+ * its pages and stores them again for the next load. When that was done twice and they are lost again it logs an error and lets
+ * the cook go on.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshLostNanitePagesTest, "Editor.Meshes.StaticMesh.LostNanitePages", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FStaticMeshLostNanitePagesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DerivedData;
+	using namespace UE::Private::StaticMeshNaniteCacheRecordTest;
+
+	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	UTEST_NOT_NULL(TEXT("Running target platform"), RunningPlatform);
+
+	IConsoleVariable* PutInTestsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.StaticMesh.NaniteMeshCacheRecord.PutInTests"));
+	UTEST_NOT_NULL(TEXT("PutInTests console variable"), PutInTestsCVar);
+	const bool bSavedPutInTests = PutInTestsCVar->GetBool();
+	PutInTestsCVar->Set(true);
+	ON_SCOPE_EXIT { PutInTestsCVar->Set(bSavedPutInTests); };
+
+	UStaticMesh* StaticMesh = CreateTestGridStaticMesh(/*NumQuadsPerSide=*/ 160);
+	StaticMesh->BuildCacheAutomationTestGuid = FGuid::NewGuid();
+	BuildAndWait(StaticMesh);
+	UTEST_TRUE(TEXT("The build keeps its streaming pages in the cache"),
+		(StaticMesh->GetRenderData()->GetNaniteResources()->ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC) != 0);
+
+	// The poll replaces the render data, which a cook never renders.
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	StaticMesh->ReleaseResources();
+	FlushRenderingCommands();
+
+	FStaticMeshDerivedData& DerivedData = StaticMesh->GetPartial<FStaticMeshDerivedData>();
+	FCacheKey NaniteMeshKey;
+	UTEST_TRUE(TEXT("The mesh has a NaniteMesh cache key"), UE::StaticMesh::TryMakeNaniteMeshCacheKey(RunningPlatform, StaticMesh, NaniteMeshKey));
+
+	// Gets the record of the mesh with the data of all its values, because not every cache notices missing data when it is skipped.
+	auto GetRecord = [StaticMesh, &NaniteMeshKey]()
+	{
+		FOptionalCacheRecord Record;
+		FCacheGetRequest Request;
+		Request.Name = StaticMesh->GetPathName();
+		Request.Key = NaniteMeshKey;
+		Request.Policy = ECachePolicy::Query;
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().Get(MakeArrayView(&Request, 1), BlockingOwner,
+			[&Record](FCacheGetResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok)
+				{
+					Record = MoveTemp(Response.Record);
+				}
+			});
+		BlockingOwner.Wait();
+		return Record;
+	};
+	const FValueId PagesId = UE::StaticMesh::GetNaniteStreamingDataValueId();
+	const FIoHash BuiltRawHash = DerivedData.FindBuildData(*StaticMesh->GetRenderData())->NaniteBuildData->EditorData.DDCRawHash;
+
+	// Replaces the record with one whose pages have no data in the cache, and drops the pages that are in memory. The raw hash of
+	// the pages changes too, because the cache can serve them by that alone.
+	auto LosePages = [this, StaticMesh, &DerivedData, &GetRecord, &PagesId]()
+	{
+		const FOptionalCacheRecord Record = GetRecord();
+		if (!TestTrue(TEXT("The record is in the cache before the pages are lost"), Record.IsValid()))
+		{
+			return false;
+		}
+		const FGuid Missing = FGuid::NewGuid();
+		const FIoHash MissingHash = FIoHash::HashBuffer(&Missing, sizeof(Missing));
+		FCacheRecordBuilder RecordBuilder(Record.Get().GetKey());
+		for (const FValueWithId& Value : Record.Get().GetValues())
+		{
+			RecordBuilder.AddValue(Value.GetId(), Value.GetId() == PagesId ? FValue(MissingHash, Value.GetRawSize()) : FValue(Value));
+		}
+
+		// Shared caches are written in the background: wait, so that no copy of the complete record arrives there after this one.
+		GetCache().WaitForIdle();
+		const FCachePutRequest Request{ UE::FSharedString(StaticMesh->GetPathName()), RecordBuilder.Build(), ECachePolicy::Store | ECachePolicy::PartialRecord };
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().Put(MakeArrayView(&Request, 1), BlockingOwner);
+		BlockingOwner.Wait();
+		GetCache().WaitForIdle();
+		if (!TestFalse(TEXT("The pages are lost"), GetRecord().IsValid()))
+		{
+			return false;
+		}
+
+		FStaticMeshRenderData& RenderData = *StaticMesh->GetRenderData();
+		DerivedData.FindBuildData(RenderData)->NaniteBuildData->EditorData.DDCRawHash = MissingHash;
+		Nanite::DropBulkData(*RenderData.GetNaniteResources());
+		return true;
+	};
+	auto WaitUntilLoaded = [StaticMesh, RunningPlatform]()
+	{
+		const double EndTime = FPlatformTime::Seconds() + 120.0;
+		while (!StaticMesh->IsCachedCookedPlatformDataLoaded(RunningPlatform))
+		{
+			if (FPlatformTime::Seconds() > EndTime)
+			{
+				return false;
+			}
+			FAssetCompilingManager::Get().ProcessAsyncTasks();
+			FPlatformProcess::Sleep(0.01f);
+		}
+		return true;
+	};
+
+	// The build ended with no attempts counted, so the render data can be rebuilt twice.
+	for (int32 Attempt = 1; Attempt <= 2; ++Attempt)
+	{
+		if (!LosePages())
+		{
+			return false;
+		}
+		UTEST_TRUE(TEXT("Lost: the poll finishes"), WaitUntilLoaded());
+		UTEST_TRUE(TEXT("Lost: the mesh has Nanite data"), StaticMesh->GetRenderData()->HasValidNaniteData());
+		UTEST_TRUE(TEXT("Lost: the pages are in memory for the save"), StaticMesh->GetRenderData()->GetNaniteResources()->StreamablePages.GetBulkDataSize() > 0);
+		UTEST_EQUAL(TEXT("Lost: the render data was cached once more"), DerivedData.FindBuildData(*StaticMesh->GetRenderData())->NumCacheAttempts, Attempt);
+
+		const FOptionalCacheRecord Record = GetRecord();
+		UTEST_TRUE(TEXT("Lost: the next load finds the record with all its data"), Record.IsValid());
+		UTEST_EQUAL(TEXT("Lost: the record has the same pages as before"), Record.Get().GetValue(PagesId).GetRawHash(), BuiltRawHash);
+	}
+
+	AddExpectedErrorPlain(TEXT("Failed to recover Nanite streaming from DDC"), EAutomationExpectedErrorFlags::Contains, 1);
+	if (!LosePages())
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Lost again: the poll finishes, so that the cook doesn't hang"), WaitUntilLoaded());
+	UTEST_EQUAL(TEXT("Lost again: the render data isn't cached a third time"), DerivedData.FindBuildData(*StaticMesh->GetRenderData())->NumCacheAttempts, 2);
 
 	return true;
 }
