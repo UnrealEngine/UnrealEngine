@@ -495,11 +495,11 @@ TEST_CASE("RenderCooker::MaterialCook::A material goes from graph to cooked pack
 			Loaded = Fixture.SaveAndReload<UMaterial>(*Package, TEXT("M_Test"));
 			REQUIRE(Loaded);
 
-			// The load warns, naming the material, and logs no error.
+			// The load warns, naming the material and the missing class, and logs no error.
 			const FString MaterialName = Loaded->GetFullName();
 			const bool bWarned = Log.Get(ELogVerbosity::Warning).ContainsByPredicate([&MaterialName](const FString& Line)
 			{
-				return Line.Contains(MaterialName) && Line.Contains(TEXT("dropped 1 expression(s) on load"));
+				return Line.Contains(MaterialName) && Line.Contains(TEXT("dropped 1 expression(s) on load")) && Line.Contains(TEXT("(MaterialExpressionCookTestMissing)"));
 			});
 			INFO(TCHAR_TO_UTF8(*FString::Join(Log.Get(ELogVerbosity::Warning), TEXT("\n"))));
 			CHECK(bWarned);

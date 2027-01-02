@@ -3,6 +3,7 @@
 
 #include "Materials/MaterialEditorEvents.h"
 
+#include "CoreGlobals.h"
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "MaterialCachedData.h"
@@ -542,12 +543,13 @@ void FMaterialEditorEvents::PostLoadEditorPrePropagate()
 	check(EditorOnly != nullptr);
 	FMaterialBuildData& BuildData = Material.GetPartial<FMaterialBuildData>();
 
-	// Clean up any removed material expression classes. If running in editor, also release resources and mutate DDC key.
+	// Clean up any removed material expression classes. In the editor and in a cook, also release resources and mutate DDC key, so
+	// that shaders built without the expressions are not stored as those of the whole material.
 	if (const int32 NumDropped = EditorOnly->ExpressionCollection.Expressions.Remove(nullptr))
 	{
 		UE::MaterialBuild::LogDroppedMaterialExpressions(&Material, NumDropped);
 
-		if (GIsEditor)
+		if (GIsEditor || IsRunningCookCommandlet())
 		{
 			// Expressions changed: mutate with a fixed guid, so the StateId is the same in every session until resaved
 			static const FGuid RemovedNullExpressionsTransformationGuid(0x7E03AE12, 0x94C64B51, 0xB3F29DA7, 0x5C18D064);

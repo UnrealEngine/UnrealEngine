@@ -145,7 +145,7 @@ TEST_CASE("MaterialBuild::MaterialInstanceEditorEvents::Overrides of every param
 	CheckRename<UMaterialExpressionStaticComponentMaskParameter>("Static component mask", [](UMaterialInstance& Instance) -> auto& { return Instance.GetEditorOnlyData()->StaticParameters.StaticComponentMaskParameters; });
 }
 
-TEST_CASE("MaterialBuild::MaterialInstanceEditorEvents::An override without a guid finds its parameter by name in the editor", "[MaterialBuild][MaterialInstance]")
+TEST_CASE("MaterialBuild::MaterialInstanceEditorEvents::An override without a guid finds its parameter by name in the editor and in a cook", "[MaterialBuild][MaterialInstance]")
 {
 	const TStrongObjectPtr<UMaterialFunction> Function(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
 	UMaterialExpressionScalarParameter* InFunction = NewObject<UMaterialExpressionScalarParameter>(Function.Get());
@@ -167,14 +167,28 @@ TEST_CASE("MaterialBuild::MaterialInstanceEditorEvents::An override without a gu
 	AddScalarOverride(*Instance, FMaterialParameterInfo(TEXT("InMaterial"), LayerParameter, 0));
 	AddScalarOverride(*Instance, FMaterialParameterInfo(TEXT("InNeither")));
 
-	// A cooker without Engine is no editor: it leaves these overrides as they are.
+	// A process that neither edits nor cooks leaves these overrides as they are.
 	{
 		TGuardValue<bool> EditorGuard(GIsEditor, false);
+		TGuardValue<bool> CookGuard(PRIVATE_GIsRunningCookCommandlet, false);
 		CHECK_FALSE(UpdateParameters(*Instance));
 		CHECK_FALSE(Instance->ScalarParameterValues[1].ExpressionGUID.IsValid());
 	}
 
+	// A cooker without Engine is no editor, but must find the guids one with Engine finds.
+	{
+		TGuardValue<bool> EditorGuard(GIsEditor, false);
+		TGuardValue<bool> CookGuard(PRIVATE_GIsRunningCookCommandlet, true);
+		CHECK(UpdateParameters(*Instance));
+		CHECK(Instance->ScalarParameterValues[0].ExpressionGUID == InFunction->ExpressionGUID);
+		CHECK(Instance->ScalarParameterValues[1].ExpressionGUID == InMaterial->ExpressionGUID);
+		CHECK_FALSE(Instance->ScalarParameterValues[2].ExpressionGUID.IsValid());
+		Instance->ScalarParameterValues[0].ExpressionGUID.Invalidate();
+		Instance->ScalarParameterValues[1].ExpressionGUID.Invalidate();
+	}
+
 	TGuardValue<bool> EditorGuard(GIsEditor, true);
+	TGuardValue<bool> CookGuard(PRIVATE_GIsRunningCookCommandlet, false);
 	CHECK(UpdateParameters(*Instance));
 	CHECK(Instance->ScalarParameterValues[0].ExpressionGUID == InFunction->ExpressionGUID);
 	CHECK(Instance->ScalarParameterValues[1].ExpressionGUID == InMaterial->ExpressionGUID);

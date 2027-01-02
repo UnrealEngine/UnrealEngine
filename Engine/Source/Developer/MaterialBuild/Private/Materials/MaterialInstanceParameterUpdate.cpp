@@ -532,8 +532,9 @@ static bool UpdateOverrides(EMaterialParameterType Type, TArray<ParameterType>& 
 			}
 		}
 
-		// No reference to the material expression exists, so try to find one in the material expression's array if we are in the editor.
-		if (bTryToFindByName && GIsEditor && !FApp::IsGame())
+		// No reference to the material expression exists, so try to find one by name, in the editor and in a cook. The guid of a static
+		// parameter is in the shader map key, so a cooker without Engine, where GIsEditor is false, needs the same guid as one with it.
+		if (bTryToFindByName && (IsRunningCookCommandlet() || (GIsEditor && !FApp::IsGame())))
 		{
 			// A parameter held inside an expression, e.g. a parameter of a UMSL expression (see
 			// UMaterialExpression::GetInnerParameters), which the cached data lists with its GUID and association. It

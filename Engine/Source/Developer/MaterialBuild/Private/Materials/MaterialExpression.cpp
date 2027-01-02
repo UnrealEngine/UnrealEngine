@@ -8,6 +8,7 @@
 #include "Materials/MaterialExpression.h"
 
 #include "Algo/Compare.h"
+#include "CoreGlobals.h"
 #include "MaterialShared.h"
 #include "Materials/IMaterialBuildHost.h"
 #include "Materials/Material.h"
@@ -847,8 +848,8 @@ void UMaterialExpression::UpdateParameterGuid(bool bForceGeneration, bool bAllow
 {
 	if (bIsParameterExpression)
 	{
-		// If we are in the editor, and we don't have a valid GUID yet, generate one.
-		if (GIsEditor && !IsRunningGame())
+		// If we are in the editor or a cook, and we don't have a valid GUID yet, generate one. A cook derives it from the path.
+		if ((GIsEditor && !IsRunningGame()) || IsRunningCookCommandlet())
 		{
 			if (GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor))
 			{

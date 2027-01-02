@@ -17,6 +17,7 @@
 
 #if WITH_LOW_LEVEL_TESTS && WITH_EDITOR
 
+#include "CoreGlobals.h"
 #include "Engine/Texture2D.h"
 #include "MaterialCachedData.h"
 #include "MaterialCookFixture.h"
@@ -385,9 +386,20 @@ TEST_CASE("RenderCooker::MaterialEditorLoad::A material loads through MaterialBu
 		CHECK(EditorOnly->ExpressionCollection.Expressions == TArray<TObjectPtr<UMaterialExpression>>{ Kept });
 		CHECK(Material->StateId == Mutated(StateId, RemovedNullExpressionsGuid));
 
-		// Outside the editor the state stays; a material without one gets a new one.
+		// A cooker without Engine is no editor, but must not store shaders built without the expressions under the key of the whole material.
 		{
 			TGuardValue<bool> NotInEditor(GIsEditor, false);
+			TGuardValue<bool> InCook(PRIVATE_GIsRunningCookCommandlet, true);
+			Material->StateId = StateId;
+			EditorOnly->ExpressionCollection.Expressions = { nullptr, Kept };
+			Events.PostLoadEditorPrePropagate();
+			CHECK(Material->StateId == Mutated(StateId, RemovedNullExpressionsGuid));
+		}
+
+		// In a process that neither edits nor cooks the state stays; a material without one gets a new one.
+		{
+			TGuardValue<bool> NotInEditor(GIsEditor, false);
+			TGuardValue<bool> NotInCook(PRIVATE_GIsRunningCookCommandlet, false);
 			Material->StateId = StateId;
 			EditorOnly->ExpressionCollection.Expressions = { Kept, nullptr };
 			Events.PostLoadEditorPrePropagate();

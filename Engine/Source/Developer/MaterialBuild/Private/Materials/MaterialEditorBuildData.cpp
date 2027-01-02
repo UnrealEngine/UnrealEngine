@@ -48,13 +48,13 @@ TConstArrayView<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetExpressi
 	return GetOwner().GetEditorOnlyData()->ExpressionCollection.Expressions;
 }
 
-TArray<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetAllExpressions() const
+// The expressions of a material and of the functions in the cached data.
+static TArray<TObjectPtr<UMaterialExpression>> GatherExpressions(const UMaterial& Material, const FMaterialCachedExpressionData& CachedData)
 {
-	const UMaterial& Owner = GetOwner();
 	TArray<TObjectPtr<UMaterialExpression>> Expressions;
-	Expressions.Append(Owner.GetEditorOnlyData()->ExpressionCollection.Expressions);
+	Expressions.Append(Material.GetEditorOnlyData()->ExpressionCollection.Expressions);
 
-	for (const FMaterialFunctionInfo& FunctionInfo : Owner.GetCachedExpressionData().FunctionInfos)
+	for (const FMaterialFunctionInfo& FunctionInfo : CachedData.FunctionInfos)
 	{
 		if (!FunctionInfo.Function)
 		{
@@ -65,6 +65,11 @@ TArray<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetAllExpressions() 
 	}
 
 	return Expressions;
+}
+
+TArray<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetAllExpressions() const
+{
+	return GatherExpressions(GetOwner(), GetOwner().GetCachedExpressionData());
 }
 
 #if WITH_EDITOR
@@ -426,7 +431,8 @@ uint64 FMaterialBuildData::GetForceRecompileTextureIdsHash(const FMaterialCached
 	}
 
 	uint64 ForceRecompileTexturesHash = 0;
-	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
+	// An instance can have layers in place of those of the material, so the functions come from the cached data of what is keyed.
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GatherExpressions(GetOwner(), CachedData);
 	for (const UMaterialExpression* MaterialExpression : Expressions)
 	{
 		if (!MaterialExpression)

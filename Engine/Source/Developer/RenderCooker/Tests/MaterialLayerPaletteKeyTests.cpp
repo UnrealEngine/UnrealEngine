@@ -7,6 +7,7 @@
 
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
+#include "CoreGlobals.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureCollection.h"
 #include "MaterialShared.h"
@@ -16,6 +17,8 @@
 #include "Materials/MaterialExpressionDeltaTime.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
+#include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
 #include "Materials/MaterialFunctionInstance.h"
@@ -25,6 +28,7 @@
 #include "Materials/MaterialFunctionMaterialLayerBlendInstance.h"
 #include "Materials/MaterialFunctionMaterialLayerInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterfaceEditorEvents.h"
 #include "Materials/MaterialLayerPalette.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialShaderMapBuild.h"
@@ -34,6 +38,7 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticParameterSet.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
 #include "TestHarness.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -400,6 +405,69 @@ TEST_CASE("RenderCooker::MaterialShaderMapKey::The textures the layers of an ins
 	Texture->SRGB = false;
 	CHECK(BuildId(Instance.Get()) != InstanceId);
 	CHECK(BuildId(nullptr) == MaterialId);
+
+	// A layer that is no instance binds the textures of its expressions, which the material doesn't have either.
+	const TStrongObjectPtr<UMaterialFunctionMaterialLayer> OtherLayer = CreatePaletteFunction<UMaterialFunctionMaterialLayer>(TEXT("ML_LayerTextureKeyOther"), 3);
+	UMaterialExpressionTextureObject* TextureObject = NewObject<UMaterialExpressionTextureObject>(OtherLayer.Get());
+	TextureObject->Function = OtherLayer.Get();
+	TextureObject->Texture = Texture.Get();
+	OtherLayer->GetEditorOnlyData()->ExpressionCollection.AddExpression(TextureObject);
+	InstanceLayers.Layers[0] = OtherLayer.Get();
+	StaticParameters.MaterialLayers = InstanceLayers.GetRuntime();
+	Instance->UpdateCachedData();
+	const FMaterialShaderMapId OtherLayerId = BuildId(Instance.Get());
+	Texture->SRGB = true;
+	CHECK(BuildId(Instance.Get()) != OtherLayerId);
+	CHECK(BuildId(nullptr) == MaterialId);
+}
+
+// The id hashes the guid of each static parameter. A cooker without Engine, where GIsEditor is false, that leaves a guid out gives the
+// same instance another key than a cooker with Engine, so the two don't share its shaders.
+TEST_CASE("RenderCooker::MaterialShaderMapKey::A static parameter saved without a guid has the same id as with Engine", "[RenderCooker][Materials]")
+{
+	TGuardValue<bool> InCook(PRIVATE_GIsRunningCookCommandlet, true);
+	TGuardValue<bool> NotInEditor(GIsEditor, false);
+
+	const TStrongObjectPtr<UMaterial> Material = CreatePaletteObject<UMaterial>(TEXT("M_StaticParameterKey"));
+	UMaterialExpressionStaticBoolParameter* Switch = NewObject<UMaterialExpressionStaticBoolParameter>(Material.Get(), TEXT("Switch"));
+	Switch->Material = Material.Get();
+	Switch->ParameterName = TEXT("Switch");
+	Material->GetEditorOnlyData()->ExpressionCollection.AddExpression(Switch);
+
+	// A parameter without a guid gets one from its path, the same with Engine, where GIsEditor is true.
+	{
+		TGuardValue<bool> InEditor(GIsEditor, true);
+		Switch->ExpressionGUID.Invalidate();
+		Switch->UpdateParameterGuid(false, false);
+	}
+	const FGuid GuidWithEngine = Switch->ExpressionGUID;
+	REQUIRE(GuidWithEngine.IsValid());
+	Switch->ExpressionGUID.Invalidate();
+	Switch->UpdateParameterGuid(false, false);
+	CHECK(Switch->ExpressionGUID == GuidWithEngine);
+
+	// An override without a guid takes that of the parameter it names.
+	Switch->ExpressionGUID = GuidWithEngine;
+	Material->UpdateCachedExpressionData();
+	const TStrongObjectPtr<UMaterialInstanceConstant> Instance = CreatePaletteObject<UMaterialInstanceConstant>(TEXT("MI_StaticParameterKey"));
+	Instance->Parent = Material.Get();
+	const FStructProperty* Property = FindFProperty<FStructProperty>(UMaterialInstance::StaticClass(), TEXT("StaticParametersRuntime"));
+	REQUIRE(Property);
+	TArray<FStaticSwitchParameter>& Overrides = Property->ContainerPtrToValuePtr<FStaticParameterSetRuntimeData>(Instance.Get())->StaticSwitchParameters;
+	Overrides.Emplace(FMaterialParameterInfo(TEXT("Switch")), true, true, GuidWithEngine);
+	const auto BuildId = [&Material, &Instance]()
+	{
+		FMaterialResource Resource;
+		Resource.SetMaterial(Material.Get(), Instance.Get(), SP_PCD3D_SM6, EMaterialQualityLevel::High);
+		FMaterialShaderMapId Id;
+		Resource.BuildShaderMapId(Id, nullptr);
+		return Id;
+	};
+	const FMaterialShaderMapId IdWithEngine = BuildId();
+	Overrides[0].ExpressionGUID.Invalidate();
+	REQUIRE(BuildId() != IdWithEngine);
+	Instance->GetPartial<FMaterialInterfaceEditorEvents>().UpdateParameters();
+	CHECK(BuildId() == IdWithEngine);
 }
 
 } // namespace UE::Cook::Tests
