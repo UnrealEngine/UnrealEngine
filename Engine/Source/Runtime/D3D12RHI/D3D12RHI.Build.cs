@@ -10,6 +10,7 @@ public class D3D12RHI : ModuleRules
 	public D3D12RHI(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateIncludePathModuleNames.AddAll(
+			"HeadMountedDisplay", // The HMD interface is found through modular features, so only its header is needed.
 			"Shaders"
 		);
 
@@ -19,11 +20,6 @@ public class D3D12RHI : ModuleRules
 			"RenderCore",
 			"TraceLog"
 		);
-
-		if (Target.bCompileAgainstEngine)
-		{
-			PrivateDependencyModuleNames.Add("Engine");
-		}
 
 		PublicIncludePathModuleNames.AddAll(
 			"DX12"
@@ -43,10 +39,6 @@ public class D3D12RHI : ModuleRules
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			PublicDependencyModuleNames.Add("WindowsD3D");
-			if (Target.bCompileAgainstEngine)
-			{
-				PrivateDependencyModuleNames.Add("HeadMountedDisplay");
-			}
 
 			PublicDefinitions.Add("D3D12RHI_PLATFORM_HAS_CUSTOM_INTERFACE=0");
 

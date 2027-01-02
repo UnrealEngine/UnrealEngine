@@ -17,9 +17,7 @@
 #include "HAL/FileManager.h"
 #include "HardwareInfo.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
-#if WITH_ENGINE
 #include "IHeadMountedDisplayModule.h"
-#endif // WITH_ENGINE
 #include "GenericPlatform/GenericPlatformDriver.h"			// FGPUDriverInfo
 #include "RHIValidation.h"
 #include "ID3D12DynamicRHI.h"
@@ -682,12 +680,6 @@ void FD3D12DynamicRHI::RHIHandleDisplayChange()
 		Viewport->UpdateFlipTrackingDisplay(true);
 	}
 #endif
-
-#if WITH_ENGINE
-	// make sure CVars are being updated properly
-	extern void HDRSettingChangedSinkCallback();
-	HDRSettingChangedSinkCallback();
-#endif
 }
 #endif
 
@@ -933,11 +925,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	DXGIFactory4->QueryInterface(IID_PPV_ARGS(DXGIFactory6.GetInitReference()));
 
 	// Allow HMD to override which graphics adapter is chosen, so we pick the adapter where the HMD is connected
-#if WITH_ENGINE
 	const uint64 HmdGraphicsAdapterLuid = IHeadMountedDisplayModule::IsAvailable() ? IHeadMountedDisplayModule::Get().GetGraphicsAdapterLuid() : 0;
-#else
-	const uint64 HmdGraphicsAdapterLuid = 0;
-#endif
 	const uint64 AdapterLuid = FWindowsD3D::ChooseD3D12Adapter(HmdGraphicsAdapterLuid);
 
 	TRefCountPtr<IDXGIAdapter> TempAdapter;
