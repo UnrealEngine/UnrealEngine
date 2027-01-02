@@ -33,18 +33,16 @@ TOptional<FSkinnedAssetBuildSettings> FSkeletalMeshBuildSettingsTestExtension::G
 namespace UE::Private::SkeletalMeshBuildSettingsTest
 {
 
-// Builds a mesh from the geometry of the engine's skeletal cube. Null after an error if the cube can't be used.
-USkeletalMeshBuildSettingsTestMesh* BuildCube(FAutomationTestBase& Test, const TOptional<FSkinnedAssetBuildSettings>& Settings)
+// Builds a new mesh from the geometry of the engine's skeletal cube. False after an error if the cube can't be used.
+bool BuildFromCube(FAutomationTestBase& Test, USkeletalMesh* Mesh)
 {
 	USkeletalMesh* Cube = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
 	FMeshDescription Description;
 	if (!Test.TestNotNull(TEXT("The engine's skeletal cube"), Cube) || !Test.TestTrue(TEXT("The cube has a mesh description"), Cube->CloneMeshDescription(0, Description)))
 	{
-		return nullptr;
+		return false;
 	}
 
-	USkeletalMeshBuildSettingsTestMesh* Mesh = NewObject<USkeletalMeshBuildSettingsTestMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-	Mesh->TestSettings = Settings;
 	Mesh->PreEditChange(nullptr);
 	Mesh->GetPartial<FSkeletalMeshEngineData>().SetSkeleton(Cube->GetPartial<FSkeletalMeshEngineData>().GetSkeleton());
 	Mesh->SetRefSkeleton(Cube->GetRefSkeleton());
@@ -56,7 +54,15 @@ USkeletalMeshBuildSettingsTestMesh* BuildCube(FAutomationTestBase& Test, const T
 	Mesh->CommitMeshDescription(0);
 	Mesh->PostEditChange();
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
-	return Mesh;
+	return true;
+}
+
+// The same for a mesh that is built with the given settings. Null after an error.
+USkeletalMeshBuildSettingsTestMesh* BuildCube(FAutomationTestBase& Test, const TOptional<FSkinnedAssetBuildSettings>& Settings)
+{
+	USkeletalMeshBuildSettingsTestMesh* Mesh = NewObject<USkeletalMeshBuildSettingsTestMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+	Mesh->TestSettings = Settings;
+	return BuildFromCube(Test, Mesh) ? Mesh : nullptr;
 }
 
 int32 GetNumRenderLODs(const USkeletalMesh& Mesh)
@@ -165,8 +171,9 @@ bool FSkeletalMeshBuildSettingsClothingKeyTest::RunTest(const FString& Parameter
 	using namespace UE::Private::SkeletalMeshBuildSettingsTest;
 	const ITargetPlatform* Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 
-	USkeletalMesh* Mesh = BuildCube(*this, FSkinnedAssetEngineFunctions::MakeBuildSettings(*Platform));
-	if (!Mesh)
+	// Not the test mesh: what skeletal meshes add to the key for clothing comes from their own extension
+	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+	if (!BuildFromCube(*this, Mesh))
 	{
 		return false;
 	}
