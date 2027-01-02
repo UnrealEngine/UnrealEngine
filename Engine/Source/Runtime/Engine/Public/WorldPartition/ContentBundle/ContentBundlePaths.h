@@ -80,5 +80,13 @@ namespace ContentBundlePaths
 	// InExternalActorPath format is : /{MountPoint}/{ExternalActorFolder}/{ContentBundleFolder}/{ContentBundleUID}/{LevelPath}/{ExternalActorPackagePath}
 	// return format is /{ContentBundleFolder}/{ContentBundleUID}/{LevelPath}/{ExternalActorPackagePath}, empty otherwise
 	ENGINE_API FStringView GetActorPathRelativeToExternalActors(FStringView InContentBundleExternalActorPackagePath);
+
+	/**
+	 * For each GameFeatureData asset under a mount point (e.g. "/MyPlugin/"), adds a (GameFeatureData package, world) pair to
+	 * OutTargetWorlds for each world that the actors of its Content Bundles inject into, from the on-disk Asset Registry data.
+	 * Actors of a Content Bundle that no GameFeatureData lists are ignored. Worlds under the same mount point are excluded.
+	 * The worlds do not have to exist. The pairs are added in lexical order of package and world, without duplicates.
+	 */
+	ENGINE_API void GetContentBundleTargetWorlds(FStringView InMountedAssetPath, TMultiMap<FName, FName>& OutTargetWorlds);
 #endif
 }

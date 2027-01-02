@@ -28,6 +28,7 @@
 #include "WorldPartition/HLOD/HLODEditorSubsystem.h"
 #include "WorldPartition/HLOD/SHLODCompareWindow.h"
 #include "WorldPartition/WorldPartitionClassDescRegistry.h"
+#include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerUID.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 
@@ -395,6 +396,7 @@ void FWorldPartitionEditorModule::StartupModule()
 					[](FStringView InPluginMountedAssetPath, TMultiMap<FName, FName>& OutExternalGenerators)
 					{
 						FExternalDataLayerHelper::GetExternalDataLayerTargetWorlds(InPluginMountedAssetPath, OutExternalGenerators);
+						ContentBundlePaths::GetContentBundleTargetWorlds(InPluginMountedAssetPath, OutExternalGenerators);
 					}
 			});
 	}

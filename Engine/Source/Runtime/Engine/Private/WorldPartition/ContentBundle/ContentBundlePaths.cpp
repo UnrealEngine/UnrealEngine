@@ -14,7 +14,17 @@
 #include "ExternalPackageHelper.h"
 
 #if WITH_EDITOR
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Editor/IEditorPackageToolsProvider.h"
+#include "Misc/PackagePath.h"
+#include "Misc/StringBuilder.h"
+#endif
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
 #endif
 
 FName ContentBundlePaths::GetContentBundleGuidsAssetRegistryTag()
@@ -279,5 +289,172 @@ void ContentBundlePaths::ForEachContentBundleLevelPackagePath(const FString& InL
 	}
 }
 
+namespace UE::Private::ContentBundleTargetWorlds
+{
+/**
+ * Adds a (GameFeatureData package, world) pair to OutTargetWorlds for each outer world of the actors of each Content Bundle in
+ * the asset registry tag of the GameFeatureData assets, excluding worlds under the mount point InMountPointName.
+ * GetActorAssets returns the assets under a Content Bundle's external actors path. Pairs are added in lexical order, unique.
+ */
+static void CollectTargetWorlds(TConstArrayView<FAssetData> InGameFeatureDataAssets, FStringView InMountPointName,
+	TFunctionRef<void(FName ActorsPath, TArray<FAssetData>& OutActorAssets)> GetActorAssets, TMultiMap<FName, FName>& OutTargetWorlds)
+{
+	const FString MountPointName(InMountPointName);
+	TArray<TPair<FName, FName>> TargetWorlds;
+	for (const FAssetData& GameFeatureDataAsset : InGameFeatureDataAssets)
+	{
+		for (const FGuid& ContentBundleGuid : ContentBundlePaths::ParseContentBundleGuids(GameFeatureDataAsset))
+		{
+			FString ActorsPath;
+			if (!ContentBundlePaths::BuildContentBundleActorsRootPath(MountPointName, ContentBundleGuid, ActorsPath))
+			{
+				continue;
+			}
+			TArray<FAssetData> ActorAssets;
+			GetActorAssets(FName(ActorsPath), ActorAssets);
+			for (const FAssetData& ActorAsset : ActorAssets)
+			{
+				// The actor's package path does not have the mount point of its world, so the world comes from the outer path.
+				const FName OuterPathName = ActorAsset.GetOptionalOuterPathName();
+				if (OuterPathName.IsNone())
+				{
+					continue;
+				}
+				FNameBuilder OuterPath(OuterPathName);
+				const FStringView WorldPackageName = FPackageName::ObjectPathToPackageName(OuterPath.ToView());
+				if (!FPackageName::SplitPackageNameRoot(WorldPackageName, nullptr).Equals(InMountPointName, ESearchCase::IgnoreCase))
+				{
+					TargetWorlds.Emplace(GameFeatureDataAsset.PackageName, FName(WorldPackageName));
+				}
+			}
+		}
+	}
+
+	Algo::Sort(TargetWorlds, [](const TPair<FName, FName>& A, const TPair<FName, FName>& B)
+	{
+		return A.Key != B.Key ? A.Key.LexicalLess(B.Key) : A.Value.LexicalLess(B.Value);
+	});
+	TargetWorlds.SetNum(Algo::Unique(TargetWorlds));
+	for (const TPair<FName, FName>& TargetWorld : TargetWorlds)
+	{
+		OutTargetWorlds.AddUnique(TargetWorld.Key, TargetWorld.Value);
+	}
+}
+}
+
+void ContentBundlePaths::GetContentBundleTargetWorlds(FStringView InMountedAssetPath, TMultiMap<FName, FName>& OutTargetWorlds)
+{
+	const FStringView MountPointName = FPackageName::SplitPackageNameRoot(InMountedAssetPath, nullptr);
+	const UClass* GameFeatureDataClass = FindObject<UClass>(nullptr, TEXT("/Script/GameFeatures.GameFeatureData"));
+	if (MountPointName.IsEmpty() || !GameFeatureDataClass)
+	{
+		return;
+	}
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	TStringBuilder<256> MountPath;
+	MountPath << TEXT('/') << MountPointName;
+	FARFilter GameFeatureDataFilter;
+	GameFeatureDataFilter.PackagePaths.Add(FName(MountPath.ToView()));
+	GameFeatureDataFilter.ClassPaths.Add(GameFeatureDataClass->GetClassPathName());
+	GameFeatureDataFilter.bRecursivePaths = true;
+	GameFeatureDataFilter.bRecursiveClasses = true;
+	GameFeatureDataFilter.bIncludeOnlyOnDiskAssets = true;
+	TArray<FAssetData> GameFeatureDataAssets;
+	AssetRegistry.GetAssets(GameFeatureDataFilter, GameFeatureDataAssets);
+
+	UE::Private::ContentBundleTargetWorlds::CollectTargetWorlds(GameFeatureDataAssets, MountPointName,
+		[&AssetRegistry](FName ActorsPath, TArray<FAssetData>& OutActorAssets)
+		{
+			FARFilter ActorFilter;
+			ActorFilter.PackagePaths.Add(ActorsPath);
+			ActorFilter.bRecursivePaths = true;
+			ActorFilter.bIncludeOnlyOnDiskAssets = true;
+			AssetRegistry.GetAssets(ActorFilter, OutActorAssets);
+		},
+		OutTargetWorlds);
+}
+
+#endif
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentBundleTargetWorldsCollectTest, "System.Engine.WorldPartition.ContentBundle.TargetWorlds.Collect", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentBundleTargetWorldsCollectTest::RunTest(const FString& Parameters)
+{
+	const FGuid BundleA(0xA, 1, 2, 3);
+	const FGuid BundleB(0xB, 1, 2, 3);
+	const FGuid BundleWithoutActors(0xC, 1, 2, 3);
+	const FGuid UnlistedBundle(0xD, 1, 2, 3);
+	const FName GameFeatureData1(TEXT("/MyPlugin/GameFeatureData1"));
+	const FName GameFeatureData2(TEXT("/MyPlugin/GameFeatureData2"));
+	const FName GameFeatureDataWithoutBundle(TEXT("/MyPlugin/GameFeatureData3"));
+
+	auto MakeGameFeatureData = [](FName InPackageName, TConstArrayView<FGuid> InContentBundleGuids)
+	{
+		FAssetDataTagMap Tags;
+		if (!InContentBundleGuids.IsEmpty())
+		{
+			Tags.Add(ContentBundlePaths::GetContentBundleGuidsAssetRegistryTag(),
+				FString::JoinBy(InContentBundleGuids, TEXT(","), [](const FGuid& Guid) { return Guid.ToString(); }));
+		}
+		return FAssetData(InPackageName, FName(TEXT("/MyPlugin")), FPackageName::GetShortFName(InPackageName),
+			FTopLevelAssetPath(TEXT("/Script/GameFeatures.GameFeatureData")), MoveTemp(Tags));
+	};
+	const TArray<FAssetData> GameFeatureDataAssets =
+	{
+		MakeGameFeatureData(GameFeatureData2, { BundleB }),
+		MakeGameFeatureData(GameFeatureDataWithoutBundle, {}),
+		MakeGameFeatureData(GameFeatureData1, { BundleB, BundleWithoutActors, BundleA }),
+	};
+
+	TMap<FName, TArray<FAssetData>> ActorAssetsByPath;
+	auto AddActor = [this, &ActorAssetsByPath](const FGuid& InContentBundleGuid, const TCHAR* InOuterPathName)
+	{
+		FString ActorsPath;
+		TestTrue(TEXT("The actors path of a Content Bundle is valid"), ContentBundlePaths::BuildContentBundleActorsRootPath(TEXT("MyPlugin"), InContentBundleGuid, ActorsPath));
+		FAssetData ActorAsset;
+		ActorAsset.SetOptionalOuterPathName(FName(InOuterPathName));
+		ActorAssetsByPath.FindOrAdd(FName(ActorsPath)).Add(MoveTemp(ActorAsset));
+	};
+	AddActor(BundleA, TEXT("/BasePlugin/Maps/MapB.MapB:PersistentLevel"));
+	AddActor(BundleA, TEXT("/BasePlugin/Maps/MapA.MapA:PersistentLevel"));
+	AddActor(BundleA, TEXT("/BasePlugin/Maps/MapB.MapB:PersistentLevel"));
+	AddActor(BundleA, TEXT("/MyPlugin/Maps/OwnMap.OwnMap:PersistentLevel"));
+	AddActor(BundleA, TEXT("/myplugin/Maps/OwnMapOtherCase.OwnMapOtherCase:PersistentLevel"));
+	AddActor(BundleA, TEXT("None"));
+	AddActor(BundleB, TEXT("/BasePlugin/Maps/MapB.MapB:PersistentLevel"));
+	AddActor(BundleB, TEXT("/MyPluginExtra/Maps/SiblingMap.SiblingMap:PersistentLevel"));
+	AddActor(UnlistedBundle, TEXT("/BasePlugin/Maps/MapC.MapC:PersistentLevel"));
+
+	TMultiMap<FName, FName> TargetWorlds;
+	UE::Private::ContentBundleTargetWorlds::CollectTargetWorlds(GameFeatureDataAssets, TEXT("MyPlugin"),
+		[&ActorAssetsByPath](FName ActorsPath, TArray<FAssetData>& OutActorAssets) { OutActorAssets = ActorAssetsByPath.FindRef(ActorsPath); },
+		TargetWorlds);
+	TArray<TPair<FName, FName>> Pairs;
+	for (const TPair<FName, FName>& Pair : TargetWorlds)
+	{
+		Pairs.Add(Pair);
+	}
+	const TArray<TPair<FName, FName>> Expected =
+	{
+		{ GameFeatureData1, FName(TEXT("/BasePlugin/Maps/MapA")) },
+		{ GameFeatureData1, FName(TEXT("/BasePlugin/Maps/MapB")) },
+		{ GameFeatureData1, FName(TEXT("/MyPluginExtra/Maps/SiblingMap")) },
+		{ GameFeatureData2, FName(TEXT("/BasePlugin/Maps/MapB")) },
+		{ GameFeatureData2, FName(TEXT("/MyPluginExtra/Maps/SiblingMap")) },
+	};
+	TestTrue(TEXT("Each GameFeatureData gets the outer worlds of the actors of its Content Bundles, unique, sorted, not under the mount point; actors of unlisted bundles are ignored"),
+		Pairs == Expected);
+
+	TargetWorlds.Reset();
+	ContentBundlePaths::GetContentBundleTargetWorlds(FStringView(), TargetWorlds);
+	TestTrue(TEXT("An empty mount point has no target worlds"), TargetWorlds.IsEmpty());
+
+	ContentBundlePaths::GetContentBundleTargetWorlds(TEXT("/NoSuchMountForContentBundleTargetWorldsTest/"), TargetWorlds);
+	TestTrue(TEXT("A mount point without Content Bundles has no target worlds"), TargetWorlds.IsEmpty());
+	return true;
+}
 
 #endif
