@@ -404,7 +404,9 @@ public class ProjectTargetMatrixTests
 	/// <param name="excluded">The configurations the argument excludes</param>
 	private static void AssertArgumentExcludes(string argument, params UnrealTargetConfiguration[] excluded)
 	{
-		UnrealTargetConfiguration[] included = GetIncludedConfigurations([]);
+		// BuildConfiguration.xml can turn configurations off, so turn all of them on first. The last argument wins.
+		string[] includeAll = ["-DebugConfigs", "-DevelopmentConfigs", "-ShippingConfigs"];
+		UnrealTargetConfiguration[] included = GetIncludedConfigurations(includeAll);
 		if (included.Length == 0)
 		{
 			Assert.Inconclusive($"The SDK of {BuildHostPlatform.Current.Platform} is not valid on this machine");
@@ -412,7 +414,7 @@ public class ProjectTargetMatrixTests
 		CollectionAssert.AreEqual(s_configurations, included);
 
 		UnrealTargetConfiguration[] expected = [.. s_configurations.Except(excluded)];
-		CollectionAssert.AreEqual(expected, GetIncludedConfigurations([argument]));
+		CollectionAssert.AreEqual(expected, GetIncludedConfigurations([.. includeAll, argument]));
 	}
 
 	/// <summary>
