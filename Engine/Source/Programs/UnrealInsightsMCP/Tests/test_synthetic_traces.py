@@ -24,6 +24,8 @@ runtime traces it (functions that share a name, a native, native samples with an
 more than one byte, a declaration after its samples; sort orders and time windows; the call tree's file and
 definition_line, ranking, tie-break, candidates and errors) and as an older runtime traced it (no definition file or
 line, no RunningSince). No trace file needed. Any platform."""
+import csv
+import io
 import itertools
 import os
 import struct
@@ -1480,6 +1482,39 @@ for extra, expected, what in (
                if o.get("type") == "csv_frame_number"]
     check(result.returncode == 0 and records == expected,
           f"-logger=CsvFrames, {what} (exit {result.returncode}, {records})")
+
+
+section("CSV names round trip as one field in timing events and aggregate stats")
+csv_names_trace = os.path.join(state, "csv_names.utrace")
+csv_timer_name = 'Child, "one"'
+csv_thread_name = 'Worker, "A"'
+with TraceWriter(csv_names_trace) as trace:
+    trace.declare("Diagnostics", "Session2", SESSION2, important=True)
+    trace.event("Diagnostics", "Session2", ConfigurationType=3, TargetType=1, Platform="Win64", AppName="SynthGame")
+    trace.declare("Misc", "BeginFrame", BEGIN_FRAME)
+    trace.declare("CpuProfiler", "EventSpec", CPU_EVENT_SPEC)
+    trace.declare("CpuProfiler", "EventBatchV3", CPU_BATCH)
+    trace.thread(WORKER_TID, csv_thread_name)
+    trace.event("Misc", "BeginFrame", Cycle=trace.cycle(1.0), FrameType=GAME_FRAME)
+    for timer_id, name in enumerate((csv_timer_name, "PlainTimer"), 1):
+        trace.event("CpuProfiler", "EventSpec", Id=timer_id, Name=name, on_thread=WORKER_TID)
+        trace.event("CpuProfiler", "EventBatchV3", on_thread=WORKER_TID,
+                    Data=scope_begin(trace, timer_id + 0.1, timer_id) + scope_end(trace, timer_id + 0.2))
+
+for extra, name_column in (([], "TimerName"), (["-aggregateStats"], "Name")):
+    result = run_exe([EXE, csv_names_trace, "-mode=Csv", "-logger=CpuProfiler", *extra])
+    rows = list(csv.reader(io.StringIO(result.stdout.decode("utf-8"), newline=""), strict=True))
+    check(result.returncode == 0 and len(rows) == 3 and name_column in rows[0]
+          and all(len(row) == len(rows[0]) for row in rows),
+          f"{name_column}: two scopes with the header's column count (exit {result.returncode}, {rows})")
+    if len(rows) == 3 and name_column in rows[0]:
+        data = [dict(zip(rows[0], row)) for row in rows[1:]]
+        check({row.get(name_column) for row in data} == {csv_timer_name, "PlainTimer"},
+              f"{name_column}: comma and quotes preserved")
+        if not extra:
+            check(all(row.get("ThreadName") == csv_thread_name for row in data), "thread name preserved")
+        else:
+            check(all(row.get("Count") == "1" for row in data), "count follows the complete aggregate name")
 
 
 def verse(tool, arguments):
