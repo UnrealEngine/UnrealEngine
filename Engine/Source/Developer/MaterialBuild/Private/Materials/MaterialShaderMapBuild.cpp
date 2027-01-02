@@ -21,6 +21,7 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitions.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialShaderMapKey.h"
 #include "Materials/MaterialSourceTemplate.h"
@@ -55,6 +56,8 @@
 #include "MaterialCachedData.h"
 #include "MaterialKeyGeneratorContext.h"
 #include "Materials/MaterialInsights.h"
+#include "Materials/MaterialLayerPalette.h"
+#include "Materials/MaterialLayerPaletteKey.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -848,6 +851,16 @@ void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 		for (const FString& FilePath : ExpressionIncludes)
 		{
 			RecordedResource.ExpressionIncludes.Add(FilePath);
+		}
+
+		// The cached expression data doesn't have what the entries of a layer palette include.
+		const UMaterialInstance* Instance = Resource.GetMaterialInstance();
+		if (const FMaterialLayerPalette* Palette = Instance ? Instance->GetOwnMaterialLayerPalette() : nullptr)
+		{
+			for (const FString& FilePath : FMaterialLayerPaletteKey::GatherIncludeFilePaths(*Palette, ResourceForCooking.Platform))
+			{
+				RecordedResource.ExpressionIncludes.AddUnique(FilePath);
+			}
 		}
 	}
 

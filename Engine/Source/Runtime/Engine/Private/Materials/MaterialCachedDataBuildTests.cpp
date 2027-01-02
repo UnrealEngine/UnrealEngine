@@ -3,16 +3,24 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Engine/Texture2D.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialCachedDataAnalysis.h"
+#include "Materials/MaterialEditorBuildData.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionOutlineLerp.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionEditorOnlyData.h"
+#include "Materials/MaterialFunctionInstance.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
@@ -99,6 +107,54 @@ bool FMaterialBuildEngineDataValidStateWithoutCachedDataTest::RunTest(const FStr
 	UTEST_TRUE(TEXT("A new material has no cached expression data"), &Material->GetCachedExpressionData() == &FMaterialCachedExpressionData::EmptyData);
 	// No compiler is passed: with nothing to report, the check must not use one.
 	UTEST_TRUE(TEXT("A material without cached expression data is in a valid state"), Material->GetPartial<FMaterialBuildEngineData>().CheckInValidStateForCompilation(nullptr));
+	return true;
+}
+
+// An edit of a texture recompiles the materials that use it. A material whose only use is the override of a function instance it
+// calls must be one of them, and like any other material only when the edit changed the code that samples the texture.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTextureEditFunctionInstanceTest,
+	"System.Engine.Materials.TextureEdit.FunctionInstanceTexture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialTextureEditFunctionInstanceTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("Skipped: a material only records the state of its textures in a process that renders."));
+		return true;
+	}
+
+	UMaterialFunction* Function = NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient);
+	UMaterialFunctionInstance* FunctionInstance = NewObject<UMaterialFunctionInstance>(GetTransientPackage(), NAME_None, RF_Transient);
+	UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient);
+	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+	ON_SCOPE_EXIT
+	{
+		Material->MarkAsGarbage();
+		FunctionInstance->MarkAsGarbage();
+		Function->MarkAsGarbage();
+		Texture->MarkAsGarbage();
+	};
+	UMaterialExpressionTextureObjectParameter* Parameter = NewObject<UMaterialExpressionTextureObjectParameter>(Function, NAME_None, RF_Transient);
+	Parameter->Function = Function;
+	Parameter->ParameterName = TEXT("Texture");
+	Function->GetEditorOnlyData()->ExpressionCollection.AddExpression(Parameter);
+	FunctionInstance->Parent = Function;
+	FunctionInstance->TextureParameterValues.Emplace(FMaterialParameterInfo(TEXT("Texture")), Texture);
+	Texture->SRGB = true;
+
+	UMaterialExpressionMaterialFunctionCall* Call = NewObject<UMaterialExpressionMaterialFunctionCall>(Material, NAME_None, RF_Transient);
+	Call->MaterialFunction = FunctionInstance;
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Call);
+	Material->UpdateCachedExpressionData();
+	Material->CacheResourceShadersForRendering(false, EMaterialShaderPrecompileMode::None);
+
+	// An edit asks the materials that have the texture among their referenced ones.
+	UTEST_TRUE(TEXT("The material references the texture"), Material->GetReferencedTextures().Contains(Texture));
+	const FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+	UTEST_FALSE(TEXT("An edit that leaves the code as it was recompiles the material"), BuildData.NeedsRecompileForTextureEdit(Texture));
+	Texture->SRGB = false;
+	UTEST_TRUE(TEXT("An edit that changes the code recompiles the material"), BuildData.NeedsRecompileForTextureEdit(Texture));
 	return true;
 }
 

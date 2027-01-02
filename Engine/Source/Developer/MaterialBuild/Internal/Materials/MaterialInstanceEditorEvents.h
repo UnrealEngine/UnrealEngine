@@ -34,7 +34,7 @@ struct FMaterialInstanceEditorEvents : public FMaterialInterfaceEditorEvents
 	virtual void SerializeEditor(FArchive& Ar) override;
 	virtual void SerializeLegacyStaticParameters(FArchive& Ar) override;
 	virtual void ValidateCachedExpressionData(FMaterialCachedExpressionData& CachedData) override;
-	virtual void AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId) const override;
+	virtual void AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, EShaderPlatform ShaderPlatform, FMaterialShaderMapId& ShaderMapId) const override;
 	virtual bool UpdateParameters() override;
 };
 #endif // WITH_EDITOR

@@ -206,7 +206,7 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 	CachedData.AppendReferencedParameterCollectionIdsTo(OutId.ReferencedParameterCollections);
 
 	OutId.ExternalCodeReferencesHash = CachedData.GetExternalCodeReferencesHash();
-	OutId.TextureReferencesHash += Material->GetForceRecompileTextureIdsHash();
+	OutId.TextureReferencesHash += Material->GetPartial<FMaterialInterfaceEditorEvents>().GetForceRecompileTextureIdsHash(CachedData);
 
 	if (MaterialInstance)
 	{
@@ -223,7 +223,7 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 		// Each palette entry is a case of the dispatch code, so what identifies its code is part of the id.
 		if (!CompositedStaticParameters.MaterialLayerPalette.IsEmpty())
 		{
-			MaterialInstance->GetPartial<FMaterialInterfaceEditorEvents>().AppendMaterialLayerPaletteToShaderMapId(CompositedStaticParameters.MaterialLayerPalette, OutId);
+			MaterialInstance->GetPartial<FMaterialInterfaceEditorEvents>().AppendMaterialLayerPaletteToShaderMapId(CompositedStaticParameters.MaterialLayerPalette, Args.Platform, OutId);
 		}
 	}
 	else
@@ -1872,7 +1872,7 @@ static FAutoConsoleVariable GCompileMaterialsForShaderFormatCVar(
 #if WITH_EDITOR
 uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 {
-	return GetPartial<FMaterialInterfaceEditorEvents>().GetForceRecompileTextureIdsHash();
+	return GetPartial<FMaterialInterfaceEditorEvents>().GetForceRecompileTextureIdsHash(GetCachedExpressionData());
 }
 #endif // WITH_EDITOR
 

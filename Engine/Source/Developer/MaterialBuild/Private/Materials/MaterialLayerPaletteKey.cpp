@@ -24,6 +24,9 @@
 #include "Materials/MaterialParameters.h"
 #include "Materials/MaterialShaderMapBuildPrivate.h"
 #include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "ShaderCompilerCore.h"
+#include "ShaderCore.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticParameterSet.h"
 #include "Textures/TextureSamplerType.h"
@@ -98,6 +101,40 @@ void FMaterialLayerPaletteKey::HashRuntimeVirtualTextureCodeProperties(FXxHash64
 	Hasher.Update(Properties, sizeof(Properties));
 }
 
+void FMaterialLayerPaletteKey::HashTextureCodeOverrides(FXxHash64Builder& Hasher, const UMaterialFunctionInstance& Instance)
+{
+	const uint8 TextureCollectionSeparator = 0xFD;
+	Hasher.Update(&TextureCollectionSeparator, sizeof(TextureCollectionSeparator));
+	for (const FTextureCollectionParameterValue& Value : Instance.TextureCollectionParameterValues)
+	{
+		HashParameterInfo(Hasher, Value.ParameterInfo);
+		HashObjectPath(Hasher, Value.ParameterValue);
+		const uint8 bIsVirtual = Value.ParameterValue && Value.ParameterValue->IsVirtualCollection() ? 1 : 0;
+		Hasher.Update(&bIsVirtual, sizeof(bIsVirtual));
+	}
+	const uint8 TextureSeparator = 0xFC;
+	Hasher.Update(&TextureSeparator, sizeof(TextureSeparator));
+	for (const FTextureParameterValue& Value : Instance.TextureParameterValues)
+	{
+		HashParameterInfo(Hasher, Value.ParameterInfo);
+		HashTextureCodeProperties(Hasher, Value.ParameterValue);
+	}
+	const uint8 SparseVolumeTextureSeparator = 0xFB;
+	Hasher.Update(&SparseVolumeTextureSeparator, sizeof(SparseVolumeTextureSeparator));
+	for (const FSparseVolumeTextureParameterValue& Value : Instance.SparseVolumeTextureParameterValues)
+	{
+		HashParameterInfo(Hasher, Value.ParameterInfo);
+		HashSparseVolumeTextureCodeProperties(Hasher, Value.ParameterValue);
+	}
+	const uint8 RuntimeVirtualTextureSeparator = 0xFA;
+	Hasher.Update(&RuntimeVirtualTextureSeparator, sizeof(RuntimeVirtualTextureSeparator));
+	for (const FRuntimeVirtualTextureParameterValue& Value : Instance.RuntimeVirtualTextureParameterValues)
+	{
+		HashParameterInfo(Hasher, Value.ParameterInfo);
+		HashRuntimeVirtualTextureCodeProperties(Hasher, Value.ParameterValue);
+	}
+}
+
 uint64 FMaterialLayerPaletteKey::HashInstanceChainCodeOverrides(const UMaterialFunctionInterface* Entry)
 {
 	FXxHash64Builder Hasher;
@@ -137,36 +174,7 @@ uint64 FMaterialLayerPaletteKey::HashInstanceChainCodeOverrides(const UMaterialF
 			HashParameterInfo(Hasher, Value.ParameterInfo);
 			HashObjectPath(Hasher, Value.ParameterValue);
 		}
-		const uint8 TextureCollectionSeparator = 0xFD;
-		Hasher.Update(&TextureCollectionSeparator, sizeof(TextureCollectionSeparator));
-		for (const FTextureCollectionParameterValue& Value : Instance->TextureCollectionParameterValues)
-		{
-			HashParameterInfo(Hasher, Value.ParameterInfo);
-			HashObjectPath(Hasher, Value.ParameterValue);
-			const uint8 bIsVirtual = Value.ParameterValue && Value.ParameterValue->IsVirtualCollection() ? 1 : 0;
-			Hasher.Update(&bIsVirtual, sizeof(bIsVirtual));
-		}
-		const uint8 TextureSeparator = 0xFC;
-		Hasher.Update(&TextureSeparator, sizeof(TextureSeparator));
-		for (const FTextureParameterValue& Value : Instance->TextureParameterValues)
-		{
-			HashParameterInfo(Hasher, Value.ParameterInfo);
-			HashTextureCodeProperties(Hasher, Value.ParameterValue);
-		}
-		const uint8 SparseVolumeTextureSeparator = 0xFB;
-		Hasher.Update(&SparseVolumeTextureSeparator, sizeof(SparseVolumeTextureSeparator));
-		for (const FSparseVolumeTextureParameterValue& Value : Instance->SparseVolumeTextureParameterValues)
-		{
-			HashParameterInfo(Hasher, Value.ParameterInfo);
-			HashSparseVolumeTextureCodeProperties(Hasher, Value.ParameterValue);
-		}
-		const uint8 RuntimeVirtualTextureSeparator = 0xFA;
-		Hasher.Update(&RuntimeVirtualTextureSeparator, sizeof(RuntimeVirtualTextureSeparator));
-		for (const FRuntimeVirtualTextureParameterValue& Value : Instance->RuntimeVirtualTextureParameterValues)
-		{
-			HashParameterInfo(Hasher, Value.ParameterInfo);
-			HashRuntimeVirtualTextureCodeProperties(Hasher, Value.ParameterValue);
-		}
+		HashTextureCodeOverrides(Hasher, *Instance);
 	}
 	return Hasher.Finalize().Hash;
 }
@@ -186,16 +194,33 @@ void FMaterialLayerPaletteKey::AppendEntryIds(const UMaterialFunctionInterface* 
 
 	// Sorted, the order functions are visited in says nothing about the code.
 	TArray<FGuid, TInlineAllocator<16>> DependencyIds;
-	BaseFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IterateDependentFunctions([&DependencyIds](UMaterialFunctionInterface* Dependency)
+	TArray<uint64, TInlineAllocator<16>> DependencyTextureHashes;
+	BaseFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>().IterateDependentFunctions([&DependencyIds, &DependencyTextureHashes](UMaterialFunctionInterface* Dependency)
 	{
 		if (Dependency)
 		{
 			DependencyIds.AddUnique(Dependency->StateId);
 		}
+		// The state id of an instance changes when its overrides do, not when a texture they bind does.
+		const UMaterialFunctionInstance* Instance = Cast<UMaterialFunctionInstance>(Dependency);
+		if (Instance && (!Instance->TextureParameterValues.IsEmpty() || !Instance->TextureCollectionParameterValues.IsEmpty()
+			|| !Instance->SparseVolumeTextureParameterValues.IsEmpty() || !Instance->RuntimeVirtualTextureParameterValues.IsEmpty()))
+		{
+			FXxHash64Builder Hasher;
+			Hasher.Update(&Instance->StateId, sizeof(Instance->StateId));
+			HashTextureCodeOverrides(Hasher, *Instance);
+			DependencyTextureHashes.AddUnique(Hasher.Finalize().Hash);
+		}
 		return true;
 	});
 	DependencyIds.Sort();
 	InOutIds.Append(DependencyIds);
+	if (!DependencyTextureHashes.IsEmpty())
+	{
+		DependencyTextureHashes.Sort();
+		const uint64 TexturesHash = FXxHash64::HashBuffer(DependencyTextureHashes.GetData(), DependencyTextureHashes.Num() * sizeof(uint64)).Hash;
+		InOutIds.Add(MakeHashGuid(TexturesHash, EIdTag::DependencyTextureOverrides));
+	}
 
 	InOutIds.Add(MakeHashGuid(HashInstanceChainCodeOverrides(Entry), EIdTag::EntryStaticOverrides));
 }
@@ -247,7 +272,35 @@ void FMaterialLayerPaletteKey::AddFunctionInstanceCollectionOverrides(FMaterialC
 	AddOverrides(Function);
 }
 
-void FMaterialLayerPaletteKey::AppendToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId)
+TArray<FString> FMaterialLayerPaletteKey::GetExistingIncludeFilePaths(const FMaterialCachedExpressionData& PaletteData, EShaderPlatform ShaderPlatform)
+{
+	TArray<FString> Paths;
+	if (PaletteData.EditorOnlyData)
+	{
+		TArray<FShaderCompilerError> Errors;
+		for (const FString& Path : PaletteData.EditorOnlyData->ExpressionIncludeFilePaths)
+		{
+			// As in ValidateMaterialCachedExpressionData, a path that names no file is left out. Passing Errors keeps it from being logged as an error.
+			const FString SourcePath = Path.IsEmpty() ? FString() : GetShaderSourceFilePath(Path, &Errors);
+			if (!SourcePath.IsEmpty() && FPaths::FileExists(SourcePath) && TryGetShaderFileHash(*Path, ShaderPlatform))
+			{
+				Paths.Add(Path);
+			}
+		}
+		Paths.Sort();
+	}
+	return Paths;
+}
+
+TArray<FString> FMaterialLayerPaletteKey::GatherIncludeFilePaths(const FMaterialLayerPalette& Palette, EShaderPlatform ShaderPlatform)
+{
+	FMaterialCachedExpressionData PaletteData;
+	UE::MaterialBuild::AnalyzeFunctionReferences(PaletteData, Palette.Layers);
+	UE::MaterialBuild::AnalyzeFunctionReferences(PaletteData, Palette.Blends);
+	return GetExistingIncludeFilePaths(PaletteData, ShaderPlatform);
+}
+
+void FMaterialLayerPaletteKey::AppendToShaderMapId(const FMaterialLayerPalette& Palette, EShaderPlatform ShaderPlatform, FMaterialShaderMapId& ShaderMapId)
 {
 	AppendIds(Palette, ShaderMapId.ReferencedFunctions);
 
@@ -266,7 +319,23 @@ void FMaterialLayerPaletteKey::AppendToShaderMapId(const FMaterialLayerPalette& 
 
 	for (const FMaterialParameterCollectionInfo& CollectionInfo : PaletteData.ParameterCollectionInfos)
 	{
-		ShaderMapId.ReferencedParameterCollections.AddUnique(CollectionInfo.StateId);
+		// PostLoad can give a collection a new id, and nothing else loads the collection an override of a function instance binds.
+		if (UMaterialParameterCollection* Collection = CollectionInfo.ParameterCollection)
+		{
+			Collection->ConditionalPostLoad();
+			ShaderMapId.ReferencedParameterCollections.AddUnique(Collection->StateId);
+		}
+	}
+	if (const TArray<FString> IncludeFilePaths = GetExistingIncludeFilePaths(PaletteData, ShaderPlatform); !IncludeFilePaths.IsEmpty())
+	{
+		FXxHash64Builder Hasher;
+		Hasher.Update(&ShaderMapId.ExpressionIncludesHash, sizeof(ShaderMapId.ExpressionIncludesHash));
+		for (const FString& Path : IncludeFilePaths)
+		{
+			const FShaderHash& FileHash = GetShaderFileHash(*Path, ShaderPlatform);
+			Hasher.Update(&FileHash.Hash, sizeof(FileHash.Hash));
+		}
+		ShaderMapId.ExpressionIncludesHash = Hasher.Finalize().Hash;
 	}
 	if (PaletteData.EditorOnlyData && !PaletteData.EditorOnlyData->ReferencedExternalCodeExpressionClasses.IsEmpty())
 	{

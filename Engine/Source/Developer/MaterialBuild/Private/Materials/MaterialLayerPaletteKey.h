@@ -4,12 +4,15 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "RHIShaderPlatform.h"
 
 #if WITH_EDITOR
 
 class FMaterialShaderMapId;
 class FXxHash64Builder;
+class UMaterialFunctionInstance;
 class UMaterialFunctionInterface;
 class UObject;
 class URuntimeVirtualTexture;
@@ -28,7 +31,13 @@ class FMaterialLayerPaletteKey
 {
 public:
 	/** Adds the entries of Palette and all that their code depends on to ShaderMapId. */
-	static void AppendToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId);
+	static void AppendToShaderMapId(const FMaterialLayerPalette& Palette, EShaderPlatform ShaderPlatform, FMaterialShaderMapId& ShaderMapId);
+
+	/**
+	 * The shader files that expressions of the entries of Palette include, sorted, without those that don't exist. The cook records
+	 * them, as the next incremental cook has to hash the files again.
+	 */
+	static TArray<FString> GatherIncludeFilePaths(const FMaterialLayerPalette& Palette, EShaderPlatform ShaderPlatform);
 
 private:
 	/** What a guid made by MakeHashGuid holds. */
@@ -38,6 +47,8 @@ private:
 		EntryStaticOverrides = 0,
 		/** The number of layers and of blends. */
 		EntryCounts = 1,
+		/** The hash of the texture overrides of the function instances an entry calls. Only there if they have any. */
+		DependencyTextureOverrides = 2,
 	};
 
 	/** Packs a 64 bit hash into a guid for FMaterialShaderMapId::ReferencedFunctions, tagged so that it never equals a state id. */
@@ -61,6 +72,9 @@ private:
 	/** Hashes what translation reads from Texture, a runtime virtual texture an override binds: whether its page table is adaptive. */
 	static void HashRuntimeVirtualTextureCodeProperties(FXxHash64Builder& Hasher, const URuntimeVirtualTexture* Texture);
 
+	/** Hashes the overrides of Instance that bind textures of any kind, with what translation reads from those textures. */
+	static void HashTextureCodeOverrides(FXxHash64Builder& Hasher, const UMaterialFunctionInstance& Instance);
+
 	/**
 	 * Hashes the overrides along the instance chain of Entry that change the code of its case, child first: the static
 	 * switch and component mask overrides, the parameter collection and texture collection an override binds, and the
@@ -69,6 +83,9 @@ private:
 	 * from a regular one, and a texture as its properties tell, see HashTextureCodeProperties.
 	 */
 	static uint64 HashInstanceChainCodeOverrides(const UMaterialFunctionInterface* Entry);
+
+	/** The include files the analysis of the entries found, sorted, without those that don't exist. */
+	static TArray<FString> GetExistingIncludeFilePaths(const FMaterialCachedExpressionData& PaletteData, EShaderPlatform ShaderPlatform);
 
 	static void AppendEntryIds(const UMaterialFunctionInterface* Entry, TArray<FGuid>& InOutIds);
 	static void AppendIds(const FMaterialLayerPalette& Palette, TArray<FGuid>& InOutIds);

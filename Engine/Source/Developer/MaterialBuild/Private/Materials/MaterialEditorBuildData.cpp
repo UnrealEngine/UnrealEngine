@@ -6,6 +6,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Texture.h"
 #include "HAL/IConsoleManager.h"
+#include "Hash/xxhash.h"
 #include "MaterialAsyncCacheTracker.h"
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
@@ -22,9 +23,11 @@
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionInterfaceUtils.h"
 #include "Materials/MaterialShaderMapBuildPrivate.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
+#include "Textures/TextureSamplerType.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialEditorBuildData)
@@ -323,6 +326,51 @@ EMaterialTranslateValidationFlags FMaterialBuildData::GetMaterialTranslateValida
 	return Flags;
 }
 
+/** Returns true if a function instance in CachedData binds Texture to a parameter. */
+static bool IsBoundByFunctionInstance(const FMaterialCachedExpressionData& CachedData, const UTexture* Texture)
+{
+	for (const FMaterialFunctionInfo& FunctionInfo : CachedData.FunctionInfos)
+	{
+		const UMaterialFunctionInstance* Instance = Cast<UMaterialFunctionInstance>(FunctionInfo.Function);
+		if (Texture && Instance && Instance->TextureParameterValues.ContainsByPredicate([Texture](const FTextureParameterValue& Value) { return Value.ParameterValue == Texture; }))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Hashes the state of the textures the function instances in CachedData bind to parameters. The expressions of an instance are those
+ * of its base function, so a walk over the expressions only finds the default textures. Zero without such textures, so that the
+ * shader map ids of other materials stay the same.
+ */
+static uint64 GetFunctionInstanceTexturesHash(const FMaterialCachedExpressionData& CachedData)
+{
+	uint64 Sum = 0;
+	for (const FMaterialFunctionInfo& FunctionInfo : CachedData.FunctionInfos)
+	{
+		if (const UMaterialFunctionInstance* Instance = Cast<UMaterialFunctionInstance>(FunctionInfo.Function))
+		{
+			// In order and with the id of the instance, so that two textures that swap their settings give another hash.
+			FXxHash64Builder Hasher;
+			Hasher.Update(&Instance->StateId, sizeof(Instance->StateId));
+			bool bHasTexture = false;
+			for (const FTextureParameterValue& Value : Instance->TextureParameterValues)
+			{
+				const uint64 TextureHash = UE::Textures::GetTextureCompileRelevantStateHash(Value.ParameterValue);
+				Hasher.Update(&TextureHash, sizeof(TextureHash));
+				bHasTexture |= TextureHash != 0;
+			}
+			if (bHasTexture)
+			{
+				Sum += Hasher.Finalize().Hash;
+			}
+		}
+	}
+	return Sum;
+}
+
 bool FMaterialBuildData::NeedsRecompileForTextureEdit(UTexture const* InTexture) const
 {
 	const UMaterial& Owner = GetOwner();
@@ -358,10 +406,18 @@ bool FMaterialBuildData::NeedsRecompileForTextureEdit(UTexture const* InTexture)
 		}
 	}
 
-	return bReferencesTexture && ForceRecompileTexturesHash != Owner.CachedForceRecompileTextureIdsHash;
+	const FMaterialCachedExpressionData& CachedData = Owner.GetCachedExpressionData();
+	bReferencesTexture = bReferencesTexture || IsBoundByFunctionInstance(CachedData, InTexture);
+	if (!bReferencesTexture || !bCompareHash)
+	{
+		return bReferencesTexture;
+	}
+
+	ForceRecompileTexturesHash += GetFunctionInstanceTexturesHash(CachedData);
+	return ForceRecompileTexturesHash != Owner.CachedForceRecompileTextureIdsHash;
 }
 
-uint64 FMaterialBuildData::GetForceRecompileTextureIdsHash() const
+uint64 FMaterialBuildData::GetForceRecompileTextureIdsHash(const FMaterialCachedExpressionData& CachedData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::GetForceRecompileTextureIdsHash);
 	if (!UE::MaterialBuild::GTextureStateInShaderMapHash)
@@ -381,6 +437,7 @@ uint64 FMaterialBuildData::GetForceRecompileTextureIdsHash() const
 		const uint64 ExpressionForceRecompileTextureHashes = MaterialExpression->GetTexturesForceMaterialRecompileHash();
 		ForceRecompileTexturesHash += ExpressionForceRecompileTextureHashes;
 	}
+	ForceRecompileTexturesHash += GetFunctionInstanceTexturesHash(CachedData);
 
 	return ForceRecompileTexturesHash;
 }

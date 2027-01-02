@@ -82,9 +82,10 @@ struct FMaterialInterfaceEditorEvents
 
 	/**
 	 * The hash of the compile-relevant state of the textures the owner, a material, references, which goes into its shader
-	 * map ids so they change when that state does. The default is 0: no texture state goes into the ids.
+	 * map ids so they change when that state does. CachedData is that of the owner, or of an instance of it with layers of its own.
+	 * The default is 0: no texture state goes into the ids.
 	 */
-	virtual uint64 GetForceRecompileTextureIdsHash() const { return 0; }
+	virtual uint64 GetForceRecompileTextureIdsHash(const FMaterialCachedExpressionData& CachedData) const { return 0; }
 
 	/**
 	 * Removes from InOutParameters the static switches of the owner, a material, that are forced to be dynamic for
@@ -92,8 +93,8 @@ struct FMaterialInterfaceEditorEvents
 	 */
 	virtual void RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const {}
 
-	/** Adds what identifies the code of Palette, which the owner, a material instance, declares, to ShaderMapId. The default adds nothing. */
-	virtual void AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId) const {}
+	/** Adds what identifies the code of Palette, which the owner, a material instance, declares, on ShaderPlatform to ShaderMapId. The default adds nothing. */
+	virtual void AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, EShaderPlatform ShaderPlatform, FMaterialShaderMapId& ShaderMapId) const {}
 
 	/**
 	 * Matches the parameter overrides of the owner, a material instance, to the parameters of its base material, and its layers

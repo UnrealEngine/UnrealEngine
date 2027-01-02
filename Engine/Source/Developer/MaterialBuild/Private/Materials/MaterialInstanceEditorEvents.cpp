@@ -53,9 +53,9 @@ void FMaterialInstanceEditorEvents::ValidateCachedExpressionData(FMaterialCached
 	UE::MaterialBuild::ValidateMaterialCachedExpressionData(CachedData, GetOwner());
 }
 
-void FMaterialInstanceEditorEvents::AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, FMaterialShaderMapId& ShaderMapId) const
+void FMaterialInstanceEditorEvents::AppendMaterialLayerPaletteToShaderMapId(const FMaterialLayerPalette& Palette, EShaderPlatform ShaderPlatform, FMaterialShaderMapId& ShaderMapId) const
 {
-	FMaterialLayerPaletteKey::AppendToShaderMapId(Palette, ShaderMapId);
+	FMaterialLayerPaletteKey::AppendToShaderMapId(Palette, ShaderPlatform, ShaderMapId);
 }
 
 bool FMaterialInstanceEditorEvents::UpdateParameters()

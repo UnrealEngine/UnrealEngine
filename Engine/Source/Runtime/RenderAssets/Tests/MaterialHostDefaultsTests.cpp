@@ -183,7 +183,7 @@ TEST_CASE("RenderAssets::MaterialHostDefaults::The hosts without Engine answer n
 		FMaterialLayerPalette Palette;
 		Palette.Layers.Add(Objects.Function.Get());
 		FMaterialShaderMapId ShaderMapId;
-		InstanceEvents.AppendMaterialLayerPaletteToShaderMapId(Palette, ShaderMapId);
+		InstanceEvents.AppendMaterialLayerPaletteToShaderMapId(Palette, SP_PCD3D_SM6, ShaderMapId);
 		CHECK(ShaderMapId.ReferencedFunctions.IsEmpty());
 #endif
 	}

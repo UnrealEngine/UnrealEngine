@@ -32,7 +32,7 @@ struct FMaterialEditorEvents : public FMaterialInterfaceEditorEvents
 	virtual void AnalyzeCachedExpressionData(FMaterialCachedExpressionData& CachedData, const FMaterialLayersFunctions* LayersOverrides) override;
 	virtual void ValidateCachedExpressionData(FMaterialCachedExpressionData& CachedData) override;
 	virtual void AppendReferencedTextureGuids(TArray<FGuid>& OutGuids) const override;
-	virtual uint64 GetForceRecompileTextureIdsHash() const override;
+	virtual uint64 GetForceRecompileTextureIdsHash(const FMaterialCachedExpressionData& CachedData) const override;
 	virtual void RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const override;
 
 	/**

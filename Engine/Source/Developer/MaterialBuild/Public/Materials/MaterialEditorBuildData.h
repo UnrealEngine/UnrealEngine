@@ -163,9 +163,10 @@ struct FMaterialBuildData
 
 	/**
 	 * Sum of the hashes of the texture state that makes the material recompile, over the expressions of the material and of the
-	 * functions it calls. Zero when r.Material.TextureStateInShaderMapHash is off.
+	 * functions it calls, and of the textures the function instances in CachedData bind. CachedData is that of the material, or of an
+	 * instance of it, which can have layers of its own. Zero when r.Material.TextureStateInShaderMapHash is off.
 	 */
-	UE_API uint64 GetForceRecompileTextureIdsHash() const;
+	UE_API uint64 GetForceRecompileTextureIdsHash(const FMaterialCachedExpressionData& CachedData) const;
 
 	/** Recompute the ddc cache key and reload the material in case the key is not the same. It will also make sure lightmass texture reference are up to date. */
 	UE_API void UpdateMaterialShaderCacheAndTextureReferences();

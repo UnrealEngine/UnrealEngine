@@ -752,9 +752,9 @@ void FMaterialEditorEvents::AppendReferencedTextureGuids(TArray<FGuid>& OutGuids
 	OutGuids.Append(GetOwner().GetPartial<FMaterialBuildData>().ReferencedTextureGuids);
 }
 
-uint64 FMaterialEditorEvents::GetForceRecompileTextureIdsHash() const
+uint64 FMaterialEditorEvents::GetForceRecompileTextureIdsHash(const FMaterialCachedExpressionData& CachedData) const
 {
-	return GetOwner().GetPartial<FMaterialBuildData>().GetForceRecompileTextureIdsHash();
+	return GetOwner().GetPartial<FMaterialBuildData>().GetForceRecompileTextureIdsHash(CachedData);
 }
 
 void FMaterialEditorEvents::RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const
