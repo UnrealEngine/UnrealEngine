@@ -17,6 +17,7 @@
 #include "ChaosFlesh/FleshDynamicAsset.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dataflow/DataflowEngineUtil.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSourceFacade.h"

@@ -2,7 +2,10 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosDeformableBase/DeformableSkeletalMeshSceneProxy.h"
+#include "MeshElementCollector.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SceneManagement.h"
+#include "SceneView.h"
 #include "SkeletalRenderPublic.h"
 
 namespace UE::Chaos::Deformable

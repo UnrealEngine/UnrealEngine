@@ -18,6 +18,7 @@
 #include "Spatial/MeshAABBTree3.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshEditorData.h"
+#include "StaticMeshRenderData.h"
 #include "Algo/AnyOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanGroom)

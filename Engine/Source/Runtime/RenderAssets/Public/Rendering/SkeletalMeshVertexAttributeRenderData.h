@@ -17,6 +17,7 @@ struct FSkeletalMeshVertexAttributeRenderData
 {
 	UE_API ~FSkeletalMeshVertexAttributeRenderData();
 
+#if WITH_EDITORONLY_DATA
 	/**
 	 * Adds or replaces the buffer of an attribute.
 	 * @param InPixelFormat	Format of one component: PF_R8, PF_R16F or PF_R32_FLOAT
@@ -29,6 +30,7 @@ struct FSkeletalMeshVertexAttributeRenderData
 		const int32 InComponentCount,
 		const TArray<float>& InValues
 		);
+#endif
 
 	UE_API FSkeletalMeshAttributeVertexBuffer* GetAttributeBuffer(FName InName) const;
 

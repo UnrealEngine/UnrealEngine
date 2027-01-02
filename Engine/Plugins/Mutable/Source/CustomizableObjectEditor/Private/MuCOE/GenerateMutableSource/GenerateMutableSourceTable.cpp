@@ -23,6 +23,7 @@
 #include "MuR/Mesh.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "StaticMeshRenderData.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"

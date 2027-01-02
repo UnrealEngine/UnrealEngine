@@ -161,8 +161,9 @@ bool FSkeletalMeshBoneMapSharingAndArchiveTest::RunTest(const FString& Parameter
 
 	TestEqual(TEXT("Empty FSkelMeshBoneMap serializes identically to empty TArray"), EmptyMapBytes, EmptyArrayBytes);
 
-	// A section serialized without its LOD must roundtrip intact (ChaosOutfit compatibility).
-	FSkelMeshRenderSection Section;
+	// Sections serialized without their LOD must roundtrip intact (ChaosOutfit compatibility).
+	TArray<FSkelMeshRenderSection> Sections;
+	FSkelMeshRenderSection& Section = Sections.AddDefaulted_GetRef();
 	Section.MaterialIndex = 2;
 	Section.BaseVertexIndex = 4;
 	Section.NumVertices = 8;
@@ -174,16 +175,22 @@ bool FSkeletalMeshBoneMapSharingAndArchiveTest::RunTest(const FString& Parameter
 	FCustomVersionContainer SectionVersions;
 	{
 		FMemoryWriter Writer(SectionBytes);
-		Section.Serialize(Writer, UE::SkeletalMeshRenderData::GetSectionSerializeParams(Writer));
+		FSkelMeshRenderSection::SerializeArray(Writer, Sections, UE::SkeletalMeshRenderData::GetSectionSerializeParams(Writer));
 		SectionVersions = Writer.GetCustomVersions();
 	}
 
-	FSkelMeshRenderSection LoadedSection;
+	TArray<FSkelMeshRenderSection> LoadedSections;
 	{
 		FMemoryReader Reader(SectionBytes);
 		Reader.SetCustomVersions(SectionVersions);
-		LoadedSection.Serialize(Reader, UE::SkeletalMeshRenderData::GetSectionSerializeParams(Reader));
+		FSkelMeshRenderSection::SerializeArray(Reader, LoadedSections, UE::SkeletalMeshRenderData::GetSectionSerializeParams(Reader));
 	}
+
+	if (!TestEqual(TEXT("The standalone section is loaded"), LoadedSections.Num(), 1))
+	{
+		return false;
+	}
+	const FSkelMeshRenderSection& LoadedSection = LoadedSections[0];
 
 	TestTrue(TEXT("Standalone section preserves bUnifiedBoneMap"), LoadedSection.bUnifiedBoneMap);
 	TestTrue(TEXT("Standalone section preserves BoneMap contents"), LoadedSection.BoneMap == MapA);

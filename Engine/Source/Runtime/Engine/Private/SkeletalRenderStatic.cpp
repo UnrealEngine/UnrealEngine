@@ -9,6 +9,7 @@
 #include "RenderUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "SceneView.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 
 #if RHI_RAYTRACING

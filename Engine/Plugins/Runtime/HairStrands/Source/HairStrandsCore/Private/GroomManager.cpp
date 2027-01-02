@@ -20,6 +20,7 @@
 #include "GroomGeometryCache.h"
 #include "GeometryCacheSceneProxy.h"
 #include "HAL/IConsoleManager.h"
+#include "SceneManagement.h"
 #include "SceneView.h"
 #include "HairStrandsInterpolation.h"
 #include "HairCardsVertexFactory.h"

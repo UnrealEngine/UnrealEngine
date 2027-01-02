@@ -14,6 +14,7 @@
 #include "LandscapeComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Converters/GLTFMeshAttributesArray.h"
+#include "StaticMeshLODResources.h"
 
 #if WITH_EDITOR
 #include "Rendering/SkeletalMeshModel.h"

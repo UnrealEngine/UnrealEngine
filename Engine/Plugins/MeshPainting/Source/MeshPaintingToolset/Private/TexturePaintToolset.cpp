@@ -11,6 +11,8 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RHIUtilities.h"
+#include "StaticMeshRenderData.h"
 
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintNaniteFallbackOverride.h"

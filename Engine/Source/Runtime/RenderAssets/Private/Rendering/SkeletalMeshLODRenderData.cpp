@@ -3,237 +3,26 @@
 
 #include "Rendering/SkeletalMeshLODRenderData.h"
 
-#include "Animation/MorphTarget.h"
-#include "EngineLogs.h"
-#include "EngineUtils.h"
-#include "Rendering/MorphTargetBuild.h"
+#include "Misc/CoreStats.h"
+#include "ProfilingDebugging/ResourceSize.h"
+#include "RayTracingGeometry.h"
+#include "RenderAssetsLogs.h"
+#include "Rendering/MorphTargetData.h"
+#include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "RHIResourceUtils.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
+#include "StripDataFlags.h"
 #include "Templates/Function.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
-
-#if WITH_EDITOR
-#include "DeviceProfiles/DeviceProfile.h"
-#include "DeviceProfiles/DeviceProfileManager.h"
-#include "Interfaces/ITargetPlatform.h"
-#include "Misc/CachedConfigReads.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/ScopeLock.h"
-#include "Misc/StringBuilder.h"
-#include "PlatformInfo.h"
-#include "Rendering/SkeletalMeshLODModel.h"
-#include "Templates/SharedPointer.h"
-
-namespace
-{
-	struct FCachedCookTargetMorphTangentConfig
-	{
-		bool bRequiresCPUMorphTangents = false;
-#if UE_WITH_CONFIG_TRACKING
-		TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigReads> ConfigReads;
-#endif
-	};
-
-	FCriticalSection GCookTargetMorphTangentCriticalSection;
-	TMap<FName, FCachedCookTargetMorphTangentConfig> GCachedCookTargetMorphTangentConfigs;
-
-	bool ComputeCookTargetCPUOnlyMorphCVarConfigured(const FName IniPlatformName)
-	{
-#if ALLOW_OTHER_PLATFORM_CONFIG
-		FConfigCacheIni* PlatformConfig = FConfigCacheIni::ForPlatform(IniPlatformName);
-#else
-		FConfigCacheIni* PlatformConfig = GConfig;
-#endif
-		if (PlatformConfig)
-		{
-			int32 MorphTargetMode = 1;
-			if ((PlatformConfig->GetInt(TEXT("/Script/Engine.RendererSettings"), TEXT("r.MorphTarget.Mode"), MorphTargetMode, GEngineIni) && MorphTargetMode == 0)
-				|| (PlatformConfig->GetInt(TEXT("SystemSettings"), TEXT("r.MorphTarget.Mode"), MorphTargetMode, GEngineIni) && MorphTargetMode == 0)
-				|| (PlatformConfig->GetInt(TEXT("ConsoleVariables"), TEXT("r.MorphTarget.Mode"), MorphTargetMode, GEngineIni) && MorphTargetMode == 0))
-			{
-				return true;
-			}
-
-			bool bUseGPUMorphTargets = true;
-			if (PlatformConfig->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("bUseGPUMorphTargets"), bUseGPUMorphTargets, GEngineIni) && !bUseGPUMorphTargets)
-			{
-				return true;
-			}
-		}
-
-		const FString PlatformNameStr = IniPlatformName.ToString();
-		const FName MorphModeCVarName("r.MorphTarget.Mode");
-		for (UDeviceProfile* DeviceProfile : UDeviceProfileManager::Get().Profiles)
-		{
-			if (!DeviceProfile || DeviceProfile->DeviceType != PlatformNameStr)
-			{
-				continue;
-			}
-
-			const TMap<FName, TSet<FString>> ReferencedCVars = UDeviceProfileManager::GetAllReferencedDeviceProfileCVars(DeviceProfile);
-			if (const TSet<FString>* ModeValues = ReferencedCVars.Find(MorphModeCVarName))
-			{
-				for (const FString& ModeValue : *ModeValues)
-				{
-					if (FCString::Atoi(*ModeValue) == 0)
-					{
-						return true;
-					}
-				}
-			}
-		}
-
-		return false;
-	}
-
-}
-
-bool UE::MorphTargetBuild::DoesCookTargetRequireCPUMorphTangents(const ITargetPlatform& Platform)
-{
-	if (Platform.SupportsFeature(ETargetPlatformFeatures::MobileRendering))
-	{
-		return true;
-	}
-
-	const FName IniPlatformName = Platform.GetPlatformInfo().IniPlatformName;
-	if (IniPlatformName.IsNone())
-	{
-		return false;
-	}
-
-#if UE_WITH_CONFIG_TRACKING
-	const bool bProvideConfigReads = UE::ConfigAccessTracking::ShouldProvideCachedConfigReads(
-		WriteToString<128>(TEXTVIEW("MorphTargetRequireCPUTangents:"), IniPlatformName));
-	TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigReads> CachedConfigReads;
-#endif
-	bool bFoundCached = false;
-	bool bCachedResult = false;
-	{
-		FScopeLock ScopeLock(&GCookTargetMorphTangentCriticalSection);
-		if (const FCachedCookTargetMorphTangentConfig* Cached = GCachedCookTargetMorphTangentConfigs.Find(IniPlatformName))
-		{
-			bFoundCached = true;
-			bCachedResult = Cached->bRequiresCPUMorphTangents;
-#if UE_WITH_CONFIG_TRACKING
-			if (!bProvideConfigReads)
-			{
-				return bCachedResult;
-			}
-			CachedConfigReads = Cached->ConfigReads;
-#else
-			return bCachedResult;
-#endif
-		}
-	}
-
-#if UE_WITH_CONFIG_TRACKING
-	if (bFoundCached && CachedConfigReads)
-	{
-		CachedConfigReads->Replay();
-		return bCachedResult;
-	}
-
-	TSharedPtr<UE::ConfigAccessTracking::FRecordedConfigReads> RecordedConfigReads;
-	TOptional<UE::ConfigAccessTracking::FConfigReadRecorder> ConfigReadRecorder;
-	if (UE::ConfigAccessTracking::IsConfigReadTrackingActive())
-	{
-		RecordedConfigReads = MakeShared<UE::ConfigAccessTracking::FRecordedConfigReads>();
-		ConfigReadRecorder.Emplace(*RecordedConfigReads);
-	}
-#endif
-
-	const bool bRequiresCPUMorphTangents = ComputeCookTargetCPUOnlyMorphCVarConfigured(IniPlatformName);
-
-#if UE_WITH_CONFIG_TRACKING
-	ConfigReadRecorder.Reset();
-#endif
-
-	{
-		FScopeLock ScopeLock(&GCookTargetMorphTangentCriticalSection);
-		FCachedCookTargetMorphTangentConfig& Cached = GCachedCookTargetMorphTangentConfigs.FindOrAdd(IniPlatformName);
-		Cached.bRequiresCPUMorphTangents = bRequiresCPUMorphTangents;
-#if UE_WITH_CONFIG_TRACKING
-		if (RecordedConfigReads)
-		{
-			Cached.ConfigReads = MoveTemp(RecordedConfigReads);
-		}
-#endif
-	}
-
-	return bRequiresCPUMorphTangents;
-}
-
-EShaderPlatform UE::MorphTargetBuild::GetCookTargetMorphShaderPlatform(const ITargetPlatform& Platform)
-{
-	TArray<FName> ShaderFormats;
-	Platform.GetAllTargetedShaderFormats(ShaderFormats);
-	for (const FName ShaderFormat : ShaderFormats)
-	{
-		const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
-		if (FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(ShaderPlatform))
-		{
-			return ShaderPlatform;
-		}
-	}
-
-	if (!ShaderFormats.IsEmpty())
-	{
-		return ShaderFormatToLegacyShaderPlatform(ShaderFormats[0]);
-	}
-
-	return GMaxRHIShaderPlatform;
-}
-#endif // WITH_EDITOR
-
-namespace
-{
-	struct FReverseOrderBitArraysBySetBits
-	{
-		FORCEINLINE bool operator()(const TBitArray<>& Lhs, const TBitArray<>& Rhs) const
-		{
-			//sort by length
-			if (Lhs.Num() != Rhs.Num())
-			{
-				return Lhs.Num() > Rhs.Num();
-			}
-
-			uint32 NumWords = FMath::DivideAndRoundUp(Lhs.Num(), NumBitsPerDWORD);
-			const uint32* Data0 = Lhs.GetData();
-			const uint32* Data1 = Rhs.GetData();
-
-			//sort by num bits active
-			int32 Count0 = 0, Count1 = 0;
-			for (uint32 i = 0; i < NumWords; i++)
-			{
-				Count0 += FPlatformMath::CountBits(Data0[i]);
-				Count1 += FPlatformMath::CountBits(Data1[i]);
-			}
-
-			if (Count0 != Count1)
-			{
-				return Count0 > Count1;
-			}
-
-			//sort by big-num value
-			for (uint32 i = NumWords - 1; i != ~0u; i--)
-			{
-				if (Data0[i] != Data1[i])
-				{
-					return Data0[i] > Data1[i];
-				}
-			}
-			return false;
-		}
-	};
-}
 
 static bool ShouldSerializeWireframeData(const FArchive& InAr, const FStripDataFlags& InStripFlags, const FSkelMeshRenderSectionSerializeParams& InParams)
 {
@@ -387,23 +176,6 @@ void FSkelMeshRenderSection::Serialize(FArchive& Ar, const FSkelMeshRenderSectio
 		Ar << DuplicatedVerticesBuffer;
 	}
 	Ar << bDisabled;
-}
-
-void FSkeletalMeshLODRenderData::InitMorphResources()
-{
-	if (FMorphTargetVertexInfoBuffers::IsGPUMorphTargetsEnabled(GMaxRHIShaderPlatform)
-		&& !MorphTargetVertexInfoBuffers.IsRHIInitialized()
-		&& MorphTargetVertexInfoBuffers.IsMorphCPUDataValid()
-		&& MorphTargetVertexInfoBuffers.NumTotalBatches > 0)
-	{
-		// The morph target could have been loaded prior but gets streamed in again, so we have to release the resources here, otherwise
-		// FRenderResource::InitResource does nothing and leaves IsRHIInitialized() as false, which results in no morphs appearing. 
-		if (MorphTargetVertexInfoBuffers.IsInitialized())
-		{
-			BeginReleaseResource(&MorphTargetVertexInfoBuffers, &UE::RenderCommandPipe::SkeletalMesh);
-		}
-		BeginInitResource(&MorphTargetVertexInfoBuffers, &UE::RenderCommandPipe::SkeletalMesh);
-	}
 }
 
 bool FSkeletalMeshLODRenderData::HasMorphTargetData(int32 MorphIndex) const
@@ -708,6 +480,7 @@ SIZE_T FSkeletalMeshLODRenderData::GetCPUAccessMemoryOverhead() const
 	return Result;
 }
 
+#if WITH_EDITOR
 uint8 FSkeletalMeshLODRenderData::GenerateClassStripFlags(bool bStripMinLodData)
 {
 	return bStripMinLodData ? CDSF_MinLodData : 0;
@@ -737,6 +510,7 @@ public:
 private:
 	int64 Size;
 };
+#endif // WITH_EDITOR
 
 namespace SkeletalMeshResourceNames
 {
@@ -872,7 +646,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, const FSkel
 					OutBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
 					OutBuffers.InitMorphResourcesStreaming(
 						Params.MorphTargetShaderPlatform,
-						UE::MorphTargetBuild::GetVertexRanges(RenderSections),
+						Params.MorphTargetVertexRanges,
 						Params.MorphTargets,
 						StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
 						Params.MorphTargetPositionErrorTolerance,

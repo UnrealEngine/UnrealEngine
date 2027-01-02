@@ -15,6 +15,7 @@
 #include "DeformerGroomInterfaceUtils.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
+#include "StaticMeshRenderData.h"
 #include "SystemTextures.h"
 #include "SkeletalRenderPublic.h"
 #include "Rendering/SkeletalMeshRenderData.h"

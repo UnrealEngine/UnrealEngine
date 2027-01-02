@@ -15,6 +15,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshLODResources.h"
 #include "StaticMeshOperations.h"
 #include "IMeshMergeUtilities.h"
 #include "MeshMergeModule.h"

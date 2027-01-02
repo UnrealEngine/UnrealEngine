@@ -14,6 +14,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "EngineLogs.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshVertexBuffer.h"
 #include "Materials/MaterialInterface.h"
 #include "SkeletalMeshEngineData.h"
 

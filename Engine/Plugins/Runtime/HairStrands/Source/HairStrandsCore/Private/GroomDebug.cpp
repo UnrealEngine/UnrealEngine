@@ -24,6 +24,7 @@
 #include "GroomComponent.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HairStrandsDefinitions.h"
+#include "UObject/UObjectIterator.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 

@@ -18,6 +18,7 @@
 #include "CommonRenderResources.h"
 #include "HairStrandsMeshProjection.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshLODResources.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "HairStrandsDefinitions.h"

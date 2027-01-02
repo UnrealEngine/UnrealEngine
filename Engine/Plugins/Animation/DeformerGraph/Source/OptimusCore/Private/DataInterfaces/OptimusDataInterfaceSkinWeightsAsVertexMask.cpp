@@ -3,6 +3,7 @@
 
 #include "OptimusDataInterfaceSkinWeightsAsVertexMask.h"
 
+#include "DrawDebugHelpers.h"
 #include "OptimusDataDomain.h"
 #include "OptimusDataTypeRegistry.h"
 #include "OptimusDeformerInstance.h"

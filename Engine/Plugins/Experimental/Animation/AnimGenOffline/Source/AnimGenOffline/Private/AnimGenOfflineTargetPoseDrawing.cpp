@@ -15,6 +15,7 @@
 #include "AnimGenOfflineTargetHitProxies.h"
 #include "AnimGenOfflineTargetPoseData.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DrawDebugHelpers.h"
 #include "DrawDebugLibrary.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"

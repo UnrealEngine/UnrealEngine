@@ -15,6 +15,7 @@ class FRHIShaderResourceView;
 
 namespace SkeletalMeshHalfEdgeUtility
 {
+	/** Builds the half edge data from the mesh's triangles. The index and vertex buffers must have their CPU data. */
 	UE_API void BuildHalfEdgeBuffers(const FRawStaticIndexBuffer16or32Interface& IndexBuffer, const FPositionVertexBuffer& VertexBuffer, TResourceArray<int32>& OutVertexToEdge, TResourceArray<int32>& OutEdgeToTwinEdge);
 }
 
@@ -24,10 +25,7 @@ namespace SkeletalMeshHalfEdgeUtility
 class FSkeletalMeshHalfEdgeBuffer : public FRenderResource
 {
 public:
-	/** Builds the half edge data from the mesh's triangles. The index and vertex buffers must have their CPU data. */
-	UE_API void Init(const FRawStaticIndexBuffer16or32Interface& IndexBuffer, const FPositionVertexBuffer& VertexBuffer);
-
-	/** Init from externally built half edge data. */
+	/** Takes half edge data, such as SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers builds. */
 	UE_API void Init(TResourceArray<int32>&& InVertexToEdge, TResourceArray<int32>&& InEdgeToTwinEdge);
 
 	struct FRHIInfo

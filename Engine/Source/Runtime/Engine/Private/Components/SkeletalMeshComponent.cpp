@@ -6,6 +6,7 @@
 =============================================================================*/
 
 #include "Components/SkeletalMeshComponent.h"
+#include "ConvexVolume.h"
 #include "ShowFlags/PrimitiveShowFlags.h"
 #include "Animation/AnimStats.h"
 #include "Animation/AnimMontage.h"

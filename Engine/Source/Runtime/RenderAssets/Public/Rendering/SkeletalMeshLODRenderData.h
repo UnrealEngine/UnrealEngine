@@ -5,9 +5,10 @@
 
 #include "BoneIndices.h"
 #include "CoreMinimal.h"
-#include "GPUSkinVertexFactory.h"
 #include "MeshLODSerializeParams.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopeLock.h"
+#include "RayTracingGeometry.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/MultiSizeIndexContainer.h"
@@ -15,15 +16,18 @@
 #include "Rendering/SkeletalMeshDuplicatedVerticesBuffer.h"
 #include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
 #include "Rendering/SkeletalMeshVertexAttributeRenderData.h"
-#include "Rendering/SkeletalMeshVertexBuffer.h"
 #include "Rendering/SkeletalMeshVertexClothBuffer.h"
 #include "Rendering/SkinWeightProfile.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
+#include "Rendering/StaticMeshVertexBuffers.h"
+#include "RHIShaderPlatform.h"
+#include "Serialization/BulkData.h"
 #include "SkeletalMeshTypes.h"
-#include "StaticMeshResources.h"
+#include "Templates/Atomic.h"
 #include "Templates/FunctionFwd.h"
+#include "Templates/RefCounting.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 class FMorphTargetDeltaIterator;
 class FStripDataFlags;
@@ -61,6 +65,9 @@ struct FSkeletalMeshLODSerializeParams : FMeshLODSerializeParams
 #if WITH_EDITOR
 	/** Saving: the source of each of the asset's morph targets, null for one that doesn't change this LOD. */
 	TArray<const FMorphTargetLODModel*> MorphTargets;
+
+	/** Saving morph targets: the vertices of each section, and which of them keep their morph tangents. */
+	TArray<FMorphTargetVertexRange, TInlineAllocator<16>> MorphTargetVertexRanges;
 
 	/** Saving: write the compressed morph targets, for a shader platform and with or without the tangents that only skinning on the CPU reads. */
 	bool bSaveMorphTargets = false;
@@ -133,7 +140,7 @@ struct FSkelMeshRenderSection
 	 */
 	TArray<TArray<FMeshToMeshVertData>> ClothMappingDataLODs;
 
-	/** The bones which are used by the vertices of this section. Indices of bones in the USkeletalMesh::RefSkeleton array */
+	/** The bones which are used by the vertices of this section. Indices of bones in the mesh's reference skeleton */
 	FSkelMeshBoneMap BoneMap;
 
 	/** The number of vertices in this section. */
@@ -289,8 +296,6 @@ public:
 	*/
 	void InitResources(bool bNeedsVertexColors, int32 LODIndex, FName OwnerName, FName DebugName);
 
-	void InitMorphResources();
-
 	/** Returns true if MorphIndex has morph deltas on this LOD. */
 	UE_API bool HasMorphTargetData(int32 MorphIndex) const;
 
@@ -299,7 +304,7 @@ public:
 
 #if WITH_EDITOR
 	/** Populates inline MorphTargetMetadata from the source of each of the asset's morph targets, null for one that doesn't change this LOD. */
-	void SyncMorphTargetMetadata(TConstArrayView<const FMorphTargetLODModel*> MorphTargets);
+	UE_API void SyncMorphTargetMetadata(TConstArrayView<const FMorphTargetLODModel*> MorphTargets);
 #endif
 
 	/**
@@ -310,7 +315,7 @@ public:
 	/**
 	* Releases the LOD's CPU render resources.
 	*/
-	void ReleaseCPUResources(bool bForStreaming = false);
+	UE_API void ReleaseCPUResources(bool bForStreaming = false);
 
 	/** Constructor (default) */
 	FSkeletalMeshLODRenderData(bool bAddRef = true)
@@ -345,10 +350,12 @@ public:
 	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx, const FSkeletalMeshLODSerializeParams& Params, TFunctionRef<void(FSkinWeightProfilesData&)> OnSkinWeightProfilesLoaded);
 
 	/** Serialize the portion of data that might be streamed. See Serialize for the parameters. */
-	void SerializeStreamedData(FArchive& Ar, const FSkeletalMeshLODSerializeParams& Params, TFunctionRef<void(FSkinWeightProfilesData&)> OnSkinWeightProfilesLoaded);
+	UE_API void SerializeStreamedData(FArchive& Ar, const FSkeletalMeshLODSerializeParams& Params, TFunctionRef<void(FSkinWeightProfilesData&)> OnSkinWeightProfilesLoaded);
 
+#if WITH_EDITOR
 	/** Returns the class data strip flags to save a LOD with. Loading reads them from the archive instead. */
-	static uint8 GenerateClassStripFlags(bool bStripMinLodData);
+	static UE_API uint8 GenerateClassStripFlags(bool bStripMinLodData);
+#endif
 
 	inline bool HasUnifiedBoneMap() const
 	{
@@ -398,7 +405,7 @@ public:
 		return OverrideBuffer != nullptr ? OverrideBuffer : &SkinWeightVertexBuffer;
 	}
 	
-	FSkinWeightVertexBuffer* GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack);
+	UE_API FSkinWeightVertexBuffer* GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack);
 
 	/** Utility function for returning total number of faces in this LOD. */
 	UE_API int32 GetTotalFaces() const;
@@ -421,12 +428,12 @@ public:
 
 	// O(1)
 	// @return -1 if not found
-	uint32 FindSectionIndex(const FSkelMeshRenderSection& Section) const;
+	UE_API uint32 FindSectionIndex(const FSkelMeshRenderSection& Section) const;
 
 	UE_API int32 NumNonClothingSections() const;
 
-	void IncrementMemoryStats(bool bNeedsVertexColors);
-	void DecrementMemoryStats();
+	UE_API void IncrementMemoryStats(bool bNeedsVertexColors);
+	UE_API void DecrementMemoryStats();
 
 	/** 
 	* @return Returns true if data is not being streamed/serialized in and is ready for use. If data is being serialized i.e. in midst 

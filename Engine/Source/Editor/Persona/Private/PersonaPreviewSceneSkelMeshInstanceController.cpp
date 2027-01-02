@@ -11,6 +11,7 @@
 #include "PersonaPreviewSceneDescription.h"
 #include "IPersonaToolkit.h"
 #include "Selection.h"
+#include "UObject/UObjectIterator.h"
 #include "Widgets/Layout/SGridPanel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PersonaPreviewSceneSkelMeshInstanceController)

@@ -14,6 +14,7 @@
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "DeformerGroomDomainsSource.h"
+#include "StaticMeshRenderData.h"
 
 namespace UE::Groom::Private
 {

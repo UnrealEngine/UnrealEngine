@@ -309,9 +309,15 @@ bool FSkeletalMeshRenderDataOwnerInputsTest::RunTest(const FString& Parameters)
 	Owner->SetMaxNumOptionalLODs(FPerPlatformInt(1));
 	Owner->GetLODInfo(1)->MorphTargetPositionErrorTolerance = 5.0f;
 
+	FSkeletalMeshRenderData RenderData;
+	for (int32 LODIndex = 0; LODIndex < Owner->GetLODNum(); ++LODIndex)
+	{
+		AddTriangleLOD(RenderData);
+	}
+
 	auto GetParams = [&](const FArchive& Ar, int32 LODIndex)
 	{
-		return UE::SkeletalMeshRenderData::GetLODSerializeParams(Ar, *Owner, LODIndex, bNeedsCPUAccess);
+		return UE::SkeletalMeshRenderData::GetLODSerializeParams(RenderData.LODRenderData[LODIndex], Ar, *Owner, LODIndex, bNeedsCPUAccess);
 	};
 
 	// The console variable is part of the derived data key, which meshes that still compile in the background may be reading.
@@ -336,12 +342,35 @@ bool FSkeletalMeshRenderDataOwnerInputsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The LOD's morph target tolerance"), CookParams.MorphTargetPositionErrorTolerance, 5.0f);
 	TestTrue(TEXT("The CPU access is passed on"), CookParams.bNeedsCPUAccess);
 	TestFalse(TEXT("No morph targets are saved for a mesh without any"), CookParams.bSaveMorphTargets);
+	TestTrue(TEXT("A mesh without morph targets needs no vertex ranges for them"), CookParams.MorphTargetVertexRanges.IsEmpty());
+
+	// Morph targets that are saved without the ranges of the sections would lose their tangents.
+	Owner->SetMorphTargetNames({ FName("Smile") });
+	const FSkeletalMeshLODSerializeParams MorphParams = GetParams(CookWriter, 1);
+	TArray<FName> ShaderFormats;
+	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+	const bool bAnyMorphTargets = ShaderFormats.ContainsByPredicate([](FName ShaderFormat)
+	{
+		return FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
+	});
+	TestEqual(TEXT("Morph targets are saved if the CPU or a target shader platform applies them"), MorphParams.bSaveMorphTargets, MorphParams.bSaveCPUMorphTangents || bAnyMorphTargets);
+	if (MorphParams.bSaveMorphTargets)
+	{
+		if (TestEqual(TEXT("Saved morph targets have one vertex range per section"), MorphParams.MorphTargetVertexRanges.Num(), 1))
+		{
+			TestEqual(TEXT("The range starts at the section's first vertex"), MorphParams.MorphTargetVertexRanges[0].FirstVertex, 0u);
+			TestEqual(TEXT("The range has the section's vertices"), MorphParams.MorphTargetVertexRanges[0].NumVertices, 3u);
+		}
+	}
+	else
+	{
+		AddInfo(TEXT("Skipped the morph target ranges: no target shader platform has morph targets."));
+	}
+	Owner->SetMorphTargetNames({});
 
 	// What the shaders need depends on the shader formats that the project targets.
 	bool bAnyDeformers = false;
 	bool bAnyRecomputeTangents = false;
-	TArray<FName> ShaderFormats;
-	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
 	for (FName ShaderFormat : ShaderFormats)
 	{
 		const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
@@ -379,6 +408,100 @@ bool FSkeletalMeshRenderDataOwnerInputsTest::RunTest(const FString& Parameters)
 	// A load reads the decisions from the archive.
 	FMemoryReader Reader(Bytes, bIsPersistent);
 	TestFalse(TEXT("A load decides nothing"), GetParams(Reader, 0).bIsLODCookedOut);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshRenderDataSectionInputsTest,
+	"System.Engine.SkinnedMesh.RenderData.SectionInputs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshRenderDataSectionInputsTest::RunTest(const FString& Parameters)
+{
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Windows"));
+	if (!TargetPlatform)
+	{
+		AddInfo(TEXT("Skipped: needs the Windows target platform."));
+		return true;
+	}
+
+	const bool bIsPersistent = true;
+	FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
+
+	auto Save = [&](bool bCook, bool bRecomputeTangent, const FSkelMeshRenderSectionSerializeParams& Params)
+	{
+		TArray<FSkelMeshRenderSection> Sections;
+		FSkelMeshRenderSection& Section = Sections.AddDefaulted_GetRef();
+		Section.NumVertices = 3;
+		Section.WireframeBaseIndex = 6;
+		Section.NumWireLines = 4;
+		Section.bRecomputeTangent = bRecomputeTangent;
+		Section.DuplicatedVerticesBuffer.Init(3, { { 0, { 2 } }, { 2, { 0 } } });
+
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes, bIsPersistent);
+		if (bCook)
+		{
+			Writer.SetSavePackageData(&SavePackageData);
+			Writer.SetFilterEditorOnly(true);
+		}
+		FSkelMeshRenderSection::SerializeArray(Writer, Sections, Params);
+		return Bytes;
+	};
+
+	auto Load = [&](const TArray<uint8>& Bytes, bool bCooked, const FSkelMeshRenderSectionSerializeParams& Params)
+	{
+		TArray<FSkelMeshRenderSection> Sections;
+		FMemoryReader Reader(Bytes, bIsPersistent);
+		Reader.SetFilterEditorOnly(bCooked);
+		FSkelMeshRenderSection::SerializeArray(Reader, Sections, Params);
+		TestFalse(TEXT("Loading has no error"), Reader.IsError());
+		TestEqual(TEXT("Loading reads all data"), Reader.Tell(), static_cast<int64>(Bytes.Num()));
+		TestEqual(TEXT("Loading has the saved section"), Sections.Num(), 1);
+		Sections.SetNum(1);
+		return Sections;
+	};
+
+	// A cook keeps the duplicated vertices only where the inputs and the section need them. Loading never asks the inputs.
+	for (const bool bCookDuplicatedVertices : { false, true })
+	{
+		for (const bool bForAllSections : { false, true })
+		{
+			for (const bool bRecomputeTangent : { false, true })
+			{
+				FSkelMeshRenderSectionSerializeParams Params;
+				Params.bCookDuplicatedVertices = bCookDuplicatedVertices;
+				Params.bCookDuplicatedVerticesForAllSections = bForAllSections;
+
+				const bool bCook = true;
+				const bool bExpected = bCookDuplicatedVertices && (bForAllSections || bRecomputeTangent);
+				const TArray<FSkelMeshRenderSection> Loaded = Load(Save(bCook, bRecomputeTangent, Params), bCook, FSkelMeshRenderSectionSerializeParams());
+				TestEqual(FString::Printf(TEXT("Duplicated vertices (cook %d, all %d, recompute %d)"), bCookDuplicatedVertices, bForAllSections, bRecomputeTangent),
+					Loaded[0].DuplicatedVerticesBuffer.DupVertData.Num(), bExpected ? 2 : 0);
+				TestEqual(TEXT("Cooked sections have no wireframe"), Loaded[0].NumWireLines, 0u);
+			}
+		}
+	}
+
+	// Derived data has the wireframe if the inputs say so. Other editor data always has it.
+	const bool bCook = false;
+	const bool bRecomputeTangent = false;
+	FSkelMeshRenderSectionSerializeParams WithWireframe;
+	WithWireframe.bDerivedDataHasWireframe = true;
+	FSkelMeshRenderSectionSerializeParams WithoutWireframe;
+	WithoutWireframe.bDerivedDataHasWireframe = false;
+
+	const TArray<uint8> BytesWith = Save(bCook, bRecomputeTangent, WithWireframe);
+	const TArray<uint8> BytesWithout = Save(bCook, bRecomputeTangent, WithoutWireframe);
+	const TArray<uint8> BytesUnset = Save(bCook, bRecomputeTangent, FSkelMeshRenderSectionSerializeParams());
+	TestEqual(TEXT("The wireframe is two values"), BytesWith.Num() - BytesWithout.Num(), static_cast<int32>(2 * sizeof(uint32)));
+	TestTrue(TEXT("Editor data has the wireframe when the inputs leave it open"), BytesUnset == BytesWith);
+
+	const TArray<FSkelMeshRenderSection> LoadedWith = Load(BytesWith, bCook, WithWireframe);
+	TestEqual(TEXT("The first wireframe index is loaded"), LoadedWith[0].WireframeBaseIndex, 6u);
+	TestEqual(TEXT("The wire line count is loaded"), LoadedWith[0].NumWireLines, 4u);
+	TestEqual(TEXT("Editor data keeps the duplicated vertices"), LoadedWith[0].DuplicatedVerticesBuffer.DupVertData.Num(), 2);
+	TestEqual(TEXT("Derived data without the wireframe loads none"), Load(BytesWithout, bCook, WithoutWireframe)[0].NumWireLines, 0u);
 
 	return true;
 }

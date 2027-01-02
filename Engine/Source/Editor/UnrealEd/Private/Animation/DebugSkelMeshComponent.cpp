@@ -25,6 +25,7 @@
 #include "RawIndexBuffer.h"
 #include "Animation/MorphTarget.h"
 #include "EngineUtils.h"
+#include "UObject/UObjectIterator.h"
 
 #include "ClothingAsset.h"
 #include "ClothingSimulationInstance.h"  // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")

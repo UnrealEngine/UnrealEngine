@@ -12,6 +12,7 @@
 #include "Dataflow/DataflowContextAssetStore.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
+#include "Materials/MaterialInterface.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #if WITH_EDITOR

@@ -33,8 +33,8 @@ UE_API void SerializeStreamedLOD(FSkeletalMeshLODRenderData& LODRenderData, FArc
 /** Returns what sections are serialized with, for an asset that saves them without their LOD. */
 UE_API FSkelMeshRenderSectionSerializeParams GetSectionSerializeParams(const FArchive& Ar, TOptional<bool> bDerivedDataHasWireframe = {});
 
-/** Returns what a LOD is serialized with. */
-FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe = {});
+/** Returns what a LOD is serialized with. Loading doesn't read LODRenderData. */
+FSkeletalMeshLODSerializeParams GetLODSerializeParams(const FSkeletalMeshLODRenderData& LODRenderData, const FArchive& Ar, const USkinnedAsset& Owner, int32 LODIndex, bool bNeedsCPUAccess, TOptional<bool> bDerivedDataHasWireframe = {});
 
 /** Returns whether the buffers of a LOD stay in CPU memory after their render resources are initialized. */
 bool NeedsCPUAccess(const USkinnedAsset& Owner, int32 LODIndex);

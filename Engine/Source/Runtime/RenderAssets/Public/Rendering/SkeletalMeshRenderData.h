@@ -4,13 +4,15 @@
 #pragma once
 
 #include "Containers/IndirectArray.h"
-#include "Rendering/NaniteInterface.h"
-#include "Rendering/NaniteResources.h"
+#include "RayTracingGeometryManagerTypes.h"
+#include "Rendering/NaniteResourceData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "RHIDefinitions.h"
 #include "Templates/FunctionFwd.h"
+#include "Templates/PimplPtr.h"
+#include "Templates/UniquePtr.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 struct FMeshUVChannelInfo;
 struct FResourceSizeEx;
@@ -30,8 +32,8 @@ struct FSkeletalMeshRenderDataSerializeParams
 };
 
 /**
- * The render data of a skeletal mesh. It doesn't know its asset: the functions in SkeletalMeshRenderDataInputs.h serialize it and
- * init its resources with the asset's settings, and those in SkeletalMeshRenderDataBuild.h build it.
+ * The render data of a skeletal mesh. It doesn't know its asset: the caller passes the asset's settings
+ * to the functions that serialize it and init its resources.
  */
 class FSkeletalMeshRenderData
 {
@@ -101,7 +103,7 @@ public:
 	 * @param GetLODParams Called for each LOD, right before it is serialized
 	 * @param OnSkinWeightProfilesLoaded Called for each LOD that loads skin weight profiles, before their render resources exist
 	 */
-	void Serialize(
+	UE_API void Serialize(
 		FArchive& Ar,
 		UObject* Owner,
 		const FSkeletalMeshRenderDataSerializeParams& Params,
@@ -114,10 +116,10 @@ public:
 	 * @param DebugName The owning asset, for the debug names of ray tracing geometry
 	 * @param GetLODOwnerName Returns the owning asset and LOD, for resource tracking
 	 */
-	void InitLODResources(bool bNeedsVertexColors, FName DebugName, TFunctionRef<FName(int32 LODIndex)> GetLODOwnerName);
+	UE_API void InitLODResources(bool bNeedsVertexColors, FName DebugName, TFunctionRef<FName(int32 LODIndex)> GetLODOwnerName);
 
 	/** Releases the rendering resources of the LODs. The caller releases the Nanite resources. */
-	void ReleaseLODResources();
+	UE_API void ReleaseLODResources();
 
 	/** Return the resource size */
 	UE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
@@ -155,7 +157,7 @@ public:
 	/** 
 	 * Return the pending first LOD that can be used for rendering starting at MinLODIdx.
 	 * This takes into account the streaming status from PendingFirstLODIdx, 
-	 * and MinLODIdx is expected to be USkeletalMesh::MinLOD, which is platform specific.
+	 * and MinLODIdx is expected to be the mesh's min LOD, which is platform specific.
 	 */
 	inline const FSkeletalMeshLODRenderData* GetPendingFirstLOD(int32 MinLODIdx) const
 	{

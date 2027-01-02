@@ -217,12 +217,6 @@ void SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(const FRawStaticIndexBuff
 FSkeletalMeshHalfEdgeBuffer::FSkeletalMeshHalfEdgeBuffer() = default;
 FSkeletalMeshHalfEdgeBuffer::~FSkeletalMeshHalfEdgeBuffer() = default;
 
-void FSkeletalMeshHalfEdgeBuffer::Init(const FRawStaticIndexBuffer16or32Interface& IndexBuffer, const FPositionVertexBuffer& VertexBuffer)
-{
-	check(VertexToEdgeData.Num() == 0);
-	SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(IndexBuffer, VertexBuffer, VertexToEdgeData, EdgeToTwinEdgeData);
-}
-
 void FSkeletalMeshHalfEdgeBuffer::Init(TResourceArray<int32>&& InVertexToEdge, TResourceArray<int32>&& InEdgeToTwinEdge)
 {
 	check(VertexToEdgeData.Num() == 0);

@@ -189,6 +189,7 @@ TEST_CASE("RenderAssets::SkeletalMeshBuffers::Vertex attributes with a bad forma
 	CHECK(Loaded.GetCPUData().Data == nullptr);
 }
 
+#if WITH_EDITORONLY_DATA
 TEST_CASE("RenderAssets::SkeletalMeshBuffers::The attributes of a LOD are found by name and roundtrip", "[RenderAssets][SkeletalMeshBuffers]")
 {
 	FSkeletalMeshVertexAttributeRenderData Attributes;
@@ -248,6 +249,7 @@ TEST_CASE("RenderAssets::SkeletalMeshBuffers::The attributes of a LOD are found 
 	Loaded.CleanUp();
 	CHECK(Loaded.GetResourceSize() == 0);
 }
+#endif // WITH_EDITORONLY_DATA
 
 TEST_CASE("RenderAssets::SkeletalMeshBuffers::Half edges connect the triangles that share an edge", "[RenderAssets][SkeletalMeshBuffers]")
 {
@@ -283,7 +285,10 @@ TEST_CASE("RenderAssets::SkeletalMeshBuffers::Half edges connect the triangles t
 
 	FSkeletalMeshHalfEdgeBuffer Buffer;
 	CHECK(!Buffer.IsCPUDataValid());
-	Buffer.Init(IndexBuffer, VertexBuffer);
+	TResourceArray<int32> VertexToEdge;
+	TResourceArray<int32> EdgeToTwinEdge;
+	SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(IndexBuffer, VertexBuffer, VertexToEdge, EdgeToTwinEdge);
+	Buffer.Init(MoveTemp(VertexToEdge), MoveTemp(EdgeToTwinEdge));
 	CHECK(Buffer.IsCPUDataValid());
 
 	TArray<uint8> Bytes;

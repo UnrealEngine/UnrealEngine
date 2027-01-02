@@ -6,6 +6,7 @@
 #include "AnimDatabaseEditorViewportClient.h"
 #include "AnimDatabaseEditorPreviewScene.h"
 #include "AnimDatabaseEditorTimeline.h"
+#include "DrawDebugHelpers.h"
 
 #include "AnimDatabase.h"
 #include "AnimDatabaseFrameAttribute.h"

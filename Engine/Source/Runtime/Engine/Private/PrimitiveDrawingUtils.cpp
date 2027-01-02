@@ -2,6 +2,9 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PrimitiveDrawingUtils.h"
+#include "GlobalRenderResources.h"
+#include "MeshBatch.h"
+#include "MeshElementCollector.h"
 #include "ShowFlags/DebugShowFlags.h"
 #include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PrimitiveShowFlags.h"
@@ -15,7 +18,9 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "SceneManagement.h"
 #include "SceneView.h"
+#include "StaticMeshRenderData.h"
 #include "UnrealEngine.h"
 #include "DynamicMeshBuilder.h"
 #include "PrimitiveSceneProxy.h"

@@ -7,6 +7,7 @@
 #include "HairStrandsDatas.h"
 #include "HairCardsDatas.h"
 #include "GroomBuilder.h"
+#include "StaticMeshRenderData.h"
 
 #include "Math/Box.h"
 #include "RenderGraphBuilder.h"

@@ -1183,7 +1183,10 @@ void UE::SkeletalMeshRenderData::BuildFromLODModel(
 
 	if (BuildSettings.bBuildHalfEdgeBuffers)
 	{
-		OutLODRenderData.HalfEdgeBuffer.Init(*OutLODRenderData.MultiSizeIndexContainer.GetIndexBuffer(), StaticVertexBuffers.PositionVertexBuffer);
+		TResourceArray<int32> VertexToEdge;
+		TResourceArray<int32> EdgeToTwinEdge;
+		SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(*OutLODRenderData.MultiSizeIndexContainer.GetIndexBuffer(), StaticVertexBuffers.PositionVertexBuffer, VertexToEdge, EdgeToTwinEdge);
+		OutLODRenderData.HalfEdgeBuffer.Init(MoveTemp(VertexToEdge), MoveTemp(EdgeToTwinEdge));
 	}
 
 	OutLODRenderData.ActiveBoneIndices = LODModel.ActiveBoneIndices;

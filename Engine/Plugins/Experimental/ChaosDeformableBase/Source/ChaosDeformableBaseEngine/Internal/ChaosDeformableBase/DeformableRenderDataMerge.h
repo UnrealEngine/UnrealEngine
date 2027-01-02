@@ -12,8 +12,11 @@
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
 #include "Misc/Guid.h"
+#include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Tasks/Task.h"
+
+#include <type_traits>
 
 #define UE_API CHAOSDEFORMABLEBASEENGINE_API
 
@@ -139,7 +142,18 @@ namespace UE::Chaos::DeformableAssetBase
 		if (MergeLODRenderData(MakeConstLODRenderDataRef(LODRenderData), AssetGuids, PieceIndexOffset, MaterialOffset, ReferenceSkeleton, BoneMap, MakeLODRenderDataRef(OutLODRenderData)))
 		{
 			OutLODRenderData.HalfEdgeBuffer.CleanUp();
-			OutLODRenderData.HalfEdgeBuffer.Init(*OutLODRenderData.MultiSizeIndexContainer.GetIndexBuffer(), OutLODRenderData.StaticVertexBuffers.PositionVertexBuffer);
+			if constexpr (std::is_same_v<decltype(OutLODRenderData.HalfEdgeBuffer), FSkeletalMeshHalfEdgeBuffer>)
+			{
+				TResourceArray<int32> VertexToEdge;
+				TResourceArray<int32> EdgeToTwinEdge;
+				SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(*OutLODRenderData.MultiSizeIndexContainer.GetIndexBuffer(), OutLODRenderData.StaticVertexBuffers.PositionVertexBuffer, VertexToEdge, EdgeToTwinEdge);
+				OutLODRenderData.HalfEdgeBuffer.Init(MoveTemp(VertexToEdge), MoveTemp(EdgeToTwinEdge));
+			}
+			else
+			{
+				// A placeholder that only remembers that there are half edges
+				OutLODRenderData.HalfEdgeBuffer.Init(*OutLODRenderData.MultiSizeIndexContainer.GetIndexBuffer(), OutLODRenderData.StaticVertexBuffers.PositionVertexBuffer);
+			}
 		}
 	}
 

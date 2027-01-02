@@ -9,6 +9,7 @@
 #include "Rendering/MultiSizeIndexContainer.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Algo/MaxElement.h"
+#include "StaticMeshLODResources.h"
 
 FGLTFMeshSection::FGLTFMeshSection(const UStaticMesh* StaticMesh, int32 LODIndex, const FGLTFIndexArray& SectionIndices)
 	: SectionIndices(SectionIndices)

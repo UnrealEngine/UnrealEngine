@@ -3,9 +3,10 @@
 
 #include "Rendering/SkeletalMeshRenderData.h"
 
+#include "HAL/LowLevelMemTracker.h"
 #include "MeshUVChannelInfo.h"
 #include "RayTracingGeometryManagerInterface.h"
-#include "Rendering/NaniteResources.h"
+#include "Rendering/NaniteResourceData.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderingThread.h"
 #include "SkeletalMeshLegacyCustomVersions.h"
@@ -169,7 +170,12 @@ void FSkeletalMeshRenderData::Serialize(
 	}
 
 	check(NaniteResourcesPtr.IsValid());
-	Nanite::SerializeResources(Ar, *NaniteResourcesPtr, Owner, false /* bCooked */);
+	{
+		LLM_SCOPE_BYNAME(TEXT("Nanite"));
+		const bool bCooked = false;
+		const bool bCookStreamablePagesAsOptional = false;
+		NaniteResourcesPtr->Serialize(Ar, Owner, bCooked, bCookStreamablePagesAsOptional);
+	}
 
 #if WITH_EDITOR
 	if (Ar.IsSaving())

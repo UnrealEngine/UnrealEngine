@@ -18,6 +18,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "UnrealEngine.h"
+#include "ViewElementDrawer.h"
 
 #include "Net/OnlineEngineInterface.h"
 #include "PrimitiveDrawingUtils.h"

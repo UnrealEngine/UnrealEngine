@@ -10,6 +10,7 @@
 #include "GeometryCacheCodecV1.h"
 #include "GeometryCacheMeshData.h"
 #include "GeometryCacheTrackStreamable.h"
+#include "Materials/MaterialInterface.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "MeshDescription.h"
 #include "MeshDescriptionToDynamicMesh.h"

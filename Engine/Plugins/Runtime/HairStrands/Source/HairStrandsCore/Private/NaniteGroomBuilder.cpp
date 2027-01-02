@@ -9,6 +9,7 @@
 #include "Nanite/NaniteMeshDataSection.h"
 #include "NaniteBuilder.h"
 #include "GroomBuilder.h"
+#include "StaticMeshSection.h"
 
 static int32 GHairStrandsNaniteProceduralShapes = 0;
 static FAutoConsoleVariableRef CVarHairStrandsNaniteProceduralShapes(TEXT("r.HairStrands.Nanite.ProceduralShape"), GHairStrandsNaniteProceduralShapes, TEXT("Import a procedural shape in place of the desired asset. For debugging purpose"));

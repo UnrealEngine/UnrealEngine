@@ -48,6 +48,7 @@
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataInputs.h"
+#include "Rendering/SkeletalMeshVertexBuffer.h"
 #include "Rendering/NaniteResources.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkinWeightProfileDefaults.h"

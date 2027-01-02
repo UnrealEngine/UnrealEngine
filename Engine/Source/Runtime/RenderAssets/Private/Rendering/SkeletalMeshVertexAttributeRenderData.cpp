@@ -14,7 +14,7 @@ FSkeletalMeshVertexAttributeRenderData::~FSkeletalMeshVertexAttributeRenderData(
 	}
 }
 
-
+#if WITH_EDITORONLY_DATA
 void FSkeletalMeshVertexAttributeRenderData::AddAttribute(
 	const FName InName,
 	const EPixelFormat InPixelFormat,
@@ -37,7 +37,7 @@ void FSkeletalMeshVertexAttributeRenderData::AddAttribute(
 
 	Buffer->Init(InPixelFormat, InNumVertices, InComponentCount, InValues);
 }
-
+#endif // WITH_EDITORONLY_DATA
 
 FSkeletalMeshAttributeVertexBuffer* FSkeletalMeshVertexAttributeRenderData::GetAttributeBuffer(FName InName) const
 {

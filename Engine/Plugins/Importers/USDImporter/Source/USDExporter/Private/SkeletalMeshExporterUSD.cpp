@@ -3,6 +3,7 @@
 
 #include "SkeletalMeshExporterUSD.h"
 
+#include "Materials/MaterialInterface.h"
 #include "SkeletalMeshExporterUSDOptions.h"
 #include "USDAssetUserData.h"
 #include "USDClassesModule.h"

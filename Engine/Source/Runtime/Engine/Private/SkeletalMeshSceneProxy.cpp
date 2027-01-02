@@ -2,6 +2,9 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshSceneProxy.h"
+#include "MeshElementCollector.h"
+#include "PrimitiveDrawInterface.h"
+#include "SceneManagement.h"
 #include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/DebugShowFlags.h"
 #include "ShowFlags/PrimitiveShowFlags.h"
