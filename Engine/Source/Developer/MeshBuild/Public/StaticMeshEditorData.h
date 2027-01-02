@@ -75,6 +75,12 @@ struct FStaticMeshEditorData
 	/** Get whether this mesh should use LOD streaming for the given platform. */
 	UE_API bool GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) const;
 
+	/** Get the LOD streaming setting of this mesh, which is Disabled for a mesh that never streams. */
+	UE_API EStaticMeshLODStreaming GetLODStreaming() const;
+
+	/** Get whether a mesh with this LOD streaming setting and LOD group uses LOD streaming for the given platform. */
+	static UE_API bool IsLODStreamingEnabled(const ITargetPlatform* TargetPlatform, EStaticMeshLODStreaming LODStreaming, FName LODGroup);
+
 	UE_API void SetLODGroup(FName NewGroup, bool bRebuildImmediately = true, bool bAllowModify = true);
 
 	/** Removes any trailing unused material of StaticMesh. */

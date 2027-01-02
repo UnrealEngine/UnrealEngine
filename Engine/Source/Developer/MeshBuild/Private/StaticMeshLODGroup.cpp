@@ -9,6 +9,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Serialization/Archive.h"
+#include "StaticMeshBuildDDCKey.h"
 #include "UObject/Class.h"
 
 void FStaticMeshLODSettings::Initialize(const ITargetPlatformSettings* TargetPlatformSettings)
@@ -325,3 +327,13 @@ FMeshReductionSettings FStaticMeshLODGroup::GetSettings(const FMeshReductionSett
 	FinalSettings.ShadingImportance = (EMeshFeatureImportance::Type)FMath::Clamp<int32>(InSettings.ShadingImportance + SettingsBias.ShadingImportance, EMeshFeatureImportance::Off, EMeshFeatureImportance::Highest);
 	return FinalSettings;
 }
+
+#if WITH_EDITOR
+void FStaticMeshLODGroup::SerializeSettingsTweaksForCook(FArchive& Ar) const
+{
+	float BaseMults[] = { BasePercentTrianglesMult, BasePercentVerticesMult };
+	Ar << BaseMults[0] << BaseMults[1];
+	FMeshReductionSettings Bias = SettingsBias;
+	UE::MeshBuild::SerializeReductionSettingsForDDC(Ar, Bias);
+}
+#endif

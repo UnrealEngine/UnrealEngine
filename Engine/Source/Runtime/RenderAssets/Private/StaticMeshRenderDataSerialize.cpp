@@ -157,6 +157,13 @@ bool FStaticMeshRenderData::KeepsCardRepresentationData(const ITargetPlatform* T
 	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
 	return TargetPlatform && TargetPlatform->SupportsFeature(ETargetPlatformFeatures::LumenGI);
 }
+
+bool FStaticMeshRenderData::KeepsDistanceFieldData(const ITargetPlatform* TargetPlatform)
+{
+	// Some platforms cache the config reads behind this, and others read a console variable, so this result is a cook dependency too.
+	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
+	return TargetPlatform && TargetPlatform->SupportsFeature(ETargetPlatformFeatures::DistanceFieldAO) && TargetPlatform->UsesDistanceFields();
+}
 #endif
 
 void FStaticMeshRenderData::SerializeInlineDataRepresentations(FArchive& Ar, UStaticMesh* Owner)
@@ -386,9 +393,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 		uint8 ClassDataStripFlags = 0;
 
 #if WITH_EDITOR
-		const bool bWantToStripDistanceFieldData = Ar.IsCooking()
-			&& (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::DistanceFieldAO) || !Ar.CookingTarget()->UsesDistanceFields());
-
+		const bool bWantToStripDistanceFieldData = Ar.IsCooking() && !KeepsDistanceFieldData(Ar.CookingTarget());
 		ClassDataStripFlags |= (bWantToStripDistanceFieldData ? DistanceFieldDataStripFlag : 0);
 #endif
 

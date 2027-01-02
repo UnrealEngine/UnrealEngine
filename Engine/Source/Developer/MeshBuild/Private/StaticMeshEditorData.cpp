@@ -217,11 +217,16 @@ FMeshReductionSettings FStaticMeshEditorData::GetReductionSettings(int32 LODInde
 
 bool FStaticMeshEditorData::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) const
 {
-	if (GetOwner().NeverStream)
-	{
-		return false;
-	}
+	return !GetOwner().NeverStream && IsLODStreamingEnabled(TargetPlatform, GetLODStreaming(), GetOwner().GetLODGroup());
+}
 
+EStaticMeshLODStreaming FStaticMeshEditorData::GetLODStreaming() const
+{
+	return GetOwner().NeverStream ? EStaticMeshLODStreaming::Disabled : GetOwner().LODStreaming;
+}
+
+bool FStaticMeshEditorData::IsLODStreamingEnabled(const ITargetPlatform* TargetPlatform, EStaticMeshLODStreaming LODStreaming, FName LODGroup)
+{
 	if (UE::MeshStreaming::Private::CVarMeshStreaming.GetValueOnAnyThread() == 0)
 	{
 		return false;
@@ -235,7 +240,7 @@ bool FStaticMeshEditorData::GetEnableLODStreaming(const ITargetPlatform* TargetP
 		return false;
 	}
 
-	switch (GetOwner().LODStreaming)
+	switch (LODStreaming)
 	{
 		case EStaticMeshLODStreaming::Enabled:
 			return true;
@@ -244,7 +249,7 @@ bool FStaticMeshEditorData::GetEnableLODStreaming(const ITargetPlatform* TargetP
 		case EStaticMeshLODStreaming::Default:
 		default:
 		{
-			const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(GetOwner().GetLODGroup());
+			const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(LODGroup);
 			return LODGroupSettings.IsLODStreamingSupported();
 		}
 	}

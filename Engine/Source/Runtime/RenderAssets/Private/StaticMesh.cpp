@@ -1796,9 +1796,9 @@ void UStaticMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 	Super::AppendToClassSchema(Context);
 	UE::CoreUObject::Partials::AppendToClassSchema(*StaticClass(), Context);
 
-	// Packages cooked before the card stripping rule changed don't record it as a cook dependency.
-	const int32 CardRepresentationForCookVersion = UE::StaticMesh::Private::StaticMeshCardRepresentationForCookVersion;
-	Context.Update(&CardRepresentationForCookVersion, sizeof(CardRepresentationForCookVersion));
+	// Packages cooked with another version record other settings as cook dependencies.
+	const int32 SettingsForCookVersion = UE::StaticMesh::Private::StaticMeshSettingsForCookVersion;
+	Context.Update(&SettingsForCookVersion, sizeof(SettingsForCookVersion));
 }
 #endif
 

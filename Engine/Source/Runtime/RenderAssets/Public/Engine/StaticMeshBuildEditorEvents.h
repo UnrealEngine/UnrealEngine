@@ -16,8 +16,9 @@
 
 namespace UE::StaticMesh::Private
 {
-	// Bump when the rule for keeping card data changes. It's in the class schema, so incremental cooks recook every static mesh.
-	inline constexpr int32 StaticMeshCardRepresentationForCookVersion = 1;
+	// The version of the settings that a cooked mesh records as cook dependencies. Bump it when what is recorded, or a rule behind a
+	// recorded value, changes. It's in the class schema, so incremental cooks recook every static mesh.
+	inline constexpr int32 StaticMeshSettingsForCookVersion = 2;
 }
 
 #if WITH_EDITOR

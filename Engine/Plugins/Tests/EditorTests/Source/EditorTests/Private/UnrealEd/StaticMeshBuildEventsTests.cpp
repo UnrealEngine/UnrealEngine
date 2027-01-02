@@ -5,6 +5,7 @@
 #include "AssetCompilingManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #include "CoreMinimal.h"
 #include "DerivedDataCacheKey.h"
@@ -13,6 +14,7 @@
 #include "Editor.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Engine/Engine.h"
+#include "Engine/RendererSettings.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMeshBuildEditorEvents.h"
@@ -38,6 +40,7 @@
 #include "Modules/ModuleManager.h"
 #include "NaniteBuilder.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 #include "PreviewScene.h"
 #include "ScopedTransaction.h"
 #include "StaticMeshBuild/IStaticMeshBuildHost.h"
@@ -282,10 +285,10 @@ bool FStaticMeshDerivedDataKeyIsStableTest::RunTest(const FString& Parameters)
  * The class schema hash of UStaticMesh decides when cooked static mesh packages are invalidated. Its code adds, after its
  * parent's code, the render data version (with the mesh utilities version, which names the project's mesh reduction module),
  * the Nanite builder version (a guid, then suffixes from the project's Nanite console variables), the mesh card and
- * distance field constants, which come from console variables that a project's ini files can set, and the card
- * representation cook version; the editor ini's [AppendToClassSchema] text for the class and its parents follows. The test
- * rebuilds the hash from those inputs, and pins only the render data version guid, the Nanite builder guid and the card
- * representation cook version, which no project setting changes. A version bump fails the pin: update the value then.
+ * distance field constants, which come from console variables that a project's ini files can set, and the version of the
+ * settings recorded for cooks; the editor ini's [AppendToClassSchema] text for the class and its parents follows. The test
+ * rebuilds the hash from those inputs, and pins only the render data version guid, the Nanite builder guid and the version
+ * of the recorded settings, which no project setting changes. A version bump fails the pin: update the value then.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshClassSchemaIsStableTest, "Editor.Meshes.StaticMesh.ClassSchemaIsStable", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -325,17 +328,17 @@ bool FStaticMeshClassSchemaIsStableTest::RunTest(const FString& Parameters)
 	const auto AppendCode = [&AppendConstants](FAppendToClassSchemaContext& Context)
 	{
 		AppendConstants(Context);
-		// Mirrors StaticMeshCardRepresentationForCookVersion in StaticMeshBuildEditorEvents.h; a bump there fails this test, like the version pins below.
-		const int32 CardRepresentationForCookVersion = 1;
-		Context.Update(&CardRepresentationForCookVersion, sizeof(CardRepresentationForCookVersion));
+		// Mirrors StaticMeshSettingsForCookVersion in StaticMeshBuildEditorEvents.h; a bump there fails this test, like the version pins below.
+		const int32 SettingsForCookVersion = 2;
+		Context.Update(&SettingsForCookVersion, sizeof(SettingsForCookVersion));
 	};
 
 	// The class's code adds exactly these inputs, in this order, after its parent's.
 	const FString CodeHash = HashOf([](FAppendToClassSchemaContext& Context) { UStaticMesh::AppendToClassSchema(Context); });
-	UTEST_EQUAL(TEXT("The class's code adds the versions, the mesh card and distance field constants and the card cook version after its parent's"), HashOf(AppendCode), CodeHash);
+	UTEST_EQUAL(TEXT("The class's code adds the versions, the mesh card and distance field constants and the cook settings version after its parent's"), HashOf(AppendCode), CodeHash);
 	UTEST_NOT_EQUAL(TEXT("The static mesh adds to its parent's class schema"), HashOf([](FAppendToClassSchemaContext& Context) { UStaticMesh::Super::AppendToClassSchema(Context); }), CodeHash);
 	UTEST_NOT_EQUAL(TEXT("The mesh card and distance field constants are in the class schema"), HashOf(AppendVersions), CodeHash);
-	UTEST_NOT_EQUAL(TEXT("The card cook version is in the class schema"), HashOf(AppendConstants), CodeHash);
+	UTEST_NOT_EQUAL(TEXT("The cook settings version is in the class schema"), HashOf(AppendConstants), CodeHash);
 
 	// The class schema is the code's inputs, then the [AppendToClassSchema] editor ini text of the class and of each parent.
 	const FString ExpectedHash = HashOf([&AppendCode](FAppendToClassSchemaContext& Context)
@@ -1369,10 +1372,131 @@ bool FStaticMeshBuildDispatchTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace UE::Private::StaticMeshBuildEventsTest
+{
+
+// What an incremental cook compares: the value of the settings that the mesh records through the function when it cooks.
+FString HashRecordedSettings(UStaticMesh* StaticMesh, const ITargetPlatform* Platform, const TCHAR* FunctionName, int32& NumMessages)
+{
+	// A cook initializes the functions when it starts, and the editor may not have cooked yet
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	UE::Cook::Dependency::Private::CookInitialize();
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
+
+	FObjectSaveContextData Data;
+	Data.TargetPlatform = Platform;
+	UE::Cook::FCookEventContext Event(Data);
+	StaticMesh->OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, Event);
+	FBlake3 Hasher;
+	UE::Cook::FCookDependencyContext Context(&Hasher, [&NumMessages](ELogVerbosity::Type, FString&&, bool) { ++NumMessages; }, NAME_None);
+	for (const UE::Cook::FCookDependency& Each : Data.BuildResultDependencies.FindChecked(UE::Cook::BuildResult::NAME_Load))
+	{
+		if (Each.GetFunctionName() == FName(FunctionName))
+		{
+			Each.UpdateHash(Context);
+		}
+	}
+	return LexToString(Hasher.Finalize());
+}
+
+} // namespace UE::Private::StaticMeshBuildEventsTest
+
 /**
- * A cook's PlatformCookDependencies event on a static mesh records, through its partials, the two platform settings its
- * cooked data depends on: ray tracing support and card representation, each as a function dependency with its version and
- * the platform name. A save that isn't a cook and the interface's defaults record nothing.
+ * The LOD group of the running platform decides whether an LOD with its own source counts as reduced, also in a cook for a platform
+ * that has LOD groups of its own. Such an LOD cooks with the section flags of LOD 0, so a change of the group changes the cooked
+ * mesh, and the settings that the mesh records for the other platform.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshRunningPlatformLODGroupTest, "Editor.Meshes.StaticMesh.RunningPlatformLODGroup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FStaticMeshRunningPlatformLODGroupTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::StaticMeshBuildEventsTest;
+
+	ITargetPlatformManagerModule& PlatformManager = GetTargetPlatformManagerRef();
+	const ITargetPlatform* RunningPlatform = PlatformManager.GetRunningTargetPlatform();
+	UTEST_NOT_NULL(TEXT("The running target platform"), RunningPlatform);
+	FStaticMeshLODSettings& RunningGroups = const_cast<FStaticMeshLODSettings&>(RunningPlatform->GetStaticMeshLODSettings());
+	ITargetPlatform* const* OtherPlatform = PlatformManager.GetTargetPlatforms().FindByPredicate([&RunningGroups](const ITargetPlatform* Platform)
+	{
+		return &Platform->GetStaticMeshLODSettings() != &RunningGroups;
+	});
+	if (!OtherPlatform)
+	{
+		AddInfo(TEXT("This editor has no target platform with LOD groups of its own"));
+		return true;
+	}
+
+	UStaticMesh* StaticMesh = CreateCubeMesh();
+	FStaticMeshEditorData& EditorData = StaticMesh->GetPartial<FStaticMeshEditorData>();
+	EditorData.SetNumSourceModels(2);
+	const FMeshDescription Source = *EditorData.GetMeshDescription(0);
+	*EditorData.CreateMeshDescription(1) = Source;
+	UStaticMesh::FCommitMeshDescriptionParams Params;
+	Params.bUseHashAsGuid = true;
+	Params.bMarkPackageDirty = false;
+	EditorData.CommitMeshDescription(1, Params);
+	EditorData.GetSourceModel(1).ReductionSettings.PercentTriangles = 1.0f;
+	EditorData.GetSourceModel(1).ReductionSettings.PercentVertices = 1.0f;
+	FMeshSectionInfo NoShadow(0);
+	NoShadow.bCastShadow = false;
+	StaticMesh->GetSectionInfoMap().Set(0, 0, FMeshSectionInfo(0));
+	StaticMesh->GetSectionInfoMap().Set(1, 0, NoShadow);
+	TArray<FText> Errors;
+	StaticMesh->Build(/*bInSilent*/ true, &Errors);
+	UTEST_TRUE(TEXT("Render data was built"), HasBuiltRenderData(StaticMesh));
+
+	int32 NumMessages = 0;
+	const auto HashSettings = [StaticMesh, OtherPlatform, &NumMessages]()
+	{
+		return HashRecordedSettings(StaticMesh, *OtherPlatform, TEXT("HashStaticMeshSettingsForCook"), NumMessages);
+	};
+	const auto CastsShadow = [this, StaticMesh, OtherPlatform](const TCHAR* What, bool bExpected)
+	{
+		StaticMesh->ClearAllCachedCookedPlatformData();
+		StaticMesh->BeginCacheForCookedPlatformData(*OtherPlatform);
+		UTEST_TRUE(TEXT("The cooked platform data finishes loading"), WaitForCookedPlatformData(StaticMesh, *OtherPlatform));
+		FStaticMeshRenderData& RenderData = UStaticMesh::GetPlatformStaticMeshRenderData(StaticMesh, *OtherPlatform);
+		UTEST_EQUAL(TEXT("The mesh cooks both LODs"), RenderData.LODResources.Num(), 2);
+		// The save does this before it writes the LODs: data from the cache has the flags that it was stored with.
+		IStaticMeshDerivedDataEvents::Get(StaticMesh).ResolveSectionInfo(RenderData);
+		UTEST_EQUAL(What, bool(RenderData.LODResources[1].Sections[0].bCastShadow), bExpected);
+		return true;
+	};
+
+	// Builds of other meshes read the groups on worker threads
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	const FString Settings = HashSettings();
+	if (!CastsShadow(TEXT("LOD 1 cooks with its own flags"), false))
+	{
+		return false;
+	}
+	{
+		const FStaticMeshLODSettings Saved = RunningGroups;
+		ON_SCOPE_EXIT
+		{
+			FAssetCompilingManager::Get().FinishAllCompilation();
+			RunningGroups = Saved;
+		};
+		RunningGroups = FStaticMeshLODSettings();
+		const TPair<FName, FString> Group(NAME_None, TEXT("(LODPercentTrianglesMult=34)"));
+		RunningGroups.Initialize(MakeArrayView(&Group, 1));
+		UTEST_NOT_EQUAL(TEXT("The running platform's group is recorded"), HashSettings(), Settings);
+		if (!CastsShadow(TEXT("LOD 1 cooks with the flags of LOD 0 when the running platform reduces it"), true))
+		{
+			return false;
+		}
+	}
+	UTEST_EQUAL(TEXT("The settings are the same again"), HashSettings(), Settings);
+	UTEST_EQUAL(TEXT("The values are read without a message"), NumMessages, 0);
+	StaticMesh->ClearAllCachedCookedPlatformData();
+	return true;
+}
+
+/**
+ * A cook's PlatformCookDependencies event on a static mesh records, through its partials, the settings its cooked data depends
+ * on: one function dependency for those of the mesh build and one for those of Engine, each with its version and the platform
+ * name. The value of the second changes with each distance field, card and collision setting that the mesh uses and with the optional
+ * Nanite pages. A save that isn't a cook and the interface's defaults record nothing. RenderCooker's tests cover the values of the first.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshCookDependenciesTest, "Editor.Meshes.StaticMesh.CookDependencies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1395,16 +1519,81 @@ bool FStaticMeshCookDependenciesTest::RunTest(const FString& Parameters)
 	{
 		return LoadDependencies->FindByPredicate([Name](const UE::Cook::FCookDependency& Each) { return Each.GetFunctionName() == FName(Name); });
 	};
-	for (const TCHAR* Name : { TEXT("HashStaticMeshRayTracingSupportForCook"), TEXT("HashStaticMeshCardRepresentationForCook") })
+	for (const TCHAR* Name : { TEXT("HashStaticMeshSettingsForCook"), TEXT("HashStaticMeshEngineSettingsForCook") })
 	{
 		const UE::Cook::FCookDependency* Dependency = FindFunction(Name);
 		UTEST_NOT_NULL(*FString::Printf(TEXT("%s is recorded"), Name), Dependency);
 		FCbFieldViewIterator Args = Dependency->GetFunctionArgs();
-		UTEST_EQUAL(*FString::Printf(TEXT("%s records version 1"), Name), (Args++).AsInt32(), 1);
+		UTEST_EQUAL(*FString::Printf(TEXT("%s records version 2"), Name), (Args++).AsInt32(), 2);
 		UTEST_EQUAL(*FString::Printf(TEXT("%s records the platform"), Name), FString((Args++).AsString()), TargetPlatform->PlatformName());
 	}
 	const int32 NumFunctions = Algo::CountIf(*LoadDependencies, [](const UE::Cook::FCookDependency& Each) { return Each.GetType() == UE::Cook::ECookDependency::Function; });
-	UTEST_EQUAL(TEXT("Only the two platform settings are recorded as functions"), NumFunctions, 2);
+	UTEST_EQUAL(TEXT("Only the two groups of settings are recorded as functions"), NumFunctions, 2);
+
+	int32 NumMessages = 0;
+	const auto HashEngineSettings = [StaticMesh, TargetPlatform, &NumMessages]()
+	{
+		return HashRecordedSettings(StaticMesh, TargetPlatform, TEXT("HashStaticMeshEngineSettingsForCook"), NumMessages);
+	};
+
+	// No other mesh builds while the settings are changed
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	{
+		const FScopedCVar<int32> Generate(TEXT("r.GenerateMeshDistanceFields"), 1);
+		const FScopedCVar<int32> Cards(TEXT("r.MeshCardRepresentation"), 1);
+		UTEST_TRUE(TEXT("The platform keeps cards"), FStaticMeshRenderData::KeepsCardRepresentationData(TargetPlatform));
+		const FString AllOn = HashEngineSettings();
+		UTEST_EQUAL(TEXT("Equal settings have equal values"), HashEngineSettings(), AllOn);
+		// The inner scopes have a tag of their own, otherwise they'd clear the outer value
+		{
+			const FScopedCVar<int32> Off(TEXT("r.MeshCardRepresentation"), 0, "Off");
+			UTEST_NOT_EQUAL(TEXT("The project's cards are recorded"), HashEngineSettings(), AllOn);
+		}
+		{
+			const FScopedCVar<int32> Off(TEXT("r.GenerateMeshDistanceFields"), 0, "Off");
+			UTEST_NOT_EQUAL(TEXT("The project's distance fields are recorded"), HashEngineSettings(), AllOn);
+			StaticMesh->bGenerateMeshDistanceField = true;
+			UTEST_EQUAL(TEXT("A mesh with a distance field of its own doesn't depend on the project's"), HashEngineSettings(), AllOn);
+			StaticMesh->bGenerateMeshDistanceField = false;
+		}
+	}
+	{
+		URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();
+		const FPerPlatformBool SavedSetting = RendererSettings->bNaniteStreamableBulkDataOptional;
+		ON_SCOPE_EXIT { RendererSettings->bNaniteStreamableBulkDataOptional = SavedSetting; };
+		RendererSettings->bNaniteStreamableBulkDataOptional = FPerPlatformBool(false);
+		const FString PagesRequired = HashEngineSettings();
+		RendererSettings->bNaniteStreamableBulkDataOptional = FPerPlatformBool(true);
+		UTEST_NOT_EQUAL(TEXT("The optional Nanite pages are recorded"), HashEngineSettings(), PagesRequired);
+	}
+	{
+		UPhysicsSettings* Physics = UPhysicsSettings::Get();
+		const TEnumAsByte<ECollisionTraceFlag> SavedComplexity = Physics->DefaultShapeComplexity;
+		const bool bSavedUVs = Physics->bSupportUVFromHitResults;
+		ON_SCOPE_EXIT
+		{
+			Physics->DefaultShapeComplexity = SavedComplexity;
+			Physics->bSupportUVFromHitResults = bSavedUVs;
+		};
+		const auto HashWith = [Physics, &HashEngineSettings](ECollisionTraceFlag Complexity, bool bUVs)
+		{
+			Physics->DefaultShapeComplexity = Complexity;
+			Physics->bSupportUVFromHitResults = bUVs;
+			return HashEngineSettings();
+		};
+		FStaticMeshEngineData& EngineData = StaticMesh->GetPartial<FStaticMeshEngineData>();
+		EngineData.SetBodySetup(nullptr);
+		UTEST_EQUAL(TEXT("A mesh without a body doesn't depend on the physics settings"), HashWith(CTF_UseSimpleAsComplex, true), HashWith(CTF_UseSimpleAndComplex, false));
+		EngineData.CreateBodySetup();
+		EngineData.GetBodySetup()->CollisionTraceFlag = CTF_UseDefault;
+		const FString Both = HashWith(CTF_UseSimpleAndComplex, false);
+		UTEST_NOT_EQUAL(TEXT("The project's shape complexity is recorded"), HashWith(CTF_UseComplexAsSimple, false), Both);
+		UTEST_NOT_EQUAL(TEXT("The project's collision UVs are recorded"), HashWith(CTF_UseSimpleAndComplex, true), Both);
+		UTEST_EQUAL(TEXT("Collision without triangles doesn't depend on the UVs"), HashWith(CTF_UseSimpleAsComplex, true), HashWith(CTF_UseSimpleAsComplex, false));
+		EngineData.GetBodySetup()->CollisionTraceFlag = CTF_UseSimpleAndComplex;
+		UTEST_EQUAL(TEXT("A body with a complexity of its own doesn't depend on the project's"), HashWith(CTF_UseComplexAsSimple, false), Both);
+	}
+	UTEST_EQUAL(TEXT("The values are read without a message"), NumMessages, 0);
 
 	FObjectSaveContextData NotCookingData;
 	UE::Cook::FCookEventContext NotCookingContext(NotCookingData);

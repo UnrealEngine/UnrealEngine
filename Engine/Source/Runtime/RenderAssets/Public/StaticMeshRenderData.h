@@ -284,6 +284,9 @@ public:
 #if WITH_EDITOR
 	/** Whether cooked data for this platform keeps the card representation data. */
 	UE_API static bool KeepsCardRepresentationData(const ITargetPlatform* TargetPlatform);
+
+	/** Whether cooked data for this platform keeps the distance field data. */
+	UE_API static bool KeepsDistanceFieldData(const ITargetPlatform* TargetPlatform);
 #endif
 
 private:

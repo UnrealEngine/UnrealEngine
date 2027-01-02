@@ -15,6 +15,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshMinLODSettings.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -36,10 +37,12 @@
 #include "Rendering/NaniteResourceData.h"
 #include "Serialization/CustomVersion.h"
 #include "SpeedTreeWind.h"
+#include "StaticMeshAttributes.h"
 #include "StaticMeshBuildGlobals.h"
 #include "StaticMeshDerivedData.h"
 #include "StaticMeshDescription.h"
 #include "StaticMeshEditorData.h"
+#include "StaticMeshLODGroup.h"
 #include "StaticMeshLODResources.h"
 #include "StaticMeshOperations.h"
 #include "StaticMeshRenderData.h"
@@ -56,6 +59,7 @@
 #include "UObject/Package.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/RenderingObjectVersion.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace UE::Cook::Tests::StaticMeshCook
 {
@@ -294,42 +298,465 @@ TEST_CASE("RenderCooker::StaticMeshCook::The class schema has the static mesh ve
 	FString Version = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().STATICMESH_DERIVEDDATA_VER).ToString() + TEXT("_");
 	GetEditorMeshBuilderProvider()->AppendToDDCKey(nullptr, Version, EMeshBuilderDDCKeyFlags::StaticMeshBuildVersion);
 
-	// The class adds the version, then the version of the mesh card settings, as with Engine
+	// The class adds the version, then the version of the settings that are cook dependencies, as with Engine
 	const FString Expected = HashOf([&Version](FAppendToClassSchemaContext& Context)
 	{
 		UStaticMesh::Super::AppendToClassSchema(Context);
 		Context.Update(*Version, Version.Len() * sizeof(TCHAR));
-		const int32 CardRepresentationForCookVersion = 1;
-		Context.Update(&CardRepresentationForCookVersion, sizeof(CardRepresentationForCookVersion));
+		const int32 SettingsForCookVersion = 2;
+		Context.Update(&SettingsForCookVersion, sizeof(SettingsForCookVersion));
 	});
 	CHECK(HashOf([](FAppendToClassSchemaContext& Context) { UStaticMesh::AppendToClassSchema(Context); }) == Expected);
 }
 
-// Catches: an incremental cook that keeps cooked meshes after the platform's ray tracing setting changed.
-TEST_CASE("RenderCooker::StaticMeshCook::The ray tracing setting is a cook dependency", "[RenderCooker][StaticMesh]")
+// Sets a console variable while it lives. One inside another can set the same variable.
+class FScopedSetting
 {
-	UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+public:
+	FScopedSetting(const TCHAR* Name, int32 Value)
+		: Variable(IConsoleManager::Get().FindConsoleVariable(Name))
+	{
+		REQUIRE(Variable);
+		if ((Variable->GetFlags() & ECVF_SetByMask) == ECVF_SetByCode)
+		{
+			OuterValue = Variable->GetInt();
+		}
+		Variable->Set(Value, ECVF_SetByCode);
+		REQUIRE(Variable->GetInt() == Value);
+	}
+
+	~FScopedSetting()
+	{
+		if (OuterValue)
+		{
+			Variable->Set(*OuterValue, ECVF_SetByCode);
+		}
+		else
+		{
+			Variable->Unset(ECVF_SetByCode);
+		}
+	}
+
+private:
+	IConsoleVariable* Variable;
+	TOptional<int32> OuterValue;
+};
+
+// Gives a platform other LOD groups while it lives, each with its text in [StaticMeshLODSettings].
+class FScopedLODGroups
+{
+public:
+	FScopedLODGroups(const ITargetPlatform* Platform, TConstArrayView<TPair<FName, FString>> Groups)
+		: Settings(const_cast<FStaticMeshLODSettings&>(Platform->GetStaticMeshLODSettings()))
+		, Saved(Settings)
+	{
+		Settings = FStaticMeshLODSettings();
+		Settings.Initialize(Groups);
+	}
+
+	~FScopedLODGroups()
+	{
+		Settings = Saved;
+	}
+
+private:
+	FStaticMeshLODSettings& Settings;
+	FStaticMeshLODSettings Saved;
+};
+
+// What an incremental cook compares: the values of the settings that the mesh records when it cooks.
+static FString HashRecordedSettings(UStaticMesh& Mesh)
+{
 	FObjectSaveContextData SaveData;
 	SaveData.TargetPlatform = GetTestTargetPlatform();
 	FCookEventContext CookContext(SaveData);
-	Mesh->OnCookEvent(ECookEvent::PlatformCookDependencies, CookContext);
+	Mesh.OnCookEvent(ECookEvent::PlatformCookDependencies, CookContext);
 
-	const TArray<FCookDependency>* Dependencies = SaveData.BuildResultDependencies.Find(BuildResult::NAME_Load);
-	REQUIRE(Dependencies);
-	const FCookDependency* Dependency = Dependencies->FindByPredicate([](const FCookDependency& Each) { return Each.GetFunctionName() == FName("HashStaticMeshRayTracingSupportForCook"); });
-	REQUIRE(Dependency);
-
-	// The value that the next cook compares: the setting of the recorded platform, read without an error. A cook initializes the
-	// functions when it starts, and this test may run before the first one.
+	// A cook initializes the functions when it starts, and this may run before the first one
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	Dependency::Private::CookInitialize();
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 	FBlake3 Hasher;
-	int32 NumMessages = 0;
-	FCookDependencyContext DependencyContext(&Hasher, [&NumMessages](ELogVerbosity::Type, FString&&, bool) { ++NumMessages; }, NAME_None);
-	FBlake3Hash Value;
-	Dependency->UpdateHash(DependencyContext, &Value);
-	CHECK(NumMessages == 0);
-	const bool bUsesRayTracing = UStaticMesh::DoesTargetPlatformUseRayTracing(GetTestTargetPlatform());
-	CHECK(Value == FBlake3::HashBuffer(&bUsesRayTracing, sizeof(bUsesRayTracing)));
+	FCookDependencyContext Context(&Hasher, [](ELogVerbosity::Type, FString&& Message, bool) { FAIL_CHECK(TCHAR_TO_UTF8(*Message)); }, NAME_None);
+	int32 NumFunctions = 0;
+	if (const TArray<FCookDependency>* Dependencies = SaveData.BuildResultDependencies.Find(BuildResult::NAME_Load))
+	{
+		for (const FCookDependency& Dependency : *Dependencies)
+		{
+			if (Dependency.GetType() == ECookDependency::Function)
+			{
+				Dependency.UpdateHash(Context);
+				++NumFunctions;
+			}
+		}
+	}
+	CHECK(NumFunctions == 1);
+	return LexToString(Hasher.Finalize());
+}
+
+// The cooked files of the mesh.
+static FString HashCookedFiles(UStaticMesh& Mesh)
+{
+	const FString CookedDir = MakeTestOutputDirectory();
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*CookedDir, false, true); };
+	Mesh.ClearAllCachedCookedPlatformData();
+	CookMeshPackage(Mesh, CookedDir);
+
+	TArray<FString> Files;
+	IFileManager::Get().FindFilesRecursive(Files, *CookedDir, *(Mesh.GetName() + TEXT(".*")), true, false);
+	CHECK(Files.Num() >= 2);
+	Files.Sort();
+	FBlake3 Hasher;
+	for (const FString& File : Files)
+	{
+		TArray<uint8> Contents;
+		REQUIRE(FFileHelper::LoadFileToArray(Contents, *File));
+		Hasher.Update(Contents.GetData(), Contents.Num());
+	}
+	return LexToString(Hasher.Finalize());
+}
+
+enum class EExpected { Changes, Same };
+
+// Cooks a mesh twice, the second time inside Change, and checks that the cooked files and the recorded settings either both change or
+// both stay the same.
+static void CheckSetting(const TCHAR* Name, EExpected Expected, TFunctionRef<void(UStaticMesh&)> Edit, TFunctionRef<void(TFunctionRef<void()>)> Change)
+{
+	FMaterialCookFixture Fixture;
+	TStrongObjectPtr<UStaticMesh> Mesh(LoadCube(Fixture, Name, [&Edit](UStaticMesh& NewMesh)
+	{
+		NewMesh.NeverStream = false;
+		Edit(NewMesh);
+	}));
+	REQUIRE(Mesh.IsValid());
+
+	const FString Settings = HashRecordedSettings(*Mesh);
+	const FString Files = HashCookedFiles(*Mesh);
+	bool bChangedSettings = false;
+	bool bChangedFiles = false;
+	Change([&]
+	{
+		bChangedSettings = HashRecordedSettings(*Mesh) != Settings;
+		bChangedFiles = HashCookedFiles(*Mesh) != Files;
+	});
+	CHECK(bChangedFiles == (Expected == EExpected::Changes));
+	CHECK(bChangedSettings == (Expected == EExpected::Changes));
+	CHECK(HashRecordedSettings(*Mesh) == Settings);
+	Mesh->ClearAllCachedCookedPlatformData();
+}
+
+static void AddGeneratedLOD(UStaticMesh& Mesh)
+{
+	FStaticMeshEditorData& EditorData = Mesh.GetPartial<FStaticMeshEditorData>();
+	EditorData.SetNumSourceModels(2);
+	EditorData.GetSourceModel(1).ReductionSettings.PercentTriangles = 0.5f;
+}
+
+// Starts at LOD 1 when the project sets the minimum LOD per quality level, as it does here, and at LOD 0 when it sets it per platform.
+static void SetQualityMinLOD(UStaticMesh& Mesh)
+{
+	AddGeneratedLOD(Mesh);
+	FPerQualityLevelInt MinLOD;
+	MinLOD.Default = 1;
+	Mesh.SetQualityLevelMinLOD(MinLOD);
+}
+
+// A wavy grid whose triangles are far from their neighbors in the index buffer. A build can put them in another order and reduce them,
+// which it can't with a cube.
+static void SetWavyGridSource(UStaticMesh& Mesh)
+{
+	constexpr int32 Size = 16;
+	UStaticMeshDescription* Source = UStaticMesh::CreateStaticMeshDescription();
+	FMeshDescription& Description = Source->GetMeshDescription();
+	FStaticMeshAttributes Attributes(Description);
+	TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+
+	TArray<FVertexInstanceID> Corners;
+	for (int32 Index = 0; Index < (Size + 1) * (Size + 1); ++Index)
+	{
+		const FVertexID Vertex = Description.CreateVertex();
+		const float X = float(Index % (Size + 1));
+		const float Y = float(Index / (Size + 1));
+		Positions[Vertex] = FVector3f(X, Y, 2.f * FMath::Sin(X) * FMath::Cos(Y)) * 10.f;
+		Corners.Add(Description.CreateVertexInstance(Vertex));
+	}
+	const FPolygonGroupID Group = Description.CreatePolygonGroup();
+	for (int32 Index = 0; Index < Size * Size; ++Index)
+	{
+		const int32 Quad = (Index * 97) % (Size * Size); // 97 has no factor in common with the count, so each quad comes once
+		const int32 First = (Quad / Size) * (Size + 1) + Quad % Size;
+		Description.CreateTriangle(Group, { Corners[First], Corners[First + Size + 1], Corners[First + 1] });
+		Description.CreateTriangle(Group, { Corners[First + 1], Corners[First + Size + 1], Corners[First + Size + 2] });
+	}
+
+	FStaticMeshEditorData& EditorData = Mesh.GetPartial<FStaticMeshEditorData>();
+	*EditorData.CreateMeshDescription(0) = Description;
+	EditorData.CommitMeshDescription(0);
+}
+
+static void EnableNanite(UStaticMesh& Mesh)
+{
+	FMeshNaniteSettings Settings = Mesh.GetNaniteSettings();
+	Settings.bEnabled = true;
+	Mesh.SetNaniteSettings(Settings);
+	Mesh.bSupportRayTracing = true;
+}
+
+// The values that a test points the setting of the project at. The last one stays: the tests run with quality levels.
+static const bool GMinLODPerPlatform = false;
+static const bool GMinLODPerQualityLevel = true;
+
+// Catches: an incremental cook that keeps a cooked mesh after a setting changed that changes its files, and one that cooks a mesh again
+// for a setting that it doesn't use. r.Nanite.ProjectEnabled and r.Nanite.ForceEnableMeshes aren't here: a process reads them once.
+TEST_CASE("RenderCooker::StaticMeshCook::A setting is a cook dependency of the meshes it changes", "[RenderCooker][StaticMesh]")
+{
+	const auto NoEdit = [](UStaticMesh&) {};
+	const ITargetPlatform* Platform = GetTestTargetPlatform();
+
+	SECTION("Nothing changes")
+	{
+		CheckSetting(TEXT("SM_Unchanged"), EExpected::Same, NoEdit, [](TFunctionRef<void()> Cook) { Cook(); });
+	}
+
+	SECTION("Depth-only index buffers")
+	{
+		CheckSetting(TEXT("SM_DepthOnly"), EExpected::Changes, NoEdit, [](TFunctionRef<void()> Cook)
+		{
+			FScopedSetting Setting(TEXT("r.SupportDepthOnlyIndexBuffers"), 1);
+			Cook();
+		});
+	}
+
+	SECTION("Reversed index buffers")
+	{
+		CheckSetting(TEXT("SM_Reversed"), EExpected::Changes, NoEdit, [](TFunctionRef<void()> Cook)
+		{
+			FScopedSetting Setting(TEXT("r.SupportReversedIndexBuffers"), 1);
+			Cook();
+		});
+	}
+
+	SECTION("Triangle order")
+	{
+		CheckSetting(TEXT("SM_TriangleOrder"), EExpected::Changes, SetWavyGridSource, [](TFunctionRef<void()> Cook)
+		{
+			FScopedSetting Setting(TEXT("r.TriangleOrderOptimization"), 2);
+			Cook();
+		});
+	}
+
+	SECTION("Stripping below the minimum LOD")
+	{
+		CheckSetting(TEXT("SM_Strip"), EExpected::Changes, SetQualityMinLOD, [](TFunctionRef<void()> Cook)
+		{
+			FScopedSetting Setting(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 1);
+			Cook();
+		});
+	}
+
+	SECTION("Stripping below the minimum LOD, for a mesh without one")
+	{
+		CheckSetting(TEXT("SM_StripNone"), EExpected::Same, AddGeneratedLOD, [](TFunctionRef<void()> Cook)
+		{
+			FScopedSetting Setting(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 1);
+			Cook();
+		});
+	}
+
+	SECTION("Mobile minimum LOD on desktop")
+	{
+		FScopedSetting Strip(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 1);
+		CheckSetting(TEXT("SM_Mobile"), EExpected::Changes, NoEdit, [](TFunctionRef<void()> Cook)
+		{
+			FScopedSetting Keep(TEXT("r.StaticMesh.KeepMobileMinLODSettingOnDesktop"), 1);
+			Cook();
+		});
+	}
+
+	SECTION("Minimum LOD per quality level")
+	{
+		CheckSetting(TEXT("SM_QualityLevel"), EExpected::Changes, SetQualityMinLOD, [](TFunctionRef<void()> Cook)
+		{
+			UE::StaticMesh::FStaticMeshMinLODSettings::SetPerQualityLevelSetting(&GMinLODPerPlatform);
+			ON_SCOPE_EXIT { UE::StaticMesh::FStaticMeshMinLODSettings::SetPerQualityLevelSetting(&GMinLODPerQualityLevel); };
+			Cook();
+		});
+	}
+
+	SECTION("Reduction of the LOD group")
+	{
+		CheckSetting(TEXT("SM_GroupReduction"), EExpected::Changes, [](UStaticMesh& Mesh) { SetWavyGridSource(Mesh); AddGeneratedLOD(Mesh); }, [Platform](TFunctionRef<void()> Cook)
+		{
+			FScopedLODGroups Groups(Platform, { { NAME_None, TEXT("(LODPercentTrianglesMult=34)") } });
+			Cook();
+		});
+	}
+
+	SECTION("Distance fields of the platform")
+	{
+		FScopedSetting On(TEXT("r.DistanceFields"), 1);
+		REQUIRE(FStaticMeshRenderData::KeepsDistanceFieldData(Platform));
+		CheckSetting(TEXT("SM_DistanceFields"), EExpected::Changes, NoEdit, [](TFunctionRef<void()> Cook)
+		{
+			FScopedSetting Setting(TEXT("r.DistanceFields"), 0);
+			Cook();
+		});
+	}
+
+	SECTION("Another LOD group")
+	{
+		FScopedSetting MeshStreaming(TEXT("r.MeshStreaming"), 1);
+		CheckSetting(TEXT("SM_OtherGroup"), EExpected::Same, AddGeneratedLOD, [Platform](TFunctionRef<void()> Cook)
+		{
+			FScopedLODGroups Groups(Platform, { { TEXT("Other"), TEXT("(LODPercentTrianglesMult=34,MaxNumStreamedLODs=8,bSupportLODStreaming=1)") } });
+			Cook();
+		});
+	}
+
+	SECTION("LOD streaming of the LOD group")
+	{
+		FScopedSetting MeshStreaming(TEXT("r.MeshStreaming"), 1);
+		CheckSetting(TEXT("SM_GroupStreams"), EExpected::Changes, AddGeneratedLOD, [Platform](TFunctionRef<void()> Cook)
+		{
+			FScopedLODGroups Groups(Platform, { { NAME_None, TEXT("(MaxNumStreamedLODs=8,bSupportLODStreaming=1)") } });
+			Cook();
+		});
+	}
+
+	SECTION("LOD streaming of the LOD group, for a mesh that never streams")
+	{
+		FScopedSetting MeshStreaming(TEXT("r.MeshStreaming"), 1);
+		CheckSetting(TEXT("SM_NeverStreams"), EExpected::Same, [](UStaticMesh& Mesh) { AddGeneratedLOD(Mesh); Mesh.NeverStream = true; }, [Platform](TFunctionRef<void()> Cook)
+		{
+			FScopedLODGroups Groups(Platform, { { NAME_None, TEXT("(MaxNumStreamedLODs=8,bSupportLODStreaming=1)") } });
+			Cook();
+		});
+	}
+
+	SECTION("Settings of LODs that stream")
+	{
+		FScopedSetting MeshStreaming(TEXT("r.MeshStreaming"), 1);
+		FScopedLODGroups Streaming(Platform, { { NAME_None, TEXT("(MaxNumStreamedLODs=8,bSupportLODStreaming=1)") } });
+
+		SECTION("Mesh streaming")
+		{
+			CheckSetting(TEXT("SM_MeshStreaming"), EExpected::Changes, AddGeneratedLOD, [](TFunctionRef<void()> Cook)
+			{
+				FScopedSetting Setting(TEXT("r.MeshStreaming"), 0);
+				Cook();
+			});
+		}
+
+		SECTION("Number of streamed LODs")
+		{
+			CheckSetting(TEXT("SM_NumStreamed"), EExpected::Changes, AddGeneratedLOD, [Platform](TFunctionRef<void()> Cook)
+			{
+				FScopedLODGroups Groups(Platform, { { NAME_None, TEXT("(MaxNumStreamedLODs=0,bSupportLODStreaming=1)") } });
+				Cook();
+			});
+		}
+
+		SECTION("Number of optional LODs")
+		{
+			CheckSetting(TEXT("SM_NumOptional"), EExpected::Changes, SetQualityMinLOD, [Platform](TFunctionRef<void()> Cook)
+			{
+				FScopedLODGroups Groups(Platform, { { NAME_None, TEXT("(MaxNumStreamedLODs=8,MaxNumOptionalLODs=8,bSupportLODStreaming=1)") } });
+				Cook();
+			});
+		}
+	}
+
+	SECTION("Ray tracing proxies")
+	{
+		FScopedSetting RayTracing(TEXT("r.RayTracing"), 1);
+		REQUIRE(UStaticMesh::DoesTargetPlatformUseRayTracing(Platform));
+
+		SECTION("Ray tracing off")
+		{
+			CheckSetting(TEXT("SM_RayTracing"), EExpected::Changes, NoEdit, [](TFunctionRef<void()> Cook)
+			{
+				FScopedSetting Setting(TEXT("r.RayTracing"), 0);
+				Cook();
+			});
+		}
+
+		SECTION("For every mesh")
+		{
+			CheckSetting(TEXT("SM_ProxyProject"), EExpected::Changes, EnableNanite, [](TFunctionRef<void()> Cook)
+			{
+				FScopedSetting Setting(TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"), 1);
+				Cook();
+			});
+		}
+
+		SECTION("For every mesh, and a mesh without Nanite")
+		{
+			CheckSetting(TEXT("SM_ProxyNoNanite"), EExpected::Same, NoEdit, [](TFunctionRef<void()> Cook)
+			{
+				FScopedSetting Setting(TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"), 1);
+				Cook();
+			});
+		}
+
+		SECTION("Off")
+		{
+			FScopedSetting Project(TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"), 1);
+			CheckSetting(TEXT("SM_ProxyOff"), EExpected::Changes, EnableNanite, [](TFunctionRef<void()> Cook)
+			{
+				FScopedSetting Setting(TEXT("r.StaticMesh.RayTracingProxies"), 0);
+				Cook();
+			});
+		}
+
+		SECTION("Off, when the triangles of LOD 1 have no limit")
+		{
+			FScopedSetting Project(TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"), 1);
+			FScopedSetting Limit(TEXT("r.StaticMesh.RayTracingProxies.LOD1MaxNumOfTriangles"), -1);
+			CheckSetting(TEXT("SM_ProxyNoLimit"), EExpected::Changes, EnableNanite, [](TFunctionRef<void()> Cook)
+			{
+				FScopedSetting Setting(TEXT("r.StaticMesh.RayTracingProxies"), 0);
+				Cook();
+			});
+		}
+
+		SECTION("Triangles of LOD 1")
+		{
+			FScopedSetting Project(TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"), 1);
+			CheckSetting(TEXT("SM_ProxyLOD1"), EExpected::Changes, [](UStaticMesh& Mesh) { SetWavyGridSource(Mesh); EnableNanite(Mesh); }, [](TFunctionRef<void()> Cook)
+			{
+				FScopedSetting Setting(TEXT("r.StaticMesh.RayTracingProxies.LOD1MaxNumOfTriangles"), 128);
+				Cook();
+			});
+		}
+	}
+}
+
+// Catches: an incremental cook that keeps cooked meshes after the project started to update the LOD groups at load, or changed a group
+// that it updates. The test of the update itself shows that the mesh gets other LODs.
+TEST_CASE("RenderCooker::StaticMeshCook::The LOD groups that are updated at load are cook dependencies", "[RenderCooker][StaticMesh]")
+{
+	UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+	const FString NoGroup = HashRecordedSettings(*Mesh);
+	Mesh->SetLODGroup_Unsafe(TEXT("SmallProp"));
+	const FString Group = HashRecordedSettings(*Mesh);
+
+	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	REQUIRE(RunningPlatform);
+	TGuardValue<int32> UpdateAtLoad(UE::StaticMesh::Private::GUpdateMeshLODGroupSettingsAtLoad, 1);
+	CHECK(HashRecordedSettings(*Mesh) != Group);
+	{
+		const auto HashWith = [RunningPlatform, Mesh](const TCHAR* SmallProp)
+		{
+			FScopedLODGroups Groups(RunningPlatform, { { TEXT("SmallProp"), SmallProp } });
+			return HashRecordedSettings(*Mesh);
+		};
+		const FString Base = HashWith(TEXT("(NumLODs=2,LightMapResolution=64,LODPercentTriangles=50)"));
+		CHECK(HashWith(TEXT("(NumLODs=3,LightMapResolution=64,LODPercentTriangles=50)")) != Base);
+		CHECK(HashWith(TEXT("(NumLODs=2,LightMapResolution=32,LODPercentTriangles=50)")) != Base);
+		CHECK(HashWith(TEXT("(NumLODs=2,LightMapResolution=64,LODPercentTriangles=25)")) != Base);
+	}
+	Mesh->SetLODGroup_Unsafe(NAME_None);
+	CHECK(HashRecordedSettings(*Mesh) == NoGroup);
 }
 
 // Catches: an assert in the cooked platform data functions for a mesh without render data, and a cooker that waits for it forever.
@@ -632,10 +1059,6 @@ static void PrepareAsSavedWith(UStaticMesh& Mesh, const FGuid& Key, int32 Versio
 	REQUIRE(Mesh.GetLinkerCustomVersion(Key) == Version);
 	IStaticMeshDerivedDataEvents::Get(&Mesh).PrepareLoadedMeshForCook();
 }
-
-// The values that a test points the setting of the project at. The last one stays: the tests run with quality levels.
-static const bool GMinLODPerPlatform = false;
-static const bool GMinLODPerQualityLevel = true;
 
 // Catches: one of the checks missing or wrong. Each case changes a loaded mesh that needs nothing in one way, prepares it again and
 // expects the error for that reason, and no other. Most of these versions can't be set in the file: geometry is read by them too.

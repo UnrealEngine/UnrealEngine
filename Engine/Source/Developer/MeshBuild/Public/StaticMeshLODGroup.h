@@ -27,6 +27,7 @@
 
 #define UE_API MESHBUILD_API
 
+class FArchive;
 class ITargetPlatform;
 class ITargetPlatformSettings;
 
@@ -91,6 +92,11 @@ public:
 
 	/** Applies global settings tweaks for the specified LOD. */
 	UE_API FMeshReductionSettings GetSettings(const FMeshReductionSettings& InSettings, int32 LODIndex) const;
+
+#if WITH_EDITOR
+	/** Writes what GetSettings applies, for the cook dependency of the meshes in this group. */
+	UE_API void SerializeSettingsTweaksForCook(FArchive& Ar) const;
+#endif
 
 private:
 	/** FStaticMeshLODSettings initializes group entries. */
