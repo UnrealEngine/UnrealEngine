@@ -759,10 +759,15 @@ EMeshResult FDynamicMesh3::RemoveTriangle(int tID, bool bRemoveIsolatedVertices,
 
 EMeshResult FDynamicMesh3::SetTriangle(int tID, const FIndex3i& newv, bool bRemoveIsolatedVertices)
 {
-	// @todo support this.
-	if (ensure(HasAttributes()) == false)
+	// @todo support attributes
+	if (ensure(!HasAttributes()) == false)
 	{
 		return EMeshResult::Failed_Unsupported;
+	}
+	if (!TriangleRefCounts.IsValid(tID))
+	{
+		checkSlow(false);
+		return EMeshResult::Failed_NotATriangle;
 	}
 
 	FIndex3i tv = GetTriangle(tID);
@@ -780,11 +785,6 @@ EMeshResult FDynamicMesh3::SetTriangle(int tID, const FIndex3i& newv, bool bRemo
 		te[2] = -1;
 	}
 
-	if (!TriangleRefCounts.IsValid(tID))
-	{
-		checkSlow(false);
-		return EMeshResult::Failed_NotATriangle;
-	}
 	if (IsVertex(newv[0]) == false || IsVertex(newv[1]) == false || IsVertex(newv[2]) == false)
 	{
 		checkSlow(false);
@@ -795,16 +795,15 @@ EMeshResult FDynamicMesh3::SetTriangle(int tID, const FIndex3i& newv, bool bRemo
 		checkSlow(false);
 		return EMeshResult::Failed_BrokenTopology;
 	}
-	// look up edges. if any already have two triangles, this would
+	// look up edges. if any already have two other triangles, this would
 	// create non-manifold geometry and so we do not allow it
-	int e0 = FindEdge(newv[0], newv[1]);
-	int e1 = FindEdge(newv[1], newv[2]);
-	int e2 = FindEdge(newv[2], newv[0]);
-	if ((te[0] != -1 && e0 != InvalidID && IsBoundaryEdge(e0) == false)
-		|| (te[1] != -1 && e1 != InvalidID && IsBoundaryEdge(e1) == false)
-		|| (te[2] != -1 && e2 != InvalidID && IsBoundaryEdge(e2) == false))
+	for (int j = 0; j < 3; ++j)
 	{
-		return EMeshResult::Failed_BrokenTopology;
+		const int eid = FindEdge(newv[j], newv[(j + 1) % 3]);
+		if (eid != InvalidID && IsBoundaryEdge(eid) == false && Edges[eid].Tri.Contains(tID) == false)
+		{
+			return EMeshResult::Failed_BrokenTopology;
+		}
 	}
 
 
@@ -832,6 +831,16 @@ EMeshResult FDynamicMesh3::SetTriangle(int tID, const FIndex3i& newv, bool bRemo
 		}
 	}
 
+	// Increment refcounts before decrementing any, to avoid removing a vertex that only moves to another corner
+	for (int j = 0; j < 3; ++j)
+	{
+		if (newv[j] != tv[j])
+		{
+			Triangles[tID][j] = newv[j];
+			VertexRefCounts.Increment(newv[j]);
+		}
+	}
+
 	// Decrement vertex refcounts. If any hit 1 and we got remove-isolated flag,
 	// we need to remove that vertex
 	for (int j = 0; j < 3; ++j)
@@ -850,28 +859,14 @@ EMeshResult FDynamicMesh3::SetTriangle(int tID, const FIndex3i& newv, bool bRemo
 		}
 	}
 
-
-	// ok now re-insert with vertices
+	// Look up the edges again, because some may have been removed above
 	for (int j = 0; j < 3; ++j)
 	{
-		if (newv[j] != tv[j])
+		if (te[j] != -1)
 		{
-			Triangles[tID][j] = newv[j];
-			VertexRefCounts.Increment(newv[j]);
+			const int a = newv[j], b = newv[(j + 1) % 3];
+			AddTriangleEdge(tID, a, b, j, FindEdge(a, b));
 		}
-	}
-
-	if (te[0] != -1)
-	{
-		AddTriangleEdge(tID, newv[0], newv[1], 0, e0);
-	}
-	if (te[1] != -1)
-	{
-		AddTriangleEdge(tID, newv[1], newv[2], 1, e1);
-	}
-	if (te[2] != -1)
-	{
-		AddTriangleEdge(tID, newv[2], newv[0], 2, e2);
 	}
 
 	UpdateChangeStamps(true, true);

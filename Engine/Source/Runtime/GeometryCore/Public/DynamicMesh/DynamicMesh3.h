@@ -1383,7 +1383,7 @@ public:
 	GEOMETRYCORE_API EMeshResult RemoveTriangle(int TriangleID, bool bRemoveIsolatedVertices = true, bool bPreserveManifold = false);
 
 	/**
-	 * Rewrite the triangle to reference the new tuple of vertices.
+	 * Rewrite the triangle to reference the new tuple of vertices. Not supported on meshes with attributes.
 	 *
 	 * @todo this function currently does not guarantee that the returned mesh is well-formed. Only call if you know it's OK.
 	 */
