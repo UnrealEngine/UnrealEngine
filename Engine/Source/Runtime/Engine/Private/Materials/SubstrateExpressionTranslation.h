@@ -13,12 +13,11 @@
 #include "SubstrateExpressionTranslation.generated.h"
 
 class FMaterialCompiler;
-struct FSubstrateMaterialInfo;
 struct FSubstrateOperator;
 struct FSubstrateTranslatorDataInterface;
 
-// The legacy translation of the Substrate expression classes: Compile, CompilePreview, the Substrate material info and the
-// Substrate topology. The bodies are in MaterialExpressionSubstrate.cpp.
+// The legacy translation of the Substrate expression classes: Compile, CompilePreview and the Substrate topology. The bodies
+// are in MaterialExpressionSubstrate.cpp.
 
 #if WITH_EDITOR
 
@@ -48,7 +47,6 @@ struct FMaterialExpressionSubstrateShadingModelsTranslation : public FMaterialEx
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr /*Used to provide default values from the root node pins*/);
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -58,7 +56,6 @@ struct FMaterialExpressionSubstrateSlabBSDFTranslation : public FMaterialExpress
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -68,7 +65,6 @@ struct FMaterialExpressionSubstrateSimpleClearCoatBSDFTranslation : public FMate
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -83,7 +79,6 @@ struct FMaterialExpressionSubstrateVolumetricFogCloudBSDFTranslation : public FM
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr /*Used to provide default values from the root node pins*/);
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -93,7 +88,6 @@ struct FMaterialExpressionSubstrateUnlitBSDFTranslation : public FMaterialExpres
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -103,7 +97,6 @@ struct FMaterialExpressionSubstrateHairBSDFTranslation : public FMaterialExpress
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -113,7 +106,6 @@ struct FMaterialExpressionSubstrateEyeBSDFTranslation : public FMaterialExpressi
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -123,7 +115,6 @@ struct FMaterialExpressionSubstrateSingleLayerWaterBSDFTranslation : public FMat
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -137,7 +128,6 @@ struct FMaterialExpressionSubstrateLightFunctionTranslation : public FMaterialEx
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -147,7 +137,6 @@ struct FMaterialExpressionSubstrateToonBSDFTranslation : public FMaterialExpress
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -157,7 +146,6 @@ struct FMaterialExpressionSubstrateVolumetric6AxisBSDFTranslation : public FMate
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -171,7 +159,6 @@ struct FMaterialExpressionSubstratePostProcessTranslation : public FMaterialExpr
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -185,7 +172,6 @@ struct FMaterialExpressionSubstrateUITranslation : public FMaterialExpressionSub
 		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -195,7 +181,6 @@ struct FMaterialExpressionSubstrateConvertToDecalTranslation : public FMaterialE
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -205,7 +190,6 @@ struct FMaterialExpressionSubstrateConvertMaterialAttributesTranslation : public
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 
 	static int32 CompileCommon(class FMaterialCompiler* Compiler, int32 OutputIndex,
@@ -224,7 +208,6 @@ struct FMaterialExpressionSubstrateHorizontalMixingTranslation : public FMateria
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -234,7 +217,6 @@ struct FMaterialExpressionSubstrateVerticalLayeringTranslation : public FMateria
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -244,7 +226,6 @@ struct FMaterialExpressionSubstrateAddTranslation : public FMaterialExpressionSu
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -254,7 +235,6 @@ struct FMaterialExpressionSubstrateWeightTranslation : public FMaterialExpressio
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -264,7 +244,6 @@ struct FMaterialExpressionSubstrateSelectTranslation : public FMaterialExpressio
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -274,7 +253,6 @@ struct FMaterialExpressionSubstrateMetallicCorrectionTranslation : public FMater
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 
@@ -316,7 +294,6 @@ struct FMaterialExpressionSubstrateToonProfileParameterTranslation : public FMat
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 };
 
 UPARTIAL(UMaterialExpressionSubstrateSelectToonProfile)
@@ -325,7 +302,6 @@ struct FMaterialExpressionSubstrateSelectToonProfileTranslation : public FMateri
 	GENERATED_BODY()
 
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex) override;
 };
 

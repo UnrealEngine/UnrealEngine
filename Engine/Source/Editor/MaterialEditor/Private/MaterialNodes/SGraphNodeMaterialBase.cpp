@@ -30,6 +30,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #include "MaterialEditor.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"

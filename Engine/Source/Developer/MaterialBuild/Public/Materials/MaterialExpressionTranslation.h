@@ -12,7 +12,6 @@
 
 class FMaterialCompiler;
 class FMaterialEmitter;
-struct FSubstrateMaterialInfo;
 struct FSubstrateOperator;
 struct FSubstrateTranslatorDataInterface;
 
@@ -49,9 +48,6 @@ struct FMaterialExpressionTranslation
 
 	/** The legacy translator's code chunk for output OutputIndex in the expression's preview. Calls the owner's Compile. */
 	UE_API virtual int32 CompilePreview(FMaterialCompiler* Compiler, int32 OutputIndex);
-
-	/** Adds the Substrate shading models that output OutputIndex can produce. Adds none. */
-	UE_API virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex);
 
 	/** The Substrate operator for output OutputIndex under Parent. Reports that the expression has no Substrate data. */
 	UE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex);

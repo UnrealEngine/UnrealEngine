@@ -8,14 +8,11 @@
 #include "MaterialCompiler.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #include "Misc/SecureHash.h"
 #include "SubstrateMaterial.h"
-#if WITH_EDITORONLY_DATA
-#include "Materials/MaterialBuildData.h"
-#endif
 
 namespace Substrate
 {
@@ -82,7 +79,7 @@ void FLegacySubstrateTranslatorData::ProcessSubstrateTreeAndTopology(const FMate
 				{
 					UMaterialExpressionSubstrateConvertMaterialAttributes::SubstrateGenerateMaterialTopologyTreeCommon(
 						*this, RootNodeConversionGUID, nullptr /*Parent*/, 0,
-						BaseMaterial ? FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressions()) : 0,
+						UMaterialExpressionSubstrateConvertMaterialAttributes::GetConnectedMaterialAttributesInputs(BaseMaterial),
 						EditorOnlyData->ShadingModelFromMaterialExpression.IsConnected(),
 						// Connected attributes always carry an emissive color, the default one when no expression sets it.
 						EditorOnlyData->MaterialAttributes.IsConnected());

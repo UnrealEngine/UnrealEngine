@@ -14,6 +14,7 @@
 #include "Materials/LegacySubstrateTranslatorData.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #include "MaterialShared.h"
 #include "StaticParameterSet.h"
 #include "SubstrateDefinitions.h"

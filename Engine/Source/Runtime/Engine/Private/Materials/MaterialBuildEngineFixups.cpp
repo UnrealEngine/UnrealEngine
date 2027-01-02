@@ -38,6 +38,7 @@
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #endif
 
 // Defined in MaterialExpressions.cpp.

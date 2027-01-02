@@ -2959,20 +2959,6 @@ int32 FMaterialExpressionStaticSwitchParameterTranslation::Compile(class FMateri
 	return INDEX_NONE;
 }
 
-void FMaterialExpressionStaticSwitchParameterTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-	UMaterialExpressionStaticSwitchParameter& SwitchParameter = GetOwner();
-	// SUBSTRATE_TODO: this is incorrect because we should only use A or B based on GetEffectiveInput, but we have no compiler at this stage so we just gather both.
-	if (SwitchParameter.A.GetTracedInput().Expression)
-	{
-		SwitchParameter.A.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, SwitchParameter.A.OutputIndex);
-	}
-	if (SwitchParameter.B.GetTracedInput().Expression)
-	{
-		SwitchParameter.B.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, SwitchParameter.B.OutputIndex);
-	}
-}
-
 FSubstrateOperator* FMaterialExpressionStaticSwitchParameterTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	UMaterialExpressionStaticSwitchParameter& SwitchParameter = GetOwner();
@@ -3070,20 +3056,6 @@ int32 FMaterialExpressionStaticSwitchTranslation::Compile(class FMaterialCompile
 	return CompileStaticSwitchBranch(ActiveInput, &StaticSwitch, OutputIndex, Compiler);
 }
 
-void FMaterialExpressionStaticSwitchTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-	UMaterialExpressionStaticSwitch& StaticSwitch = GetOwner();
-	// SUBSTRATE_TODO: this is incorrect because we should only use A or B based on GetEffectiveInput, but we have no compiler at this stage so we just gather both.
-	if (StaticSwitch.A.GetTracedInput().Expression)
-	{
-		StaticSwitch.A.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, StaticSwitch.A.OutputIndex);
-	}
-	if (StaticSwitch.B.GetTracedInput().Expression)
-	{
-		StaticSwitch.B.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, StaticSwitch.B.OutputIndex);
-	}
-}
-
 FSubstrateOperator* FMaterialExpressionStaticSwitchTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	FExpressionInput* EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
@@ -3157,23 +3129,6 @@ int32 FMaterialExpressionQualitySwitchTranslation::Compile(class FMaterialCompil
 	FExpressionInput* EffectiveInput = GetEffectiveInput(Compiler);
 	check(EffectiveInput);
 	return EffectiveInput->Compile(Compiler);
-}
-
-void FMaterialExpressionQualitySwitchTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-	UMaterialExpressionQualitySwitch& QualitySwitch = GetOwner();
-	// SUBSTRATE_TODO: this is incorrect because we should only use a single input based on GetEffectiveInput, but we have no compiler at this stage so we just gather all.
-	if (QualitySwitch.Default.GetTracedInput().Expression)
-	{
-		QualitySwitch.Default.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, QualitySwitch.Default.OutputIndex);
-	}
-	for (int i = 0; i < EMaterialQualityLevel::Num; ++i)
-	{
-		if (QualitySwitch.Inputs[i].GetTracedInput().Expression)
-		{
-			QualitySwitch.Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, QualitySwitch.Inputs[i].OutputIndex);
-		}
-	}
 }
 
 FSubstrateOperator* FMaterialExpressionQualitySwitchTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
@@ -3374,23 +3329,6 @@ int32 FMaterialExpressionShadingPathSwitchTranslation::Compile(class FMaterialCo
 	FExpressionInput* EffectiveInput = GetEffectiveInput(Compiler);
 	check(EffectiveInput);
 	return EffectiveInput->Compile(Compiler);
-}
-
-void FMaterialExpressionShadingPathSwitchTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-	UMaterialExpressionShadingPathSwitch& ShadingPathSwitch = GetOwner();
-	// SUBSTRATE_TODO: this is incorrect because we should only use a single input based on GetEffectiveInput, but we have no compiler at this stage so we just gather all.
-	if (ShadingPathSwitch.Default.GetTracedInput().Expression)
-	{
-		ShadingPathSwitch.Default.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, ShadingPathSwitch.Default.OutputIndex);
-	}
-	for (int i = 0; i < ERHIShadingPath::Num; ++i)
-	{
-		if (ShadingPathSwitch.Inputs[i].GetTracedInput().Expression)
-		{
-			ShadingPathSwitch.Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, ShadingPathSwitch.Inputs[i].OutputIndex);
-		}
-	}
 }
 
 FSubstrateOperator* FMaterialExpressionShadingPathSwitchTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
@@ -4680,18 +4618,6 @@ int32 FMaterialExpressionMaterialFunctionCallTranslation::Compile(class FMateria
 	return ReturnValue;
 }
 
-void FMaterialExpressionMaterialFunctionCallTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-	UMaterialExpressionMaterialFunctionCall& Call = GetOwner();
-	if (OutputIndex >= 0 && OutputIndex < Call.FunctionOutputs.Num() && Call.FunctionOutputs[OutputIndex].ExpressionOutput)
-	{
-		LinkFunctionIntoCaller(nullptr);
-		Call.FunctionOutputs[OutputIndex].ExpressionOutput->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, 0);
-		UnlinkFunctionFromCaller(nullptr);
-		return;
-	}
-}
-
 FSubstrateOperator* FMaterialExpressionMaterialFunctionCallTranslation::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	UMaterialExpressionMaterialFunctionCall& Call = GetOwner();
@@ -4887,35 +4813,6 @@ int32 FMaterialExpressionFunctionInputTranslation::CompilePreview(class FMateria
 
 	// Compile the preview value, outputting a float type
 	return Compiler->ValidCast(CompilePreviewValue(Compiler), MCT_Float3);
-}
-
-void FMaterialExpressionFunctionInputTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-	UMaterialExpressionFunctionInput& Input = GetOwner();
-	if (Input.IsResultSubstrateMaterial(OutputIndex, {}))
-	{
-		FExpressionInput* LocalPreviewDuringCompile = Input.PopEffectivePreviewDuringCompile();
-		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
-		{
-			LocalPreviewDuringCompile->GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, LocalPreviewDuringCompile->OutputIndex);
-		}
-		else if(Input.Preview.Expression && Input.bUsePreviewValueAsDefault)
-		{
-			Input.Preview.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Input.Preview.OutputIndex);
-		}
-
-		if (LocalPreviewDuringCompile)
-		{
-			Input.PushEffectivePreviewDuringCompile(LocalPreviewDuringCompile);
-		}
-
-		if (SubstrateMaterialInfo.IsValid())
-		{
-			return;
-		}
-	}
-	SubstrateMaterialInfo.AddShadingModel(SSM_DefaultLit);
-	SubstrateMaterialInfo.AddGuid(Input.MaterialExpressionGuid);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

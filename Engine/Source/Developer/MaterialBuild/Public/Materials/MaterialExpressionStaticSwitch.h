@@ -45,6 +45,7 @@ public:
 	virtual bool IsStaticExpression() const override { return true; }
 
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	//~ End UMaterialExpression Interface
 };
 #endif // WITH_EDITOR

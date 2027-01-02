@@ -25,6 +25,7 @@
 #include "Materials/MaterialExpressionUMSL.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialTranslationTesting.h"
 #include "Materials/UMSLCodeUsage.h"

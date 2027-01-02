@@ -44,6 +44,7 @@
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/VirtualTextureTranslation.h"
 #include "Materials/UMSLCompiler.h"

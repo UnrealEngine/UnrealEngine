@@ -20,6 +20,7 @@
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialProperty.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #include "Materials/SubstrateTranslatorDataInterface.h"
 #include "Materials/Translation/MaterialTextureKindTranslation.h"
 #include "Materials/Translation/MaterialEmitter.h"
@@ -797,6 +798,17 @@ bool UMaterialExpressionMaterialFunctionCall::IsResultSubstrateMaterial(int32 Ou
 	}
 }
 
+void UMaterialExpressionMaterialFunctionCall::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	if (OutputIndex >= 0 && OutputIndex < FunctionOutputs.Num() && FunctionOutputs[OutputIndex].ExpressionOutput)
+	{
+		FMaterialFunctionInterfaceEditorFunctions& FunctionEditorFunctions = MaterialFunction->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
+		FunctionEditorFunctions.LinkIntoCaller(FunctionInputs);
+		FunctionOutputs[OutputIndex].ExpressionOutput->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, 0);
+		FunctionEditorFunctions.UnlinkFromCaller();
+	}
+}
+
 EMaterialValueType UMaterialExpressionMaterialFunctionCall::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex < FunctionInputs.Num())
@@ -1228,6 +1240,34 @@ bool UMaterialExpressionFunctionInput::IsResultMaterialAttributes(int32 OutputIn
 	{
 		return false;
 	}
+}
+
+void UMaterialExpressionFunctionInput::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	if (IsResultSubstrateMaterial(OutputIndex, {}))
+	{
+		FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
+		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
+		{
+			LocalPreviewDuringCompile->GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, LocalPreviewDuringCompile->OutputIndex);
+		}
+		else if (Preview.Expression && bUsePreviewValueAsDefault)
+		{
+			Preview.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Preview.OutputIndex);
+		}
+
+		if (LocalPreviewDuringCompile)
+		{
+			PushEffectivePreviewDuringCompile(LocalPreviewDuringCompile);
+		}
+
+		if (SubstrateMaterialInfo.IsValid())
+		{
+			return;
+		}
+	}
+	SubstrateMaterialInfo.AddShadingModel(SSM_DefaultLit);
+	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
 }
 
 bool UMaterialExpressionFunctionInput::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)

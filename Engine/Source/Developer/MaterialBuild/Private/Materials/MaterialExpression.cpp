@@ -287,10 +287,6 @@ int32 FMaterialExpressionTranslation::CompilePreview(FMaterialCompiler* Compiler
 	return GetOwner().Compile(Compiler, OutputIndex);
 }
 
-void FMaterialExpressionTranslation::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-}
-
 FSubstrateOperator* FMaterialExpressionTranslation::SubstrateGenerateMaterialTopologyTree(FSubstrateTranslatorDataInterface& SubstrateTranslatorData, UMaterialExpression* Parent, int32 OutputIndex)
 {
 	const UMaterialExpression& Expression = GetOwner();
@@ -977,7 +973,6 @@ FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(c
 
 void UMaterialExpression::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	GetPartial<FMaterialExpressionTranslation>().GatherSubstrateMaterialInfo(SubstrateMaterialInfo, OutputIndex);
 }
 
 FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)

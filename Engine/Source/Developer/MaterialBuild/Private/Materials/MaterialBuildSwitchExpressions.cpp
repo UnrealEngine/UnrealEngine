@@ -285,6 +285,22 @@ bool UMaterialExpressionQualitySwitch::IsResultSubstrateMaterial(int32 OutputInd
 	return bResultSubstrateMaterial;
 }
 
+void UMaterialExpressionQualitySwitch::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	// SUBSTRATE_TODO: this is incorrect because we should only use a single input based on GetEffectiveInput, but we have no compiler at this stage so we just gather all.
+	if (Default.GetTracedInput().Expression)
+	{
+		Default.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Default.OutputIndex);
+	}
+	for (int i = 0; i < EMaterialQualityLevel::Num; ++i)
+	{
+		if (Inputs[i].GetTracedInput().Expression)
+		{
+			Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Inputs[i].OutputIndex);
+		}
+	}
+}
+
 //
 //	UMaterialExpressionFeatureLevelSwitch
 //
@@ -659,6 +675,22 @@ bool UMaterialExpressionShadingPathSwitch::IsResultSubstrateMaterial(int32 Outpu
 		bResultSubstrateMaterial = bResultSubstrateMaterial && Inputs[i].GetTracedInput().Expression && Inputs[i].GetTracedInput().Expression->IsResultSubstrateMaterial(Inputs[i].OutputIndex, RecursionGuard);
 	}
 	return bResultSubstrateMaterial;
+}
+
+void UMaterialExpressionShadingPathSwitch::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	// SUBSTRATE_TODO: this is incorrect because we should only use a single input based on GetEffectiveInput, but we have no compiler at this stage so we just gather all.
+	if (Default.GetTracedInput().Expression)
+	{
+		Default.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Default.OutputIndex);
+	}
+	for (int i = 0; i < ERHIShadingPath::Num; ++i)
+	{
+		if (Inputs[i].GetTracedInput().Expression)
+		{
+			Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Inputs[i].OutputIndex);
+		}
+	}
 }
 
 //

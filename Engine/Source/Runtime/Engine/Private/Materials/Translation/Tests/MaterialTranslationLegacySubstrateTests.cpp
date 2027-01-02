@@ -18,6 +18,7 @@
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionBuildData.h"
+#include "Materials/SubstrateMaterialInfo.h"
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "MaterialShared.h"

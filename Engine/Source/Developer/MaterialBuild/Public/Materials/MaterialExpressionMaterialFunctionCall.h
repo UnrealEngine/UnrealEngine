@@ -132,6 +132,7 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 	UE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, bool& bOutEmbeddedViaNode) override;
 	UE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	UE_API virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	UE_API virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	UE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	UE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	UE_API virtual void Build(FMaterialEmitter& Emitter) override;

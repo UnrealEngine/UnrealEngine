@@ -302,6 +302,19 @@ bool UMaterialExpressionStaticSwitch::IsResultSubstrateMaterial(int32 OutputInde
 	return false;
 }
 
+void UMaterialExpressionStaticSwitch::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	// SUBSTRATE_TODO: this is incorrect because we should only use A or B based on GetEffectiveInput, but we have no compiler at this stage so we just gather both.
+	if (A.GetTracedInput().Expression)
+	{
+		A.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, A.OutputIndex);
+	}
+	if (B.GetTracedInput().Expression)
+	{
+		B.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, B.OutputIndex);
+	}
+}
+
 void UMaterialExpressionStaticSwitch::Build(FMaterialEmitter& Em)
 {
 	const MIR::FValueRef ConditionValue = Em.CheckIsBoolean(Em.CompileWithDefaultBool(&Value, DefaultValue));
@@ -420,6 +433,19 @@ bool UMaterialExpressionStaticSwitchParameter::IsResultSubstrateMaterial(int32 O
 		return A.GetTracedInput().Expression->IsResultSubstrateMaterial(A.OutputIndex, RecursionGuard) && B.GetTracedInput().Expression->IsResultSubstrateMaterial(B.OutputIndex, RecursionGuard);
 	}
 	return false;
+}
+
+void UMaterialExpressionStaticSwitchParameter::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	// SUBSTRATE_TODO: this is incorrect because we should only use A or B based on GetEffectiveInput, but we have no compiler at this stage so we just gather both.
+	if (A.GetTracedInput().Expression)
+	{
+		A.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, A.OutputIndex);
+	}
+	if (B.GetTracedInput().Expression)
+	{
+		B.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, B.OutputIndex);
+	}
 }
 
 void UMaterialExpressionStaticSwitchParameter::Build(FMaterialEmitter& Em)
