@@ -59,7 +59,7 @@
 #define PAS_ENABLE_ASSERT 1
 #endif
 
-#if (defined(__arm64__) && defined(__APPLE__)) || defined(__aarch64__) || defined(__arm64e__)
+#if (defined(__arm64__) && defined(__APPLE__)) || defined(__aarch64__) || defined(__arm64e__) || defined(_M_ARM64EC)
 #define PAS_ARM64 1
 #if defined(__arm64e__)
 #define PAS_ARM64E 1
@@ -85,7 +85,7 @@
 #define PAS_X86 0
 #endif
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
 #define PAS_X86_64 1
 #else
 #define PAS_X86_64 0
@@ -103,7 +103,7 @@
 #define PAS_ADDRESS_BITS                 48
 #define PAS_MAX_ADDRESS                  (((uintptr_t)1 << PAS_ADDRESS_BITS) - 1)
 
-#if PAS_ARM || PAS_PLATFORM(PLAYSTATION)
+#if (PAS_ARM && !defined(_WIN32)) || PAS_PLATFORM(PLAYSTATION)
 #define PAS_MAX_GRANULES                 256
 #else
 #define PAS_MAX_GRANULES                 1024

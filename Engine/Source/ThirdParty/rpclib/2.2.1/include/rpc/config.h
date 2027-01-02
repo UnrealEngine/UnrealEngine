@@ -3,6 +3,11 @@
 #ifndef CONFIG_H_L7IVDSPZ
 #define CONFIG_H_L7IVDSPZ
 
+// @Epic: lld-link does not resolve the x64 library's /include:__dyn_tls_init to the CRT's Arm64EC symbol
+#if defined(__arm64ec__)
+#pragma comment(linker, "/include:#__dyn_tls_init")
+#endif
+
 #include <cstddef>
 #include <cstdint>
 

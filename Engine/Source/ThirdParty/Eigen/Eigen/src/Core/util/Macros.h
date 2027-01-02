@@ -226,11 +226,14 @@
 //------------------------------------------------------------------------------------------
 
 
-#if defined(__x86_64__) || (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__amd64)
+// EPIC BEGIN
+// EPIC NOTE - exclude Clang Arm64EC, which defines __x86_64__
+#if ((defined(__x86_64__) || defined(__amd64)) && !defined(__arm64ec__)) || (defined(_M_X64) && !defined(_M_ARM64EC))
   #define EIGEN_ARCH_x86_64 1
 #else
   #define EIGEN_ARCH_x86_64 0
 #endif
+// EPIC END
 
 #if defined(__i386__) || defined(_M_IX86) || defined(_X86_) || defined(__i386)
   #define EIGEN_ARCH_i386 1
