@@ -2835,7 +2835,7 @@ namespace UnrealBuildTool
 		/// <param name="toolChain">The toolchain used to build the target</param>
 		/// <param name="buildProducts">Artifacts from the build</param>
 		/// <param name="runtimeDependencies">Output runtime dependencies</param>
-		TargetReceipt PrepareReceipt(UEToolChain toolChain, List<KeyValuePair<FileReference, BuildProductType>> buildProducts, List<RuntimeDependency> runtimeDependencies)
+		internal TargetReceipt PrepareReceipt(UEToolChain toolChain, List<KeyValuePair<FileReference, BuildProductType>> buildProducts, List<RuntimeDependency> runtimeDependencies)
 		{
 			// Read the version file
 			BuildVersion? version;
@@ -2859,6 +2859,12 @@ namespace UnrealBuildTool
 					// The engine only reads manifests whose build id matches the main manifest's, so a new id hides any manifest of
 					// this target that the build no longer writes.
 					version.BuildId = Guid.NewGuid().ToString();
+				}
+				else if (Rules.InnerTestTargetRules?.ModuleTestsFamily is string moduleTestsFamily)
+				{
+					// The test programs of a family share one module manifest. With one build id for all of them, no program's build drops the modules of the others.
+					// A project's programs have their own build environment, so their id also names the project.
+					version.BuildId = UseSharedBuildEnvironment ? moduleTestsFamily : $"{moduleTestsFamily}-{ProjectFile?.GetFileNameWithoutExtension()}";
 				}
 			}
 
