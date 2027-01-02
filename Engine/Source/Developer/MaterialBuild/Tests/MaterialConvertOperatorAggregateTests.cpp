@@ -109,6 +109,21 @@ namespace
 		return Node;
 	}
 
+	// Changes one attribute a node shows, as its dropdown in the details panel does.
+	void EditAttributeName(UMaterialExpressionAggregate& Node, int32 Index, FName Name)
+	{
+		FProperty* Property = Node.GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, AttributeNames));
+		REQUIRE(Property);
+		Node.PreEditChange(Property);
+		Node.AttributeNames[Index] = Name;
+		FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet);
+		TMap<FPropertyChangeEventContainerKey, int32> ArrayIndices;
+		ArrayIndices.Add(Property, Index);
+		Event.SetArrayIndexPerObject(MakeArrayView(&ArrayIndices, 1));
+		Event.ObjectIteratorIndex = 0;
+		Node.PostEditChangeProperty(Event);
+	}
+
 	// A material whose expression edits don't go on to the material's PostEditChangeProperty.
 	TStrongObjectPtr<UMaterial> NewPreviewMaterial()
 	{
@@ -179,6 +194,21 @@ TEST_CASE("MaterialBuild::Convert::The components go where the mappings say", "[
 		REQUIRE(Translation.bSucceeded);
 		CHECK(Translation.GetPixelInput(TEXT("Roughness")) == TEXT("0.50000000f"));
 		CHECK(Translation.GetPixelInput(TEXT("BaseColor")) == TEXT("float3(0.062500000f, 0.75000000f, 0.18750000f)"));
+	}
+
+	SECTION("A scalar into a vector input fills all its components")
+	{
+		Convert->ConvertInputs.SetNum(1);
+		Convert->ConvertInputs[0].Type = EMaterialExpressionConvertType::Vector3;
+		Convert->ConvertInputs[0].ExpressionInput.Connect(0, AddConstant(*Material, 0.25f));
+		Convert->ConvertOutputs.SetNum(1);
+		Convert->ConvertMappings = { { 0, 2, 0, 0 } };
+		Inputs.Roughness.Connect(0, Convert);
+
+		const FTranslation Translation = Translate(*Material);
+		INFO(Translation.AllErrors());
+		REQUIRE(Translation.bSucceeded);
+		CHECK(Translation.GetPixelInput(TEXT("Roughness")) == TEXT("0.25000000f"));
 	}
 
 	SECTION("A mapping of something that isn't there is an error")
@@ -351,14 +381,20 @@ TEST_CASE("MaterialBuild::Operator::An edit gives the node the pins of its opera
 	CHECK(Operator->CountInputs() == 3);
 	CHECK(Host.NumReconstructedNodes == 1);
 
-	SetOperator(EMaterialExpressionOperatorKind::Sin);
-	CHECK(Operator->CountInputs() == 1);
+	// An operator with as many inputs but a fixed number of them drops the extra pin.
+	SetOperator(EMaterialExpressionOperatorKind::Subtract);
+	CHECK(Operator->CountInputs() == 2);
 	CHECK_FALSE(Operator->bAllowAddPin);
 	CHECK(Host.NumReconstructedNodes == 2);
 
+	SetOperator(EMaterialExpressionOperatorKind::Sin);
+	CHECK(Operator->CountInputs() == 1);
+	CHECK_FALSE(Operator->bAllowAddPin);
+	CHECK(Host.NumReconstructedNodes == 3);
+
 	SetOperator(EMaterialExpressionOperatorKind::Clamp);
 	CHECK(Operator->CountInputs() == 3);
-	CHECK(Host.NumReconstructedNodes == 3);
+	CHECK(Host.NumReconstructedNodes == 4);
 }
 
 // Catches an attribute that is lost, or that gets another attribute's value, when no Engine is there.
@@ -413,6 +449,13 @@ TEST_CASE("MaterialBuild::Aggregate::The attributes go through an aggregate", "[
 		Material->bUseMaterialAttributes = true;
 		Inputs.MaterialAttributes.Connect(0, Make);
 
+		// Only the customized UVs the material has are offered.
+		Material->NumCustomizedUVs = 0;
+		const int32 NumOffered = GetOfferedAttributeNames(*Make).Num();
+		Material->NumCustomizedUVs = 2;
+		CHECK(GetOfferedAttributeNames(*Make).Num() == NumOffered + 2);
+		Material->NumCustomizedUVs = 0;
+
 		const FTranslation Translation = Translate(*Material);
 		INFO(Translation.AllErrors());
 		REQUIRE(Translation.bSucceeded);
@@ -452,7 +495,8 @@ TEST_CASE("MaterialBuild::Aggregate::The attributes go through an aggregate", "[
 	}
 }
 
-// Catches an edit of the attributes that moves a connection to another attribute, or a graph node that keeps its old pins.
+// Catches an edit of the attributes that moves a connection to another attribute, lists one twice, or a graph node that keeps
+// its old pins.
 TEST_CASE("MaterialBuild::Aggregate::The connections follow their attributes through an edit", "[MaterialBuild][Aggregate]")
 {
 	const TStrongObjectPtr<UMaterial> Material = NewPreviewMaterial();
@@ -460,6 +504,9 @@ TEST_CASE("MaterialBuild::Aggregate::The connections follow their attributes thr
 	UMaterialExpressionAggregate* Node = AddUserAggregate(*Material, *Aggregate, { TEXT("Color"), TEXT("Weight") });
 	UMaterialExpressionConstant* Weight = AddConstant(*Material, 0.75f);
 	Node->Entries[1].Input.Connect(0, Weight);
+	UMaterialEditorOnlyData& Inputs = *Material->GetEditorOnlyData();
+	Inputs.BaseColor.Connect(1, Node);
+	Inputs.Roughness.Connect(2, Node);
 
 	FRecordingHost Host;
 	SetEngineHost(&Host);
@@ -473,11 +520,38 @@ TEST_CASE("MaterialBuild::Aggregate::The connections follow their attributes thr
 	REQUIRE(Host.PinRemaps.Num() == 1);
 	CHECK(Host.PinRemaps[0].bInputPins);
 	CHECK(Host.PinRemaps[0].bOutputPins);
+	// The reader of Color is disconnected, and the reader of Weight follows it.
+	CHECK(Inputs.BaseColor.Expression == nullptr);
+	CHECK(Inputs.Roughness.Expression == Node);
+	CHECK(Inputs.Roughness.OutputIndex == 1);
+
+	// Picking another attribute for a pin keeps what is connected to the pin.
+	EditAttributeName(*Node, 0, TEXT("Color"));
+	CHECK(Node->Entries[0].Input.Expression == Weight);
+	CHECK(Node->Entries[0].AttributeIndex == 0);
+	CHECK(Inputs.Roughness.Expression == Node);
+	CHECK(Inputs.Roughness.OutputIndex == 1);
+	EditAttributeName(*Node, 0, TEXT("Weight"));
 
 	// An entry added without a name gets an attribute that isn't shown yet, and a name the aggregate doesn't have is dropped.
 	EditAttributeNames(*Node, { TEXT("Weight"), NAME_None, TEXT("Missing") });
 	CHECK(Node->AttributeNames == TArray<FName>{ TEXT("Weight"), TEXT("Color") });
 	CHECK(Node->Entries.Num() == 2);
+
+	// An edit can't add an attribute the node already shows.
+	EditAttributeNames(*Node, { TEXT("Weight"), TEXT("Color"), TEXT("Weight") });
+	CHECK(Node->AttributeNames == TArray<FName>{ TEXT("Weight"), TEXT("Color") });
+	CHECK(Node->Entries.Num() == 2);
+
+	// A script that set the names without an edit left the pins behind, which the next edit repairs.
+	UMaterialExpressionAggregate* Scripted = AddExpression<UMaterialExpressionAggregate>(*Material);
+	Scripted->Kind = EMaterialExpressionMakeAggregateKind::UserDefined;
+	Scripted->UserAggregate = Aggregate.Get();
+	Scripted->AttributeNames = { TEXT("Weight"), TEXT("Color") };
+	EditAttributeNames(*Scripted, { TEXT("Weight"), TEXT("Color") });
+	REQUIRE(Scripted->Entries.Num() == 2);
+	CHECK(Scripted->Entries[0].AttributeIndex == 1);
+	CHECK(Scripted->Outputs.Num() == 3);
 
 	// Another aggregate has none of the attributes.
 	const TStrongObjectPtr<UMaterialAggregate> Other = NewColorAndWeightAggregate();

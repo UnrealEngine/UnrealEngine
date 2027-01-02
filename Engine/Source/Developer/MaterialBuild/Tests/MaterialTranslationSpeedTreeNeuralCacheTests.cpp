@@ -9,6 +9,7 @@
 #include "MaterialDomain.h"
 #include "MaterialTranslationTestHelpers.h"
 #include "MaterialValueType.h"
+#include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
@@ -180,6 +181,49 @@ TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::SpeedTree moves the vertices by 
 	INFO(Bent);
 	CHECK(Bent.Contains(TEXT("true")));
 	CHECK(Bent.Contains(TEXT("0.75")));
+
+	// A connected geometry, wind or LOD pin replaces the setting of the node.
+	const auto AddNumber = [&Material](float Value)
+	{
+		UMaterialExpressionConstant* Number = AddExpression<UMaterialExpressionConstant>(*Material);
+		Number->R = Value;
+		return Number;
+	};
+	SpeedTree->GeometryInput.Connect(0, AddNumber(2.0f));
+	SpeedTree->WindInput.Connect(0, AddNumber(3.0f));
+	SpeedTree->LODInput.Connect(0, AddNumber(0.0f));
+	const FString Wired = Calls();
+	INFO(Wired);
+	CHECK(Wired.Contains(TEXT("GetSpeedTreeVertexOffset(Parameters, 2, 3, 0, 0.625")));
+}
+
+// Catches a neural input that mixes up its value and its mask, or starts a texture or a buffer at the wrong batch.
+TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::The neural input writes each input to its own output", "[MaterialBuild][SpeedTreeNeuralCache]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	Material->MaterialDomain = MD_PostProcess;
+	UMaterialExpressionNeuralNetworkInput* Input = AddExpression<UMaterialExpressionNeuralNetworkInput>(*Material);
+
+	// Without an index, a texture has batch -1 and a buffer batch 0, each at the viewport UV.
+	const TCHAR* TextureIndex = TEXT("float4(-1.0000000f, 0.0000000f, ");
+	const TCHAR* BufferIndex = TEXT("float4(0.0000000f, 0.0000000f, ");
+	const FString Texture = SncTranslate(*Material).MaterialSource;
+	CHECK(Texture.Contains(TextureIndex, ESearchCase::CaseSensitive));
+	CHECK_FALSE(Texture.Contains(BufferIndex, ESearchCase::CaseSensitive));
+	Input->NeuralIndexType = NIT_BufferIndex;
+	const FString Buffer = SncTranslate(*Material).MaterialSource;
+	CHECK_FALSE(Buffer.Contains(TextureIndex, ESearchCase::CaseSensitive));
+	CHECK(Buffer.Contains(BufferIndex, ESearchCase::CaseSensitive));
+
+	UMaterialExpressionConstant3Vector* Value = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
+	Value->Constant = FLinearColor(0.8125f, 0.8125f, 0.8125f);
+	Input->Input0.Connect(0, Value);
+	UMaterialExpressionConstant* Mask = AddExpression<UMaterialExpressionConstant>(*Material);
+	Mask->R = 0.6875f;
+	Input->Mask.Connect(0, Mask);
+	const FString Connected = SncTranslate(*Material).MaterialSource;
+	CHECK(Connected.Contains(TEXT("NeuralInput1 = (float3)0.8125"), ESearchCase::CaseSensitive));
+	CHECK(Connected.Contains(TEXT("NeuralInput2 = 0.6875"), ESearchCase::CaseSensitive));
 }
 
 TEST_CASE("MaterialBuild::SpeedTreeNeuralCache::SpeedTree is refused outside the vertex stage", "[MaterialBuild][SpeedTreeNeuralCache]")

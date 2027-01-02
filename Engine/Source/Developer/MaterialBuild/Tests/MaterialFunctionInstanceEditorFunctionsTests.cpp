@@ -5,23 +5,43 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION && WITH_EDITOR
 
+#include "Engine/Font.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureCollection.h"
+#include "Engine/ToonProfile.h"
+#include "MaterialCache/MaterialCacheField.h"
+#include "Materials/MaterialExpressionDoubleVectorParameter.h"
+#include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
+#include "Materials/MaterialExpressionStaticComponentMaskParameter.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
+#include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialExpressionTextureCollectionParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionInstanceBuildData.h"
 #include "Materials/MaterialFunctionInterfaceEditorFunctions.h"
 #include "Materials/MaterialFunctionInterfaceUtils.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Misc/DataValidation.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "TestHarness.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 namespace UE::MaterialBuild::Tests
 {
@@ -77,6 +97,102 @@ TEST_CASE("MaterialBuild::FunctionInstanceEditorFunctions::RenamedParameters", "
 	CHECK(Instance->StaticSwitchParameterValues[0].ParameterInfo.Name == FName(TEXT("NewSwitch")));
 }
 
+/** A parameter of Function and the value that Values has for it under its old name. */
+template<typename ExpressionType, typename ValueType>
+static ValueType& AddRenamedParameter(UMaterialFunction& Function, TArray<ValueType>& Values, const TCHAR* NewName, uint32 Id)
+{
+	ExpressionType* Expression = AddInstanceTestExpression<ExpressionType>(Function);
+	Expression->ParameterName = NewName;
+	Expression->ExpressionGUID = FGuid(Id, 0, 0, 0);
+	ValueType& Value = Values.AddDefaulted_GetRef();
+	Value.ParameterInfo.Name = TEXT("Old");
+	Value.ExpressionGUID = Expression->ExpressionGUID;
+	return Value;
+}
+
+// Catches a parameter type that keeps its old name after a rename, a lookup that reads the values of another type, and a type
+// whose values don't reach the preview material.
+TEST_CASE("MaterialBuild::FunctionInstanceEditorFunctions::EveryParameterType", "[MaterialBuild][FunctionExpressions]")
+{
+	TStrongObjectPtr<UMaterialFunction> Function(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UMaterialFunctionInstance> Instance(NewObject<UMaterialFunctionInstance>(GetTransientPackage(), NAME_None, RF_Transient));
+	Instance->SetParent(Function.Get());
+
+	// Lookups only find values that name an object, for the types that have one
+	UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage());
+	UFont* Font = NewObject<UFont>(GetTransientPackage());
+	Font->Textures.Add(Texture);
+
+	AddRenamedParameter<UMaterialExpressionScalarParameter>(*Function, Instance->ScalarParameterValues, TEXT("Scalar"), 1);
+	AddRenamedParameter<UMaterialExpressionVectorParameter>(*Function, Instance->VectorParameterValues, TEXT("Vector"), 2);
+	AddRenamedParameter<UMaterialExpressionDoubleVectorParameter>(*Function, Instance->DoubleVectorParameterValues, TEXT("DoubleVector"), 3);
+	AddRenamedParameter<UMaterialExpressionTextureSampleParameter2D>(*Function, Instance->TextureParameterValues, TEXT("Texture"), 4).ParameterValue = Texture;
+	AddRenamedParameter<UMaterialExpressionTextureCollectionParameter>(*Function, Instance->TextureCollectionParameterValues, TEXT("TextureCollection"), 5).ParameterValue = NewObject<UTextureCollection>(GetTransientPackage());
+	AddRenamedParameter<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(*Function, Instance->RuntimeVirtualTextureParameterValues, TEXT("VirtualTexture"), 6).ParameterValue = NewObject<URuntimeVirtualTexture>(GetTransientPackage());
+	AddRenamedParameter<UMaterialExpressionSparseVolumeTextureSampleParameter>(*Function, Instance->SparseVolumeTextureParameterValues, TEXT("SparseTexture"), 7).ParameterValue = NewObject<UStaticSparseVolumeTexture>(GetTransientPackage());
+	AddRenamedParameter<UMaterialExpressionSubstrateToonProfileParameter>(*Function, Instance->ToonProfileParameterValues, TEXT("Toon"), 8).ParameterValue = NewObject<UToonProfile>(GetTransientPackage());
+	AddRenamedParameter<UMaterialExpressionFontSampleParameter>(*Function, Instance->FontParameterValues, TEXT("Font"), 9).FontValue = Font;
+	AddRenamedParameter<UMaterialExpressionStaticBoolParameter>(*Function, Instance->StaticSwitchParameterValues, TEXT("Switch"), 10).bOverride = true;
+	AddRenamedParameter<UMaterialExpressionStaticComponentMaskParameter>(*Function, Instance->StaticComponentMaskParameterValues, TEXT("Mask"), 11).bOverride = true;
+
+	// No parameter expression of these types renames values, they only take part in the lookups
+	FParameterCollectionParameterValue& Collection = Instance->ParameterCollectionParameterValues.AddDefaulted_GetRef();
+	Collection.ParameterInfo.Name = TEXT("Collection");
+	Collection.ExpressionGUID = FGuid(12, 0, 0, 0);
+	Collection.ParameterValue = NewObject<UMaterialParameterCollection>(GetTransientPackage());
+	FMaterialCacheFieldParameterValue& CacheField = Instance->MaterialCacheFieldParameterValues.AddDefaulted_GetRef();
+	CacheField.ParameterInfo.Name = TEXT("CacheField");
+	CacheField.ExpressionGUID = FGuid(13, 0, 0, 0);
+	CacheField.ParameterValue = NewObject<UMaterialCacheField>(GetTransientPackage());
+
+	Instance->GetPartial<FMaterialFunctionInstanceBuildData>().UpdateParameterSet();
+
+	// The guid of the value found says which entry the lookup read
+	struct FExpected
+	{
+		EMaterialParameterType Type;
+		const TCHAR* Name;
+		uint32 Id;
+	};
+	const FExpected AllExpected[] =
+	{
+		{ EMaterialParameterType::Scalar, TEXT("Scalar"), 1 },
+		{ EMaterialParameterType::Vector, TEXT("Vector"), 2 },
+		{ EMaterialParameterType::DoubleVector, TEXT("DoubleVector"), 3 },
+		{ EMaterialParameterType::Texture, TEXT("Texture"), 4 },
+		{ EMaterialParameterType::TextureCollection, TEXT("TextureCollection"), 5 },
+		{ EMaterialParameterType::RuntimeVirtualTexture, TEXT("VirtualTexture"), 6 },
+		{ EMaterialParameterType::SparseVolumeTexture, TEXT("SparseTexture"), 7 },
+		{ EMaterialParameterType::ToonProfile, TEXT("Toon"), 8 },
+		{ EMaterialParameterType::Font, TEXT("Font"), 9 },
+		{ EMaterialParameterType::StaticSwitch, TEXT("Switch"), 10 },
+		{ EMaterialParameterType::StaticComponentMask, TEXT("Mask"), 11 },
+		{ EMaterialParameterType::ParameterCollection, TEXT("Collection"), 12 },
+		{ EMaterialParameterType::MaterialCacheField, TEXT("CacheField"), 13 },
+	};
+	const FMaterialFunctionInterfaceEditorFunctions& EditorFunctions = Instance->GetPartial<FMaterialFunctionInterfaceEditorFunctions>();
+	for (const FExpected& Expected : AllExpected)
+	{
+		INFO("Parameter " << Expected.Id);
+		FMaterialParameterMetadata Value;
+		CHECK(EditorFunctions.GetParameterOverrideValue(Expected.Type, Expected.Name, Value));
+		CHECK(Value.ExpressionGuid == FGuid(Expected.Id, 0, 0, 0));
+	}
+
+	// The static values reach a preview through its static permutation, which needs the module that renders materials
+	TStrongObjectPtr<UMaterialInstanceConstant> Preview(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+	Instance->GetPartial<FMaterialFunctionInstanceBuildData>().OverrideMaterialInstanceParameterValues(Preview.Get());
+	CHECK(Preview->ScalarParameterValues == Instance->ScalarParameterValues);
+	CHECK(Preview->VectorParameterValues == Instance->VectorParameterValues);
+	CHECK(Preview->DoubleVectorParameterValues == Instance->DoubleVectorParameterValues);
+	CHECK(Preview->TextureParameterValues == Instance->TextureParameterValues);
+	CHECK(Preview->TextureCollectionParameterValues == Instance->TextureCollectionParameterValues);
+	CHECK(Preview->RuntimeVirtualTextureParameterValues == Instance->RuntimeVirtualTextureParameterValues);
+	CHECK(Preview->SparseVolumeTextureParameterValues == Instance->SparseVolumeTextureParameterValues);
+	CHECK(Preview->ToonProfileParameterValues == Instance->ToonProfileParameterValues);
+	CHECK(Preview->FontParameterValues == Instance->FontParameterValues);
+}
+
 /** A function, an instance of it and an instance of that instance. */
 struct FFunctionInstanceChain
 {
@@ -126,6 +242,26 @@ TEST_CASE("MaterialBuild::FunctionInstance::DependsOnItsParents", "[MaterialBuil
 
 	// Previews are made by the module that renders materials
 	CHECK(Chain.Child->GetPreviewMaterial() == nullptr);
+}
+
+// Catches a layers node that leaves out its blends, or what they depend on, when the functions it uses are walked.
+TEST_CASE("MaterialBuild::FunctionInstance::LayersDependOnTheirBlends", "[MaterialBuild][FunctionExpressions]")
+{
+	// The blend is an instance of an instance, so it has dependencies of its own
+	FFunctionInstanceChain Chain;
+	TStrongObjectPtr<UMaterialFunction> Layer(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UMaterialExpressionMaterialAttributeLayers> Layers(NewObject<UMaterialExpressionMaterialAttributeLayers>(GetTransientPackage(), NAME_None, RF_Transient));
+	Layers->DefaultLayers.AppendBlendedLayer();
+	Layers->DefaultLayers.Layers[0] = Layer.Get();
+	Layers->DefaultLayers.Blends[0] = Chain.Child.Get();
+
+	TArray<UMaterialFunctionInterface*> Functions;
+	CHECK(Layers->IterateDependentFunctions([&Functions](UMaterialFunctionInterface* Function) { Functions.Add(Function); return true; }));
+	CHECK(Functions == TArray<UMaterialFunctionInterface*>({ Layer.Get(), Chain.Function.Get(), Chain.Parent.Get(), Chain.Child.Get() }));
+
+	// A visitor that stops in the dependencies of a blend, or at the blend, is told so
+	CHECK_FALSE(Layers->IterateDependentFunctions([&Chain](UMaterialFunctionInterface* Function) { return Function != Chain.Function.Get(); }));
+	CHECK_FALSE(Layers->IterateDependentFunctions([&Chain](UMaterialFunctionInterface* Function) { return Function != Chain.Child.Get(); }));
 }
 
 TEST_CASE("MaterialBuild::FunctionInstance::ReadsTheGraphOfItsBaseFunction", "[MaterialBuild][FunctionExpressions]")

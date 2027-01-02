@@ -12,6 +12,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
+#include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
@@ -19,6 +20,7 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "TestHarness.h"
 #include "UObject/NaniteResearchStreamObjectVersion.h"
+#include "UObject/RenderingObjectVersion.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::MaterialBuild::Tests::Translation
@@ -35,6 +37,16 @@ namespace
 		Custom->OutputType = OutputType;
 		Custom->Inputs.Reset();
 		return Custom;
+	}
+
+	int32 CountOf(const FString& Source, const TCHAR* Text)
+	{
+		int32 Count = 0;
+		for (int32 At = Source.Find(Text, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Source.Find(Text, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 1))
+		{
+			++Count;
+		}
+		return Count;
 	}
 }
 
@@ -111,22 +123,53 @@ TEST_CASE("MaterialBuild::Custom::The custom HLSL translates without Engine", "[
 		CHECK(Translation.MaterialSource.Contains(TEXT("_2_Tone_blend"), ESearchCase::CaseSensitive));
 	}
 
-	SECTION("An additional output has a pin of its own")
+	// Catches a pin that carries the return value, or the value of another output.
+	SECTION("Each additional output has a pin of its own")
 	{
-		UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("TwoValues"), TEXT("SecondValue = 0.875f; return 0.125f;"), CMOT_Float1);
-		FCustomOutput& Second = Custom->AdditionalOutputs.AddDefaulted_GetRef();
-		Second.OutputName = TEXT("SecondValue");
-		Second.OutputType = CMOT_Float1;
+		UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("ThreeValues"), TEXT("SecondValue = 0.875f; ThirdValue = 0.625f; return 0.125f;"), CMOT_Float1);
+		for (const TCHAR* Name : { TEXT("SecondValue"), TEXT("ThirdValue") })
+		{
+			FCustomOutput& Output = Custom->AdditionalOutputs.AddDefaulted_GetRef();
+			Output.OutputName = Name;
+			Output.OutputType = CMOT_Float1;
+		}
 		Custom->RebuildOutputs();
-		REQUIRE(Custom->Outputs.Num() == 2);
+		REQUIRE(Custom->Outputs.Num() == 3);
 		CHECK(Custom->Outputs[1].OutputName == FName(TEXT("SecondValue")));
+		CHECK(Custom->Outputs[2].OutputName == FName(TEXT("ThirdValue")));
 		CHECK(Custom->GetOutputValueType(1) == MCT_Float);
+		CHECK(Custom->GetOutputValueType(2) == MCT_Float);
+		Inputs.Specular.Connect(0, Custom);
 		Inputs.Roughness.Connect(1, Custom);
+		Inputs.Metallic.Connect(2, Custom);
 
 		const FTranslation Translation = Translate(*Material);
 		INFO(Translation.AllErrors());
 		REQUIRE(Translation.bSucceeded);
-		CHECK(Translation.MaterialSource.Contains(TEXT("SecondValue = 0.875f; return 0.125f;"), ESearchCase::CaseSensitive));
+		const FString& Source = Translation.MaterialSource;
+		CHECK(Source.Contains(TEXT("SecondValue = 0.875f; ThirdValue = 0.625f; return 0.125f;"), ESearchCase::CaseSensitive));
+
+		CHECK(Source.Contains(TEXT("inout MaterialFloat SecondValue, inout MaterialFloat ThirdValue)"), ESearchCase::CaseSensitive));
+
+		// The call assigns the return value to a local and writes each additional output to the local passed for it.
+		const TCHAR* CallText = TEXT("_ThreeValues(Parameters, ");
+		const int32 Call = Source.Find(CallText, ESearchCase::CaseSensitive);
+		REQUIRE(Call != INDEX_NONE);
+		const int32 Assign = Source.Find(TEXT(" = "), ESearchCase::CaseSensitive, ESearchDir::FromEnd, Call);
+		const int32 Local = Source.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromEnd, Assign);
+		const int32 ArgsStart = Call + FCString::Strlen(CallText);
+		const int32 ArgsEnd = Source.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, ArgsStart);
+		TArray<FString> Arguments;
+		Source.Mid(ArgsStart, ArgsEnd - ArgsStart).ParseIntoArray(Arguments, TEXT(", "));
+		REQUIRE(Arguments.Num() == 2);
+		CHECK(Translation.GetPixelInput(TEXT("Specular")) == Source.Mid(Local, Assign - Local));
+		// An additional output is copied to another local before its use.
+		const auto IsCopyOf = [&Source](const FString& Value, const FString& Argument)
+		{
+			return Source.Contains(FString::Printf(TEXT("MaterialFloat %s = %s;"), *Value, *Argument), ESearchCase::CaseSensitive);
+		};
+		CHECK(IsCopyOf(Translation.GetPixelInput(TEXT("Roughness")), Arguments[0]));
+		CHECK(IsCopyOf(Translation.GetPixelInput(TEXT("Metallic")), Arguments[1]));
 	}
 
 	SECTION("The code names a scene texture by its input")
@@ -149,6 +192,51 @@ TEST_CASE("MaterialBuild::Custom::The custom HLSL translates without Engine", "[
 			TEXT("return SceneTextureLookup(GetDefaultSceneTextureUV(Parameters, /*Scene.ID=*/ PPI_CustomDepth), /*Scene.ID=*/ PPI_CustomDepth, false).rgb;"), ESearchCase::CaseSensitive));
 	}
 
+	// Catches a shorthand that isn't replaced for a fetch or a user scene texture, or that is replaced in a comment.
+	SECTION("The code fetches a user scene texture by its input")
+	{
+		Material->MaterialDomain = MD_PostProcess;
+		UMaterialExpressionUserSceneTexture* SceneTexture = AddExpression<UMaterialExpressionUserSceneTexture>(*Material);
+		SceneTexture->UserSceneTexture = TEXT("BloomInput");
+		UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("FetchScene"),
+			TEXT("// Bloom.Fetch(9, 9)\nreturn Bloom.Fetch(1, -1).rgb + float(Bloom.ID);"), CMOT_Float3);
+		FCustomInput& Bloom = Custom->Inputs.AddDefaulted_GetRef();
+		Bloom.InputName = TEXT("Bloom");
+		Bloom.Input.Connect(0, SceneTexture);
+		Inputs.EmissiveColor.Connect(0, Custom);
+
+		const FTranslation Translation = Translate(*Material);
+		INFO(Translation.AllErrors());
+		REQUIRE(Translation.bSucceeded);
+		CHECK(Translation.MaterialSource.Contains(TEXT("// Bloom.Fetch(9, 9)"), ESearchCase::CaseSensitive));
+		CHECK(Translation.MaterialSource.Contains(
+			TEXT("return SceneTextureFetchFunc(Parameters, /*Bloom=*/ PPIUser_BloomInput, 1, -1).rgb + float(/*Bloom.ID=*/ PPIUser_BloomInput);"), ESearchCase::CaseSensitive));
+	}
+
+	// Catches a scene texture input whose value is sampled although the code only fetches it, or dropped although the code reads it.
+	SECTION("A scene texture input is sampled only when the code reads its value")
+	{
+		Material->MaterialDomain = MD_PostProcess;
+		UMaterialExpressionSceneTexture* SceneTexture = AddExpression<UMaterialExpressionSceneTexture>(*Material);
+		SceneTexture->SceneTextureId = PPI_CustomDepth;
+		UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("Sampled"), TEXT("return Scene.rgb;"), CMOT_Float3);
+		FCustomInput& Scene = Custom->Inputs.AddDefaulted_GetRef();
+		Scene.InputName = TEXT("Scene");
+		Scene.Input.Connect(0, SceneTexture);
+		Inputs.EmissiveColor.Connect(0, Custom);
+		const FTranslation Read = Translate(*Material);
+		INFO(Read.AllErrors());
+		REQUIRE(Read.bSucceeded);
+
+		Custom->Code = TEXT("return Scene.Fetch(0, 0).rgb;");
+		const FTranslation Fetched = Translate(*Material);
+		INFO(Fetched.AllErrors());
+		REQUIRE(Fetched.bSucceeded);
+		const TCHAR* Sample = TEXT(" = SceneTextureLookup(Parameters, ");
+		CHECK(CountOf(Read.MaterialSource, Sample) > 0);
+		CHECK(CountOf(Fetched.MaterialSource, Sample) == 0);
+	}
+
 	SECTION("A define without a name is an error")
 	{
 		UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("BadDefine"), TEXT("return 1.0f;"), CMOT_Float1);
@@ -158,6 +246,41 @@ TEST_CASE("MaterialBuild::Custom::The custom HLSL translates without Engine", "[
 		CHECK_FALSE(Translation.bSucceeded);
 		CHECK(Translation.HasError(TEXT("Define with index '0' has no valid name.")));
 	}
+}
+
+// Catches a scene texture that code reads without an input and that the material isn't checked or set up for. An opaque
+// surface material may not read a scene texture, so the error shows that the translation found which one the code reads.
+TEST_CASE("MaterialBuild::Custom::A scene texture read without an input is found in the code", "[MaterialBuild][Custom]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	UMaterialExpressionCustom* Custom = AddCustom(*Material, TEXT("Inline"), TEXT(""), CMOT_Float1);
+	Material->GetEditorOnlyData()->Roughness.Connect(0, Custom);
+	const auto TranslateCode = [&Material, Custom](const TCHAR* Code)
+	{
+		Custom->Code = Code;
+		return Translate(*Material);
+	};
+	const TCHAR* OpaqueError = TEXT("SceneTexture expressions cannot be used in opaque materials");
+
+	// An index that is a local constant.
+	const FTranslation Constant = TranslateCode(TEXT("const int Index = PPI_CustomDepth; return SceneTextureLookup(float2(0, 0), Index, false).r;"));
+	INFO(Constant.AllErrors());
+	CHECK(Constant.HasError(OpaqueError));
+
+	const FTranslation User = TranslateCode(TEXT("return SceneTextureFetch(PPIUser_Bloom, float2(0, 0)).r;"));
+	INFO(User.AllErrors());
+	CHECK(User.HasError(OpaqueError));
+
+	// An index only known on the GPU turns the scene textures on, without naming one to check.
+	const FTranslation Dynamic = TranslateCode(TEXT("int Index = int(Parameters.TwoSidedSign); return SceneTextureLookup(float2(0, 0), Index, false).r;"));
+	INFO(Dynamic.AllErrors());
+	REQUIRE(Dynamic.bSucceeded);
+	CHECK(Dynamic.MaterialSource.Contains(TEXT("__MIR_SceneTextureRef_0"), ESearchCase::CaseSensitive));
+
+	const FTranslation Commented = TranslateCode(TEXT("/* SceneTextureLookup(float2(0, 0), PPI_CustomDepth, false) */ return 1.0f;"));
+	INFO(Commented.AllErrors());
+	REQUIRE(Commented.bSucceeded);
+	CHECK_FALSE(Commented.MaterialSource.Contains(TEXT("__MIR_SceneTextureRef"), ESearchCase::CaseSensitive));
 }
 
 // Catches a discard in the code that the shader compile isn't told about, or an override of the search that is ignored.
@@ -183,6 +306,10 @@ TEST_CASE("MaterialBuild::Custom::A discard in the code is found unless the node
 	CHECK_FALSE(Custom->HasPixelDiscard());
 	Custom->ContainsClipInstruction = CMCI_Yes;
 	CHECK(Custom->HasPixelDiscard());
+	// The search finds the HLSL keyword too.
+	Custom->Code = TEXT("if (View.GameTime < 0) discard; return 1.0f;");
+	Custom->ContainsClipInstruction = CMCI_Search;
+	CHECK(Custom->HasPixelDiscard());
 }
 
 // Catches an attribute that a cook leaves out because the material doesn't seem to write it: the code can write any of them.
@@ -198,6 +325,12 @@ TEST_CASE("MaterialBuild::Custom::A node that outputs material attributes counts
 	Material->UpdateCachedExpressionData();
 	CHECK(Material->GetCachedExpressionData().IsPropertyConnected(MP_WorldPositionOffset));
 	CHECK(Custom->IsResultMaterialAttributes(0, {}));
+
+	// An additional output can carry the attributes too.
+	Custom->OutputType = CMOT_Float1;
+	Custom->AdditionalOutputs.AddDefaulted_GetRef().OutputType = CMOT_MaterialAttributes;
+	Material->UpdateCachedExpressionData();
+	CHECK(Material->GetCachedExpressionData().IsPropertyConnected(MP_WorldPositionOffset));
 }
 
 // Catches an edit of the pins that leaves the graph node as it was, or an input name that isn't an HLSL identifier.
@@ -262,6 +395,21 @@ TEST_CASE("MaterialBuild::Custom::The code of an old material is updated when it
 	CHECK(Updated->Code == TEXT("return DFDemote(ResolvedView.WorldCameraOrigin) + DFDemote(ResolvedView.PreViewTranslation);"));
 	// The node keeps the original in its comment.
 	CHECK(Updated->Desc.Contains(OldCode));
+
+	// Older materials read the size of the render target, which the view no longer has.
+	Saved->Code = TEXT("return View.RenderTargetSize;");
+	Bytes.Reset();
+	{
+		FMemoryWriter Writer(Bytes, /*bIsPersistent*/ true);
+		FObjectAndNameAsStringProxyArchive Archive(Writer, /*bInLoadIfFindFails*/ false);
+		Saved->Serialize(Archive);
+	}
+	UMaterialExpressionCustom* Oldest = AddExpression<UMaterialExpressionCustom>(*Material);
+	FMemoryReader Reader(Bytes, /*bIsPersistent*/ true);
+	Reader.SetCustomVersion(FRenderingObjectVersion::GUID, FRenderingObjectVersion::RemovedRenderTargetSize - 1, TEXT("Old"));
+	FObjectAndNameAsStringProxyArchive Archive(Reader, /*bInLoadIfFindFails*/ false);
+	Oldest->Serialize(Archive);
+	CHECK(Oldest->Code == TEXT("return View.BufferSizeAndInvSize.xy;"));
 }
 
 // Catches a vertex interpolator that is lost without Engine, or that runs its input in the pixel shader.

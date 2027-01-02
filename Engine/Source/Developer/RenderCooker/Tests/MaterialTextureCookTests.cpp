@@ -12,6 +12,7 @@
 #include "Materials/IMaterialCookHost.h"
 #include "Materials/Material.h"
 #include "Engine/Texture2D.h"
+#include "HAL/FileManager.h"
 #include "Materials/MaterialEditorBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionTextureBase.h"
@@ -21,12 +22,15 @@
 #include "Materials/MaterialExpressionTextureSampleParameterCube.h"
 #include "Materials/MaterialExpressionTextureSampleParameterVolume.h"
 #include "Materials/Translation/MaterialTranslator.h"
+#include "Misc/FileHelper.h"
 #include "Misc/OutputDevice.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "RenderCooker/TextureBuildData.h"
 #include "RenderCookerTestShaders.h"
 #include "RenderUtils.h"
 #include "RHIStrings.h"
+#include "ShaderCore.h"
 #include "TestHarness.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -305,6 +309,18 @@ TEST_CASE("RenderCooker::MaterialTextureCook::Virtual textures share a stack onl
 		const bool bTranslated = MaterialTranslation::TranslateMaterial(Resource, ShaderMapId, StaticParameters, nullptr, CompilationOutput, MaterialEnvironment);
 		INFO(TCHAR_TO_UTF8(*FString::Join(Resource.GetCompileErrors(), TEXT(" | "))));
 		REQUIRE(bTranslated);
+
+		// The shaders size their virtual texture feedback by this define.
+		REQUIRE(MaterialEnvironment.IsValid());
+		const FString DefinesPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("Defines"), TEXT(".csv"));
+		MaterialEnvironment->DumpDefinitionsAsCsv(DefinesPath);
+		TArray<FString> Defines;
+		const bool bLoaded = FFileHelper::LoadFileToStringArray(Defines, *DefinesPath);
+		IFileManager::Get().Delete(*DefinesPath);
+		REQUIRE(bLoaded);
+		const FString* Samples = Defines.FindByPredicate([](const FString& Line) { return Line.Contains(TEXT("NUM_VIRTUALTEXTURE_SAMPLES")); });
+		REQUIRE(Samples);
+		CHECK(Samples->TrimEnd().EndsWith(FirstSize.X * SecondSize.Y == SecondSize.X * FirstSize.Y ? TEXT("\"2\"") : TEXT("\"4\"")));
 		return int32(CompilationOutput.EstimatedNumVirtualTextureLookups);
 	};
 

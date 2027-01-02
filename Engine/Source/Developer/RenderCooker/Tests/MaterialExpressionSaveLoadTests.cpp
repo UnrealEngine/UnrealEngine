@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-// A material, a function with expressions, a comment and material inputs, and instances of the function, saved to a package and
-// loaded back in a process without Engine. Saving a material needs the cook host this module registers.
+// A material, a function with expressions, a comment and material inputs, instances of the function and a stack of material
+// layers, saved to a package and loaded back in a process without Engine. Saving a material needs the cook host this module registers.
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION && WITH_EDITOR
 
@@ -19,6 +19,11 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
+#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
@@ -48,6 +53,30 @@ static ExpressionType* AddExpression(UObject& Owner, FMaterialExpressionCollecti
 	ExpressionType* Expression = NewObject<ExpressionType>(&Owner, Name);
 	Collection.AddExpression(Expression);
 	return Expression;
+}
+
+// A function for a stack of layers: attributes inputs with the given roles, in this order, and an attributes result.
+static UMaterialFunction* NewLayerFunction(UPackage* Package, const TCHAR* Name, EMaterialFunctionUsage Usage, const TArray<EBlendInputRelevance>& Inputs)
+{
+	UMaterialFunction* Function = NewObject<UMaterialFunction>(Package, Name, RF_Public | RF_Standalone);
+	Function->SetMaterialFunctionUsage(Usage);
+	FMaterialExpressionCollection& Collection = Function->GetEditorOnlyData()->ExpressionCollection;
+	for (int32 Index = 0; Index < Inputs.Num(); ++Index)
+	{
+		const FString InputName = FString::Printf(TEXT("Input%d"), Index);
+		UMaterialExpressionFunctionInput* Input = AddExpression<UMaterialExpressionFunctionInput>(*Function, Collection, *InputName);
+		Input->InputName = *InputName;
+		Input->InputType = FunctionInput_MaterialAttributes;
+		Input->BlendInputRelevance = Inputs[Index];
+		Input->SortPriority = Index;
+		Input->ConditionallyGenerateId(true);
+	}
+	UMaterialExpressionMakeMaterialAttributes* Make = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Function, Collection, TEXT("Make"));
+	UMaterialExpressionFunctionOutput* Output = AddExpression<UMaterialExpressionFunctionOutput>(*Function, Collection, TEXT("Output"));
+	Output->OutputName = TEXT("Result");
+	Output->A.Connect(0, Make);
+	Output->ConditionallyGenerateId(true);
+	return Function;
 }
 
 static void ReleasePackage(UPackage& Package)
@@ -161,6 +190,15 @@ TEST_CASE("RenderCooker::A material and a function keep their expressions throug
 		Child->StateId.Invalidate();
 	}
 	CHECK(FindObject<UMaterialFunctionInstance>(Package, TEXT("Blocked"))->GetPartial<FMaterialFunctionInstanceBuildData>().EnforceFinal());
+
+	// The layers node is in a function, where nothing but the node's own load step builds its layer graph.
+	UMaterialFunction* LayersHolder = NewObject<UMaterialFunction>(Package, TEXT("LayersHolder"), RF_Public | RF_Standalone);
+	UMaterialExpressionMaterialAttributeLayers* Layers = AddExpression<UMaterialExpressionMaterialAttributeLayers>(
+		*LayersHolder, LayersHolder->GetEditorOnlyData()->ExpressionCollection, TEXT("Layers"));
+	Layers->DefaultLayers.AppendBlendedLayer();
+	Layers->DefaultLayers.Layers[0] = NewLayerFunction(Package, TEXT("BackgroundLayer"), EMaterialFunctionUsage::MaterialLayer, {});
+	Layers->DefaultLayers.Layers[1] = NewLayerFunction(Package, TEXT("TopLayer"), EMaterialFunctionUsage::MaterialLayer, {});
+	Layers->DefaultLayers.Blends[0] = NewLayerFunction(Package, TEXT("Blend"), EMaterialFunctionUsage::MaterialLayerBlend, { EBlendInputRelevance::Bottom, EBlendInputRelevance::Top });
 
 	const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 	FSavePackageArgs SaveArgs;
@@ -282,6 +320,24 @@ TEST_CASE("RenderCooker::A material and a function keep their expressions throug
 		CHECK(LoadedChild->StaticSwitchParameterValues[0].Value);
 		CHECK(LoadedChild->StaticSwitchParameterValues[0].bOverride);
 	}
+
+	// Catches a layers node that loads without its layer graph: the callers of the two layers feed the inputs of the blend.
+	const UMaterialFunction* LoadedHolder = FindObject<UMaterialFunction>(LoadedMaterial->GetPackage(), TEXT("LayersHolder"));
+	REQUIRE(LoadedHolder);
+	const FMaterialExpressionCollection& HolderExpressions = LoadedHolder->GetEditorOnlyData()->ExpressionCollection;
+	REQUIRE(HolderExpressions.Expressions.Num() == 1);
+	const UMaterialExpressionMaterialAttributeLayers* LoadedLayers = Cast<UMaterialExpressionMaterialAttributeLayers>(HolderExpressions.Expressions[0]);
+	REQUIRE(LoadedLayers);
+	CHECK(LoadedLayers->bIsLayerGraphBuilt);
+	REQUIRE(LoadedLayers->NumActiveLayerCallers == 2);
+	REQUIRE(LoadedLayers->NumActiveBlendCallers == 1);
+	CHECK(LoadedLayers->LayerCallers[0]->MaterialFunction == FindObject<UMaterialFunction>(LoadedMaterial->GetPackage(), TEXT("BackgroundLayer")));
+	CHECK(LoadedLayers->LayerCallers[1]->MaterialFunction == FindObject<UMaterialFunction>(LoadedMaterial->GetPackage(), TEXT("TopLayer")));
+	const UMaterialExpressionMaterialFunctionCall* BlendCaller = LoadedLayers->BlendCallers[0];
+	CHECK(BlendCaller->MaterialFunction == FindObject<UMaterialFunction>(LoadedMaterial->GetPackage(), TEXT("Blend")));
+	REQUIRE(BlendCaller->FunctionInputs.Num() == 2);
+	CHECK(BlendCaller->FunctionInputs[0].Input.Expression == LoadedLayers->LayerCallers[0]);
+	CHECK(BlendCaller->FunctionInputs[1].Input.Expression == LoadedLayers->LayerCallers[1]);
 }
 
 } // namespace UE::Cook::Tests::MaterialExpressionSaveLoad

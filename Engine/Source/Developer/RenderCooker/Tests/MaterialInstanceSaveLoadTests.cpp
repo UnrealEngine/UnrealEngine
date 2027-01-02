@@ -19,6 +19,7 @@
 #include "TestHarness.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
+#include "UObject/RenderingObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/UnrealType.h"
 
@@ -195,6 +196,54 @@ TEST_CASE("RenderCooker::MaterialInstanceSaveLoad::The data of old instances loa
 		FMemoryReader Reader(Bytes);
 		FObjectAndNameAsStringProxyArchive LoadArchive(Reader, false);
 		Events.SerializeLegacyStaticParameters(LoadArchive);
+
+		const FStaticParameterSet Parameters = Loaded->GetStaticParameters();
+		REQUIRE(Parameters.EditorOnly.StaticComponentMaskParameters.Num() == 1);
+		CHECK(Parameters.EditorOnly.StaticComponentMaskParameters[0] == Mask);
+	}
+
+	// Catches a load that no longer reads the static parameters that the oldest instances wrote before their shader maps, so
+	// the instance loses them and reads the rest of the archive from the wrong place.
+	SECTION("An old archive with a static permutation loads the untagged static parameters before its shader maps")
+	{
+		Source->bHasStaticPermutationResource = true;
+		TArray<uint8> Saved;
+		FMemoryWriter Writer(Saved);
+		FObjectAndNameAsStringProxyArchive SaveArchive(Writer, false);
+		Source->Serialize(SaveArchive);
+
+		// A save that isn't cooking ends with the number of shader maps, which is zero. The old data goes before it. A save
+		// always writes the current version, so the old data is written by hand.
+		int32 NumShaderMaps = 0;
+		REQUIRE(Saved.Num() > static_cast<int32>(sizeof(NumShaderMaps)));
+		TArray<uint8> Bytes(Saved.GetData(), Saved.Num() - static_cast<int32>(sizeof(NumShaderMaps)));
+		FMemoryWriter OldWriter(Bytes, false, /*bSetOffset*/ true);
+		FObjectAndNameAsStringProxyArchive OldArchive(OldWriter, false);
+		// The switches, then one component mask with its name alone, then the terrain layer weights.
+		int32 NumSwitches = 0;
+		int32 NumMasks = 1;
+		FName MaskName = Mask.ParameterInfo.Name;
+		bool bR = Mask.R;
+		bool bG = Mask.G;
+		bool bB = Mask.B;
+		bool bA = Mask.A;
+		bool bOverride = Mask.bOverride;
+		FGuid MaskGuid = Mask.ExpressionGUID;
+		int32 NumTerrainLayers = 0;
+		OldArchive << NumSwitches << NumMasks << MaskName << bR << bG << bB << bA << bOverride << MaskGuid << NumTerrainLayers;
+		int32 Sentinel = 0x5EA1ED;
+		OldArchive << NumShaderMaps << Sentinel;
+
+		FMemoryReader Reader(Bytes);
+		FObjectAndNameAsStringProxyArchive LoadArchive(Reader, false);
+		LoadArchive.SetCustomVersion(FRenderingObjectVersion::GUID, FRenderingObjectVersion::MaterialAttributeLayerParameters - 1, TEXT("Rendering"));
+		Loaded->Serialize(LoadArchive);
+		REQUIRE(!LoadArchive.IsError());
+
+		int32 LoadedSentinel = 0;
+		LoadArchive << LoadedSentinel;
+		CHECK(LoadedSentinel == Sentinel);
+		CHECK(Reader.AtEnd());
 
 		const FStaticParameterSet Parameters = Loaded->GetStaticParameters();
 		REQUIRE(Parameters.EditorOnly.StaticComponentMaskParameters.Num() == 1);

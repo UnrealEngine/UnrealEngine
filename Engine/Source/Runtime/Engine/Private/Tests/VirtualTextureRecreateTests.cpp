@@ -47,6 +47,7 @@ namespace UE::VirtualTextureRecreateTests
 	};
 }
 
+// Catches a setting that the recreation doesn't watch, so virtual textures keep their old size or anisotropy after a change.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVirtualTextureRecreateOnScalabilityChangeTest, "System.Engine.VirtualTexture.RecreateOnScalabilityChange",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -59,8 +60,15 @@ bool FVirtualTextureRecreateOnScalabilityChangeTest::RunTest(const FString& Para
 	UE::VirtualTextureRecreateTests::FRecreateCounter Recreated;
 	int32 NumTested = 0;
 
-	// Group 0 is left out: r.VT.RVT.TileCountBias sets the same value, and restoring one of the two would lose what the other set.
-	for (const TCHAR* Name : { TEXT("r.VT.MaxAnisotropy"), TEXT("r.VT.RVT.TileCountBias.Group1"), TEXT("r.VT.RVT.TileCountBias.Group2") })
+	// r.VT.RVT.TileCountBias sets the same value as the variable of group 0, so either of the two can hold what was set before.
+	IConsoleVariable* GroupZeroAlias = ConsoleManager.FindConsoleVariable(TEXT("r.VT.RVT.TileCountBias"));
+	if (!GroupZeroAlias)
+	{
+		AddError(TEXT("r.VT.RVT.TileCountBias doesn't exist"));
+		return false;
+	}
+
+	for (const TCHAR* Name : { TEXT("r.VT.MaxAnisotropy"), TEXT("r.VT.RVT.TileCountBias.Group0"), TEXT("r.VT.RVT.TileCountBias.Group1"), TEXT("r.VT.RVT.TileCountBias.Group2") })
 	{
 		IConsoleVariable* Variable = ConsoleManager.FindConsoleVariable(Name);
 		if (!Variable)
@@ -68,13 +76,15 @@ bool FVirtualTextureRecreateOnScalabilityChangeTest::RunTest(const FString& Para
 			AddError(FString::Printf(TEXT("%s doesn't exist"), Name));
 			return false;
 		}
-		if ((Variable->GetFlags() & ECVF_SetByMask) >= ECVF_SetByCode)
+		const bool bGroupZero = FCString::Strcmp(Name, TEXT("r.VT.RVT.TileCountBias.Group0")) == 0;
+		if ((Variable->GetFlags() & ECVF_SetByMask) >= ECVF_SetByCode || (bGroupZero && (GroupZeroAlias->GetFlags() & ECVF_SetByMask) >= ECVF_SetByCode))
 		{
 			AddInfo(FString::Printf(TEXT("Skipped %s: code or something with a higher priority has set it"), Name));
 			continue;
 		}
 		++NumTested;
 
+		const float Original = Variable->GetFloat();
 		const FString Changed = FString::FromInt(Variable->GetInt() + 1);
 		Variable->Set(*Changed, ECVF_SetByCode, Tag);
 		ConsoleManager.CallAllConsoleVariableSinks();
@@ -96,6 +106,13 @@ bool FVirtualTextureRecreateOnScalabilityChangeTest::RunTest(const FString& Para
 		}
 
 		Variable->Unset(ECVF_SetByCode, Tag);
+		// If the value was set through the other name, setting and unsetting that one brings it back. Both happen before the
+		// sinks run, so they see one change.
+		if (bGroupZero && Variable->GetFloat() != Original)
+		{
+			GroupZeroAlias->Set(*Changed, ECVF_SetByCode, Tag);
+			GroupZeroAlias->Unset(ECVF_SetByCode, Tag);
+		}
 		ConsoleManager.CallAllConsoleVariableSinks();
 		TestEqual(FString::Printf(TEXT("The old value of %s recreates them again"), Name), Recreated.Take(), 1);
 	}

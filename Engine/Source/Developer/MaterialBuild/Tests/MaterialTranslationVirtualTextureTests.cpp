@@ -12,9 +12,12 @@
 #include "MaterialParameterExpressionTestTypes.h"
 #include "MaterialTranslationTestHelpers.h"
 #include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionCameraVectorWS.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionLoop.h"
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
@@ -25,6 +28,7 @@
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectFromCollection.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/Translation/MaterialTextureKindTranslation.h"
 #include "RHIShaderPlatform.h"
 #include "RenderUtils.h"
@@ -425,6 +429,189 @@ TEST_CASE("MaterialBuild::VirtualTexture::Each texture kind has its own type", "
 	CHECK_FALSE(MaterialTranslation::IsTextureKindCollection(Virtual));
 	CHECK(Translator.GetMaterialValueType(NewObject<URuntimeVirtualTexture>(GetTransientPackage())) == MCT_TextureVirtual);
 	CHECK(Translator.GetMaterialValueType(static_cast<const UObject*>(nullptr)) == MCT_Unknown);
+}
+
+namespace
+{
+	// A value that differs per pixel, so that what is computed from it is not folded away.
+	UMaterialExpressionComponentMask* AddVarying(UMaterial& Material)
+	{
+		UMaterialExpressionComponentMask* Mask = AddExpression<UMaterialExpressionComponentMask>(Material);
+		Mask->R = true;
+		Mask->Input.Connect(0, AddExpression<UMaterialExpressionTextureCoordinate>(Material));
+		return Mask;
+	}
+
+	// The lines of the translation of the material that contain Text. The material must translate.
+	TArray<FString> TranslatedLines(UMaterial& Material, const TCHAR* Text)
+	{
+		const FTranslation Translation = Translate(Material);
+		INFO(Translation.AllErrors());
+		REQUIRE(Translation.bSucceeded);
+		return FindLines(Translation.MaterialSource, Text);
+	}
+}
+
+// Catches a mip bias that is not applied to the known derivatives the compute stage samples with.
+TEST_CASE("MaterialBuild::VirtualTexture::A mip bias scales the derivatives of the compute stage", "[MaterialBuild][VirtualTexture]")
+{
+	const FVirtualTexturingScope VirtualTexturing(true);
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		UMaterialExpressionSparseVolumeTextureSample* Sample = AddSparseVolumeSample(*Material);
+		Material->GetEditorOnlyData()->Roughness.Connect(0, Sample);
+		const int32 Unbiased = TranslatedLines(*Material, TEXT("exp2(")).Num();
+		Sample->MipValueMode = TMVM_MipBias;
+		Sample->MipValue.Connect(0, AddVarying(*Material));
+		CHECK(TranslatedLines(*Material, TEXT("exp2(")).Num() > Unbiased);
+	}
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+		AddVirtualSample(*Material, Material->GetEditorOnlyData()->BaseColor);
+		UMaterialExpressionTextureSample* Sample = CastChecked<UMaterialExpressionTextureSample>(Material->GetEditorOnlyData()->BaseColor.Expression);
+		// The view's own mip bias scales the derivatives as well.
+		Sample->AutomaticViewMipBias = false;
+		const int32 Unbiased = TranslatedLines(*Material, TEXT("exp2(")).Num();
+		Sample->MipValueMode = TMVM_MipBias;
+		Sample->MipValue.Connect(0, AddVarying(*Material));
+		CHECK(TranslatedLines(*Material, TEXT("exp2(")).Num() > Unbiased);
+	}
+}
+
+// Catches samples at different coordinates or with different address modes that share a stack, and so read the pages of one
+// of them for both.
+TEST_CASE("MaterialBuild::VirtualTexture::Samples at other coordinates or address modes have their own stacks", "[MaterialBuild][VirtualTexture]")
+{
+	const FVirtualTexturingScope VirtualTexturing(true);
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	AddVirtualSample(*Material, Material->GetEditorOnlyData()->BaseColor);
+	AddVirtualSample(*Material, Material->GetEditorOnlyData()->EmissiveColor);
+	UMaterialExpressionTextureSample* Second = CastChecked<UMaterialExpressionTextureSample>(Material->GetEditorOnlyData()->EmissiveColor.Expression);
+	const auto CountStacks = [&Material]()
+	{
+		const FTranslation Translation = Translate(*Material);
+		INFO(Translation.AllErrors());
+		REQUIRE(Translation.bSucceeded);
+		return Translation.UniformTable.VTStacks.Num();
+	};
+
+	UMaterialExpressionTextureCoordinate* OtherCoordinates = AddExpression<UMaterialExpressionTextureCoordinate>(*Material);
+	OtherCoordinates->CoordinateIndex = 1;
+	Second->Coordinates.Connect(0, OtherCoordinates);
+	CHECK(CountStacks() == 4);
+
+	Second->Coordinates.Expression = nullptr;
+	Second->SamplerSource = SSM_Clamp_WorldGroupSettings;
+	CHECK(CountStacks() == 4);
+}
+
+// Catches a runtime virtual texture sample that ignores its mip mode, takes world positions or derivatives for UVs, or
+// reads a normal without unpacking it.
+TEST_CASE("MaterialBuild::VirtualTexture::A runtime virtual texture sample follows its inputs", "[MaterialBuild][VirtualTexture]")
+{
+	const FVirtualTexturingScope VirtualTexturing(true);
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	UMaterialExpressionRuntimeVirtualTextureSample* Sample = AddExpression<UMaterialExpressionRuntimeVirtualTextureSample>(*Material);
+	Sample->VirtualTexture = NewObject<URuntimeVirtualTexture>(Material.Get());
+	Sample->MaterialType = Sample->VirtualTexture->GetMaterialType();
+	Material->GetEditorOnlyData()->BaseColor.Connect(0, Sample);
+	const auto Count = [&Material](const TCHAR* Text) { return TranslatedLines(*Material, Text).Num(); };
+
+	// Without coordinates it projects the world position, with them it takes them as the UV.
+	const int32 WorldPositionDots = Count(TEXT("dot("));
+	Sample->Coordinates.Connect(0, AddConstant2(*Material, 0.25f, 0.5f));
+	const int32 UVDots = Count(TEXT("dot("));
+	CHECK(WorldPositionDots > UVDots);
+
+	const int32 UnpackedNormals = Count(TEXT("VirtualTextureUnpackNormal"));
+	Material->GetEditorOnlyData()->EmissiveColor.Connect(3, Sample);
+	CHECK(Count(TEXT("VirtualTextureUnpackNormal")) > UnpackedNormals);
+
+	CHECK(Count(TEXT("TextureLoadVirtualPageTableLevel(")) == 0);
+	Sample->MipValueMode = RVTMVM_MipLevel;
+	Sample->MipValue.Connect(0, AddVarying(*Material));
+	CHECK(Count(TEXT("TextureLoadVirtualPageTableLevel(")) > 0);
+
+	Sample->MipValueMode = RVTMVM_DerivativeUV;
+	Sample->DDX.Connect(0, AddConstant2(*Material, 0.25f, 0.0f));
+	Sample->DDY.Connect(0, AddConstant2(*Material, 0.0f, 0.25f));
+	const int32 DerivativeUVDots = Count(TEXT("dot("));
+	CHECK(Count(TEXT("TextureLoadVirtualPageTableGrad(")) > 0);
+
+	// World derivatives are projected to the texture like the world position.
+	UMaterialExpressionVertexNormalWS* WorldDerivative = AddExpression<UMaterialExpressionVertexNormalWS>(*Material);
+	Sample->MipValueMode = RVTMVM_DerivativeWorld;
+	Sample->DDX.Connect(0, WorldDerivative);
+	Sample->DDY.Connect(0, WorldDerivative);
+	const int32 SharedDerivativeDots = Count(TEXT("dot("));
+	CHECK(SharedDerivativeDots > DerivativeUVDots);
+	// Each derivative is read from its own input.
+	Sample->DDY.Connect(0, AddExpression<UMaterialExpressionCameraVectorWS>(*Material));
+	CHECK(Count(TEXT("dot(")) > SharedDerivativeDots);
+}
+
+// Catches a gather of a virtual texture, or a mip level sample with the view mip bias, that loses its special handling.
+TEST_CASE("MaterialBuild::VirtualTexture::Gathers and mip level samples of virtual textures", "[MaterialBuild][VirtualTexture]")
+{
+	const FVirtualTexturingScope VirtualTexturing(true);
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	AddVirtualSample(*Material, Material->GetEditorOnlyData()->BaseColor);
+	UMaterialExpressionTextureSample* Sample = CastChecked<UMaterialExpressionTextureSample>(Material->GetEditorOnlyData()->BaseColor.Expression);
+
+	// Virtual textures have no gather: it reads a sample instead.
+	Sample->GatherMode = TGM_Red;
+	CHECK(TranslatedLines(*Material, TEXT("TextureVirtualSample(")).Num() > 0);
+
+	Sample->GatherMode = TGM_None;
+	Sample->MipValueMode = TMVM_MipLevel;
+	Sample->MipValue.Connect(0, AddVarying(*Material));
+	Sample->AutomaticViewMipBias = false;
+	const int32 Unbiased = TranslatedLines(*Material, TEXT("MipBias")).Num();
+	Sample->AutomaticViewMipBias = true;
+	CHECK(TranslatedLines(*Material, TEXT("MipBias")).Num() > Unbiased);
+}
+
+// Catches a Custom node that gets a texture of a collection, which has no texture of its own to pass to the code.
+TEST_CASE("MaterialBuild::VirtualTexture::A Custom node takes a virtual texture but not one of a collection", "[MaterialBuild][VirtualTexture]")
+{
+	const FVirtualTexturingScope VirtualTexturing(true);
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	UMaterialExpressionTextureObject* Object = AddExpression<UMaterialExpressionTextureObject>(*Material);
+	UTexture2D* Texture = NewObject<UTexture2D>(Material.Get());
+	Texture->SRGB = true;
+	Texture->VirtualTextureStreaming = true;
+	Object->Texture = Texture;
+	Object->SamplerType = SAMPLERTYPE_VirtualColor;
+	UMaterialExpressionCustom* Custom = AddExpression<UMaterialExpressionCustom>(*Material);
+	Custom->Code = TEXT("return float3(0, 0, 0);");
+	Custom->Inputs[0].InputName = TEXT("Tex");
+	Custom->Inputs[0].Input.Connect(0, Object);
+	Material->GetEditorOnlyData()->BaseColor.Connect(0, Custom);
+	const FTranslation Direct = Translate(*Material);
+	INFO(Direct.AllErrors());
+	CHECK(Direct.bSucceeded);
+
+	UMaterialExpressionTextureObjectFromCollection* Member = AddExpression<UMaterialExpressionTextureObjectFromCollection>(*Material);
+	Member->TextureCollectionObject = NewObject<UMaterialBuildTestVirtualTextureCollection>(Material.Get());
+	Custom->Inputs[0].Input.Connect(0, Member);
+	CHECK(Translate(*Material).HasError(TEXT("Custom HLSL inputs only support virtual textures sampled directly")));
+}
+
+// Catches the second attribute set of a sparse volume texture reading the first, and a clamped sample that tiles.
+TEST_CASE("MaterialBuild::VirtualTexture::A sparse volume texture sample reads its attributes and address mode", "[MaterialBuild][VirtualTexture]")
+{
+	const TStrongObjectPtr<UMaterial> Material = NewMaterial();
+	UMaterialExpressionSparseVolumeTextureSample* Sample = AddSparseVolumeSample(*Material);
+	const auto Lines = [&Material](const TCHAR* Text) { return TranslatedLines(*Material, Text); };
+
+	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Sample);
+	const TArray<FString> AttributesA = Lines(TEXT("SparseVolumeTextureSamplePhysicalTileData"));
+	Material->GetEditorOnlyData()->EmissiveColor.Connect(1, Sample);
+	CHECK(Lines(TEXT("SparseVolumeTextureSamplePhysicalTileData")) != AttributesA);
+
+	const int32 Clamped = Lines(TEXT("SVTADDRESSMODE_CLAMP, SVTADDRESSMODE_CLAMP, SVTADDRESSMODE_CLAMP")).Num();
+	Sample->SamplerSource = SSM_Clamp_WorldGroupSettings;
+	CHECK(Lines(TEXT("SVTADDRESSMODE_CLAMP, SVTADDRESSMODE_CLAMP, SVTADDRESSMODE_CLAMP")).Num() > Clamped);
 }
 
 } // namespace UE::MaterialBuild::Tests::Translation
