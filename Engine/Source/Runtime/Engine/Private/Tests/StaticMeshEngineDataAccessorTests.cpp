@@ -13,6 +13,7 @@
 
 #if WITH_EDITOR
 #include "DistanceFieldAtlas.h"
+#include "Engine/StaticMeshBuildEditorEvents.h"
 #include "MeshCardBuild.h"
 #include "Misc/ScopeExit.h"
 #include "StaticMeshDescription.h"
@@ -55,15 +56,32 @@ bool FStaticMeshBuildCancelsReadersTest::RunTest(const FString& Parameters)
 		Source->AsyncTask.Reset();
 	};
 	UTEST_TRUE(TEXT("The source keeps readers pending"), Source->IsCompiling());
-	FAsyncDistanceFieldTask* DistanceField = new FAsyncDistanceFieldTask();
-	DistanceField->StaticMesh = Mesh;
-	DistanceField->GenerateSource = Source;
-	GDistanceFieldAsyncQueue->AddTask(DistanceField);
-	FAsyncCardRepresentationTask* Card = new FAsyncCardRepresentationTask();
-	Card->StaticMesh = Mesh;
-	Card->GenerateSource = Source;
-	Card->GeneratedCardRepresentation = nullptr;
-	GCardRepresentationAsyncQueue->AddTask(Card);
+	auto QueueDistanceField = [Mesh, Source]()
+	{
+		FAsyncDistanceFieldTask* DistanceField = new FAsyncDistanceFieldTask();
+		DistanceField->StaticMesh = Mesh;
+		DistanceField->GenerateSource = Source;
+		GDistanceFieldAsyncQueue->AddTask(DistanceField);
+	};
+	auto QueueCard = [Mesh, Source]()
+	{
+		FAsyncCardRepresentationTask* Card = new FAsyncCardRepresentationTask();
+		Card->StaticMesh = Mesh;
+		Card->GenerateSource = Source;
+		Card->GeneratedCardRepresentation = nullptr;
+		GCardRepresentationAsyncQueue->AddTask(Card);
+	};
+
+	// The cooker saves a mesh once this is false, so a task in either queue must keep it waiting.
+	IStaticMeshBuildEditorEvents& BuildEvents = IStaticMeshBuildEditorEvents::Get(Mesh);
+	UTEST_FALSE(TEXT("Nothing queued: no outstanding build"), BuildEvents.HasOutstandingDistanceFieldOrCardBuilds());
+	QueueCard();
+	UTEST_TRUE(TEXT("Only a mesh card queued: a build is outstanding"), BuildEvents.HasOutstandingDistanceFieldOrCardBuilds());
+	BuildEvents.CancelDistanceFieldAndCardBuilds();
+	UTEST_FALSE(TEXT("Mesh card canceled: no outstanding build"), BuildEvents.HasOutstandingDistanceFieldOrCardBuilds());
+	QueueDistanceField();
+	UTEST_TRUE(TEXT("Only a distance field queued: a build is outstanding"), BuildEvents.HasOutstandingDistanceFieldOrCardBuilds());
+	QueueCard();
 	UTEST_EQUAL(TEXT("Distance field queued"), GDistanceFieldAsyncQueue->GetNumOutstandingTasks(Source), 1);
 	UTEST_EQUAL(TEXT("Mesh card queued"), GCardRepresentationAsyncQueue->GetNumOutstandingTasks(Source), 1);
 

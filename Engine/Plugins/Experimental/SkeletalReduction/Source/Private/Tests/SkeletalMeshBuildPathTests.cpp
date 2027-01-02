@@ -267,6 +267,26 @@ namespace SkeletalSimplifier::Tests
 		return SourceMesh;
 	}
 
+	/** Gives the mesh LODs that are each reduced from the one before. */
+	static bool AddReducedLODs(FAutomationTestBase& Test, USkeletalMesh& Mesh, const int32 NumLODs)
+	{
+		FLODUtilities::RegenerateLOD(&Mesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumLODs, /*bRegenerateEvenIfImported*/ true, /*bGenerateBaseLOD*/ false);
+		FinishMeshCompilation(Mesh);
+		if (!Test.TestEqual(TEXT("LOD count"), Mesh.GetLODNum(), NumLODs))
+		{
+			return false;
+		}
+		for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
+		{
+			FSkeletalMeshOptimizationSettings& Reduction = Mesh.GetLODInfo(LODIndex)->ReductionSettings;
+			Reduction.TerminationCriterion = SMTC_NumOfTriangles;
+			Reduction.NumOfTrianglesPercentage = 0.5f;
+			Reduction.BaseLOD = LODIndex - 1;
+		}
+		BuildUncached(Mesh);
+		return true;
+	}
+
 	static int32 CountTriangles(const USkeletalMesh& Mesh, const int32 LODIndex)
 	{
 		int32 NumTriangles = 0;
@@ -304,6 +324,23 @@ namespace SkeletalSimplifier::Tests
 		}
 		Test.AddInfo(TEXT("Nanite is not enabled for this project or platform, so it is not tested."));
 		return false;
+	}
+
+	constexpr int32 NumMaterialsNaniteRejects = 64;
+
+	/** Sections find their material by its name, so these move the materials in use past the last index Nanite supports. */
+	static void AddMaterialsNaniteRejects(USkeletalMesh& Mesh)
+	{
+		TArray<FSkeletalMaterial> Materials;
+		for (int32 Index = 0; Index < NumMaterialsNaniteRejects; ++Index)
+		{
+			const FName SlotName("BuildPathExtraMaterial", Index + 1);
+			FSkeletalMaterial& Material = Materials.AddDefaulted_GetRef();
+			Material.MaterialSlotName = SlotName;
+			Material.ImportedMaterialSlotName = SlotName;
+		}
+		Materials.Append(Mesh.GetMaterials());
+		Mesh.SetMaterials(Materials);
 	}
 
 	static bool HasNaniteData(const USkeletalMesh& Mesh)
@@ -515,20 +552,10 @@ bool FSkeletalMeshBuildPathNewLODMaterialMapTest::RunTest(const FString& Paramet
 	const int32 OverrideSlot = Mesh->GetMaterials().Add(FSkeletalMaterial(nullptr, true, false, OverrideSlotName, OverrideSlotName));
 
 	constexpr int32 NumLODs = 3;
-	FLODUtilities::RegenerateLOD(Mesh.Get(), GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumLODs, /*bRegenerateEvenIfImported*/ true, /*bGenerateBaseLOD*/ false);
-	FinishMeshCompilation(*Mesh);
-	if (!TestEqual(TEXT("LOD count"), Mesh->GetLODNum(), NumLODs))
+	if (!AddReducedLODs(*this, *Mesh, NumLODs))
 	{
 		return false;
 	}
-	for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
-	{
-		FSkeletalMeshOptimizationSettings& Reduction = Mesh->GetLODInfo(LODIndex)->ReductionSettings;
-		Reduction.TerminationCriterion = SMTC_NumOfTriangles;
-		Reduction.NumOfTrianglesPercentage = 0.5f;
-		Reduction.BaseLOD = LODIndex - 1;
-	}
-	BuildUncached(*Mesh);
 
 	const int32 NumSourceSections = Mesh->GetImportedModel()->LODModels[0].Sections.Num();
 	if (!TestTrue(TEXT("LOD 0 has sections"), NumSourceSections > 0))
@@ -629,18 +656,7 @@ bool FSkeletalMeshBuildPathFailedNaniteTest::RunTest(const FString& Parameters)
 		}
 		else
 		{
-			// Sections find their material by its name, so these move the materials in use past the last index Nanite supports
-			constexpr int32 NumExtraMaterials = 64;
-			TArray<FSkeletalMaterial> TooManyMaterials;
-			for (int32 Index = 0; Index < NumExtraMaterials; ++Index)
-			{
-				const FName SlotName("BuildPathExtraMaterial", Index + 1);
-				FSkeletalMaterial& Material = TooManyMaterials.AddDefaulted_GetRef();
-				Material.MaterialSlotName = SlotName;
-				Material.ImportedMaterialSlotName = SlotName;
-			}
-			TooManyMaterials.Append(Materials);
-			Mesh->SetMaterials(TooManyMaterials);
+			AddMaterialsNaniteRejects(*Mesh);
 		}
 		ErrorCounter.NumErrors = 0;
 		const uint64 HashOfFailure = BuildAndHash(*Mesh);
@@ -690,6 +706,235 @@ bool FSkeletalMeshBuildPathFailedNaniteTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathDroppedSectionMaterialMapTest, "System.SkeletalMeshReduction.BuildPaths.DroppedSectionMaterialMap", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * A new LOD takes the material overrides of its base LOD. When the same build drops a section of that base LOD, its overrides
+ * move to other section indices, so reading the overrides from before the build would give each section those of its neighbor.
+ */
+bool FSkeletalMeshBuildPathDroppedSectionMaterialMapTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, EMeshBuildPath::Direct, TEXT("DroppedSectionMaterialMap")));
+	if (!TestBuildPath(*this, TEXT("Mesh"), *Mesh, EMeshBuildPath::Direct))
+	{
+		return false;
+	}
+
+	constexpr int32 NumSections = 3;
+	TArray<FSkeletalMaterial> Materials;
+	for (int32 Index = 0; Index < 2 * NumSections; ++Index)
+	{
+		const FName SlotName("BuildPathSection", Index + 1);
+		Materials.Emplace(nullptr, true, false, SlotName, SlotName);
+	}
+	Mesh->SetMaterials(Materials);
+
+	// Split LOD 0 into sections with a material each
+	FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0);
+	if (!TestNotNull(TEXT("LOD 0 has a mesh description"), MeshDescription))
+	{
+		return false;
+	}
+	TPolygonGroupAttributesRef<FName> GroupSlotNames = FSkeletalMeshAttributes(*MeshDescription).GetPolygonGroupMaterialSlotNames();
+	TArray<FPolygonID> Polygons;
+	for (const FPolygonID PolygonID : MeshDescription->Polygons().GetElementIDs())
+	{
+		Polygons.Add(PolygonID);
+	}
+	FPolygonGroupID Groups[NumSections];
+	for (int32 Index = 0; Index < NumSections; ++Index)
+	{
+		Groups[Index] = MeshDescription->CreatePolygonGroup();
+		GroupSlotNames[Groups[Index]] = Materials[Index].ImportedMaterialSlotName;
+	}
+	for (int32 Index = 0; Index < Polygons.Num(); ++Index)
+	{
+		MeshDescription->SetPolygonPolygonGroup(Polygons[Index], Groups[Index * NumSections / Polygons.Num()]);
+	}
+	TArray<FPolygonGroupID> EmptyGroups;
+	for (const FPolygonGroupID GroupID : MeshDescription->PolygonGroups().GetElementIDs())
+	{
+		if (MeshDescription->GetNumPolygonGroupPolygons(GroupID) == 0)
+		{
+			EmptyGroups.Add(GroupID);
+		}
+	}
+	for (const FPolygonGroupID GroupID : EmptyGroups)
+	{
+		MeshDescription->DeletePolygonGroup(GroupID);
+	}
+	USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+	CommitParams.bUpdateBuildVersion = false;
+	Mesh->CommitMeshDescription(0, CommitParams);
+
+	constexpr int32 NumLODs = 3;
+	if (!AddReducedLODs(*this, *Mesh, NumLODs))
+	{
+		return false;
+	}
+	FSkeletalMeshModel& Model = *Mesh->GetImportedModel();
+	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+	{
+		if (!TestEqual(FString::Printf(TEXT("LOD %d has a section for each material"), LODIndex), Model.LODModels[LODIndex].Sections.Num(), NumSections))
+		{
+			return false;
+		}
+	}
+
+	// LOD 1 has a different override for each section. LOD 0 stops giving section 0 to other LODs, and LOD 2 looks like it was never generated.
+	Mesh->GetLODInfo(1)->LODMaterialMap = { NumSections, NumSections + 1, NumSections + 2 };
+	for (const FSkelMeshSection& Section : Model.LODModels[1].Sections)
+	{
+		TestEqual(TEXT("LOD 1 has the materials in the order of LOD 0"), int32(Section.MaterialIndex), int32(&Section - Model.LODModels[1].Sections.GetData()));
+	}
+	Model.LODModels[0].Sections[0].GenerateUpToLodIndex = 0;
+	Model.LODModels[0].UserSectionsData.FindOrAdd(0).GenerateUpToLodIndex = 0;
+	Mesh->GetLODInfo(2)->LODMaterialMap.Empty();
+	Mesh->GetLODInfo(2)->bHasBeenSimplified = false;
+	BuildUncached(*Mesh);
+
+	const TArray<int32> ExpectedMaterialMap = { NumSections + 1, NumSections + 2 };
+	for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
+	{
+		TestEqual(FString::Printf(TEXT("LOD %d has the sections that are left"), LODIndex), Model.LODModels[LODIndex].Sections.Num(), NumSections - 1);
+		TestEqual(FString::Printf(TEXT("LOD %d has the override of each section that is left"), LODIndex), Mesh->GetLODInfo(LODIndex)->LODMaterialMap, ExpectedMaterialMap);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathVertexAttributesTest, "System.SkeletalMeshReduction.BuildPaths.VertexAttributes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** A build copies the values of a vertex attribute that is enabled for rendering to the vertices of the LOD model. */
+bool FSkeletalMeshBuildPathVertexAttributesTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+
+	const FName AttributeName("BuildPathAttribute");
+	// Uses all coordinates, so that vertices at different positions rarely have the same value
+	auto ValueAtPosition = [](const FVector3f& Position) { return Position.X + 2.0f * Position.Y + 3.0f * Position.Z; };
+	for (const EMeshBuildPath Path : { EMeshBuildPath::ImportData, EMeshBuildPath::Direct })
+	{
+		const FString What = LexToString(Path);
+		TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, Path, What + TEXT("VertexAttributes")));
+		if (!TestBuildPath(*this, What, *Mesh, Path))
+		{
+			continue;
+		}
+
+		// The second round changes the values, which the build must not keep from the first one
+		for (const float Scale : { 0.5f, 2.0f })
+		{
+			FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0);
+			if (!TestNotNull(What + TEXT(": LOD 0 has a mesh description"), MeshDescription))
+			{
+				return false;
+			}
+			if (!MeshDescription->VertexAttributes().HasAttribute(AttributeName))
+			{
+				MeshDescription->VertexAttributes().RegisterAttribute<float>(AttributeName, 1, 0.0f);
+			}
+			TVertexAttributesRef<float> Values = MeshDescription->VertexAttributes().GetAttributesRef<float>(AttributeName);
+			TVertexAttributesRef<FVector3f> Positions = MeshDescription->GetVertexPositions();
+			for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
+			{
+				Values[VertexID] = ValueAtPosition(Positions[VertexID]) * Scale;
+			}
+			USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+			CommitParams.bUpdateBuildVersion = false;
+			Mesh->CommitMeshDescription(0, CommitParams);
+
+			TArray<FSkeletalMeshVertexAttributeInfo>& Infos = Mesh->GetLODInfo(0)->VertexAttributes;
+			FSkeletalMeshVertexAttributeInfo* Info = Infos.FindByPredicate([AttributeName](const FSkeletalMeshVertexAttributeInfo& Candidate) { return Candidate.Name == AttributeName; });
+			if (!Info)
+			{
+				Info = &Infos.AddDefaulted_GetRef();
+				Info->Name = AttributeName;
+			}
+			Info->EnabledForRender.Default = true;
+			BuildUncached(*Mesh);
+
+			const FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[0];
+			const FSkeletalMeshModelVertexAttribute* Built = LODModel.VertexAttributes.Find(AttributeName);
+			if (!TestNotNull(What + TEXT(": the LOD model has the attribute"), Built)
+				|| !TestEqual(What + TEXT(": the attribute has a value for each vertex"), Built->Values.Num(), int32(LODModel.NumVertices)))
+			{
+				continue;
+			}
+
+			TArray<FSoftSkinVertex> Vertices;
+			LODModel.GetVertices(Vertices);
+			int32 NumWrongValues = 0;
+			for (int32 VertexIndex = 0; VertexIndex < Vertices.Num(); ++VertexIndex)
+			{
+				NumWrongValues += FMath::IsNearlyEqual(Built->Values[VertexIndex], ValueAtPosition(Vertices[VertexIndex].Position) * Scale, 0.01f) ? 0 : 1;
+			}
+			TestEqual(What + TEXT(": vertices with the value of another vertex"), NumWrongValues, 0);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshBuildPathFailureOfOneLODTest, "System.SkeletalMeshReduction.BuildPaths.FailureOfOneLOD", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * The import data build makes Nanite data from LOD 0 only. When that fails, it still builds the LODs after it, which must not make
+ * the whole build count as successful.
+ */
+bool FSkeletalMeshBuildPathFailureOfOneLODTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadSourceMesh(*this);
+	if (!SourceMesh)
+	{
+		return false;
+	}
+	if (!CanBuildNanite(*this))
+	{
+		return true;
+	}
+
+	constexpr int32 AnyNumber = 0;
+	AddExpectedMessagePlain(TEXT("Reduce the number of materials to enable Nanite"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+	AddExpectedMessagePlain(TEXT("Failed to build Nanite for skeletal mesh /Temp/SkeletalMeshBuildPathTests/"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AnyNumber);
+
+	TStrongObjectPtr<USkeletalMesh> Mesh(CopyMesh(*SourceMesh, EMeshBuildPath::ImportData, TEXT("FailureOfOneLOD")));
+	if (!TestBuildPath(*this, TEXT("Mesh"), *Mesh, EMeshBuildPath::ImportData))
+	{
+		return false;
+	}
+	EnableNanite(*Mesh);
+	if (!AddReducedLODs(*this, *Mesh, 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The build has Nanite data"), HasNaniteData(*Mesh));
+	TestNotEqual(TEXT("The build stores data"), BuildAndHash(*Mesh), uint64(0));
+
+	AddMaterialsNaniteRejects(*Mesh);
+	const uint64 HashOfFailure = BuildAndHash(*Mesh);
+	TestFalse(TEXT("The failed build has Nanite data"), HasNaniteData(*Mesh));
+	const TIndirectArray<FSkeletalMeshLODModel>& LODModels = Mesh->GetImportedModel()->LODModels;
+	TestTrue(TEXT("The failed build built LOD 1 again"), LODModels.IsValidIndex(1) && !LODModels[1].Sections.IsEmpty()
+		&& int32(LODModels[1].Sections[0].MaterialIndex) >= NumMaterialsNaniteRejects);
+	TestEqual(TEXT("The failed build stores nothing"), HashOfFailure, uint64(0));
 	return true;
 }
 

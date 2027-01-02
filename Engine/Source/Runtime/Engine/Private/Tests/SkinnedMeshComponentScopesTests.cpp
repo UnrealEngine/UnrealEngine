@@ -10,7 +10,12 @@
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "SkinnedAssetCompiler.h"
 #include "Tests/AutomationCommon.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::SkinnedMesh::ComponentScopesTests
 {
@@ -38,9 +43,18 @@ namespace
 			}
 		}
 
-		bool Create(FAutomationTestBase& Test)
+		/** With bCopyMesh the mesh is a copy of the asset, for a test that rebuilds it. */
+		bool Create(FAutomationTestBase& Test, bool bCopyMesh = false)
 		{
 			Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+			if (Mesh && bCopyMesh)
+			{
+				MeshCopy.Reset(DuplicateObject<USkeletalMesh>(Mesh, GetTransientPackage()));
+				Mesh = MeshCopy.Get();
+				FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
+				// The copy has the flags of the asset, and the editor never collects standalone objects.
+				Mesh->ClearFlags(RF_Standalone);
+			}
 			OtherMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EditorMeshes/SkeletalMesh/DefaultSkeletalMesh.DefaultSkeletalMesh"));
 			if (!Test.TestNotNull(TEXT("The mesh loads"), Mesh) || !Test.TestNotNull(TEXT("The other mesh loads"), OtherMesh)
 				|| !Test.TestTrue(TEXT("The test world is created"), WorldWrapper.CreateTestWorld(EWorldType::EditorPreview)))
@@ -64,6 +78,8 @@ namespace
 		}
 
 	private:
+		TStrongObjectPtr<USkeletalMesh> MeshCopy;
+
 		USkeletalMeshComponent* AddComponent(USkeletalMesh& InMesh) const
 		{
 			UWorld* World = WorldWrapper.GetTestWorld();
@@ -203,6 +219,58 @@ bool FSkeletalMeshPostEditChangeScopeTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The components stay registered when the scope doesn't reregister them"), Scene.First->IsRegistered() && Scene.First->IsRenderStateCreated());
 	}
 	Scene.TestRestored(*this, TEXT("PostEditChange without reregistering"));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshPostEditChangeScopeRebuildTest,
+	"System.Engine.SkinnedMesh.ComponentScopes.PostEditChangeRebuildsOnce",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshPostEditChangeScopeRebuildTest::RunTest(const FString& Parameters)
+{
+	if (!CanRunScopesTest(*this))
+	{
+		return true;
+	}
+
+	FScopesTestScene Scene;
+	if (!Scene.Create(*this, /*bCopyMesh*/ true))
+	{
+		return false;
+	}
+
+	int32 NumPreChanges = 0;
+	int32 NumPostEditChanges = 0;
+	bool bRegisteredDuringPostEditChange = false;
+	const FDelegateHandle PreChangeHandle = Scene.Mesh->GetOnPreMeshChange().AddLambda([&NumPreChanges]() { ++NumPreChanges; });
+	// Only PostEditChange calls this one. OnObjectPropertyChanged is also called when the compile finishes.
+	const FDelegateHandle ChangedHandle = Scene.Mesh->GetOnMeshChanged().AddLambda([&]()
+	{
+		++NumPostEditChanges;
+		bRegisteredDuringPostEditChange |= Scene.First->IsRegistered() || Scene.Second->IsRegistered();
+	});
+	ON_SCOPE_EXIT
+	{
+		Scene.Mesh->GetOnPreMeshChange().Remove(PreChangeHandle);
+		Scene.Mesh->GetOnMeshChanged().Remove(ChangedHandle);
+	};
+
+	{
+		const FScopedSkeletalMeshPostEditChange Scope(Scene.Mesh);
+		TestEqual(TEXT("The outer scope announces the change"), NumPreChanges, 1);
+		TestFalse(TEXT("The component is unregistered in the scope"), Scene.First->IsRegistered());
+		{
+			const FScopedSkeletalMeshPostEditChange InnerScope(Scene.Mesh);
+		}
+		TestEqual(TEXT("An inner scope doesn't announce it again"), NumPreChanges, 1);
+		TestEqual(TEXT("The end of an inner scope doesn't rebuild the mesh"), NumPostEditChanges, 0);
+		TestFalse(TEXT("The component is still unregistered after the inner scope"), Scene.First->IsRegistered());
+	}
+	TestEqual(TEXT("The end of the outer scope rebuilds the mesh once"), NumPostEditChanges, 1);
+	TestFalse(TEXT("No component is registered while the mesh is rebuilt"), bRegisteredDuringPostEditChange);
+	TestFalse(TEXT("The mesh is compiled when the scope ends"), Scene.Mesh->IsCompiling());
+	Scene.TestRestored(*this, TEXT("PostEditChange with a rebuild"));
 
 	return true;
 }

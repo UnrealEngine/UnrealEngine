@@ -343,6 +343,117 @@ TEST_CASE("RenderAssets::SkinWeights::Skin weights from before unlimited bone in
 			CHECK(AreWeightsEqual(OldLoaded.GetVertexSkinWeights(0), Expected));
 		}
 	}
+
+	// From before there were 16 bit bone indices, where each vertex was saved on its own. The stride came with the split of the render data.
+	for (const bool bExtraInfluences : { false, true })
+	{
+		for (const bool bHasStride : { false, true })
+		{
+			CAPTURE(bExtraInfluences, bHasStride);
+			const int32 NumInfluences = bExtraInfluences ? EXTRA_BONE_INFLUENCES : MAX_INFLUENCES_PER_STREAM;
+			bool bExtra = bExtraInfluences;
+			int32 Stride = NumInfluences * 2;
+			int32 NumVertices = 2;
+
+			TArray<uint8> OldBytes = { 0, 0 }; // strip flags
+			FMemoryWriter Writer(OldBytes, /*bIsPersistent*/ false, /*bSetOffset*/ true);
+			Writer << bExtra;
+			if (bHasStride)
+			{
+				Writer << Stride;
+			}
+			Writer << NumVertices;
+			Writer << Stride << NumVertices; // element size and count
+			TArray<FSkinWeightInfo> Expected;
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				FSkinWeightInfo& Info = Expected.Add_GetRef(MakeWeights({}, {}));
+				for (int32 Index = 0; Index < NumInfluences; ++Index)
+				{
+					uint8 Bone = uint8(10 * VertexIndex + Index + 1);
+					Info.InfluenceBones[Index] = Bone;
+					Writer << Bone;
+				}
+				for (int32 Index = 0; Index < NumInfluences; ++Index)
+				{
+					uint8 Weight = uint8(60 - 10 * VertexIndex - Index);
+					Info.InfluenceWeights[Index] = Weight * 257; // the same weight in 16 bits
+					Writer << Weight;
+				}
+			}
+
+			FMemoryReader OldReader(OldBytes);
+			OldReader.SetCustomVersion(FSkeletalMeshCustomVersion::GUID, FSkeletalMeshCustomVersion::SplitModelAndRenderData - (bHasStride ? 0 : 1), TEXT("SkeletalMeshVer"));
+			OldReader.SetCustomVersion(FAnimObjectVersion::GUID, FAnimObjectVersion::IncreaseBoneIndexLimitPerChunk - 1, TEXT("Dev-Anim"));
+			OldReader.SetCustomVersion(FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::IncreasedSkinWeightPrecision - 1, TEXT("UE5-Main"));
+			FSkinWeightVertexBuffer OldLoaded;
+			OldLoaded.SetNeedsCPUAccess(true);
+			OldReader << OldLoaded;
+			REQUIRE(!OldReader.IsError());
+			CHECK(OldReader.Tell() == OldBytes.Num());
+			REQUIRE(OldLoaded.GetNumVertices() == 2);
+			CHECK(OldLoaded.GetMaxBoneInfluences() == NumInfluences);
+			CHECK(AreWeightsEqual(OldLoaded.GetVertexSkinWeights(0), Expected[0]));
+			CHECK(AreWeightsEqual(OldLoaded.GetVertexSkinWeights(1), Expected[1]));
+		}
+	}
+}
+
+TEST_CASE("RenderAssets::SkinWeights::Unlimited bone influences are stored from the largest to the smallest weight", "[RenderAssets][SkinWeights]")
+{
+	FScopedUnlimitedBoneInfluences Scope(true, EXTRA_BONE_INFLUENCES);
+	FSkinWeightVertexBuffer Buffer;
+	Buffer.SetNeedsCPUAccess(true);
+	Buffer.SetMaxBoneInfluences(MAX_TOTAL_INFLUENCES);
+	Buffer.SetUse16BitBoneWeight(true);
+	Buffer = TArray<FSkinWeightInfo>{
+		MakeWeights({ 1, 2, 3, 4 }, { 10, 0, 30000, 20000 }),
+		MakeWeights({ 5, 6 }, { 0, 0xffff }) };
+
+	// Influences without weight take no space, and each weight keeps its bone
+	CHECK(Buffer.GetDataVertexBuffer()->GetNumBoneWeights() == 4);
+	CHECK(AreWeightsEqual(Buffer.GetVertexSkinWeights(0), MakeWeights({ 3, 4, 1 }, { 30000, 20000, 10 })));
+	CHECK(AreWeightsEqual(Buffer.GetVertexSkinWeights(1), MakeWeights({ 6 }, { 0xffff })));
+}
+
+TEST_CASE("RenderAssets::SkinWeights::Buffers load from packages without audio-visual data", "[RenderAssets][SkinWeights]")
+{
+	// A dedicated server has packages like this. What follows the buffer must still be read from the right place.
+	constexpr uint8 AudioVisualDataStripped = 2;
+
+	SECTION("Skin weights keep their description")
+	{
+		const TArray<uint8> Bytes = {
+			AudioVisualDataStripped, 0,
+			0, 0, 0, 0,				// variable bones per vertex
+			8, 0, 0, 0,				// max bone influences
+			8, 0, 0, 0,				// bone weights
+			1, 0, 0, 0,				// vertices
+			0, 0, 0, 0,				// 16 bit bone indices
+			0, 0, 0, 0,				// 16 bit bone weights
+			AudioVisualDataStripped, 0,
+			0, 0, 0, 0,				// vertices of the lookup buffer
+			42 };
+		FMemoryReader Reader(Bytes);
+		FSkinWeightVertexBuffer Loaded;
+		uint8 Next = 0;
+		Reader << Loaded << Next;
+		CHECK(!Reader.IsError());
+		CHECK(Next == 42);
+		CHECK(Loaded.GetNumVertices() == 1);
+		CHECK(Loaded.GetMaxBoneInfluences() == 8);
+	}
+
+	SECTION("Cloth mapping data is not expected")
+	{
+		const TArray<uint8> Bytes = { AudioVisualDataStripped, 0, 42 };
+		FMemoryReader Reader(Bytes);
+		FSkeletalMeshVertexClothBuffer Loaded;
+		uint8 Next = 0;
+		Reader << Loaded << Next;
+		CHECK(!Reader.IsError());
+		CHECK(Next == 42);
+	}
 }
 
 TEST_CASE("RenderAssets::SkinWeights::The bone of a single influence can be changed", "[RenderAssets][SkinWeights]")

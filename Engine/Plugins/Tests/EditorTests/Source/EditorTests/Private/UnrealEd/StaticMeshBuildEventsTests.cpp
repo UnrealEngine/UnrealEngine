@@ -20,6 +20,7 @@
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/StaticMeshSocketFunctions.h"
 #include "Engine/StaticMeshSourceData.h"
+#include "HAL/IConsoleManager.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -552,6 +553,62 @@ bool FStaticMeshCookedPlatformDataTest::RunTest(const FString& Parameters)
 	FStaticMeshCompilingManager::Get().FinishCompilation({ StaticMesh });
 	UTEST_TRUE(TEXT("CacheDerivedData: render data was built"), HasBuiltRenderData(StaticMesh));
 	UTEST_EQUAL(TEXT("CacheDerivedData: same key"), GetRenderDataKey(StaticMesh), KeyBefore);
+
+	return true;
+}
+
+/**
+ * A build gives the editor render data a distance field and mesh cards, and render data cached later for a platform gets a
+ * copy of them: they are only generated for the editor render data.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshDistanceFieldBuildTest, "Editor.Meshes.StaticMesh.DistanceFieldBuild", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FStaticMeshDistanceFieldBuildTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::StaticMeshBuildEventsTest;
+
+	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	UTEST_NOT_NULL(TEXT("Running target platform"), RunningPlatform);
+
+	UStaticMesh* StaticMesh = CreateCubeMesh();
+	StaticMesh->bGenerateMeshDistanceField = true;
+	TArray<FText> Errors;
+	StaticMesh->Build(/*bInSilent*/ true, &Errors);
+	UTEST_TRUE(TEXT("Render data was built"), HasBuiltRenderData(StaticMesh));
+	FinishDistanceFieldAndMeshCardWork(StaticMesh);
+
+	const FDistanceFieldVolumeData* Built = StaticMesh->GetRenderData()->LODResources[0].DistanceFieldData;
+	UTEST_NOT_NULL(TEXT("The build creates a distance field"), Built);
+	UTEST_TRUE(TEXT("The distance field has data"), Built->IsValid() && Built->AlwaysLoadedMip.Num() > 0 && Built->StreamableMips.GetBulkDataSize() > 0);
+	UTEST_FALSE(TEXT("The distance field is finished"), Built->bAsyncBuilding);
+	// The volume has a border around the mesh, a cube of 100 units.
+	UTEST_TRUE(TEXT("The distance field encloses the mesh"), Built->LocalSpaceMeshBounds.IsInsideOrOn(FVector3f(-50.0f)) && Built->LocalSpaceMeshBounds.IsInsideOrOn(FVector3f(50.0f)));
+
+	FStaticMeshRenderData PlatformRenderData;
+	FStaticMeshRenderDataBuildData PlatformBuildData;
+	UE::StaticMesh::CacheRenderData(PlatformRenderData, PlatformBuildData, RunningPlatform, StaticMesh, RunningPlatform->GetStaticMeshLODSettings());
+	FinishDistanceFieldAndMeshCardWork(StaticMesh);
+	UTEST_TRUE(TEXT("The platform render data has LODs"), PlatformRenderData.LODResources.Num() > 0);
+	const FDistanceFieldVolumeData* Copied = PlatformRenderData.LODResources[0].DistanceFieldData;
+	UTEST_NOT_NULL(TEXT("The platform render data has a distance field"), Copied);
+	UTEST_TRUE(TEXT("The copy has the same resident data"), Copied->AlwaysLoadedMip == Built->AlwaysLoadedMip);
+	UTEST_EQUAL(TEXT("The copy has the same size of streamed data"), Copied->StreamableMips.GetBulkDataSize(), Built->StreamableMips.GetBulkDataSize());
+
+	const IConsoleVariable* MeshCardsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MeshCardRepresentation"));
+	UTEST_NOT_NULL(TEXT("Mesh cards have a console variable"), MeshCardsCVar);
+	if (MeshCardsCVar->GetInt() != 0)
+	{
+		const FCardRepresentationData* BuiltCards = StaticMesh->GetRenderData()->LODResources[0].CardRepresentationData;
+		UTEST_NOT_NULL(TEXT("The render data has mesh cards"), BuiltCards);
+		UTEST_TRUE(TEXT("The build creates mesh cards"), BuiltCards->MeshCardsBuildData.CardBuildData.Num() > 0);
+		const FCardRepresentationData* CopiedCards = PlatformRenderData.LODResources[0].CardRepresentationData;
+		UTEST_NOT_NULL(TEXT("The platform render data has mesh cards"), CopiedCards);
+		UTEST_EQUAL(TEXT("The copy has the same number of mesh cards"), CopiedCards->MeshCardsBuildData.CardBuildData.Num(), BuiltCards->MeshCardsBuildData.CardBuildData.Num());
+	}
+	else
+	{
+		AddInfo(TEXT("Mesh cards are off in this project, so they were not tested."));
+	}
 
 	return true;
 }
