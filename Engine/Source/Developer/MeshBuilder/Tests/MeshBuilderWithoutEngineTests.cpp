@@ -247,6 +247,94 @@ TEST_CASE("MeshBuilder::WithoutEngine::Cooked render data has the mesh's section
 	CHECK(RenderData.ScreenSize[1].Default == 0.125f);
 }
 
+// Catches: cooked data that depends on whether the mesh was built or came from the cache. Only a build adds a generated LOD to the
+// section settings, so its flags have to come from LOD 0. Its material is its own. A LOD with its own source mesh keeps its own flags.
+TEST_CASE("MeshBuilder::WithoutEngine::Only a generated LOD has the section flags of LOD 0", "[MeshBuilder]")
+{
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	REQUIRE(FindWindowsPlatform() != nullptr);
+
+	// LOD 1 is generated from LOD 0, and LOD 2 has its own source mesh
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 16, /*NumLODs*/ 3);
+	FStaticMeshEditorData& EditorData = StaticMesh->GetPartial<FStaticMeshEditorData>();
+	EditorData.GetSourceModel(1).ReductionSettings.PercentTriangles = 0.5f;
+	const FMeshDescription LOD2Description = *EditorData.GetMeshDescription(0);
+	*EditorData.CreateMeshDescription(2) = LOD2Description;
+	EditorData.CommitMeshDescription(2);
+	EditorData.GetSourceModel(2).ReductionSettings.PercentTriangles = 1.0f;
+	EditorData.GetSourceModel(2).ReductionSettings.PercentVertices = 1.0f;
+	REQUIRE(EditorData.IsReductionActive(1));
+	REQUIRE_FALSE(EditorData.IsReductionActive(2));
+	const FStaticMeshRenderData& RenderData = CacheRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources.Num() == 3);
+
+	// Each flag of LOD 0 is the opposite of the default, which LOD 1 and LOD 2 have
+	FMeshSectionInfo LOD0Info;
+	LOD0Info.bEnableCollision = false;
+	LOD0Info.bCastShadow = false;
+	LOD0Info.bVisibleInRayTracing = false;
+	LOD0Info.bAffectDistanceFieldLighting = false;
+	LOD0Info.bForceOpaque = true;
+	StaticMesh->GetSectionInfoMap().Set(0, 0, LOD0Info);
+	StaticMesh->GetSectionInfoMap().Set(1, 0, FMeshSectionInfo(1));
+	StaticMesh->GetSectionInfoMap().Set(2, 0, FMeshSectionInfo(2));
+	SaveCookedRenderData(StaticMesh);
+
+	for (int32 LODIndex = 0; LODIndex < 3; ++LODIndex)
+	{
+		CAPTURE(LODIndex);
+		REQUIRE(RenderData.LODResources[LODIndex].Sections.Num() == 1);
+		const FStaticMeshSection& Section = RenderData.LODResources[LODIndex].Sections[0];
+		const bool bHasFlagsOfLOD0 = LODIndex < 2;
+		CHECK(Section.bEnableCollision == !bHasFlagsOfLOD0);
+		CHECK(Section.bCastShadow == !bHasFlagsOfLOD0);
+		CHECK(Section.bVisibleInRayTracing == !bHasFlagsOfLOD0);
+		CHECK(Section.bAffectDistanceFieldLighting == !bHasFlagsOfLOD0);
+		CHECK(Section.bForceOpaque == bHasFlagsOfLOD0);
+		CHECK(Section.MaterialIndex == LODIndex);
+	}
+}
+
+// Catches: automatic screen sizes that ignore how far a LOD is from LOD 0 or the mesh's pixel error, and a LOD that is never drawn
+// because the one after it has a larger screen size.
+TEST_CASE("MeshBuilder::WithoutEngine::Automatic LOD screen sizes follow the deviation and pixel error", "[MeshBuilder]")
+{
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	REQUIRE(FindWindowsPlatform() != nullptr);
+
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 16, /*NumLODs*/ 3);
+	StaticMesh->SetAutoComputeLODScreenSize(true);
+	FMeshReductionSettings& ReductionSettings = StaticMesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(1).ReductionSettings;
+	FStaticMeshRenderData& RenderData = CacheRenderData(StaticMesh);
+	REQUIRE(RenderData.LODResources.Num() == 3);
+
+	// Without a deviation, each LOD has three quarters of the screen size of the one before
+	RenderData.LODResources[1].MaxDeviation = 0.0f;
+	RenderData.LODResources[2].MaxDeviation = 0.0f;
+	SaveCookedRenderData(StaticMesh);
+	CHECK(RenderData.ScreenSize[1].Default == 0.75f);
+	CHECK(RenderData.ScreenSize[2].Default == 0.5625f);
+
+	RenderData.LODResources[1].MaxDeviation = 10.0f;
+	ReductionSettings.PixelError = 1.0f;
+	SaveCookedRenderData(StaticMesh);
+	const float StrictScreenSize = RenderData.ScreenSize[1].Default;
+	ReductionSettings.PixelError = 8.0f;
+	SaveCookedRenderData(StaticMesh);
+	const float LooseScreenSize = RenderData.ScreenSize[1].Default;
+	CHECK(StrictScreenSize > 0.0f);
+	CHECK(LooseScreenSize > StrictScreenSize); // a larger error is accepted from nearer by
+	RenderData.LODResources[1].MaxDeviation = 20.0f;
+	SaveCookedRenderData(StaticMesh);
+	CHECK(RenderData.ScreenSize[1].Default < LooseScreenSize);
+
+	// LOD 2 is as good as LOD 0, so on its own it would get a larger screen size than LOD 1
+	RenderData.LODResources[1].MaxDeviation = 1000.0f;
+	RenderData.LODResources[2].MaxDeviation = 0.001f;
+	SaveCookedRenderData(StaticMesh);
+	CHECK(RenderData.ScreenSize[2].Default == RenderData.ScreenSize[1].Default / 2.0f);
+}
+
 // Catches: a cooked mesh without its buffers. A LOD that isn't inlined goes to streaming bulk data, which a mesh that doesn't
 // stream never loads.
 TEST_CASE("MeshBuilder::WithoutEngine::A mesh that doesn't stream is cooked with all LODs inlined", "[MeshBuilder]")

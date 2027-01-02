@@ -82,4 +82,49 @@ bool FSkeletalMeshSocketLookupTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#if WITH_EDITOR
+/** A mesh refuses a socket that it couldn't find or place later, and completes one that only needs a name or a bone. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshAddSocketTest, "System.Engine.SkeletalMesh.AddSocket", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSkeletalMeshAddSocketTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+	{
+		FReferenceSkeletonModifier Modifier(Mesh->GetRefSkeleton(), nullptr);
+		Modifier.Add(FMeshBoneInfo(TEXT("Root"), TEXT("Root"), INDEX_NONE), FTransform::Identity);
+		Modifier.Add(FMeshBoneInfo(TEXT("Child"), TEXT("Child"), 0), FTransform::Identity);
+	}
+	FSkeletalMeshEngineData& Data = Mesh->GetPartial<FSkeletalMeshEngineData>();
+	auto AddSocket = [&Data](UObject* Outer, FName Name, FName Bone)
+	{
+		USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(Outer);
+		Socket->SocketName = Name;
+		Socket->BoneName = Bone;
+		Data.AddSocket(Socket);
+		return Socket;
+	};
+
+	// Catches: names that differ only in spaces, which look the same in the editor but aren't found
+	const USkeletalMeshSocket* Trimmed = AddSocket(Mesh, TEXT(" Hand "), TEXT("Child"));
+	TestEqual(TEXT("The name is trimmed"), Trimmed->SocketName, FName(TEXT("Hand")));
+	TestEqual(TEXT("The bone is kept"), Trimmed->BoneName, FName(TEXT("Child")));
+
+	// Catches: new sockets that hide each other, or that have no bone and so no place
+	const USkeletalMeshSocket* FirstUnnamed = AddSocket(Mesh, NAME_None, NAME_None);
+	const USkeletalMeshSocket* SecondUnnamed = AddSocket(Mesh, NAME_None, NAME_None);
+	TestFalse(TEXT("A socket without a name gets one"), FirstUnnamed->SocketName.IsNone());
+	TestFalse(TEXT("The next one gets a name too"), SecondUnnamed->SocketName.IsNone());
+	TestNotEqual(TEXT("The next one gets another name"), SecondUnnamed->SocketName, FirstUnnamed->SocketName);
+	TestEqual(TEXT("A socket without a bone is on the root"), FirstUnnamed->BoneName, FName(TEXT("Root")));
+	TestEqual(TEXT("The mesh has the sockets"), Data.GetMeshOnlySocketList().Num(), 3);
+
+	// Catches: a mesh that saves a reference to a socket in another package, or a socket that never resolves
+	AddExpectedError(TEXT("Failed to add socket"), EAutomationExpectedErrorFlags::Contains, 3);
+	AddSocket(GetTransientPackage(), TEXT("WrongOuter"), TEXT("Root"));
+	AddSocket(Mesh, TEXT("Hand"), TEXT("Root"));
+	AddSocket(Mesh, TEXT("WrongBone"), TEXT("NoSuchBone"));
+	TestEqual(TEXT("The mesh refuses the others"), Data.GetMeshOnlySocketList().Num(), 3);
+	return true;
+}
+#endif // WITH_EDITOR
+
 #endif // WITH_DEV_AUTOMATION_TESTS

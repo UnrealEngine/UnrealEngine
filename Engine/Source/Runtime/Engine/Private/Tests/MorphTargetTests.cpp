@@ -51,6 +51,7 @@
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "ScopedTransaction.h"
 #include "ScopedTransactionProvider.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
@@ -658,6 +659,100 @@ bool FMorphTargetImportedSourceFileInfoTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The info is generated"), Info.IsGeneratedByEngine());
 	TestTrue(TEXT("A generated info has no file"), Info.GetSourceFilename().IsEmpty());
 
+	return true;
+}
+
+/** Verifies that the source file info of each LOD follows a morph target that is renamed, and goes away with one that is removed. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMorphTargetSourceFileInfoFollowsTest,
+	"System.Engine.SkinnedMesh.MorphTarget.SourceFileInfoFollowsRenameAndRemove",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMorphTargetSourceFileInfoFollowsTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = UE::MorphTarget::Tests::MakeTwoLodMorphedMesh();
+	FSkeletalMeshLODInfo* LODInfos[] = { Mesh->GetLODInfo(0), Mesh->GetLODInfo(1) };
+	if (!LODInfos[0] || !LODInfos[1])
+	{
+		AddError(TEXT("The mesh needs two LODs."));
+		return false;
+	}
+	LODInfos[0]->ImportedMorphTargetSourceFilename.FindOrAdd(TEXT("Smile")).SetSourceFilename(TEXT("Smile.fbx"));
+	LODInfos[1]->ImportedMorphTargetSourceFilename.FindOrAdd(TEXT("Smile")).SetGeneratedByEngine(true);
+	LODInfos[0]->ImportedMorphTargetSourceFilename.FindOrAdd(TEXT("Blink")).SetSourceFilename(TEXT("Blink.fbx"));
+
+	// Keeps the edits out of the editor's undo history
+	FScopedTransaction Transaction(INVTEXT("MorphTarget test"));
+	ON_SCOPE_EXIT { Transaction.Cancel(); };
+
+	// Catches: a renamed morph target that loses its info, so that a reimport replaces it although the engine generated it
+	FSkeletalMeshBuildData& BuildData = Mesh->GetPartial<FSkeletalMeshBuildData>();
+	TestTrue(TEXT("The morph target is renamed"), BuildData.RenameMorphTarget(TEXT("Smile"), TEXT("Grin")));
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
+	const FMorphTargetImportedSourceFileInfo* Infos[2];
+	for (int32 LODIndex = 0; LODIndex < 2; ++LODIndex)
+	{
+		const TMap<FString, FMorphTargetImportedSourceFileInfo>& Map = Mesh->GetLODInfo(LODIndex)->ImportedMorphTargetSourceFilename;
+		TestFalse(TEXT("The old name has no info"), Map.Contains(TEXT("Smile")));
+		Infos[LODIndex] = Map.Find(TEXT("Grin"));
+	}
+	TestNotNull(TEXT("LOD 0 has info for the new name"), Infos[0]);
+	TestTrue(TEXT("LOD 1 is still generated"), Infos[1] && Infos[1]->IsGeneratedByEngine());
+
+	// Catches: a new morph target that gets the file of a removed one with the same name
+	TestTrue(TEXT("The morph target is removed"), BuildData.RemoveMorphTargets({ FName(TEXT("Grin")) }, /*bInRebuildRenderMesh*/ false));
+	TestFalse(TEXT("LOD 0 has no info for it"), Mesh->GetLODInfo(0)->ImportedMorphTargetSourceFilename.Contains(TEXT("Grin")));
+	TestFalse(TEXT("LOD 1 has no info for it"), Mesh->GetLODInfo(1)->ImportedMorphTargetSourceFilename.Contains(TEXT("Grin")));
+	TestTrue(TEXT("The other morph target keeps its info"), Mesh->GetLODInfo(0)->ImportedMorphTargetSourceFilename.Contains(TEXT("Blink")));
+	return true;
+}
+
+/** Verifies that a morph target that is removed without building the mesh is removed from the mesh's render data as well. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMorphTargetRemoveWithoutBuildTest,
+	"System.Engine.SkinnedMesh.MorphTarget.RemoveWithoutBuild",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMorphTargetRemoveWithoutBuildTest::RunTest(const FString& Parameters)
+{
+	if (!FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform))
+	{
+		AddInfo(TEXT("Skipped: the platform has no GPU morph targets, so the render data has no morph buffers."));
+		return true;
+	}
+
+	USkeletalMesh* Mesh = UE::MorphTarget::Tests::MakeTwoLodMorphedMesh();
+	FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+	if (!RenderData || RenderData->LODRenderData.Num() != 2)
+	{
+		AddError(TEXT("The mesh needs render data with two LODs."));
+		return false;
+	}
+	FlushRenderingCommands();
+	const FSkeletalMeshLODRenderData& LOD0 = RenderData->LODRenderData[0];
+	const FSkeletalMeshLODRenderData& LOD1 = RenderData->LODRenderData[1];
+	TestEqual(TEXT("LOD 0 has both morph targets"), LOD0.MorphTargetVertexInfoBuffers.GetNumMorphs(), 2u);
+	TestEqual(TEXT("LOD 1 has both morph targets"), LOD1.MorphTargetVertexInfoBuffers.GetNumMorphs(), 2u);
+
+	// Keeps the edit out of the editor's undo history
+	FScopedTransaction Transaction(INVTEXT("MorphTarget test"));
+	ON_SCOPE_EXIT { Transaction.Cancel(); };
+
+	TestTrue(TEXT("The morph target is removed"), Mesh->GetPartial<FSkeletalMeshBuildData>().RemoveMorphTargets({ FName(TEXT("Smile")) }, /*bInRebuildRenderMesh*/ false));
+	FlushRenderingCommands();
+
+	// Catches: weights that are applied to the wrong morph target, because the buffers still have the removed one. Only Blink doesn't move along X.
+	TestTrue(TEXT("The render data isn't replaced"), Mesh->GetResourceForRendering() == RenderData);
+	TestEqual(TEXT("LOD 0 has metadata for one morph target"), LOD0.MorphTargetMetadata.Num(), 1);
+	TestEqual(TEXT("LOD 1 has buffers for one morph target"), LOD1.MorphTargetVertexInfoBuffers.GetNumMorphs(), 1u);
+	const FMorphTargetVertexInfoBuffers& Buffers = LOD0.MorphTargetVertexInfoBuffers;
+	if (TestEqual(TEXT("LOD 0 has buffers for one morph target"), Buffers.GetNumMorphs(), 1u) && Buffers.GetNumMorphs() == 1)
+	{
+		TestTrue(TEXT("The morph target that is left has deltas"), Buffers.GetNumBatches(0) > 0);
+		TestEqual(TEXT("It doesn't move to the left"), Buffers.GetMinimumMorphScale(0).X, 0.0f);
+		TestEqual(TEXT("It doesn't move to the right"), Buffers.GetMaximumMorphScale(0).X, 0.0f);
+		TestTrue(TEXT("It moves down"), Buffers.GetMinimumMorphScale(0).Z < 0.0f);
+	}
 	return true;
 }
 #endif // WITH_EDITOR
