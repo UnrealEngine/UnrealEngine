@@ -292,6 +292,39 @@ TEST_CASE("MeshBuilder::WithoutEngine::A streamed mesh is cooked with its last L
 	CHECK(RenderData.NumInlinedLODs == 2);
 }
 
+// Catches: a mesh without its own number of streamed LODs that ignores the number of its LOD group, and one whose own number, of
+// which 0 is valid, loses to the group's.
+TEST_CASE("MeshBuilder::WithoutEngine::The number of streamed LODs comes from the LOD group unless the mesh has its own", "[MeshBuilder]")
+{
+	const FScopedCVar<int32> MeshStreaming(TEXT("r.MeshStreaming"), 1);
+	const FStaticMeshLODSettingsRegistration LODSettingsRegistration(GetTargetPlatformManagerRef());
+	ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Windows"));
+	REQUIRE(TargetPlatform != nullptr);
+
+	TArray<TPair<FName, FString>> LODGroups;
+	LODGroups.Emplace(FName(TEXT("OneStreamedLOD")), TEXT("(NumLODs=3,MaxNumStreamedLODs=1,bSupportLODStreaming=1)"));
+	FStaticMeshLODSettings LODSettings;
+	LODSettings.Initialize(LODGroups);
+	TargetPlatform->RegisterStaticMeshLODSettings(nullptr); // the registration above set the ones of the config
+	TargetPlatform->RegisterStaticMeshLODSettings(&LODSettings);
+	ON_SCOPE_EXIT { TargetPlatform->RegisterStaticMeshLODSettings(nullptr); };
+
+	UStaticMesh* StaticMesh = MakeCubeMesh(/*NumCubes*/ 16, /*NumLODs*/ 3);
+	StaticMesh->NeverStream = false;
+	StaticMesh->SetLODStreaming(EStaticMeshLODStreaming::Default);
+	StaticMesh->SetLODGroup_Unsafe(TEXT("OneStreamedLOD")); // the running platform doesn't have the group
+	REQUIRE(CacheRenderData(StaticMesh).LODResources.Num() == 3);
+	SaveCookedRenderData(StaticMesh);
+	CHECK(StaticMesh->GetRenderData()->NumInlinedLODs == 2);
+	CHECK_FALSE(StaticMesh->GetRenderData()->LODResources[0].bBuffersInlined);
+
+	StaticMesh->GetNumStreamedLODs() = FPerPlatformInt(0);
+	REQUIRE(CacheRenderData(StaticMesh).LODResources.Num() == 3);
+	SaveCookedRenderData(StaticMesh);
+	CHECK(StaticMesh->GetRenderData()->NumInlinedLODs == 3);
+	CHECK(StaticMesh->GetRenderData()->LODResources[0].bBuffersInlined);
+}
+
 // Catches: a cook that keeps the LODs below the platform's min LOD, and cooked data without the mobile min LOD. A game with
 // r.StaticMesh.KeepMobileMinLODSettingOnDesktop reads that value, so without it, it misreads everything after it.
 TEST_CASE("MeshBuilder::WithoutEngine::LODs below the min LOD are cooked out and the mobile min LOD is kept", "[MeshBuilder]")
@@ -451,7 +484,8 @@ static FStaticMeshLODSerializeParams GetCookParams(UStaticMesh* StaticMesh, int3
 }
 
 // Catches: ray tracing data cooked for a platform or a mesh that doesn't use it, a Nanite fallback mesh kept on a platform that
-// strips it, and optional LODs dropped because the LOD group's limit doesn't reach the cook.
+// strips it, data of LODs below the min LOD stripped when the project keeps it, and optional LODs dropped because the LOD group's
+// limit doesn't reach the cook.
 TEST_CASE("MeshBuilder::WithoutEngine::What a cook strips from a LOD follows the platform and the mesh", "[MeshBuilder]")
 {
 	const FScopedCVar<int32> StripMinLOD(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 1);
@@ -496,6 +530,16 @@ TEST_CASE("MeshBuilder::WithoutEngine::What a cook strips from a LOD follows the
 		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).bIsLODCookedOut);
 		PlatformSettings.bStripsNaniteFallback = false;
 		CHECK_FALSE(GetCookParams(StaticMesh, 0, TargetPlatform).bIsLODCookedOut);
+	}
+
+	SECTION("LODs below the min LOD")
+	{
+		StaticMesh->SetMinLOD(FPerPlatformInt(1));
+		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).ClassDataStripFlags == FStaticMeshLODResources::GenerateClassStripFlags(true, false));
+		CHECK(GetCookParams(StaticMesh, 1, TargetPlatform).ClassDataStripFlags == 0);
+
+		const FScopedCVar<int32> KeepMinLOD(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"), 0);
+		CHECK(GetCookParams(StaticMesh, 0, TargetPlatform).ClassDataStripFlags == 0);
 	}
 
 	SECTION("Optional LODs")

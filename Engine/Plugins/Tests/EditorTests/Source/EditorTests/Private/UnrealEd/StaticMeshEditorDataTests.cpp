@@ -15,10 +15,12 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 #include "Serialization/CookedPropertyOrder.h"
+#include "StaticMeshBuildGlobals.h"
 #include "StaticMeshDescription.h"
 #include "StaticMeshEditorData.h"
 #include "StaticMeshEngineData.h"
 #include "StaticMeshLODGroup.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -220,6 +222,36 @@ bool FStaticMeshEditorDataTest::RunTest(const FString& Parameters)
 }
 
 #if WITH_EDITOR
+
+// Catches: an editor that loads meshes with the LODs they were saved with, in a project that updates the LOD groups at load. A cook
+// then doesn't match it. Duplicating a mesh runs the same post-load as loading it. SmallProp is in BaseEngine.ini.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStaticMeshLODGroupAtLoadTest, "Editor.Meshes.StaticMesh.LODGroupAtLoad", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FStaticMeshLODGroupAtLoadTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::StaticMeshEditorDataTest;
+
+	const FName LODGroup(TEXT("SmallProp"));
+	const int32 NumGroupLODs = GetTargetPlatformManagerRef().GetRunningTargetPlatform()->GetStaticMeshLODSettings().GetLODGroup(LODGroup).GetDefaultNumLODs();
+	if (NumGroupLODs < 2)
+	{
+		AddInfo(TEXT("This project's SmallProp group adds no LODs, so there is nothing to test"));
+		return true;
+	}
+
+	UStaticMesh* Mesh = CreateMesh(GetTransientPackage(), NAME_None, RF_Transient);
+	FStaticMeshEditorData& EditorData = Mesh->GetPartial<FStaticMeshEditorData>();
+	EditorData.SetLODGroup(LODGroup);
+	EditorData.SetNumSourceModels(1);
+
+	for (const bool bUpdateAtLoad : { false, true })
+	{
+		const TGuardValue<int32> UpdateAtLoad(UE::StaticMesh::Private::GUpdateMeshLODGroupSettingsAtLoad, bUpdateAtLoad ? 1 : 0);
+		const UStaticMesh* Loaded = DuplicateObject<UStaticMesh>(Mesh, GetTransientPackage());
+		TestEqual(bUpdateAtLoad ? TEXT("LODs with the update") : TEXT("LODs without the update"), Loaded->GetPartial<FStaticMeshEditorData>().GetNumSourceModels(), bUpdateAtLoad ? NumGroupLODs : 1);
+	}
+	return true;
+}
 
 /**
  * The source model types outside Engine: FStaticMeshSourceModel and the editor data partial in MeshBuild, its bulk data class and build

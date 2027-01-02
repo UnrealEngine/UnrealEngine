@@ -45,6 +45,7 @@
 #include "StaticMeshRenderData.h"
 #include "Templates/UnrealTemplate.h"
 #include "TestHarness.h"
+#include "Tests/ExpectedLogs.h"
 #include "UObject/DevObjectVersion.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -261,6 +262,22 @@ TEST_CASE("RenderCooker::StaticMeshCook::A cook builds only the cooked platform"
 	BuildData = DerivedData.FindBuildData(Reloaded);
 	REQUIRE(BuildData);
 	CHECK(BuildData->DerivedDataKey == Key);
+}
+
+// Catches: render data that is built again, or replaced while the cooker saves it, when a mesh's key changes during a cook, and a
+// changed key that isn't reported.
+TEST_CASE("RenderCooker::StaticMeshCook::A mesh whose key changes during a cook keeps its render data", "[RenderCooker][StaticMesh]")
+{
+	FMaterialCookFixture Fixture;
+	UStaticMesh* Mesh = LoadCube(Fixture, TEXT("SM_ChangedKey"));
+	REQUIRE(Mesh);
+	const ITargetPlatform* Platform = GetTestTargetPlatform();
+	const FStaticMeshRenderData& RenderData = CacheForCook(*Mesh, Platform);
+
+	Mesh->GetPartial<FStaticMeshEditorData>().GetSourceModel(0).BuildSettings.BuildScale3D = FVector(2.0);
+	EXPECT_LOG(LogStaticMesh, Error, TEXT("Indeterminism in GetPlatformStaticMeshRenderData"), FExpectedLogCount::AtLeastOnce());
+	CHECK(&UStaticMesh::GetPlatformStaticMeshRenderData(Mesh, Platform) == &RenderData);
+	CHECK(GetNumCachedPlatforms(*Mesh) == 1);
 }
 
 // Catches: an incremental cook that keeps cooked meshes after the static mesh version changed.

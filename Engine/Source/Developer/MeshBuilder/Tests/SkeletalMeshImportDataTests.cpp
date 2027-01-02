@@ -278,6 +278,8 @@ TEST_CASE("MeshBuild::SkeletalMeshImportData::FirstRawMeshVersion", "[MeshBuild]
 	CHECK(Loaded.Influences[3].Weight == 0.25f);
 }
 
+// Catches: an import that gives vertices no bone, weights that don't add up to 1, or that drops the large weights of a vertex
+// with too many instead of the small ones.
 TEST_CASE("MeshBuild::SkeletalMeshImportData::ProcessInfluences", "[MeshBuild][SkeletalMesh]")
 {
 	using FInfluence = SkeletalMeshImportData::FRawBoneInfluence;
@@ -296,6 +298,28 @@ TEST_CASE("MeshBuild::SkeletalMeshImportData::ProcessInfluences", "[MeshBuild][S
 	Check(Influences[1], 1, 0, 1.0f);
 	Check(Influences[2], 2, 5, 0.75f);
 	Check(Influences[3], 2, 4, 0.25f);
+
+	// A vertex keeps its largest weights when it has too many, in the same proportions, and they still add up to 1. Vertex 1 is there
+	// because the last vertex isn't normalized again after that.
+	Influences.Empty();
+	constexpr int32 NumExtra = 2;
+	float KeptWeight = 0.0f;
+	for (int32 BoneIndex = 1; BoneIndex <= MAX_TOTAL_INFLUENCES + NumExtra; ++BoneIndex)
+	{
+		Influences.Add({ float(BoneIndex), 0, BoneIndex });
+		KeptWeight += BoneIndex > NumExtra ? float(BoneIndex) : 0.0f;
+	}
+	Influences.Add({ 1.0f, 1, 1 });
+	SkeletalMeshImportData::ProcessImportMeshInfluences(2, Influences, TEXT("Test"));
+	REQUIRE(Influences.Num() == MAX_TOTAL_INFLUENCES + 1);
+	for (int32 Index = 0; Index < MAX_TOTAL_INFLUENCES; ++Index)
+	{
+		const int32 BoneIndex = MAX_TOTAL_INFLUENCES + NumExtra - Index;
+		CHECK(Influences[Index].VertexIndex == 0);
+		CHECK(Influences[Index].BoneIndex == BoneIndex);
+		CHECK(FMath::IsNearlyEqual(Influences[Index].Weight, float(BoneIndex) / KeptWeight, 1.e-5f));
+	}
+	Check(Influences[MAX_TOTAL_INFLUENCES], 1, 1, 1.0f);
 
 	// Without influences, every vertex gets the root bone
 	Influences.Empty();
