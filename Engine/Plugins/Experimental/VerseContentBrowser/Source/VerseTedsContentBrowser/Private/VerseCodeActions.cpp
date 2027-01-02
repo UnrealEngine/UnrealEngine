@@ -20,6 +20,8 @@
 #include "Documents/VerseSourceDocumentSubsystem.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "ISolarisModule.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "Logging/LogMacros.h"
@@ -581,6 +583,29 @@ namespace VerseContentBrowser
 			return INDEX_NONE;
 		}
 
+		/**
+		 * Returns whether the Verse code of Plugin can refer to Dependency: the plugins of its descriptor, and the ones which the host adds. A copy
+		 * of CanVerseReference of the Verse Explorer, which is private to the SolarisEditor module
+		 */
+		static bool CanVerseReference(const TSharedRef<IPlugin>& Plugin, const TSharedRef<IPlugin>& Dependency)
+		{
+			IPluginManager& PluginManager = IPluginManager::Get();
+			for (const FPluginReferenceDescriptor& Reference : Plugin->GetDescriptor().Plugins)
+			{
+				if (PluginManager.FindPluginFromDescriptor(Reference) == Dependency)
+				{
+					return true;
+				}
+			}
+			const FOnRequestPluginOverriddenDependencies& RequestOverriddenDependencies = ISolarisModule::Get().OnRequestPluginOverriddenDependencies();
+			if (RequestOverriddenDependencies.IsBound())
+			{
+				const TOptional<TArray<TSharedRef<IPlugin>>> OverriddenDependencies = RequestOverriddenDependencies.Execute(Plugin);
+				return OverriddenDependencies.IsSet() && OverriddenDependencies->Contains(Dependency);
+			}
+			return false;
+		}
+
 		/** Reads the file at FilePath into OutText. Returns false and logs a warning when the read fails */
 		static bool LoadVerseFile(const FString& FilePath, FString& OutText)
 		{
@@ -744,6 +769,33 @@ namespace VerseContentBrowser
 				return false;
 			}
 			return true;
+		}
+
+		/**
+		 * Returns the files of FilePaths which source control does not hold yet, such as a file which a data source of the Content Browser
+		 * wrote with no mark for add. None when source control is off. Unset when source control cannot read their states
+		 */
+		static TOptional<TArray<FString>> FindFilesNotInSourceControl(const TArray<FString>& FilePaths)
+		{
+			TArray<FSourceControlStateRef> States;
+			if (FilePaths.IsEmpty() || !USourceControlHelpers::IsEnabled())
+			{
+				return TArray<FString>();
+			}
+			if (ISourceControlModule::Get().GetProvider().GetState(FilePaths, States, EStateCacheUsage::ForceUpdate) != ECommandResult::Succeeded)
+			{
+				UE_LOGF(LogVerseCodeActions, Warning, "Source control could not read the state of '%ls'.", *FString::Join(FilePaths, TEXT("', '")));
+				return {};
+			}
+			TArray<FString> NewFilePaths;
+			for (const FSourceControlStateRef& State : States)
+			{
+				if (!State->IsSourceControlled() && !State->IsAdded())
+				{
+					NewFilePaths.Add(State->GetFilename());
+				}
+			}
+			return NewFilePaths;
 		}
 
 		/** Checks out the file at FilePath, then writes Text as the file, as WriteCheckedOutVerseFile does */
@@ -1201,6 +1253,13 @@ namespace VerseContentBrowser
 				GetVerseEditVerb(EditKind), FText::FromString(Name), FText::FromString(EditedName));
 		}
 
+		/** Returns the reason of a move of the item Name into the module at TargetVersePath which the code which uses the item may not reach */
+		static FText MakeLessAccessibleError(const FString& Name, const FString& TargetVersePath)
+		{
+			return FText::Format(LOCTEXT("TargetLessAccessible", "Cannot move ``{0}`` into ``{1}``: code which uses ``{0}`` may not reach ``{1}``."),
+				FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(TargetVersePath)));
+		}
+
 		/**
 		 * Returns why the edit of Kind on Item through the Verse Code Model cannot run, when the save of the edit would also write another unsaved
 		 * edit of UnsavedPaths, such as an edit of another class of a file of FilePaths, the files of Item, in the Verse Class Editor. Unset
@@ -1277,6 +1336,28 @@ namespace VerseContentBrowser
 		}
 
 		/**
+		 * Returns the text between the braces of LineCode, a line of code with no comment, such as Shapes for `using { Shapes }`, with the
+		 * positions of the braces. An empty text for a line which is no `using` line
+		 */
+		static FStringView FindUsingText(FStringView LineCode, int32& OutOpen, int32& OutClose)
+		{
+			if (IsUsingLine(LineCode) && LineCode.FindChar(TEXT('{'), OutOpen) && LineCode.FindLastChar(TEXT('}'), OutClose) && OutClose > OutOpen)
+			{
+				return LineCode.Mid(OutOpen + 1, OutClose - OutOpen - 1).TrimStartAndEnd();
+			}
+			return FStringView();
+		}
+
+		/**
+		 * Returns the text between the braces of LineCode as FindUsingText does, for a `using` line at the top level of its file only, as an
+		 * indented `using` belongs to an inline module
+		 */
+		static FStringView FindTopLevelUsingText(FStringView LineCode, int32& OutOpen, int32& OutClose)
+		{
+			return !LineCode.IsEmpty() && !FChar::IsWhitespace(LineCode[0]) ? FindUsingText(LineCode, OutOpen, OutClose) : FStringView();
+		}
+
+		/**
 		 * Returns the Verse paths of the `using { /path }` lines of Text at the start of a line, outside comments, as an indented `using`
 		 * belongs to an inline module. A qualified form, such as (/MyGame:)Props, gives /MyGame/Props. A form qualified by a name, such as
 		 * (Corpus:)Digest, gives no path, as only the Verse build resolves the name
@@ -1291,9 +1372,8 @@ namespace VerseContentBrowser
 				const FStringView LineCode = FStringView(Code).Mid(Line.Start, Line.End - Line.Start);
 				int32 Open = INDEX_NONE;
 				int32 Close = INDEX_NONE;
-				if (!LineCode.IsEmpty() && !FChar::IsWhitespace(LineCode[0]) && IsUsingLine(LineCode) && LineCode.FindChar(TEXT('{'), Open) && LineCode.FindLastChar(TEXT('}'), Close) && Close > Open)
+				if (const FStringView Path = FindTopLevelUsingText(LineCode, Open, Close); !Path.IsEmpty())
 				{
-					const FStringView Path = LineCode.Mid(Open + 1, Close - Open - 1).TrimStartAndEnd();
 					int32 QualifierEnd = INDEX_NONE;
 					if (Path.StartsWith(TEXTVIEW("(/")) && Path.FindChar(TEXT(')'), QualifierEnd) && QualifierEnd > 1 && Path[QualifierEnd - 1] == TEXT(':'))
 					{
@@ -1306,6 +1386,141 @@ namespace VerseContentBrowser
 				}
 			}
 			return Paths;
+		}
+
+		/** Returns true for the text between the braces of a `using` line which is a relative path, such as Shapes or Props.Shapes */
+		static bool IsRelativeUsingText(FStringView UsingText)
+		{
+			return !UsingText.IsEmpty() && !UsingText.StartsWith(TEXT('/')) && !UsingText.StartsWith(TEXT('('));
+		}
+
+		/**
+		 * Returns the module which the last Verse build resolved for each relative `using` line at the top level of the .verse file at FilePath,
+		 * by the text between its braces. Empty when the build is not current for the file
+		 */
+		static TMap<FString, FString> FindBuildUsingModules(const FString& FilePath)
+		{
+			TMap<FString, FString> ModulesByUsingText;
+			TArray<FVerseFileContents> Contents;
+			if (!UE::Verse::HasUsableBuild() || !UE::Verse::IsBuildCurrentFor({ FilePath }) || !UE::Verse::GetFileContents({ FVerseFileQuery{ .FilePath = FilePath } }, Contents)
+				|| Contents.IsEmpty())
+			{
+				return ModulesByUsingText;
+			}
+			// The build gives the `using` lines at the top level of the file only
+			for (const FVerseFileUsing& Using : Contents[0].Usings)
+			{
+				int32 Open = INDEX_NONE;
+				int32 Close = INDEX_NONE;
+				const FStringView UsingText = FindTopLevelUsingText(Using.Code, Open, Close);
+				if (IsRelativeUsingText(UsingText) && !Using.ModuleVersePath.IsEmpty())
+				{
+					ModulesByUsingText.Add(FString(UsingText), Using.ModuleVersePath);
+				}
+			}
+			return ModulesByUsingText;
+		}
+
+		/**
+		 * Returns the Verse path of the module which UsingText, the relative path of a `using` line, names from the module at ScopeVersePath: the
+		 * first module with that path in ScopeVersePath or in a module above it, as Verse looks from the inner scope out. A module is one of the
+		 * Verse Code Model, or a folder of Packages, which also finds a folder module made since the last Verse build. An empty path when no
+		 * module has the path, such as an inline module declared since that build, and the Verse build after the edit then reports the line
+		 */
+		static FString FindUsingModule(FStringView UsingText, const FString& ScopeVersePath, TConstArrayView<FVersePackagePath> Packages)
+		{
+			const UVerseCodeModelSubsystem* CodeModelSubsystem = UVerseCodeModelSubsystem::Get();
+			const FString RelativePath = FString(UsingText).Replace(TEXT("."), TEXT("/"));
+			for (FString Scope = ScopeVersePath; !Scope.IsEmpty(); Scope = FPaths::GetPath(Scope))
+			{
+				UE::Core::FVersePath Path;
+				if (!UE::Core::FVersePath::TryMake(Path, Scope / RelativePath))
+				{
+					continue;
+				}
+				const bool bIsCodeModelModule = CodeModelSubsystem && CodeModelSubsystem->GetCodeModel().Query().GetVersePathKind(Path) == ::EVersePathKind::Module;
+				if (bIsCodeModelModule || !FindModuleFolders(Path.ToString(), Packages, &DirectoryExistsInCase).IsEmpty())
+				{
+					return Path.ToString();
+				}
+			}
+			return FString();
+		}
+
+		/**
+		 * Returns Text, the text of the .verse file at FilePath in the module at FileScopeVersePath, with the full path of the module in each
+		 * relative `using` line, as the code moves from the module at MovedVersePath to another module. A line inside MovedVersePath which names
+		 * a module inside it moves with that module, so it stays. A line stays when no module has its path, and the Verse build after the edit
+		 * then reports it
+		 */
+		static FString QualifyUsingsOfMove(const FString& Text, const FString& FilePath, const FString& FileScopeVersePath, const FString& MovedVersePath,
+			TConstArrayView<FVersePackagePath> Packages)
+		{
+			// IsBuildCurrentFor reads each file of the package, so the build is asked only for a file with a relative `using` line at its top level
+			TOptional<TMap<FString, FString>> BuildModules;
+			return QualifyRelativeUsings(Text, FileScopeVersePath, [&BuildModules, &FilePath, &FileScopeVersePath, &MovedVersePath, Packages](FStringView UsingText, const FString& ScopeVersePath)
+			{
+				// The build gives no module for a `using` line of an inline module, or for a file which changed since the build
+				const bool bIsTopLevel = IsSameVersePath(ScopeVersePath, FileScopeVersePath);
+				if (bIsTopLevel && !BuildModules.IsSet())
+				{
+					BuildModules = FindBuildUsingModules(FilePath);
+				}
+				const FString* BuildModule = bIsTopLevel ? BuildModules->Find(FString(UsingText)) : nullptr;
+				const FString ModuleVersePath = BuildModule ? *BuildModule : FindUsingModule(UsingText, ScopeVersePath, Packages);
+				const bool bMovesWithModule = IsAtOrBelowVersePath(ScopeVersePath, MovedVersePath) && IsAtOrBelowVersePath(ModuleVersePath, MovedVersePath);
+				return bMovesWithModule ? FString() : ModuleVersePath;
+			});
+		}
+
+		/**
+		 * Returns the name of each definition at the top level of Text, the text of a .verse file, with true for a module, such as {rock, false}
+		 * for `rock := class{}` and {Inline, true} for `Inline := module:`. A function, a variable and a constant count too
+		 */
+		static TArray<TPair<FString, bool>> FindTopLevelDefinitions(FStringView Text)
+		{
+			const TArray<FTextLine> Lines = SplitTextLines(Text);
+			const FCommentLines Comments = FindCommentLines(Text, Lines);
+			TArray<TPair<FString, bool>> Definitions;
+			int32 BraceDepth = 0;
+			for (int32 Index = 0; Index < Lines.Num(); ++Index)
+			{
+				if (Comments.NoCode[Index])
+				{
+					continue;
+				}
+				const FStringView Code = FStringView(Comments.Code).Mid(Lines[Index].Start, Lines[Index].End - Lines[Index].Start);
+				// A line inside a body in braces belongs to that body, also at the top level, as in `Other := module{` then `rock := class{}`
+				const bool bIsInBraces = BraceDepth > 0;
+				BraceDepth += CountBraceDepthChange(Code);
+				FStringView Rest = Code;
+				if (bIsInBraces || CountIndent(Code) > 0 || IsUsingLine(Code) || !ChopAttributes(Rest))
+				{
+					continue;
+				}
+				// A variable starts with var and its specifiers, such as `var<private> Score:int = 0`
+				if (Rest.StartsWith(TEXTVIEW("var"), ESearchCase::CaseSensitive) && Rest.Len() > 3 && !IsIdentifierChar(Rest[3]))
+				{
+					Rest.RightChopInline(3);
+					if (!ChopBracketGroups(Rest))
+					{
+						continue;
+					}
+				}
+				int32 NameLen = 0;
+				while (NameLen < Rest.Len() && IsIdentifierChar(Rest[NameLen]))
+				{
+					++NameLen;
+				}
+				const FStringView Name = Rest.Left(NameLen);
+				// The name takes its specifiers and its parameters, such as rock<public> or Make(X:int), then the colon of its type or of :=
+				FStringView AfterName = Rest.RightChop(NameLen);
+				if (NameLen > 0 && ChopBracketGroups(AfterName) && AfterName.StartsWith(TEXT(':')))
+				{
+					Definitions.AddUnique({ FString(Name), FindDeclarationBody(Code, Name, EVerseDeclarationKind::Module).IsSet() });
+				}
+			}
+			return Definitions;
 		}
 	} // namespace Private
 
@@ -1551,6 +1766,181 @@ namespace VerseContentBrowser
 				Result = Result.Left(Lines[ScopeLine].Start + ScopeText.Len() - 1) + TEXT("{}") + Result.RightChop(Lines[ScopeLine].Start + ScopeText.Len());
 			}
 		}
+		return Result;
+	}
+
+	FString MakeVerseFileFromBlock(FStringView Text, const FVerseDeclarationBlock& Block, FStringView NewName)
+	{
+		using namespace Private;
+
+		const FStringView LineEnd = Text.Contains(TEXT("\r\n")) ? TEXTVIEW("\r\n") : TEXTVIEW("\n");
+		// The block reads the `using` lines of each scope around it: the file, and each inline module which holds it, before and after the
+		// block. Above the block, a line less indented than the scope found so far starts the scope around it, and a deeper line belongs to
+		// another definition. Each line is taken with no comment, as a comment can end on a line which is not copied
+		const TArray<FTextLine> Lines = SplitTextLines(Text);
+		const FCommentLines Comments = FindCommentLines(Text, Lines);
+		auto GetLineCode = [&Comments, &Lines](int32 Index) { return FStringView(Comments.Code).Mid(Lines[Index].Start, Lines[Index].End - Lines[Index].Start); };
+		TArray<FString> UsingLines;
+		// The indentation of the body of each scope around the block, from the block out to the file
+		TArray<int32> BodyIndents{ Block.Indent };
+		for (int32 Index = Lines.Num() - 1; Index >= 0; --Index)
+		{
+			if (Comments.NoCode[Index] || Lines[Index].Start >= Block.Start)
+			{
+				continue;
+			}
+			const FStringView LineCode = GetLineCode(Index);
+			const int32 Indent = CountIndent(LineCode);
+			const bool bIsUsingLine = IsUsingLine(LineCode);
+			const int32 ScopeIndent = BodyIndents.Last();
+			if (Indent > ScopeIndent || (Indent == ScopeIndent && !bIsUsingLine))
+			{
+				continue;
+			}
+			if (bIsUsingLine)
+			{
+				UsingLines.Insert(FString(LineCode.TrimStartAndEnd()), 0);
+			}
+			else
+			{
+				BodyIndents.Add(Indent);
+			}
+		}
+		if (BodyIndents.Last() != 0)
+		{
+			BodyIndents.Add(0);
+		}
+		// After the block, a line less indented than the body of a scope ends that scope
+		for (int32 Index = 0; Index < Lines.Num(); ++Index)
+		{
+			if (Comments.NoCode[Index] || Lines[Index].Start < Block.End)
+			{
+				continue;
+			}
+			const FStringView LineCode = GetLineCode(Index);
+			const int32 Indent = CountIndent(LineCode);
+			BodyIndents.RemoveAll([Indent](int32 BodyIndent) { return BodyIndent > Indent; });
+			if (IsUsingLine(LineCode) && BodyIndents.Contains(Indent))
+			{
+				UsingLines.Add(FString(LineCode.TrimStartAndEnd()));
+			}
+		}
+		FString File;
+		for (const FString& UsingLine : UsingLines)
+		{
+			File += UsingLine;
+			File += LineEnd;
+		}
+		if (!File.IsEmpty())
+		{
+			File += LineEnd;
+		}
+		FString BlockText(Text.Mid(Block.Start, Block.End - Block.Start));
+		if (!NewName.IsEmpty())
+		{
+			FVerseDeclarationBlock BlockInText = Block;
+			BlockInText.NameStart -= Block.Start;
+			BlockText = RenameVerseDeclaration(BlockText, BlockInText, NewName);
+		}
+		for (const FTextLine& Line : SplitTextLines(BlockText))
+		{
+			const FStringView LineText = FStringView(BlockText).Mid(Line.Start, Line.End - Line.Start);
+			File += LineText.RightChop(FMath::Min(CountIndent(LineText), Block.Indent));
+			File += LineEnd;
+		}
+		return File;
+	}
+
+	FString QualifyRelativeUsings(FStringView Text, const FString& FileScopeVersePath, TFunctionRef<FString(FStringView UsingText, const FString& ScopeVersePath)> FindModule)
+	{
+		using namespace Private;
+
+		const TArray<FTextLine> Lines = SplitTextLines(Text);
+		const FCommentLines Comments = FindCommentLines(Text, Lines);
+		auto GetLineCode = [&Comments, &Lines](int32 Index) { return FStringView(Comments.Code).Mid(Lines[Index].Start, Lines[Index].End - Lines[Index].Start); };
+		// An inline module around the current line
+		struct FScope
+		{
+			// The Verse path of the module, or an empty path for a body of a form which the text edit cannot cut
+			FString VersePath;
+			// The indentation of the declaration of the module
+			int32 Indent = 0;
+			// The offset in Text of the closing brace of a body in braces, else INDEX_NONE
+			int32 CloseBrace = INDEX_NONE;
+		};
+		TArray<FScope> Scopes;
+		FString Result;
+		int32 CopiedEnd = 0;
+		for (int32 Index = 0; Index < Lines.Num(); ++Index)
+		{
+			if (Comments.NoCode[Index])
+			{
+				continue;
+			}
+			const FStringView LineCode = GetLineCode(Index);
+			const int32 Indent = CountIndent(LineCode);
+			// An indented body ends at a line which is not deeper than the declaration, and a body in braces ends at its closing brace
+			while (!Scopes.IsEmpty() && (Scopes.Last().CloseBrace == INDEX_NONE ? Indent <= Scopes.Last().Indent : Lines[Index].Start > Scopes.Last().CloseBrace))
+			{
+				Scopes.Pop();
+			}
+			const FString ScopeVersePath = Scopes.IsEmpty() ? FileScopeVersePath : Scopes.Last().VersePath;
+			int32 Open = INDEX_NONE;
+			int32 Close = INDEX_NONE;
+			if (const FStringView UsingText = FindUsingText(LineCode, Open, Close); !UsingText.IsEmpty())
+			{
+				const FString ModuleVersePath = IsRelativeUsingText(UsingText) && !ScopeVersePath.IsEmpty() ? FindModule(UsingText, ScopeVersePath) : FString();
+				if (!ModuleVersePath.IsEmpty())
+				{
+					Result += Text.Mid(CopiedEnd, Lines[Index].Start + Open + 1 - CopiedEnd);
+					Result += TEXT(" ") + ModuleVersePath + TEXT(" ");
+					CopiedEnd = Lines[Index].Start + Close;
+				}
+				continue;
+			}
+			FStringView Rest = LineCode.RightChop(Indent);
+			if (!ChopAttributes(Rest))
+			{
+				continue;
+			}
+			int32 NameLen = 0;
+			while (NameLen < Rest.Len() && IsIdentifierChar(Rest[NameLen]))
+			{
+				++NameLen;
+			}
+			const TOptional<FDeclarationBody> Body = NameLen > 0 ? FindDeclarationBody(LineCode, Rest.Left(NameLen), EVerseDeclarationKind::Module) : TOptional<FDeclarationBody>();
+			if (!Body.IsSet())
+			{
+				continue;
+			}
+			FScope& Scope = Scopes.Add_GetRef({ .VersePath = ScopeVersePath.IsEmpty() ? FString() : ScopeVersePath / FString(Rest.Left(NameLen)), .Indent = Indent });
+			int32 OpenBrace = INDEX_NONE;
+			if (Body->Form == EDeclarationBodyForm::Braces)
+			{
+				OpenBrace = Lines[Index].Start + Body->OpenBrace;
+			}
+			else if (Body->Form == EDeclarationBodyForm::BracesOnNextLine)
+			{
+				int32 BraceLine = Index + 1;
+				while (BraceLine < Lines.Num() && Comments.NoCode[BraceLine])
+				{
+					++BraceLine;
+				}
+				const FStringView BraceCode = BraceLine < Lines.Num() ? GetLineCode(BraceLine) : FStringView();
+				OpenBrace = BraceCode.TrimStart().StartsWith(TEXT('{')) ? Lines[BraceLine].Start + CountIndent(BraceCode) : INDEX_NONE;
+			}
+			// The `using` lines of a body which the text edit cannot cut stay, as their scope is not known
+			if (Body->Form == EDeclarationBodyForm::Unknown || (Body->Form == EDeclarationBodyForm::BracesOnNextLine && OpenBrace == INDEX_NONE))
+			{
+				Scope.VersePath.Reset();
+			}
+			if (OpenBrace != INDEX_NONE)
+			{
+				const int32 CloseBrace = FindClosingBrace(Comments.Code, OpenBrace);
+				Scope.CloseBrace = CloseBrace == INDEX_NONE ? Text.Len() : CloseBrace;
+			}
+		}
+		Result += Text.RightChop(CopiedEnd);
 		return Result;
 	}
 
@@ -2629,6 +3019,227 @@ namespace VerseContentBrowser
 		};
 	}
 
+	TFunction<FString()> FVerseCodeActions::MakeTransfer(const FVerseEditItem& Item, const FVerseEditTarget& Target, const FString& NewName, EVerseEditKind EditKind, FText& OutReason) const
+	{
+		using namespace Private;
+
+		const FText Verb = GetVerseEditVerb(EditKind);
+		// While a build runs, a new file would not reach the build, and the build which follows the edit cannot start
+		if (Sources.CodeModelState == EVerseCodeModelState::Building)
+		{
+			OutReason = FText::Format(LOCTEXT("TransferBuildRuns", "Cannot {0} ``{1}`` while the Verse build runs."), Verb, FText::FromString(Item.Name));
+			return {};
+		}
+		TOptional<TArray<FDeclarationSource>> Declarations = FindItemDeclarations(Item, OutReason);
+		if (!Declarations.IsSet())
+		{
+			return {};
+		}
+		// A copy of one declaration of a module with several would copy a part of the module only, and a move would split it
+		if (Declarations->Num() > 1)
+		{
+			OutReason = FText::Format(LOCTEXT("TransferSeveralDeclarations", "Cannot {0} ``{1}``: several .verse files declare it."), Verb, FText::FromString(Item.Name));
+			return {};
+		}
+		FDeclarationSource Declaration = MoveTemp((*Declarations)[0]);
+		const bool bIsMove = EditKind == EVerseEditKind::Move;
+		const bool bIsInPlace = IsSameVersePath(Target.VersePath, FPaths::GetPath(Item.VersePath));
+		const bool bIsInFile = bIsInPlace && Declaration.NamePath.Num() > 1;
+		// The asset registry takes a new .verse file by its full path only
+		const FString NewFolder = FPaths::ConvertRelativePathToFull(Target.Folder.IsEmpty() ? FPaths::GetPath(Declaration.FilePath) : Target.Folder);
+		const FString NewFilePath = bIsInFile ? FString() : NewFolder / (NewName.IsEmpty() ? Item.Name : NewName) + TEXT(".verse");
+		if (!NewFilePath.IsEmpty() && !NewName.IsEmpty() && IFileManager::Get().FileExists(*NewFilePath))
+		{
+			OutReason = FText::Format(LOCTEXT("TransferFileExists", "Cannot {0} ``{1}``: the file ``{2}`` already exists in ``{3}``."),
+				Verb, FText::FromString(Item.Name), FText::FromString(FPaths::GetCleanFilename(NewFilePath)), FText::FromString(FPaths::GetCleanFilename(Target.VersePath)));
+			return {};
+		}
+		// A copy reads the file on disk, which has no unsaved text. A move and a copy into the file of the item write that file, and a save of its
+		// unsaved text would undo the edit
+		if (TOptional<FText> UnsavedError = FindUnsavedEditError(EditKind, Item.Name, Declaration.FilePath, Sources.UnsavedVersePaths))
+		{
+			OutReason = MoveTemp(*UnsavedError);
+			return {};
+		}
+		// A definition and an inline module reach what their module reaches. An inline module keeps its own access specifier, such as
+		// `Props<public> := module:`, where the last Verse build takes the new path for a new internal folder module. When the specifier limits
+		// the module to the code of its parent, only a new parent which holds the old parent keeps that code
+		const FString OldParentVersePath = FPaths::GetPath(Item.VersePath);
+		const TArray<FString, TInlineAllocator<2>> AccessPaths{ Declaration.FilePath, NewFolder };
+		FText AccessError = bIsMove ? FindMoveAccessError(Item.Name, OldParentVersePath, Target.VersePath, Target, AccessPaths) : FText();
+		const bool bCanLoseParentCode = bIsMove && Item.Kind == EVerseEditItemKind::InlineModule && !IsAtOrBelowVersePath(OldParentVersePath, Target.VersePath);
+		if (AccessError.IsEmpty() && bCanLoseParentCode && IsAccessKnown(AccessPaths) && !UE::Verse::IsAtLeastAsAccessible(Item.VersePath, OldParentVersePath))
+		{
+			AccessError = MakeLessAccessibleError(Item.Name, Target.VersePath);
+		}
+		if (!AccessError.IsEmpty())
+		{
+			OutReason = MoveTemp(AccessError);
+			return {};
+		}
+		if (NewName.IsEmpty())
+		{
+			return [] { return FString(); };
+		}
+		if (FText DeclaredError = FindNameDeclaredError(Item, Target.VersePath, NewName, EditKind); !DeclaredError.IsEmpty())
+		{
+			OutReason = MoveTemp(DeclaredError);
+			return {};
+		}
+		return [Declaration = MoveTemp(Declaration), Name = Item.Name, NewName, NewFilePath, NewVersePath = Target.VersePath / NewName, EditKind, bIsMove, bIsInPlace, OldParentVersePath,
+			Packages = Sources.Packages, Plugins = Sources.Plugins]() -> FString
+		{
+			// The disk can change while the drop menu is open, and another item of the same edit can write the new file first
+			for (const FString& EditedFilePath : { NewFilePath.IsEmpty() || bIsMove ? Declaration.FilePath : FString(), NewFilePath })
+			{
+				if (const FText DiskError = EditedFilePath.IsEmpty() ? FText() : FindFileEditError(EditKind, Name, EditedFilePath, Packages, Plugins); !DiskError.IsEmpty())
+				{
+					UE_LOGF(LogVerseCodeActions, Warning, "%ls", *DiskError.ToString());
+					OpenEditFailedDialog(EditKind, Name);
+					return FString();
+				}
+			}
+			FString Text;
+			const TOptional<FVerseDeclarationBlock> Block = ReloadVerseDeclaration(Declaration.FilePath, Declaration.NamePath, Declaration.Kind, Text);
+			if (!Block.IsSet() || (!NewFilePath.IsEmpty() && IFileManager::Get().FileExists(*NewFilePath)))
+			{
+				OpenEditFailedDialog(EditKind, Name);
+				return FString();
+			}
+			const bool bKeepsName = NewName.Equals(Name, ESearchCase::CaseSensitive);
+			if (NewFilePath.IsEmpty())
+			{
+				// A copy inside an inline module goes after the item, in the same scope
+				FVerseDeclarationBlock BlockInText = Block.GetValue();
+				BlockInText.NameStart -= Block->Start;
+				const FString BlockText = RenameVerseDeclaration(FStringView(Text).Mid(Block->Start, Block->End - Block->Start), BlockInText, NewName);
+				const bool bEndsLine = Block->End > 0 && (Text[Block->End - 1] == TEXT('\n') || Text[Block->End - 1] == TEXT('\r'));
+				const FString LineEnd = Text.Contains(TEXT("\r\n")) ? TEXT("\r\n") : TEXT("\n");
+				const FString NewText = Text.Left(Block->End) + (bEndsLine ? FString() : LineEnd) + BlockText + Text.RightChop(Block->End);
+				if (!WriteVerseFile(Declaration.FilePath, NewText))
+				{
+					OpenEditFailedDialog(EditKind, Name);
+					return FString();
+				}
+				return NewVersePath;
+			}
+			// The new file takes the whole file when the item is its only definition, so the comments and the `using` lines of the file stay
+			const FString TextWithoutBlock = RemoveVerseBlock(Text, Block.GetValue());
+			const bool bIsAlone = Declaration.NamePath.Num() == 1 && HoldsNoVerseDefinition(TextWithoutBlock);
+			// A relative `using` line names a module from the old module, such as `using { Shapes }` for the module Shapes beside it, and can
+			// name another module or none from the new module. The file is at the Verse path of the item less the names of its file
+			FString FileScopeVersePath = OldParentVersePath;
+			for (int32 Level = 1; Level < Declaration.NamePath.Num(); ++Level)
+			{
+				FileScopeVersePath = FPaths::GetPath(FileScopeVersePath);
+			}
+			const FString SourceText = bIsInPlace ? Text : QualifyUsingsOfMove(Text, Declaration.FilePath, FileScopeVersePath, OldParentVersePath / Name, Packages);
+			const TOptional<FVerseDeclarationBlock> SourceBlock = FindVerseDeclaration(SourceText, Declaration.NamePath, Declaration.Kind);
+			if (!SourceBlock.IsSet())
+			{
+				OpenEditFailedDialog(EditKind, Name);
+				return FString();
+			}
+			const FString NewText = bIsAlone ? (bKeepsName ? SourceText : RenameVerseDeclaration(SourceText, SourceBlock.GetValue(), NewName))
+				: MakeVerseFileFromBlock(SourceText, SourceBlock.GetValue(), bKeepsName ? FStringView() : FStringView(NewName));
+			if (!WriteCheckedOutVerseFile(NewFilePath, NewText))
+			{
+				OpenEditFailedDialog(EditKind, Name);
+				return FString();
+			}
+			// Two files which declare one definition fail the Verse build, so a move which cannot add the new file or remove the old declaration
+			// takes the new file back. A copy which source control cannot add would be in no changelist
+			bool bIsDone = MarkVerseFilesForAdd({ NewFilePath });
+			if (bIsDone && bIsMove)
+			{
+				bIsDone = bIsAlone ? DeleteVerseFile(Declaration.FilePath) : WriteVerseFile(Declaration.FilePath, TextWithoutBlock);
+			}
+			if (!bIsDone)
+			{
+				if (!DeleteWrittenVerseFile(NewFilePath) && bIsMove)
+				{
+					FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("TransferBothFiles", "``{0}`` and ``{1}`` both declare ``{2}``. Delete one of them."),
+						FText::FromString(FPaths::GetCleanFilename(Declaration.FilePath)), FText::FromString(FPaths::GetCleanFilename(NewFilePath)), FText::FromString(NewName)));
+					return FString();
+				}
+				OpenEditFailedDialog(EditKind, Name);
+				return FString();
+			}
+			return NewVersePath;
+		};
+	}
+
+	FText FVerseCodeActions::FindMoveAccessError(const FString& Name, const FString& OldVersePath, const FString& NewVersePath, const FVerseEditTarget& Target,
+		TConstArrayView<FString> Paths) const
+	{
+		// After a move into another plugin, the code of the old plugin names the new plugin, which needs a dependency, as the Verse Explorer checks
+		const TSharedPtr<IPlugin> OldPlugin = Paths.IsEmpty() ? nullptr : UE::Verse::FindPluginContainingPath(Paths[0]);
+		const TSharedPtr<IPlugin> NewPlugin = Target.Folder.IsEmpty() ? nullptr : UE::Verse::FindPluginContainingPath(Target.Folder);
+		if (OldPlugin && NewPlugin && OldPlugin != NewPlugin && !Private::CanVerseReference(OldPlugin.ToSharedRef(), NewPlugin.ToSharedRef()))
+		{
+			return FText::Format(LOCTEXT("TargetPluginNotDependency", "Cannot move ``{0}`` into ``{1}``: the plugin ``{2}`` does not depend on the plugin ``{3}``."),
+				FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(Target.VersePath)), FText::FromString(OldPlugin->GetName()), FText::FromString(NewPlugin->GetName()));
+		}
+		if (IsAccessKnown(Paths) && (!UE::Verse::IsAtLeastAsAccessible(NewVersePath, OldVersePath) || !UE::Verse::CanAccessModule(Target.RootVersePath, Target.VersePath, OldVersePath).Get(true)))
+		{
+			return Private::MakeLessAccessibleError(Name, Target.VersePath);
+		}
+		return FText();
+	}
+
+	FText FVerseCodeActions::FindNameDeclaredError(const FVerseEditItem& Item, const FString& TargetVersePath, const FString& NewName, EVerseEditKind EditKind) const
+	{
+		// A class and a module of one name clash, so both kinds are looked for
+		for (const EVerseEditItemKind NewKind : { EVerseEditItemKind::VerseDefinition, EVerseEditItemKind::InlineModule })
+		{
+			FVerseEditItem NewItem = Item;
+			NewItem.Kind = NewKind;
+			NewItem.Name = NewName;
+			NewItem.VersePath = TargetVersePath / NewName;
+			FText NewItemReason;
+			const TOptional<TArray<FDeclarationSource>> NewDeclarations = FindDeclarationSources(NewItem, NewItemReason);
+			// An unset search cannot tell that the name is free, such as with legacy .vmodule files in the package
+			if (!NewDeclarations.IsSet())
+			{
+				return NewItemReason;
+			}
+			if (!NewDeclarations->IsEmpty())
+			{
+				return FText::Format(LOCTEXT("TransferNameDeclared", "Cannot {0} ``{1}``: a .verse file declares ``{2}`` in ``{3}`` already."),
+					GetVerseEditVerb(EditKind), FText::FromString(Item.Name), FText::FromString(NewName), FText::FromString(FPaths::GetCleanFilename(TargetVersePath)));
+			}
+		}
+		return FText();
+	}
+
+	bool FVerseCodeActions::IsAccessKnown(TConstArrayView<FString> Paths) const
+	{
+		if (Sources.CodeModelState != EVerseCodeModelState::Available || !UE::Verse::HasUsableBuild())
+		{
+			return false;
+		}
+		// IsBuildCurrentFor reads each file of the package of a path, and the view checks each dragged item on each location under the cursor
+		static uint64 CheckedFrame = MAX_uint64;
+		static TMap<FString, bool> IsCurrentByRoot;
+		if (CheckedFrame != GFrameCounter)
+		{
+			CheckedFrame = GFrameCounter;
+			IsCurrentByRoot.Reset();
+		}
+		for (const FString& Path : Paths)
+		{
+			const FVersePackagePath* Root = FindRootOfDiskPath(Path, Sources.Packages, Sources.Plugins);
+			const FString RootKey = Root ? Root->DirPath : Path;
+			const bool* bKeptIsCurrent = IsCurrentByRoot.Find(RootKey);
+			const bool bIsCurrent = bKeptIsCurrent ? *bKeptIsCurrent : IsCurrentByRoot.Add(RootKey, UE::Verse::IsBuildCurrentFor({ Path }));
+			if (!bIsCurrent)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	TArray<FString> FVerseCodeActions::FindFolderFiles(const FString& Folder)
 	{
 		return FindFilesInFolderTree(Folder, TEXTVIEW(".verse"));
@@ -2706,6 +3317,196 @@ namespace VerseContentBrowser
 		return bIsDone;
 	}
 
+	bool FVerseCodeActions::CopyFolderFiles(const FString& OldFolder, const FString& NewFolder, bool bCopiesMissingFiles)
+	{
+		using namespace Private;
+
+		TArray<FString> NewFilePaths;
+		// A file copied by a data source of the Content Browser gets its mark for add too, as the data source ignores a refused mark
+		TArray<FString> DataSourceCopies;
+		auto DeleteWrittenFiles = [&NewFilePaths]()
+		{
+			for (const FString& WrittenFilePath : NewFilePaths)
+			{
+				DeleteWrittenVerseFile(WrittenFilePath);
+			}
+		};
+		bool bIsComplete = true;
+		for (const FString& OldFilePath : FindFolderFiles(OldFolder))
+		{
+			const FString NewFilePath = NewFolder / OldFilePath.RightChop(OldFolder.Len());
+			FString Text;
+			FString NewFileText;
+			const bool bIsLoaded = LoadVerseFile(OldFilePath, Text);
+			// The text tells the copy from a file of the same name in another folder of the module, such as one of another plugin
+			const bool bIsCopied = bIsLoaded && IFileManager::Get().FileExists(*NewFilePath)
+				&& FFileHelper::LoadFileToString(NewFileText, *NewFilePath) && NewFileText.Equals(Text, ESearchCase::CaseSensitive);
+			// A data source which copied the file first tells neither the asset registry nor the open Verse text editors, as for a move
+			if (bIsCopied)
+			{
+				if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+				{
+					AssetRegistry->VerseCreated(NewFilePath);
+				}
+				NotifyVerseFileWritten(NewFilePath);
+				DataSourceCopies.Add(NewFilePath);
+				continue;
+			}
+			if (!bCopiesMissingFiles)
+			{
+				bIsComplete = false;
+				continue;
+			}
+			if (!bIsLoaded || IFileManager::Get().FileExists(*NewFilePath) || !WriteCheckedOutVerseFile(NewFilePath, Text))
+			{
+				UE_LOGF(LogVerseCodeActions, Warning, "Could not copy '%ls' to '%ls'.", *OldFilePath, *NewFilePath);
+				DeleteWrittenFiles();
+				return false;
+			}
+			NewFilePaths.Add(NewFilePath);
+		}
+		// A copy of a data source which source control may not hold makes the copy incomplete, so the caller tells the user
+		TArray<FString> FilePathsToAdd = NewFilePaths;
+		const TOptional<TArray<FString>> DataSourceCopiesToAdd = FindFilesNotInSourceControl(DataSourceCopies);
+		if (DataSourceCopiesToAdd.IsSet())
+		{
+			FilePathsToAdd.Append(*DataSourceCopiesToAdd);
+		}
+		bIsComplete &= DataSourceCopiesToAdd.IsSet();
+		if (!MarkVerseFilesForAdd(FilePathsToAdd))
+		{
+			DeleteWrittenFiles();
+			return false;
+		}
+		return bIsComplete;
+	}
+
+	TArray<FVerseCodeActions::FQualifiedFile> FVerseCodeActions::QualifyFolderFileUsings(const FVerseEditItem& Item) const
+	{
+		using namespace Private;
+
+		TArray<FQualifiedFile> Files;
+		const TArray<FString> FilePaths = Item.Folder.IsEmpty() ? TArray<FString>() : FindFolderFiles(Item.Folder);
+		for (const FString& FilePath : FilePaths)
+		{
+			FString Text;
+			if (!LoadVerseFile(FilePath, Text))
+			{
+				continue;
+			}
+			// A subfolder is a module below the module of the folder, such as /MyGame/Props/Rocks for the subfolder Rocks
+			const FString FileScopeVersePath = Item.VersePath + FPaths::GetPath(FilePath).RightChop(Item.Folder.Len());
+			FString QualifiedText = QualifyUsingsOfMove(Text, FilePath, FileScopeVersePath, Item.VersePath, Sources.Packages);
+			if (!QualifiedText.Equals(Text, ESearchCase::CaseSensitive))
+			{
+				Files.Add({ .FilePath = FilePath, .Text = MoveTemp(Text), .QualifiedText = MoveTemp(QualifiedText) });
+			}
+		}
+		return Files;
+	}
+
+	TArray<FString> FVerseCodeActions::WriteQualifiedFiles(TConstArrayView<FQualifiedFile> Files, const FString& OldFolder, const FString& NewFolder)
+	{
+		using namespace Private;
+
+		TArray<FString> NewFilePaths;
+		TArray<const FQualifiedFile*> FilesToWrite;
+		for (const FQualifiedFile& File : Files)
+		{
+			// A file which did not reach NewFolder has no copy to write, such as after a cancel
+			const FString NewFilePath = NewFolder / File.FilePath.RightChop(OldFolder.Len());
+			FString NewFileText;
+			if (FFileHelper::LoadFileToString(NewFileText, *NewFilePath) && NewFileText.Equals(File.Text, ESearchCase::CaseSensitive))
+			{
+				NewFilePaths.Add(NewFilePath);
+				FilesToWrite.Add(&File);
+			}
+		}
+		TArray<FString> UnwrittenFiles;
+		const bool bIsCheckedOut = NewFilePaths.IsEmpty() || CheckOutVerseFiles(NewFilePaths);
+		for (int32 Index = 0; Index < NewFilePaths.Num(); ++Index)
+		{
+			if (!bIsCheckedOut || !WriteCheckedOutVerseFile(NewFilePaths[Index], FilesToWrite[Index]->QualifiedText))
+			{
+				UnwrittenFiles.Add(FPaths::GetCleanFilename(NewFilePaths[Index]));
+			}
+		}
+		return UnwrittenFiles;
+	}
+
+	TArray<FVerseCodeActions::FFolderDefinition> FVerseCodeActions::FindFolderDefinitions(const FString& Folder)
+	{
+		using namespace Private;
+
+		TArray<FFolderDefinition> Definitions;
+		if (Folder.IsEmpty())
+		{
+			return Definitions;
+		}
+		TArray<FString> SubFolders;
+		IFileManager::Get().FindFilesRecursive(SubFolders, *Folder, TEXT("*"), /*Files=*/ false, /*Directories=*/ true);
+		// A folder goes before its subfolders, so MakeMovedDefinitionChanges finds the outermost folder which moved whole first
+		SubFolders.Sort();
+		for (const FString& SubFolder : SubFolders)
+		{
+			const FString RelativePath = SubFolder.RightChop(Folder.Len());
+			Definitions.Add({ .RelativePath = RelativePath, .SubPath = RelativePath, .bIsModule = true, .bIsFolder = true });
+		}
+		for (const FString& FilePath : FindFolderFiles(Folder))
+		{
+			FString Text;
+			if (!LoadVerseFile(FilePath, Text))
+			{
+				continue;
+			}
+			const FString RelativePath = FilePath.RightChop(Folder.Len());
+			const FString SubFolderPath = FPaths::GetPath(RelativePath);
+			for (const TPair<FString, bool>& Definition : FindTopLevelDefinitions(Text))
+			{
+				Definitions.Add({ .RelativePath = RelativePath, .SubPath = SubFolderPath + TEXT("/") + Definition.Key, .bIsModule = Definition.Value });
+			}
+		}
+		return Definitions;
+	}
+
+	TArray<FVersePathChange> FVerseCodeActions::MakeMovedDefinitionChanges(TConstArrayView<FFolderDefinition> Definitions, const FString& OldFolder, const FString& OldVersePath,
+		const FString& NewFolder, const FString& NewVersePath)
+	{
+		TArray<FVersePathChange> Changes;
+		// The change of the module of a subfolder which moved whole also changes each path below it, so the definitions below it need none
+		TArray<FString> MovedSubPaths;
+		auto IsInMovedFolder = [&MovedSubPaths](const FString& SubPath)
+		{
+			return MovedSubPaths.ContainsByPredicate([&SubPath](const FString& MovedSubPath) { return SubPath.StartsWith(MovedSubPath + TEXT("/"), ESearchCase::CaseSensitive); });
+		};
+		for (const FFolderDefinition& Definition : Definitions)
+		{
+			const FString OldPath = OldFolder + Definition.RelativePath;
+			const FString NewPath = NewFolder + Definition.RelativePath;
+			bool bIsMoved = false;
+			if (Definition.bIsFolder)
+			{
+				TArray<FString> FilesLeft;
+				IFileManager::Get().FindFilesRecursive(FilesLeft, *OldPath, TEXT("*"), /*Files=*/ true, /*Directories=*/ false);
+				bIsMoved = FilesLeft.IsEmpty() && IFileManager::Get().DirectoryExists(*NewPath);
+			}
+			else
+			{
+				bIsMoved = !IFileManager::Get().FileExists(*OldPath) && IFileManager::Get().FileExists(*NewPath);
+			}
+			if (!bIsMoved || IsInMovedFolder(Definition.SubPath))
+			{
+				continue;
+			}
+			if (Definition.bIsFolder)
+			{
+				MovedSubPaths.Add(Definition.SubPath);
+			}
+			Changes.Add({ .OldVersePath = OldVersePath + Definition.SubPath, .NewVersePath = NewVersePath + Definition.SubPath, .bIsModule = Definition.bIsModule });
+		}
+		return Changes;
+	}
+
 	void FVerseCodeActions::NotifyFolderFilesMoved(TConstArrayView<FString> OldFilePaths, const FString& OldFolder, const FString& NewFolder)
 	{
 		using namespace Private;
@@ -2728,7 +3529,7 @@ namespace VerseContentBrowser
 		}
 	}
 
-	FText FVerseCodeActions::FindUnsavedUseError(TConstArrayView<FVersePackagePath> Packages, TConstArrayView<FVersePathChange> Changes, const FString& Name)
+	FText FVerseCodeActions::FindUnsavedUseError(EVerseEditKind EditKind, TConstArrayView<FVersePackagePath> Packages, TConstArrayView<FVersePathChange> Changes, const FString& Name)
 	{
 		using namespace Private;
 
@@ -2745,8 +3546,8 @@ namespace VerseContentBrowser
 				const FString UnsavedText = FindUnsavedDocumentText(FilePath);
 				if (!UnsavedText.IsEmpty() && !RewriteVerseFullNamesOfFile(UnsavedText, FilePath, Packages, Changes).Equals(UnsavedText, ESearchCase::CaseSensitive))
 				{
-					return FText::Format(LOCTEXT("RenameUnsavedUse", "Cannot rename ``{0}``: ``{1}`` has unsaved changes which use it. Save them, then try again."),
-						FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(FilePath)));
+					return FText::Format(LOCTEXT("UnsavedUse", "Cannot {0} ``{1}``: ``{2}`` has unsaved changes which use it. Save them, then try again."),
+						GetVerseEditVerb(EditKind), FText::FromString(Name), FText::FromString(FPaths::GetCleanFilename(FilePath)));
 				}
 			}
 		}

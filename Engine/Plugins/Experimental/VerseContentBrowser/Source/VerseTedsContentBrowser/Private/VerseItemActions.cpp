@@ -26,6 +26,10 @@
 #include "DataStorage/Features.h"
 #include "Editor.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/MenuStack.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "ICollectionContainer.h"
@@ -41,6 +45,7 @@
 #include "Types/VerseCodeModelPath.h"
 #include "VerseCodeModel.h"
 #include "VerseCodeModelSubsystem.h"
+#include "Widgets/SWindow.h"
 
 #define LOCTEXT_NAMESPACE "VerseItemActions"
 
@@ -659,12 +664,12 @@ namespace VerseContentBrowser
 		}
 
 		/**
-		 * Returns true when the module at ParentVersePath holds an item named Name, other than Item and the other rows of its asset, such as the
-		 * variable Rock_asset of the class Rock, as a rename of Item frees their names. NameCase sets how the names compare: with case as Verse
-		 * does, or without case for a name on disk
+		 * Returns true when the module at ParentVersePath holds an item named Name, other than FreedItem and the other rows of its asset, such as
+		 * the variable Rock_asset of the class Rock, as a rename of FreedItem frees their names. FreedItem is null for a copy, which frees no name.
+		 * NameCase sets how the names compare: with case as Verse does, or without case for a name on disk
 		 */
 		static bool IsNameTaken(UE::Editor::DataStorage::ICoreProvider& Storage, FVerseExtraItems& ExtraItems, const FString& ParentVersePath,
-			const FString& Name, ESearchCase::Type NameCase, const FVerseEditItem& Item)
+			const FString& Name, ESearchCase::Type NameCase, const FVerseEditItem* FreedItem)
 		{
 			using namespace UE::Editor::DataStorage;
 
@@ -674,31 +679,41 @@ namespace VerseContentBrowser
 			{
 				Rows.Append(ExtraItems.FindItems(ModuleRow));
 			}
-			// A field of a .verse file can have the asset of Item as its value, also at the path of its variable, such as Rock_asset for an asset
-			// with no variable, and it keeps its name after the rename. After a failed Verse build, IsDefinedInVerseFile cannot tell such a field,
-			// so each row keeps its name
-			const FString AssetVersePath = Item.Asset.IsValid() ? FPaths::GetPath(Item.VersePath) / Item.Asset.AssetName.ToString() : FString();
+			// A field of a .verse file can have the asset of FreedItem as its value, also at the path of its variable, such as Rock_asset for an
+			// asset with no variable, and it keeps its name after the rename. After a failed Verse build, IsDefinedInVerseFile cannot tell such a
+			// field, so each row keeps its name
+			const FString AssetVersePath = FreedItem && FreedItem->Asset.IsValid() ? FPaths::GetPath(FreedItem->VersePath) / FreedItem->Asset.AssetName.ToString() : FString();
 			const UVerseCodeModelSubsystem* CodeModelSubsystem = UVerseCodeModelSubsystem::Get();
 			const bool bCanTellFile = CodeModelSubsystem && CodeModelSubsystem->GetCodeModel().GetState() == EVerseCodeModelState::Available;
-			return Rows.ContainsByPredicate([&Storage, &Name, NameCase, &Item, &AssetVersePath, bCanTellFile](RowHandle Row)
+			return Rows.ContainsByPredicate([&Storage, &Name, NameCase, FreedItem, &AssetVersePath, bCanTellFile](RowHandle Row)
 			{
+				// The view checks many names for the free name of one copy, so the Verse path is read only for a row of the name
+				if (!GetVersePathNameString(Storage, Row).Equals(Name, NameCase))
+				{
+					return false;
+				}
+				// A copy frees no name, so each row of the name takes it
+				if (!FreedItem)
+				{
+					return true;
+				}
 				const FString RowVersePath = GetItemVersePath(Storage, Row);
-				if (!GetVersePathNameString(Storage, Row).Equals(Name, NameCase) || IsSameVersePath(RowVersePath, Item.VersePath))
+				if (IsSameVersePath(RowVersePath, FreedItem->VersePath))
 				{
 					return false;
 				}
 				const bool bIsAssetPath = !AssetVersePath.IsEmpty() && (IsSameVersePath(RowVersePath, AssetVersePath) || IsSameVersePath(RowVersePath, AssetVersePath + TEXT("_asset")));
-				return !bIsAssetPath || !bCanTellFile || FindVerseAssetData(Storage, Row).GetSoftObjectPath() != Item.Asset.GetSoftObjectPath() || IsDefinedInVerseFile(RowVersePath);
+				return !bIsAssetPath || !bCanTellFile || FindVerseAssetData(Storage, Row).GetSoftObjectPath() != FreedItem->Asset.GetSoftObjectPath() || IsDefinedInVerseFile(RowVersePath);
 			});
 		}
 
 		/**
 		 * Returns why Name is not valid for Item in the module at ParentVersePath, as a Verse build finds a definition ambiguous when it shares
-		 * its name with a module around it, or with a definition of such a module. Unset when no such module uses Name. Item does not count, as a
-		 * rename of Item frees its name
+		 * its name with a module around it, or with a definition of such a module. Unset when no such module uses Name. FreedItem does not
+		 * count, as for IsNameTaken
 		 */
 		static TOptional<FText> FindAmbiguousNameError(UE::Editor::DataStorage::ICoreProvider& Storage, FVerseExtraItems& ExtraItems,
-			const FVerseEditItem& Item, const FString& ParentVersePath, const FString& Name)
+			const FVerseEditItem& Item, const FString& ParentVersePath, const FString& Name, const FVerseEditItem* FreedItem)
 		{
 			if (!ChangesVerseProgram(Item))
 			{
@@ -714,7 +729,7 @@ namespace VerseContentBrowser
 				{
 					return FText::Format(LOCTEXT("EnclosingModuleName", "A module around the item has the name ``{0}``."), FText::FromString(Name));
 				}
-				if (IsNameTaken(Storage, ExtraItems, EnclosingVersePath, Name, ESearchCase::CaseSensitive, Item))
+				if (IsNameTaken(Storage, ExtraItems, EnclosingVersePath, Name, ESearchCase::CaseSensitive, FreedItem))
 				{
 					return FText::Format(LOCTEXT("EnclosingName", "``{0}``, a module around ``{1}``, holds an item of this name already."),
 						FText::FromString(FPaths::GetCleanFilename(EnclosingVersePath)), FText::FromString(FPaths::GetCleanFilename(ParentVersePath)));
@@ -724,9 +739,12 @@ namespace VerseContentBrowser
 			return {};
 		}
 
-		/** Returns false with the reason in OutReason when Name cannot name Item in the module at ParentVersePath */
+		/**
+		 * Returns false with the reason in OutReason when Name cannot name Item, or its copy, in the module at ParentVersePath. FreedItem is the
+		 * item whose names the edit frees, as for IsNameTaken
+		 */
 		static bool VerifyItemName(UE::Editor::DataStorage::ICoreProvider& Storage, FVerseExtraItems& ExtraItems, const FVerseEditItem& Item,
-			const FString& ParentVersePath, const FString& Name, FText& OutReason)
+			const FString& ParentVersePath, const FString& Name, const FVerseEditItem* FreedItem, FText& OutReason)
 		{
 			// The Verse Browser lists an item only at a valid Verse path, so an extra asset or a virtual module named Map-01 would leave the view,
 			// though the Content Browser takes that name. A Verse identifier can still be reserved, such as `_`, which FVerseCodeModel::RenameClass
@@ -736,12 +754,12 @@ namespace VerseContentBrowser
 			{
 				return false;
 			}
-			if (IsNameTaken(Storage, ExtraItems, ParentVersePath, Name, HasNameOnDisk(Item) ? ESearchCase::IgnoreCase : ESearchCase::CaseSensitive, Item))
+			if (IsNameTaken(Storage, ExtraItems, ParentVersePath, Name, HasNameOnDisk(Item) ? ESearchCase::IgnoreCase : ESearchCase::CaseSensitive, FreedItem))
 			{
 				OutReason = FText::Format(LOCTEXT("TakenItemName", "``{0}`` holds an item of this name already."), FText::FromString(FPaths::GetCleanFilename(ParentVersePath)));
 				return false;
 			}
-			if (TOptional<FText> AmbiguousError = FindAmbiguousNameError(Storage, ExtraItems, Item, ParentVersePath, Name))
+			if (TOptional<FText> AmbiguousError = FindAmbiguousNameError(Storage, ExtraItems, Item, ParentVersePath, Name, FreedItem))
 			{
 				OutReason = MoveTemp(AmbiguousError.GetValue());
 				return false;
@@ -772,12 +790,10 @@ namespace VerseContentBrowser
 		}
 
 		/**
-		 * Returns false with the reason in OutReason when VerifyItemName fails for a Verse name of the asset of Item after its rename to NewName.
-		 * The asset reflection names the class of the asset and, for most kinds of asset, the variable of its value, such as Stone and
-		 * Stone_asset. An extra asset has only its name
+		 * Returns the Verse names of the asset of Item, or of its copy, named NewName. The asset reflection names the class of the asset and, for
+		 * most kinds of asset, the variable of its value, such as Stone and Stone_asset. An extra asset has only its name
 		 */
-		static bool VerifyAssetNames(UE::Editor::DataStorage::ICoreProvider& Storage, FVerseExtraItems& ExtraItems, const FVerseEditItem& Item,
-			const FString& NewName, FText& OutReason)
+		static TArray<FString, TInlineAllocator<3>> MakeAssetVerseNames(UE::Editor::DataStorage::ICoreProvider& Storage, const FVerseEditItem& Item, const FString& NewName)
 		{
 			const FString AssetName = MakeAssetName(Item, NewName);
 			TArray<FString, TInlineAllocator<3>> Names{ AssetName };
@@ -786,9 +802,19 @@ namespace VerseContentBrowser
 				Names.Add(AssetName + TEXT("_asset"));
 			}
 			Names.AddUnique(AssetName + GetAssetVerseSuffix(Item));
-			return Algo::AllOf(Names, [&Storage, &ExtraItems, &Item, &OutReason](const FString& Name)
+			return Names;
+		}
+
+		/**
+		 * Returns false with the reason in OutReason when VerifyItemName fails for a Verse name of MakeAssetVerseNames, in the module at
+		 * ParentVersePath
+		 */
+		static bool VerifyAssetNames(UE::Editor::DataStorage::ICoreProvider& Storage, FVerseExtraItems& ExtraItems, const FVerseEditItem& Item,
+			const FString& ParentVersePath, const FString& NewName, const FVerseEditItem* FreedItem, FText& OutReason)
+		{
+			return Algo::AllOf(MakeAssetVerseNames(Storage, Item, NewName), [&Storage, &ExtraItems, &Item, &ParentVersePath, FreedItem, &OutReason](const FString& Name)
 			{
-				return VerifyItemName(Storage, ExtraItems, Item, FPaths::GetPath(Item.VersePath), Name, OutReason);
+				return VerifyItemName(Storage, ExtraItems, Item, ParentVersePath, Name, FreedItem, OutReason);
 			});
 		}
 
@@ -813,8 +839,8 @@ namespace VerseContentBrowser
 			const TSharedRef<FVerseExtraItems> ExtraItems = FVerseExtraItems::GetShared(*Storage);
 			FText Reason;
 			const bool bIsNameFree = Item.Kind == EVerseEditItemKind::Asset
-				? VerifyAssetNames(*Storage, ExtraItems.Get(), Item, NewName, Reason)
-				: VerifyItemName(*Storage, ExtraItems.Get(), Item, FPaths::GetPath(Item.VersePath), NewName, Reason);
+				? VerifyAssetNames(*Storage, ExtraItems.Get(), Item, FPaths::GetPath(Item.VersePath), NewName, &Item, Reason)
+				: VerifyItemName(*Storage, ExtraItems.Get(), Item, FPaths::GetPath(Item.VersePath), NewName, &Item, Reason);
 			if (!bIsNameFree)
 			{
 				return Reason;
@@ -909,24 +935,81 @@ namespace VerseContentBrowser
 			}
 		}
 
+		/** What an edit changed, for FinishEdit */
+		struct FEditChanges
+		{
+			/** The Verse paths which the edit changed, whose full names the other .verse files take. Empty for a copy */
+			TArray<FVersePathChange> PathChanges;
+
+			/**
+			 * The changes of the items whose favorites and palette items move. The Verse Content Browser factory moves the keys of a renamed or
+			 * moved asset
+			 */
+			TArray<FVersePathChange> FavoriteChanges;
+
+			/** The Verse paths of the items after the edit, whose rows end the edit */
+			TArray<FString> NewItemVersePaths;
+
+			/** The reasons of the parts of the edit which failed, one on each line of the notification */
+			TArray<FText> Reasons;
+
+			/** Whether the edit changed the Verse program, which then needs a Verse build */
+			bool bChangesVerseProgram = false;
+
+			/** Whether the edit changed an asset, whose Verse paths the asset digest takes at the Verse build */
+			bool bChangesAssets = false;
+		};
+
+		/** Returns the reason of a rewrite of full names which could not write the files of UnwrittenFiles, by name */
+		static FText MakeNamesNotUpdatedReason(TConstArrayView<FString> UnwrittenFiles)
+		{
+			return FText::Format(LOCTEXT("NamesNotUpdated", "These files still use the old name: {0}. The Output Log gives the reason."),
+				FText::FromString(FString::Join(UnwrittenFiles, TEXT(", "))));
+		}
+
+		/** Returns the reason of the end of an edit of EditKind, a rename, a duplicate, a move or a copy, after a Verse build which failed or did not start */
+		static FText MakeBuildOutcomeReason(EVerseEditKind EditKind, EVerseBuildOutcome BuildOutcome)
+		{
+			const bool bHasFailed = BuildOutcome == EVerseBuildOutcome::Failed;
+			switch (EditKind)
+			{
+			case EVerseEditKind::Rename:
+				return bHasFailed
+					? LOCTEXT("RenameBuildFailed", "The Verse build after the rename failed: other Verse code can still use the old name. The Output Log gives the errors.")
+					: LOCTEXT("RenameNotBuilt", "The item is renamed, but the Verse build did not start. Select Build Verse Code to show the new name in the Verse Browser.");
+			case EVerseEditKind::Duplicate:
+			case EVerseEditKind::Copy:
+				return bHasFailed
+					? LOCTEXT("CopyBuildFailed", "The Verse build after the copy failed. The Output Log gives the errors.")
+					: LOCTEXT("CopyNotBuilt", "The copies are made, but the Verse build did not start. Select Build Verse Code to show them in the Verse Browser.");
+			case EVerseEditKind::Move:
+				return bHasFailed
+					? LOCTEXT("MoveBuildFailed", "The Verse build after the move failed: other Verse code can still use the old paths. The Output Log gives the errors.")
+					: LOCTEXT("MoveNotBuilt", "The items are moved, but the Verse build did not start. Select Build Verse Code to show them in their new module.");
+			case EVerseEditKind::Delete:
+				break;
+			}
+			return FText();
+		}
+
 		/**
-		 * Moves the favorites and the palette items of Changes, rewrites the full names of Changes in the other .verse files and builds Verse when
-		 * bChangesVerseProgram, then ends Result once the renamed item at NewItemVersePath shows
+		 * Moves the favorites and the palette items of Changes, rewrites the full names of its path changes in the other .verse files and builds
+		 * Verse when it changes the Verse program, then ends Result, the result of an edit of EditKind, once the items show at their new Verse
+		 * paths
 		 */
-		static void FinishRename(const TSharedRef<UE::Editor::ContentBrowser::FItemEditResult>& Result, TConstArrayView<FVersePathChange> Changes,
-			const FString& NewItemVersePath, bool bChangesVerseProgram, bool bChangesAssets)
+		static void FinishEdit(const TSharedRef<UE::Editor::ContentBrowser::FItemEditResult>& Result, EVerseEditKind EditKind, FEditChanges Changes)
 		{
 			using namespace UE::Editor::DataStorage;
 
 			Result->SetSourceChanged();
 			// RenameFavorites moves the favorites, which hold only locations, and the palette items, which hold only items. A module has both keys,
-			// as /MyGame/Props/ and /MyGame/Props. The Verse Content Browser factory moves the keys of a renamed asset
+			// as /MyGame/Props/ and /MyGame/Props
 			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-			for (const FVersePathChange& Change : Changes)
+			for (const FVersePathChange& Change : Changes.FavoriteChanges)
 			{
 				UE::Core::FVersePath OldPath;
 				UE::Core::FVersePath NewPath;
-				if ((Change.bIsModule || !bChangesAssets) && Storage && UE::Core::FVersePath::TryMake(OldPath, Change.OldVersePath) && UE::Core::FVersePath::TryMake(NewPath, Change.NewVersePath))
+				if (Storage && UE::Core::FVersePath::TryMake(OldPath, Change.OldVersePath) && UE::Core::FVersePath::TryMake(NewPath, Change.NewVersePath))
 				{
 					const TSharedRef<FVerseExtraItems> ExtraItems = FVerseExtraItems::GetShared(*Storage);
 					for (const bool bIsFolder : { false, true })
@@ -941,33 +1024,99 @@ namespace VerseContentBrowser
 					}
 				}
 			}
-			TArray<FText> Reasons;
-			if (!bChangesVerseProgram)
+			TArray<FText>& Reasons = Changes.Reasons;
+			if (!Changes.bChangesVerseProgram)
 			{
-				WaitForRows(Result, { NewItemVersePath }, MoveTemp(Reasons));
+				WaitForRows(Result, MoveTemp(Changes.NewItemVersePaths), MoveTemp(Reasons));
 				return;
 			}
-			const TArray<FString> UnwrittenFiles = FVerseCodeActions::RewriteVerseFullNamesInPackages(GatherVerseEditSources(), Changes);
+			const TArray<FString> UnwrittenFiles = FVerseCodeActions::RewriteVerseFullNamesInPackages(GatherVerseEditSources(), Changes.PathChanges);
 			if (!UnwrittenFiles.IsEmpty())
 			{
-				Reasons.Add(FText::Format(LOCTEXT("NamesNotUpdated", "These files still use the old name: {0}. The Output Log gives the reason."),
-					FText::FromString(FString::Join(UnwrittenFiles, TEXT(", ")))));
+				Reasons.Add(MakeNamesNotUpdatedReason(UnwrittenFiles));
 			}
-			// The edit runs before RenameItem returns, and the view reads the reason once the edit ends
-			const EVerseBuildOutcome BuildOutcome = BuildVerse(bChangesAssets);
-			if (BuildOutcome == EVerseBuildOutcome::Failed)
+			// The view reads the reason once the edit ends
+			const EVerseBuildOutcome BuildOutcome = BuildVerse(Changes.bChangesAssets);
+			if (BuildOutcome != EVerseBuildOutcome::Passed)
 			{
-				Reasons.Insert(LOCTEXT("RenameBuildFailed", "The Verse build after the rename failed: other Verse code can still use the old name. The Output Log gives the errors."), 0);
+				Reasons.Insert(MakeBuildOutcomeReason(EditKind, BuildOutcome), 0);
 				Result->SetRowChangeFailed(FText::Join(FText::FromString(TEXT("\n")), Reasons));
 				return;
 			}
-			if (BuildOutcome == EVerseBuildOutcome::NotBuilt)
+			WaitForRows(Result, MoveTemp(Changes.NewItemVersePaths), MoveTemp(Reasons));
+		}
+
+		/** An asset of the folder of a folder rename or move, other than a redirector */
+		struct FFolderAsset
+		{
+			FAssetData Asset;
+
+			/** The Verse path of the asset before the edit, such as /MyGame/Props/Trees/Oak for the asset Oak of the subfolder Trees of Props */
+			FString VersePath;
+
+			/** The path of the folder of the asset below the edited folder, such as /Trees, or an empty string for an asset of that folder */
+			FString SubPath;
+
+			/** Whether the asset has the variable of its value, such as Oak_asset for Oak, as HasAssetVariable tells */
+			bool bHasAssetVariable = false;
+		};
+
+		/** Returns the assets of the folder of the folder item Item and of its subfolders, other than redirectors */
+		static TArray<FFolderAsset> FindFolderAssetsWithVariables(UE::Editor::DataStorage::ICoreProvider& Storage, const FVerseEditItem& Item)
+		{
+			TArray<FFolderAsset> FolderAssets;
+			FString PackagePath;
+			if (!FPackageName::TryConvertFilenameToLongPackageName(Item.Folder / TEXT(""), PackagePath))
 			{
-				Reasons.Insert(LOCTEXT("RenameNotBuilt", "The item is renamed, but the Verse build did not start. Select Build Verse Code to show the new name in the Verse Browser."), 0);
-				Result->SetRowChangeFailed(FText::Join(FText::FromString(TEXT("\n")), Reasons));
-				return;
+				return FolderAssets;
 			}
-			WaitForRows(Result, { NewItemVersePath }, MoveTemp(Reasons));
+			PackagePath.RemoveFromEnd(TEXT("/"));
+			TArray<FAssetData> Assets;
+			IAssetRegistry::GetChecked().GetAssetsByPath(FName(PackagePath), Assets, /*bRecursive=*/ true);
+			for (FAssetData& Asset : Assets)
+			{
+				if (Asset.IsRedirector())
+				{
+					continue;
+				}
+				FString SubPath = Asset.PackagePath.ToString().RightChop(PackagePath.Len());
+				FString VersePath = Item.VersePath + SubPath + TEXT("/") + Asset.AssetName.ToString();
+				const bool bHasAssetVariable = HasAssetVariable(Storage, { .Kind = EVerseEditItemKind::Asset, .Name = Asset.AssetName.ToString(), .VersePath = VersePath, .Asset = Asset });
+				FolderAssets.Add({ .Asset = MoveTemp(Asset), .VersePath = MoveTemp(VersePath), .SubPath = MoveTemp(SubPath), .bHasAssetVariable = bHasAssetVariable });
+			}
+			return FolderAssets;
+		}
+
+		/**
+		 * Returns the Verse path changes of the assets of FolderAssets, the assets of a folder before its rename or move, which reached NewFolder,
+		 * the new folder of the module at NewVersePath, with the variable of each asset
+		 */
+		static TArray<FVersePathChange> MakeMovedAssetChanges(TConstArrayView<FFolderAsset> FolderAssets, const FString& NewFolder, const FString& NewVersePath)
+		{
+			TArray<FVersePathChange> Changes;
+			FString NewPackagePath;
+			if (!FPackageName::TryConvertFilenameToLongPackageName(NewFolder / TEXT(""), NewPackagePath))
+			{
+				return Changes;
+			}
+			NewPackagePath.RemoveFromEnd(TEXT("/"));
+			for (const FFolderAsset& FolderAsset : FolderAssets)
+			{
+				const FString AssetName = FolderAsset.Asset.AssetName.ToString();
+				const FSoftObjectPath NewAssetPath(FTopLevelAssetPath(FName(NewPackagePath + FolderAsset.SubPath + TEXT("/") + AssetName), FolderAsset.Asset.AssetName));
+				const FAssetData NewAsset = IAssetRegistry::GetChecked().GetAssetByObjectPath(NewAssetPath);
+				if (!NewAsset.IsValid() || NewAsset.IsRedirector())
+				{
+					continue;
+				}
+				const FString NewAssetVersePath = NewVersePath + FolderAsset.SubPath + TEXT("/") + AssetName;
+				Changes.Add({ .OldVersePath = FolderAsset.VersePath, .NewVersePath = NewAssetVersePath });
+				if (FolderAsset.bHasAssetVariable)
+				{
+					Changes.Add({ .OldVersePath = FolderAsset.VersePath + TEXT("_asset"), .NewVersePath = NewAssetVersePath + TEXT("_asset") });
+				}
+			}
+			return Changes;
 		}
 
 		/**
@@ -1021,7 +1170,7 @@ namespace VerseContentBrowser
 				return [Rename = MoveTemp(Rename), Item, NewName, Packages = Sources.Packages](const TSharedRef<UE::Editor::ContentBrowser::FItemEditResult>& Result)
 				{
 					const FVersePathChange PlannedChange{ .OldVersePath = Item.VersePath, .NewVersePath = FPaths::GetPath(Item.VersePath) / NewName, .bIsModule = Item.Kind == EVerseEditItemKind::InlineModule };
-					if (FText UnsavedUseError = FVerseCodeActions::FindUnsavedUseError(Packages, { PlannedChange }, Item.Name); !UnsavedUseError.IsEmpty())
+					if (FText UnsavedUseError = FVerseCodeActions::FindUnsavedUseError(EVerseEditKind::Rename, Packages, { PlannedChange }, Item.Name); !UnsavedUseError.IsEmpty())
 					{
 						Result->SetFailed(MoveTemp(UnsavedUseError));
 						return;
@@ -1034,7 +1183,7 @@ namespace VerseContentBrowser
 					}
 					const FVersePathChange Change{ .OldVersePath = Item.VersePath, .NewVersePath = NewVersePath, .bIsModule = Item.Kind == EVerseEditItemKind::InlineModule };
 					RenameCollectionVersePaths(Change);
-					FinishRename(Result, { Change }, NewVersePath, /*bChangesVerseProgram=*/ true, /*bChangesAssets=*/ false);
+					FinishEdit(Result, EVerseEditKind::Rename, { .PathChanges = { Change }, .FavoriteChanges = { Change }, .NewItemVersePaths = { NewVersePath }, .bChangesVerseProgram = true });
 				};
 			}
 			if (Item.Asset.IsValid())
@@ -1061,7 +1210,7 @@ namespace VerseContentBrowser
 				return [Rename = MoveTemp(Rename), Changes = MoveTemp(Changes), NewItemVersePath = NewAssetVersePath + GetAssetVerseSuffix(Item), bChangesVerseProgram = ChangesVerseProgram(Item),
 					Name = Item.Name, Packages = Sources.Packages](const TSharedRef<UE::Editor::ContentBrowser::FItemEditResult>& Result)
 				{
-					if (FText UnsavedUseError = bChangesVerseProgram ? FVerseCodeActions::FindUnsavedUseError(Packages, Changes, Name) : FText(); !UnsavedUseError.IsEmpty())
+					if (FText UnsavedUseError = bChangesVerseProgram ? FVerseCodeActions::FindUnsavedUseError(EVerseEditKind::Rename, Packages, Changes, Name) : FText(); !UnsavedUseError.IsEmpty())
 					{
 						Result->SetFailed(MoveTemp(UnsavedUseError));
 						return;
@@ -1073,7 +1222,7 @@ namespace VerseContentBrowser
 						Result->SetFailed(FText());
 						return;
 					}
-					FinishRename(Result, Changes, NewItemVersePath, bChangesVerseProgram, /*bChangesAssets=*/ true);
+					FinishEdit(Result, EVerseEditKind::Rename, { .PathChanges = Changes, .NewItemVersePaths = { NewItemVersePath }, .bChangesVerseProgram = bChangesVerseProgram, .bChangesAssets = true });
 				};
 			}
 			// A module can have folders in several plugins and declarations `Name := module` in the .verse files above them, and a rename changes
@@ -1139,7 +1288,7 @@ namespace VerseContentBrowser
 					}
 				}
 				const FVersePathChange Change{ .OldVersePath = Item.VersePath, .NewVersePath = FPaths::GetPath(Item.VersePath) / NewName, .bIsModule = true };
-				if (FText UnsavedUseError = bStartsBuild ? FVerseCodeActions::FindUnsavedUseError(Packages, { Change }, Item.Name) : FText(); !UnsavedUseError.IsEmpty())
+				if (FText UnsavedUseError = bStartsBuild ? FVerseCodeActions::FindUnsavedUseError(EVerseEditKind::Rename, Packages, { Change }, Item.Name) : FText(); !UnsavedUseError.IsEmpty())
 				{
 					Result->SetFailed(MoveTemp(UnsavedUseError));
 					return;
@@ -1151,22 +1300,55 @@ namespace VerseContentBrowser
 					Result->SetFailed(*LockError);
 					return;
 				}
+				// A folder which renames only in part takes some of its assets and of its .verse files to the new name. The variables of the assets
+				// are found before the rename, as the rows of the Verse Browser keep the old paths of the assets until the next Verse build
+				TArray<TArray<FVerseCodeActions::FFolderDefinition>> FolderDefinitions;
+				for (const FVerseEditItem& FolderItem : Items)
+				{
+					FolderDefinitions.Add(FVerseCodeActions::FindFolderDefinitions(FolderItem.Folder));
+				}
+				TArray<TArray<FFolderAsset>> FolderAssets;
+				if (UE::Editor::DataStorage::ICoreProvider* RunStorage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName))
+				{
+					for (const FVerseEditItem& FolderItem : Items)
+					{
+						FolderAssets.Add(FindFolderAssetsWithVariables(*RunStorage, FolderItem));
+					}
+				}
 				int32 NumRenamed = 0;
 				while (NumRenamed < FolderRenames.Num() && FolderRenames[NumRenamed]())
 				{
 					++NumRenamed;
 				}
 				// The engine rename can move a part of the assets of a folder, such as when a referencer of an asset cannot be saved, and a disk
-				// error can stop a later folder. The module then has items at both names, as in the old Content Browser, which has no undo either
-				auto EndPartlyRenamed = [&Result, &Item, bStartsBuild]()
+				// error can stop a later folder. The module then has items at both names, as in the old Content Browser, which has no undo either.
+				// Only the full names of the assets and of the definitions of the .verse files which reached the new name change
+				auto EndPartlyRenamed = [&Result, &Item, &Items, &FolderAssets, &FolderDefinitions, &NewName, bStartsBuild]()
 				{
+					FText Reason = FText::Format(LOCTEXT("ModulePartlyRenamed", "Only part of ``{0}`` is renamed: some of its files keep the old name on disk. The Output Log gives the reason."),
+						FText::FromString(Item.Name));
 					// The Verse build shows the items at both names, and the views read them again
 					if (bStartsBuild)
 					{
+						TArray<FVersePathChange> MovedPathChanges;
+						const FString NewVersePath = FPaths::GetPath(Item.VersePath) / NewName;
+						for (int32 Index = 0; Index < FolderAssets.Num(); ++Index)
+						{
+							MovedPathChanges.Append(MakeMovedAssetChanges(FolderAssets[Index], FPaths::GetPath(Items[Index].Folder) / NewName, NewVersePath));
+						}
+						for (int32 Index = 0; Index < FolderDefinitions.Num(); ++Index)
+						{
+							MovedPathChanges.Append(FVerseCodeActions::MakeMovedDefinitionChanges(FolderDefinitions[Index], Items[Index].Folder, Item.VersePath,
+								FPaths::GetPath(Items[Index].Folder) / NewName, NewVersePath));
+						}
+						const TArray<FString> UnwrittenFiles = FVerseCodeActions::RewriteVerseFullNamesInPackages(GatherVerseEditSources(), MovedPathChanges);
+						if (!UnwrittenFiles.IsEmpty())
+						{
+							Reason = FText::Join(FText::FromString(TEXT("\n")), TArray<FText>{ Reason, MakeNamesNotUpdatedReason(UnwrittenFiles) });
+						}
 						BuildVerse(/*bChangesAssets=*/ true);
 					}
-					Result->SetRowChangeFailed(FText::Format(LOCTEXT("ModulePartlyRenamed", "Only part of ``{0}`` is renamed: some of its files keep the old name on disk. The Output Log gives the reason."),
-						FText::FromString(Item.Name)));
+					Result->SetRowChangeFailed(Reason);
 				};
 				if (NumRenamed < FolderRenames.Num())
 				{
@@ -1189,7 +1371,1025 @@ namespace VerseContentBrowser
 					return;
 				}
 				RenameCollectionVersePaths(Change);
-				FinishRename(Result, { Change }, Change.NewVersePath, bStartsBuild, /*bChangesAssets=*/ true);
+				FinishEdit(Result, EVerseEditKind::Rename, { .PathChanges = { Change }, .FavoriteChanges = { Change }, .NewItemVersePaths = { Change.NewVersePath },
+					.bChangesVerseProgram = bStartsBuild, .bChangesAssets = true });
+			};
+		}
+
+		/**
+		 * Returns the first name after Name which IsFree takes, in the order of the Duplicate of the view: Rock1 after Rock, Rock3 after Rock2,
+		 * Rock06 after Rock05, and 123_2 after 123. Empty when none of the 100 names tried is free. A copy of FindDuplicateName of the view,
+		 * which is private to the TedsContentBrowser module, with IsFree in place of CanDuplicateItem, so a paste picks the names which a
+		 * Duplicate picks
+		 */
+		static FString FindNextFreeName(const FString& Name, TFunctionRef<bool(const FString& Candidate)> IsFree)
+		{
+			int32 DigitsStart = Name.Len();
+			while (DigitsStart > 0 && FChar::IsDigit(Name[DigitsStart - 1]))
+			{
+				--DigitsStart;
+			}
+			// As in the view, a number too long for an int64 counts as no number
+			constexpr int32 MaxDigits = 18;
+			const bool bHasNumber = DigitsStart > 0 && Name.Len() - DigitsStart <= MaxDigits;
+			const FString Base = bHasNumber ? Name.Left(DigitsStart) : (DigitsStart == 0 ? Name + TEXT("_") : Name);
+			const FString Digits = bHasNumber ? Name.RightChop(DigitsStart) : FString();
+			int64 Number = (bHasNumber && !Digits.IsEmpty()) ? FCString::Atoi64(*Digits) : (DigitsStart == 0 ? 1 : 0);
+			constexpr int32 MaxNames = 100;
+			for (int32 Index = 0; Index < MaxNames; ++Index)
+			{
+				++Number;
+				FString Suffix = LexToString(Number);
+				while (Suffix.Len() < Digits.Len())
+				{
+					Suffix.InsertAt(0, TEXT('0'));
+				}
+				FString Candidate = Base + Suffix;
+				if (IsFree(Candidate))
+				{
+					return Candidate;
+				}
+			}
+			return FString();
+		}
+
+		/** Returns the full path of the folder of the package of Asset, or an empty string for a package path of no mount point */
+		static FString FindAssetFolder(const FAssetData& Asset)
+		{
+			FString Folder;
+			if (!FPackageName::TryConvertLongPackageNameToFilename(Asset.PackagePath.ToString() / TEXT(""), Folder))
+			{
+				return FString();
+			}
+			Folder = FPaths::ConvertRelativePathToFull(Folder);
+			FPaths::NormalizeDirectoryName(Folder);
+			return Folder;
+		}
+
+		/**
+		 * Returns the full paths of the folders of the module at VersePath in the packages of Sources. The answer is kept for the rest of the
+		 * frame, as the view checks many names for the free name of one copy in one frame
+		 */
+		static TArray<FString> FindPackageFoldersOfFrame(const FString& VersePath, const FVerseEditSources& Sources)
+		{
+			static uint64 FoundFrame = MAX_uint64;
+			static TMap<FString, TArray<FString>> FoldersByVersePath;
+			if (FoundFrame != GFrameCounter)
+			{
+				FoundFrame = GFrameCounter;
+				FoldersByVersePath.Reset();
+			}
+			if (const TArray<FString>* KeptFolders = FoldersByVersePath.Find(VersePath))
+			{
+				return *KeptFolders;
+			}
+			TArray<FString>& Folders = FoldersByVersePath.Add(VersePath);
+			for (const FVerseModuleFolder& Folder : FindModuleFolders(VersePath, Sources.Packages, &DirectoryExistsInCase))
+			{
+				Folders.Add(Folder.Folder);
+			}
+			return Folders;
+		}
+
+		/** Returns the name of the file or the asset of a copy of Item named NewName: the asset name of an asset, else NewName */
+		static FString MakeDiskName(const FVerseEditItem& Item, const FString& NewName)
+		{
+			return Item.Asset.IsValid() ? MakeAssetName(Item, NewName) : NewName;
+		}
+
+		/**
+		 * Returns why the item of Item, or its copy, cannot take NewName in the module at TargetVersePath, with its file or its asset in the folder
+		 * TargetFolder, for an edit of EditKind, else unset. FreedItem is the item whose names the edit frees, as for IsNameTaken. An empty
+		 * TargetFolder stands for the folder of the item, or for each folder of the module for the file of a definition
+		 */
+		static TOptional<FText> FindTransferNameError(const FVerseEditItem& Item, EVerseEditKind EditKind, const FString& TargetVersePath, const FString& TargetFolder,
+			const FString& NewName, const FVerseEditItem* FreedItem, const FVerseEditSources& Sources)
+		{
+			using namespace UE::Editor::DataStorage;
+
+			// The name checks read the module rows of the Verse path registry, whose reads take the mutable data storage
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			if (!Storage)
+			{
+				return FText::Format(LOCTEXT("TransferNoDataStorage", "Cannot {0} ``{1}`` while the editor shuts down."), GetVerseEditVerb(EditKind), FText::FromString(Item.Name));
+			}
+			const TSharedRef<FVerseExtraItems> ExtraItems = FVerseExtraItems::GetShared(*Storage);
+			FText Reason;
+			const bool bIsNameFree = Item.Kind == EVerseEditItemKind::Asset
+				? VerifyAssetNames(*Storage, ExtraItems.Get(), Item, TargetVersePath, NewName, FreedItem, Reason)
+				: VerifyItemName(*Storage, ExtraItems.Get(), Item, TargetVersePath, NewName, FreedItem, Reason);
+			if (!bIsNameFree)
+			{
+				return Reason;
+			}
+			// An asset or a file of the name also takes the name, such as a .verse file which no Verse build has read yet. The view checks many
+			// names for the free name of one copy, so an asset name is looked up in the asset registry, which lists each package on disk once the
+			// discovery of assets ends, and MakeAssetCopy reads the disk before the copy
+			if (Item.Kind == EVerseEditItemKind::Asset)
+			{
+				const FString AssetName = MakeAssetName(Item, NewName);
+				FString PackagePath = Item.Asset.PackagePath.ToString();
+				TArray<FAssetData> Assets;
+				if (!TargetFolder.IsEmpty() && !FPackageName::TryConvertFilenameToLongPackageName(TargetFolder, PackagePath))
+				{
+					return FText::Format(LOCTEXT("TransferTargetNotMounted", "Cannot {0} ``{1}``: its target has no folder in the Content Browser."),
+						GetVerseEditVerb(EditKind), FText::FromString(Item.Name));
+				}
+				IAssetRegistry::GetChecked().GetAssetsByPackageName(FName(PackagePath / AssetName), Assets);
+				// An unsaved copy exists only in memory
+				if (!Assets.IsEmpty() || FindPackage(nullptr, *(PackagePath / AssetName)))
+				{
+					return FText::Format(LOCTEXT("TransferAssetExists", "Cannot {0} ``{1}``: an asset named ``{2}`` already exists in its target folder."),
+						GetVerseEditVerb(EditKind), FText::FromString(Item.Name), FText::FromString(AssetName));
+				}
+				// After a failed Verse build, a .verse file can declare a Verse name of the asset, which then has no row
+				const FVerseCodeActions CodeActions(Sources);
+				for (const FString& VerseName : MakeAssetVerseNames(*Storage, Item, NewName))
+				{
+					if (FText DeclaredError = CodeActions.FindNameDeclaredError(Item, TargetVersePath, VerseName, EditKind); !DeclaredError.IsEmpty())
+					{
+						return DeclaredError;
+					}
+				}
+			}
+			else if (Item.Kind == EVerseEditItemKind::VerseDefinition || Item.Kind == EVerseEditItemKind::InlineModule)
+			{
+				const TArray<FString> Folders = TargetFolder.IsEmpty() ? FindPackageFoldersOfFrame(TargetVersePath, Sources) : TArray<FString>{ TargetFolder };
+				if (const FString* Folder = Folders.FindByPredicate([&NewName](const FString& Candidate) { return IFileManager::Get().FileExists(*(Candidate / NewName + TEXT(".verse"))); }))
+				{
+					return FText::Format(LOCTEXT("TransferFileExists", "Cannot {0} ``{1}``: the file ``{2}.verse`` already exists in ``{3}``."),
+						GetVerseEditVerb(EditKind), FText::FromString(Item.Name), FText::FromString(NewName), FText::FromString(FPaths::GetCleanFilename(*Folder)));
+				}
+				// After a failed Verse build, a .verse file can declare a name which has no row. The files of the module are read once in the frame,
+				// as the view checks many names for the free name of one copy
+				if (FText DeclaredError = FVerseCodeActions(Sources).FindNameDeclaredError(Item, TargetVersePath, NewName, EditKind); !DeclaredError.IsEmpty())
+				{
+					return DeclaredError;
+				}
+			}
+			return {};
+		}
+
+		/** An item of a duplicate, a move or a copy, with its name after the edit */
+		struct FTransferItem
+		{
+			FVerseEditItem Item;
+
+			/** The name after the edit, or an empty name when the run of a duplicate gives the copy a free name */
+			FString NewName;
+
+			/** Whether the asset of Item has the variable of its value, such as Rock_asset for Rock, whose full names move with the asset */
+			bool bHasAssetVariable = false;
+		};
+
+		/**
+		 * Returns NewName, the name of a copy of Item, with the Verse suffix of its asset after the end number, such as Rock1_asset for
+		 * Rock_asset1. The Duplicate of the view and the free names of a copy give such a name to a copy of the variable Rock_asset, and the
+		 * asset of that copy is Rock1
+		 */
+		static FString MakeCopyName(const FVerseEditItem& Item, const FString& NewName)
+		{
+			const FString VerseSuffix = GetAssetVerseSuffix(Item);
+			int32 NumberStart = NewName.Len();
+			while (NumberStart > 0 && FChar::IsDigit(NewName[NumberStart - 1]))
+			{
+				--NumberStart;
+			}
+			const FStringView NameBeforeNumber = FStringView(NewName).Left(NumberStart);
+			if (VerseSuffix.IsEmpty() || NumberStart == NewName.Len() || !NameBeforeNumber.EndsWith(VerseSuffix, ESearchCase::CaseSensitive))
+			{
+				return NewName;
+			}
+			return FString(NameBeforeNumber.LeftChop(VerseSuffix.Len())) + NewName.RightChop(NumberStart) + VerseSuffix;
+		}
+
+		/**
+		 * Returns the duplicate of Items, or an empty function with the reason in OutReason. NewNames holds the name of the copy of each item, in
+		 * the order of Items, and the run gives a free name to an item with no name
+		 */
+		static FVerseEditRun MakeDuplicateEdit(TConstArrayView<FVerseEditItem> Items, TConstArrayView<FString> NewNames, const FVerseEditSources& Sources, FText& OutReason)
+		{
+			// The view duplicates each selected row, and the class Rock and its variable Rock_asset are one asset, which gets one copy
+			TArray<FTransferItem> Copies;
+			for (int32 Index = 0; Index < Items.Num(); ++Index)
+			{
+				const FVerseEditItem& Item = Items[Index];
+				// The old Content Browser cannot duplicate a folder, so no module duplicates, also a module declared in a .verse file
+				if (Item.Kind != EVerseEditItemKind::VerseDefinition && Item.Kind != EVerseEditItemKind::Asset)
+				{
+					OutReason = FText::Format(LOCTEXT("ModuleDuplicate", "Cannot duplicate ``{0}``: the Verse Browser cannot duplicate a module."), FText::FromString(Item.Name));
+					return {};
+				}
+				const bool bIsCopied = Item.Asset.IsValid() && Copies.ContainsByPredicate([&Item](const FTransferItem& Copy)
+				{
+					return Copy.Item.Asset.GetSoftObjectPath() == Item.Asset.GetSoftObjectPath();
+				});
+				if (!bIsCopied)
+				{
+					Copies.Add({ .Item = Item, .NewName = NewNames.IsValidIndex(Index) ? MakeCopyName(Item, NewNames[Index]) : FString() });
+				}
+			}
+			// While a build runs, a copy of Verse code or of a reflected asset would not reach the build, and the build after the copy cannot start
+			const FTransferItem* BuiltCopy = Copies.FindByPredicate([](const FTransferItem& Copy) { return NeedsVerseBuild(Copy.Item); });
+			if (BuiltCopy && Sources.CodeModelState == EVerseCodeModelState::Building)
+			{
+				OutReason = FText::Format(LOCTEXT("DuplicateBuildRuns", "Cannot duplicate ``{0}`` while the Verse build runs."), FText::FromString(BuiltCopy->Item.Name));
+				return {};
+			}
+			if (FText UnsavedEditError = BuiltCopy ? FindEditLostInBuildError(EVerseEditKind::Duplicate, Sources.UnsavedVersePaths) : FText(); !UnsavedEditError.IsEmpty())
+			{
+				OutReason = MoveTemp(UnsavedEditError);
+				return {};
+			}
+			const FVerseCodeActions CodeActions(Sources);
+			for (int32 Index = 0; Index < Copies.Num(); ++Index)
+			{
+				const FVerseEditItem& Item = Copies[Index].Item;
+				const FString& NewName = Copies[Index].NewName;
+				const FString ParentVersePath = FPaths::GetPath(Item.VersePath);
+				if (!NewName.IsEmpty())
+				{
+					// Two copies of one name in one module would take one file or one asset
+					const bool bIsNameInEdit = Algo::AnyOf(MakeArrayView(Copies.GetData(), Index), [&Item, &NewName, &ParentVersePath](const FTransferItem& Other)
+					{
+						return IsSameVersePath(FPaths::GetPath(Other.Item.VersePath), ParentVersePath) && MakeDiskName(Other.Item, Other.NewName).Equals(MakeDiskName(Item, NewName), ESearchCase::IgnoreCase);
+					});
+					if (bIsNameInEdit)
+					{
+						OutReason = FText::Format(LOCTEXT("DuplicateSameName", "Cannot duplicate ``{0}``: another copy takes the name ``{1}``."), FText::FromString(Item.Name), FText::FromString(NewName));
+						return {};
+					}
+					if (TOptional<FText> NameError = FindTransferNameError(Item, EVerseEditKind::Duplicate, ParentVersePath, FString(), NewName, /*FreedItem=*/ nullptr, Sources))
+					{
+						OutReason = MoveTemp(*NameError);
+						return {};
+					}
+				}
+				const bool bCanCopy = Item.Kind == EVerseEditItemKind::VerseDefinition
+					? static_cast<bool>(CodeActions.MakeTransfer(Item, { .VersePath = ParentVersePath }, NewName, EVerseEditKind::Duplicate, OutReason))
+					: static_cast<bool>(MakeAssetCopy(Item, FindAssetFolder(Item.Asset), NewName.IsEmpty() ? FString() : MakeAssetName(Item, NewName), EVerseEditKind::Duplicate, OutReason));
+				if (!bCanCopy)
+				{
+					return {};
+				}
+			}
+			return [Copies = MoveTemp(Copies)](const TSharedRef<UE::Editor::ContentBrowser::FItemEditResult>& Result)
+			{
+				// A copy without a name takes its free name now, with the names of the copies made before it
+				const FVerseEditSources& RunSources = GatherVerseEditSources();
+				const FVerseCodeActions RunCodeActions(RunSources);
+				FEditChanges Changes;
+				TArray<FString> NotCopiedNames;
+				// The rows of a copy come only after the Verse build, so the Verse paths of the copies made so far also take their names
+				TArray<FString> CopyVersePaths;
+				for (const FTransferItem& Copy : Copies)
+				{
+					const FVerseEditItem& Item = Copy.Item;
+					const FString ParentVersePath = FPaths::GetPath(Item.VersePath);
+					FString NewName = Copy.NewName;
+					if (NewName.IsEmpty())
+					{
+						// The search changes nothing on disk, and each name reads the same folders
+						const FScopedFolderQueryCache FolderQueryCache;
+						NewName = MakeCopyName(Item, FindNextFreeName(Item.Name, [&Item, &ParentVersePath, &CopyVersePaths, &RunSources](const FString& Candidate)
+						{
+							const FString CopyName = MakeCopyName(Item, Candidate);
+							const FString CandidateVersePath = ParentVersePath / MakeDiskName(Item, CopyName);
+							return !CopyVersePaths.ContainsByPredicate([&CandidateVersePath](const FString& VersePath) { return VersePath.Equals(CandidateVersePath, ESearchCase::IgnoreCase); })
+								&& !FindTransferNameError(Item, EVerseEditKind::Duplicate, ParentVersePath, FString(), CopyName, /*FreedItem=*/ nullptr, RunSources);
+						}));
+					}
+					FText Reason;
+					FString NewVersePath;
+					if (NewName.IsEmpty())
+					{
+						Reason = FText::Format(LOCTEXT("DuplicateNoFreeName", "No copy of ``{0}``: each name tried for the copy is taken."), FText::FromString(Item.Name));
+					}
+					else if (Item.Kind == EVerseEditItemKind::VerseDefinition)
+					{
+						const TFunction<FString()> CodeCopy = RunCodeActions.MakeTransfer(Item, { .VersePath = ParentVersePath }, NewName, EVerseEditKind::Duplicate, Reason);
+						NewVersePath = CodeCopy ? CodeCopy() : FString();
+					}
+					else
+					{
+						const FString AssetName = MakeAssetName(Item, NewName);
+						const TFunction<bool()> AssetCopy = MakeAssetCopy(Item, FindAssetFolder(Item.Asset), AssetName, EVerseEditKind::Duplicate, Reason);
+						NewVersePath = AssetCopy && AssetCopy() ? ParentVersePath / AssetName + GetAssetVerseSuffix(Item) : FString();
+					}
+					if (NewVersePath.IsEmpty())
+					{
+						// A failed write of Verse code showed its own dialog
+						if (!Reason.IsEmpty())
+						{
+							Changes.Reasons.Add(MoveTemp(Reason));
+						}
+						NotCopiedNames.Add(Item.Name);
+						continue;
+					}
+					CopyVersePaths.Add(ParentVersePath / MakeDiskName(Item, NewName));
+					Changes.NewItemVersePaths.Add(MoveTemp(NewVersePath));
+					Changes.bChangesVerseProgram |= ChangesVerseProgram(Item);
+					Changes.bChangesAssets |= Item.Asset.IsValid();
+				}
+				if (!NotCopiedNames.IsEmpty() && Changes.Reasons.IsEmpty())
+				{
+					Changes.Reasons.Add(FText::Format(LOCTEXT("NotDuplicated", "Cannot duplicate ``{0}``. The Output Log gives the reason."),
+						FText::FromString(FString::Join(NotCopiedNames, TEXT("``, ``")))));
+				}
+				if (Changes.NewItemVersePaths.IsEmpty())
+				{
+					Result->SetFailed(FText::Join(FText::FromString(TEXT("\n")), Changes.Reasons));
+					return;
+				}
+				FinishEdit(Result, EVerseEditKind::Duplicate, MoveTemp(Changes));
+			};
+		}
+
+		/**
+		 * Returns the Verse names which TransferItem takes after the edit: the class of its asset, the variable of its value when it has one, and
+		 * its own name, such as Rock, Rock_asset, or its name for an item with no asset
+		 */
+		static TArray<FString, TInlineAllocator<3>> MakeVerseNames(const FTransferItem& TransferItem)
+		{
+			if (!TransferItem.Item.Asset.IsValid())
+			{
+				return { TransferItem.NewName };
+			}
+			const FString AssetName = MakeAssetName(TransferItem.Item, TransferItem.NewName);
+			TArray<FString, TInlineAllocator<3>> Names{ AssetName };
+			if (TransferItem.bHasAssetVariable)
+			{
+				Names.Add(AssetName + TEXT("_asset"));
+			}
+			Names.AddUnique(AssetName + GetAssetVerseSuffix(TransferItem.Item));
+			return Names;
+		}
+
+		/** Returns true for an item which moves or copies through MakeAssetTransfer: a folder, or the asset of a move */
+		static bool IsAssetTransfer(const FVerseEditItem& Item, EVerseEditKind EditKind)
+		{
+			return !Item.Folder.IsEmpty() || (Item.Kind == EVerseEditItemKind::Asset && EditKind == EVerseEditKind::Move);
+		}
+
+		/** Returns the Verse paths which the move of TransferItem into the module at TargetVersePath changes, for the rewrite of full names */
+		static TArray<FVersePathChange> MakeMoveChanges(const FTransferItem& TransferItem, const FString& TargetVersePath)
+		{
+			const FVerseEditItem& Item = TransferItem.Item;
+			if (Item.Kind != EVerseEditItemKind::Asset)
+			{
+				const bool bIsModule = Item.Kind != EVerseEditItemKind::VerseDefinition;
+				return { { .OldVersePath = Item.VersePath, .NewVersePath = TargetVersePath / TransferItem.NewName, .bIsModule = bIsModule } };
+			}
+			const FString AssetName = Item.Asset.AssetName.ToString();
+			const FString OldAssetVersePath = FPaths::GetPath(Item.VersePath) / AssetName;
+			TArray<FVersePathChange> Changes{ { .OldVersePath = OldAssetVersePath, .NewVersePath = TargetVersePath / AssetName } };
+			if (TransferItem.bHasAssetVariable)
+			{
+				Changes.Add({ .OldVersePath = OldAssetVersePath + TEXT("_asset"), .NewVersePath = TargetVersePath / AssetName + TEXT("_asset") });
+			}
+			return Changes;
+		}
+
+		/**
+		 * Returns why Item cannot move into Target, a folder of the module TargetItem, or be copied there for a copy, else unset: Target is inside
+		 * Item, Item is in TargetItem already (a copy which is no folder takes a free name there), or Target has no folder for Item. Reads no disk
+		 */
+		static TOptional<FText> FindTransferPlaceError(const FVerseEditItem& Item, const FVerseEditItem& TargetItem, const FVerseEditTarget& Target, EVerseEditKind EditKind)
+		{
+			const FText Verb = GetVerseEditVerb(EditKind);
+			const FText Name = FText::FromString(Item.Name);
+			if (IsAtOrBelowVersePath(Target.VersePath, Item.VersePath))
+			{
+				return FText::Format(LOCTEXT("TargetInsideItem", "Cannot {0} ``{1}`` into itself."), Verb, Name);
+			}
+			const bool bIsInPlace = IsSameVersePath(FPaths::GetPath(Item.VersePath), Target.VersePath);
+			const bool bTakesFreeName = EditKind != EVerseEditKind::Move && Item.Folder.IsEmpty();
+			if (!bTakesFreeName && bIsInPlace)
+			{
+				return FText::Format(LOCTEXT("TargetIsParent", "Cannot {0} ``{1}``: it is in ``{2}`` already."), Verb, Name, FText::FromString(TargetItem.Name));
+			}
+			// A module of a .verse file has no folder, so only a copy of a definition or an inline module of that module stays in its file
+			const bool bIsCode = Item.Kind == EVerseEditItemKind::VerseDefinition || Item.Kind == EVerseEditItemKind::InlineModule;
+			if (Target.Folder.IsEmpty() && !(bIsCode && bIsInPlace))
+			{
+				return FText::Format(LOCTEXT("TargetHasNoFolder", "Cannot {0} ``{1}`` into ``{2}``: a module of a .verse file has no folder on disk."), Verb, Name, FText::FromString(TargetItem.Name));
+			}
+			return {};
+		}
+
+		/**
+		 * Returns true when the move or the copy of Item starts a Verse build: Verse code, a reflected asset, a folder with .verse files, or a
+		 * virtual module which holds an asset which a Verse definition links to, whose new path the asset digest takes at a Verse build
+		 */
+		static bool StartsTransferBuild(const FVerseEditItem& Item)
+		{
+			return NeedsVerseBuild(Item) || (Item.Kind == EVerseEditItemKind::VirtualModule && FolderHoldsReflectedAssets(Item.Folder));
+		}
+
+		/**
+		 * Returns why the move or the copy of Item cannot start its Verse build, else an empty text: a Verse build runs, the editor plays, or an
+		 * unsaved edit would be lost in the build. An item which starts no Verse build, such as an extra asset, moves as in the old Content Browser
+		 */
+		static FText FindTransferBuildError(const FVerseEditItem& Item, EVerseEditKind EditKind, const FVerseEditSources& Sources)
+		{
+			if (!StartsTransferBuild(Item))
+			{
+				return FText();
+			}
+			const FText Verb = GetVerseEditVerb(EditKind);
+			// While a build runs, the edit would not reach the build, and the build after the edit cannot start
+			if (Sources.CodeModelState == EVerseCodeModelState::Building)
+			{
+				return FText::Format(LOCTEXT("TransferItemBuildRuns", "Cannot {0} ``{1}`` while the Verse build runs."), Verb, FText::FromString(Item.Name));
+			}
+			if (GEditor && (GEditor->PlayWorld || GEditor->bIsSimulatingInEditor))
+			{
+				return FText::Format(LOCTEXT("TransferItemWhilePlaying", "Cannot {0} ``{1}`` while the editor plays."), Verb, FText::FromString(Item.Name));
+			}
+			return FindEditLostInBuildError(EditKind, Sources.UnsavedVersePaths);
+		}
+
+		/**
+		 * Returns why Item cannot move into Target, or be copied there for a copy, with the name NewName, else an empty text. Runs the checks of
+		 * the edit for one item which come after its place and its name, so the view refuses each item which the edit would refuse. An empty
+		 * NewName stands for the free name which the run of a copy gives to an item which is no folder
+		 */
+		static FText FindTransferItemError(const FVerseEditItem& Item, const FVerseEditTarget& Target, const FString& NewName, EVerseEditKind EditKind,
+			const FVerseCodeActions& CodeActions, const FVerseEditSources& Sources)
+		{
+			if (FText BuildError = FindTransferBuildError(Item, EditKind, Sources); !BuildError.IsEmpty())
+			{
+				return BuildError;
+			}
+			const bool bIsMove = EditKind == EVerseEditKind::Move;
+			const bool bIsFolder = !Item.Folder.IsEmpty();
+			FText Reason;
+			if (Item.Kind == EVerseEditItemKind::VerseDefinition || Item.Kind == EVerseEditItemKind::InlineModule)
+			{
+				CodeActions.MakeTransfer(Item, Target, NewName, EditKind, Reason);
+				return Reason;
+			}
+			// A move takes the .verse files of the folder away, and a save of their unsaved text would write them at the old path again. A copy
+			// reads the files on disk, which have no unsaved text
+			if (FText UnsavedError = bIsFolder ? CodeActions.FindFolderFilesUnsavedError(EditKind, Item) : FText(); !UnsavedError.IsEmpty())
+			{
+				return UnsavedError;
+			}
+			if (bIsFolder && bIsMove)
+			{
+				const FText Name = FText::FromString(Item.Name);
+				// A folder of the module in a read-only package or plugin would stay, and the module would split in two
+				if (const FString ReadOnlyRootName = FindReadOnlyModuleFolderRoot(Item, Sources); !ReadOnlyRootName.IsEmpty())
+				{
+					return FText::Format(LOCTEXT("ReadOnlyModuleFolderMove", "Cannot move ``{0}``: a part of it belongs to ``{1}``, which the project uses but cannot edit."),
+						Name, FText::FromString(ReadOnlyRootName));
+				}
+				// A declaration `Name := module` above the folder, such as one which makes the module public, would stay at the old path
+				if (CodeActions.MakeModuleDeclarationsDelete(Item, Reason))
+				{
+					return FText::Format(LOCTEXT("ModuleDeclaredAbove", "Cannot move ``{0}``: a .verse file above its folder declares it, such as ``{0} := module``."), Name);
+				}
+				if (!Reason.IsEmpty())
+				{
+					return Reason;
+				}
+				// A folder module is internal, so the code of its old parent can lose its access to it, as the Verse Explorer checks for a folder
+				const bool bHasVerseLinks = NeedsVerseBuild(Item) || FolderHoldsReflectedAssets(Item.Folder);
+				if (FText AccessError = bHasVerseLinks ? CodeActions.FindMoveAccessError(Item.Name, Item.VersePath, Target.VersePath / NewName, Target, { Item.Folder, Target.Folder }) : FText();
+					!AccessError.IsEmpty())
+				{
+					return AccessError;
+				}
+			}
+			else if (!bIsFolder && bIsMove && ChangesVerseProgram(Item))
+			{
+				// The Verse code which uses a reflected asset names its new module after the move, as it does for a class of a .verse file. The
+				// folder of the package tells the plugin of the asset also for an asset with no file on disk yet, such as a new asset not saved
+				const FString AssetFolder = FindAssetFolder(Item.Asset);
+				if (AssetFolder.IsEmpty())
+				{
+					return FText::Format(LOCTEXT("AssetNoFolder", "Cannot move ``{0}``: its package has no folder on disk."), FText::FromString(Item.Name));
+				}
+				if (FText AccessError = CodeActions.FindMoveAccessError(Item.Name, FPaths::GetPath(Item.VersePath), Target.VersePath, Target, { AssetFolder, Target.Folder }); !AccessError.IsEmpty())
+				{
+					return AccessError;
+				}
+			}
+			else if (!bIsFolder && !bIsMove)
+			{
+				MakeAssetCopy(Item, Target.Folder, NewName.IsEmpty() ? FString() : MakeAssetName(Item, NewName), EditKind, Reason);
+				return Reason;
+			}
+			MakeAssetTransfer(MakeArrayView(&Item, 1), Target, EditKind, Reason);
+			return Reason;
+		}
+
+		/** The move or the copy of items into one target, with the count of the items which it refuses */
+		struct FTargetTransfer
+		{
+			FVerseEditRun Run;
+			int32 NumRefused = 0;
+		};
+
+		/**
+		 * Returns the move or the copy of Items into Target, a folder of the module TargetItem, or an empty run with the reason in OutReason.
+		 * A moved item keeps its name, and a copied item which is no folder takes a free name when its name is taken, as a paste of the old
+		 * Content Browser does. A folder keeps its name, as the engine copies a folder into a folder of the same name
+		 */
+		static FTargetTransfer MakeTransferIntoTarget(TConstArrayView<FVerseEditItem> Items, const FVerseEditItem& TargetItem, const FVerseEditTarget& Target,
+			EVerseEditKind EditKind, const FVerseEditSources& Sources, FText& OutReason)
+		{
+			using namespace UE::Editor::DataStorage;
+
+			const bool bIsMove = EditKind == EVerseEditKind::Move;
+			const FText Verb = GetVerseEditVerb(EditKind);
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			if (!Storage)
+			{
+				OutReason = FText::Format(LOCTEXT("TransferItemsNoDataStorage", "Cannot {0} items while the editor shuts down."), Verb);
+				return {};
+			}
+			const FVerseCodeActions CodeActions(Sources);
+			TArray<FTransferItem> TransferItems;
+			// As the drop of the old Content Browser, the edit runs on the items which pass their checks, and the notification gives the reason of
+			// each other item. The view checks each item alone, so the checks here also catch two items of one name
+			TArray<FText> RefusedReasons;
+			TArray<FString> RefusedModulePaths;
+			auto Refuse = [&TransferItems, &RefusedReasons, &RefusedModulePaths](const FVerseEditItem& Item, FText Reason)
+			{
+				RefusedReasons.Add(MoveTemp(Reason));
+				// A module with folders in several plugins moves whole or not at all, else the module would split over two paths
+				if (!Item.Folder.IsEmpty())
+				{
+					RefusedModulePaths.Add(Item.VersePath);
+					TransferItems.RemoveAll([&Item](const FTransferItem& Other) { return !Other.Item.Folder.IsEmpty() && IsSameVersePath(Other.Item.VersePath, Item.VersePath); });
+				}
+			};
+			for (const FVerseEditItem& Item : Items)
+			{
+				const bool bIsRefusedModule = !Item.Folder.IsEmpty() && RefusedModulePaths.ContainsByPredicate([&Item](const FString& VersePath) { return IsSameVersePath(VersePath, Item.VersePath); });
+				if (bIsRefusedModule)
+				{
+					continue;
+				}
+				if (TOptional<FText> PlaceError = FindTransferPlaceError(Item, TargetItem, Target, EditKind))
+				{
+					Refuse(Item, MoveTemp(*PlaceError));
+					continue;
+				}
+				const FText Name = FText::FromString(Item.Name);
+				const bool bIsFolder = !Item.Folder.IsEmpty();
+				const bool bTakesFreeName = !bIsMove && !bIsFolder;
+				// The folders of one module in several plugins go to one folder, so they share one name
+				const bool bIsOtherFolderOfModule = TransferItems.ContainsByPredicate([&Item](const FTransferItem& Other) { return IsSameVersePath(Other.Item.VersePath, Item.VersePath); });
+				const bool bHasAssetVariable = Item.Kind == EVerseEditItemKind::Asset && HasAssetVariable(*Storage, Item);
+				auto FindNameError = [&Item, EditKind, &Target, &TransferItems, bIsMove, bIsOtherFolderOfModule, bHasAssetVariable, &Sources, &Verb, &Name](const FString& Candidate) -> TOptional<FText>
+				{
+					// The rows of the items of the edit in the target come only after the edit, so two items of one name check each other here, by
+					// the names on disk and by the Verse names, such as the variable Rock_asset of an asset Rock beside a class Rock_asset
+					const TArray<FString, TInlineAllocator<3>> CandidateNames = MakeVerseNames({ .Item = Item, .NewName = Candidate, .bHasAssetVariable = bHasAssetVariable });
+					const bool bIsNameInEdit = !bIsOtherFolderOfModule && TransferItems.ContainsByPredicate([&Item, &Candidate, &CandidateNames](const FTransferItem& Other)
+					{
+						const TArray<FString, TInlineAllocator<3>> OtherNames = MakeVerseNames(Other);
+						return MakeDiskName(Other.Item, Other.NewName).Equals(MakeDiskName(Item, Candidate), ESearchCase::IgnoreCase)
+							|| Algo::AnyOf(CandidateNames, [&OtherNames](const FString& CandidateName) { return OtherNames.Contains(CandidateName); });
+					});
+					if (bIsNameInEdit)
+					{
+						return FText::Format(LOCTEXT("TransferSameName", "Cannot {0} ``{1}``: another item of the selection takes the name ``{2}``."), Verb, Name, FText::FromString(Candidate));
+					}
+					return FindTransferNameError(Item, EditKind, Target.VersePath, Target.Folder, Candidate, bIsMove ? &Item : nullptr, Sources);
+				};
+				FString NewName = Item.Name;
+				TOptional<FText> NameError = FindNameError(NewName);
+				if (NameError && bTakesFreeName)
+				{
+					NewName = MakeCopyName(Item, FindNextFreeName(Item.Name, [&Item, &FindNameError](const FString& Candidate) { return !FindNameError(MakeCopyName(Item, Candidate)); }));
+					NameError = NewName.IsEmpty()
+						? FText::Format(LOCTEXT("TransferNoFreeName", "Cannot {0} ``{1}``: ``{2}`` holds an item of each name tried."), Verb, Name, FText::FromString(TargetItem.Name))
+						: TOptional<FText>();
+				}
+				if (NameError)
+				{
+					Refuse(Item, MoveTemp(*NameError));
+					continue;
+				}
+				if (FText ItemError = FindTransferItemError(Item, Target, NewName, EditKind, CodeActions, Sources); !ItemError.IsEmpty())
+				{
+					Refuse(Item, MoveTemp(ItemError));
+					continue;
+				}
+				TransferItems.Add({ .Item = Item, .NewName = MoveTemp(NewName), .bHasAssetVariable = bHasAssetVariable });
+			}
+			if (TransferItems.IsEmpty())
+			{
+				OutReason = RefusedReasons.IsEmpty() ? FText() : RefusedReasons[0];
+				return {};
+			}
+			const bool bStartsBuild = Algo::AnyOf(TransferItems, [](const FTransferItem& TransferItem) { return StartsTransferBuild(TransferItem.Item); });
+			const int32 NumRefused = RefusedReasons.Num();
+			FVerseEditRun Run = [CheckedItems = MoveTemp(TransferItems), RefusedReasons = MoveTemp(RefusedReasons), Target, EditKind, bIsMove, bStartsBuild, Packages = Sources.Packages,
+				Plugins = Sources.Plugins](const TSharedRef<UE::Editor::ContentBrowser::FItemEditResult>& Result)
+			{
+				const FText Verb = GetVerseEditVerb(EditKind);
+				// The disk can change between the check and the run, such as while the drop menu is open, so each item is checked again with the
+				// current sources. As at the check, an item which fails is left out with its reason, and the other items run
+				const FVerseEditSources& RunSources = GatherVerseEditSources();
+				const FVerseCodeActions RunCodeActions(RunSources);
+				auto FindRunError = [&Verb, &RunCodeActions, &Target, EditKind, bIsMove, bStartsBuild, &Packages, &Plugins](const FTransferItem& TransferItem) -> FText
+				{
+					const FVerseEditItem& Item = TransferItem.Item;
+					if (bIsMove && !Item.Folder.IsEmpty())
+					{
+						// The checks of the drop check no link on disk below the folder of a folder move. The move deletes the old .verse files, as a
+						// delete does, so it checks each file below the folder first, such as a file with a link on disk to a file outside the folder
+						if (const FDiskEditCheck Check = CheckDiskEdit(Item.Folder, EDiskEditScope::FolderTree, Packages, Plugins); Check.Block != EDiskEditBlock::None)
+						{
+							return MakeDiskEditError(Verb, Item.Name, Check);
+						}
+						// A module splits over two folders when the move leaves an asset or a .verse file behind, so the move refuses the folder before
+						// any change
+						if (const TOptional<FText> LockError = FindFolderFileLockError(MakeArrayView(&Item.Folder, 1), Verb, Item.Name))
+						{
+							return *LockError;
+						}
+					}
+					if (FText UnsavedUseError = bIsMove && bStartsBuild ? FVerseCodeActions::FindUnsavedUseError(EditKind, Packages, MakeMoveChanges(TransferItem, Target.VersePath), Item.Name) : FText();
+						!UnsavedUseError.IsEmpty())
+					{
+						return UnsavedUseError;
+					}
+					return Item.Folder.IsEmpty() ? FText() : RunCodeActions.FindFolderFilesUnsavedError(EditKind, Item);
+				};
+				TArray<FText> RunRefusedReasons = RefusedReasons;
+				TArray<FString> RefusedModulePaths;
+				TArray<bool> Passes;
+				for (const FTransferItem& TransferItem : CheckedItems)
+				{
+					FText RunError = FindRunError(TransferItem);
+					Passes.Add(RunError.IsEmpty());
+					if (RunError.IsEmpty())
+					{
+						continue;
+					}
+					RunRefusedReasons.Add(MoveTemp(RunError));
+					// A module with folders in several plugins moves whole or not at all
+					if (!TransferItem.Item.Folder.IsEmpty())
+					{
+						RefusedModulePaths.Add(TransferItem.Item.VersePath);
+					}
+				}
+				TArray<FTransferItem> TransferItems;
+				for (int32 Index = 0; Index < CheckedItems.Num(); ++Index)
+				{
+					const FTransferItem& TransferItem = CheckedItems[Index];
+					const bool bIsRefusedModule = !TransferItem.Item.Folder.IsEmpty()
+						&& RefusedModulePaths.ContainsByPredicate([&TransferItem](const FString& VersePath) { return IsSameVersePath(VersePath, TransferItem.Item.VersePath); });
+					if (Passes[Index] && !bIsRefusedModule)
+					{
+						TransferItems.Add(TransferItem);
+					}
+				}
+				if (TransferItems.IsEmpty())
+				{
+					Result->SetFailed(FText::Join(FText::FromString(TEXT("\n")), RunRefusedReasons));
+					return;
+				}
+				FEditChanges Changes{ .Reasons = MoveTemp(RunRefusedReasons) };
+				TArray<FString> NotTransferredNames;
+				TArray<FString> PartlyTransferredNames;
+				auto AddTransferred = [&Changes, &Target, bIsMove](const FTransferItem& TransferItem, const FString& NewVersePath)
+				{
+					Changes.NewItemVersePaths.AddUnique(NewVersePath);
+					if (!bIsMove)
+					{
+						return;
+					}
+					const TArray<FVersePathChange> ItemChanges = MakeMoveChanges(TransferItem, Target.VersePath);
+					Changes.PathChanges.Append(ItemChanges);
+					// The engine move of an asset moves its collection lines, and the Verse Content Browser factory moves its favorites and the lines
+					// of its variable
+					if (TransferItem.Item.Kind != EVerseEditItemKind::Asset && !Changes.FavoriteChanges.ContainsByPredicate([&ItemChanges](const FVersePathChange& Change) { return Change.OldVersePath == ItemChanges[0].OldVersePath; }))
+					{
+						Changes.FavoriteChanges.Add(ItemChanges[0]);
+						RenameCollectionVersePaths(ItemChanges[0]);
+					}
+				};
+				TArray<FVerseEditItem> AssetTransferItems;
+				for (const FTransferItem& TransferItem : TransferItems)
+				{
+					const FVerseEditItem& Item = TransferItem.Item;
+					if (IsAssetTransfer(Item, EditKind))
+					{
+						AssetTransferItems.Add(Item);
+						continue;
+					}
+					FText Reason;
+					FString NewVersePath;
+					if (Item.Kind == EVerseEditItemKind::VerseDefinition || Item.Kind == EVerseEditItemKind::InlineModule)
+					{
+						const TFunction<FString()> CodeTransfer = RunCodeActions.MakeTransfer(Item, Target, TransferItem.NewName, EditKind, Reason);
+						NewVersePath = CodeTransfer ? CodeTransfer() : FString();
+					}
+					else
+					{
+						const FString AssetName = MakeAssetName(Item, TransferItem.NewName);
+						const TFunction<bool()> AssetCopy = MakeAssetCopy(Item, Target.Folder, AssetName, EditKind, Reason);
+						NewVersePath = AssetCopy && AssetCopy() ? Target.VersePath / AssetName + GetAssetVerseSuffix(Item) : FString();
+						Changes.bChangesAssets |= !NewVersePath.IsEmpty();
+					}
+					UE_CLOGF(!Reason.IsEmpty(), LogVerseItemActions, Warning, "%ls", *Reason.ToString());
+					if (NewVersePath.IsEmpty())
+					{
+						NotTransferredNames.AddUnique(Item.Name);
+						continue;
+					}
+					AddTransferred(TransferItem, NewVersePath);
+				}
+				if (!AssetTransferItems.IsEmpty())
+				{
+					FText Reason;
+					const TFunction<TArray<FVerseEditItem>()> AssetTransfer = MakeAssetTransfer(AssetTransferItems, Target, EditKind, Reason);
+					UE_CLOGF(!Reason.IsEmpty(), LogVerseItemActions, Warning, "%ls", *Reason.ToString());
+					// A folder which moves only in part takes some of its assets and of its .verse files to its new folder. The variables of the assets
+					// are found before the move, as the rows of the Verse Browser keep the old paths of the assets until the next Verse build
+					TMap<FString, TArray<FFolderAsset>> FolderAssetsByFolder;
+					TMap<FString, TArray<FVerseCodeActions::FFolderDefinition>> FolderDefinitionsByFolder;
+					// The `using` lines of the .verse files are read before the move or the copy, from the old module
+					TMap<FString, TArray<FVerseCodeActions::FQualifiedFile>> QualifiedFilesByFolder;
+					UE::Editor::DataStorage::ICoreProvider* RunStorage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+					for (const FVerseEditItem& Item : AssetTransferItems)
+					{
+						if (Item.Folder.IsEmpty())
+						{
+							continue;
+						}
+						QualifiedFilesByFolder.Add(Item.Folder, RunCodeActions.QualifyFolderFileUsings(Item));
+						if (bIsMove)
+						{
+							FolderDefinitionsByFolder.Add(Item.Folder, FVerseCodeActions::FindFolderDefinitions(Item.Folder));
+						}
+						if (bIsMove && RunStorage)
+						{
+							FolderAssetsByFolder.Add(Item.Folder, FindFolderAssetsWithVariables(*RunStorage, Item));
+						}
+					}
+					const TArray<FVerseEditItem> ReachedItems = AssetTransfer ? AssetTransfer() : TArray<FVerseEditItem>();
+					TArray<FString> UnqualifiedFiles;
+					for (const TPair<FString, TArray<FVerseCodeActions::FQualifiedFile>>& QualifiedFiles : QualifiedFilesByFolder)
+					{
+						UnqualifiedFiles.Append(FVerseCodeActions::WriteQualifiedFiles(QualifiedFiles.Value, QualifiedFiles.Key, Target.Folder / FPaths::GetCleanFilename(QualifiedFiles.Key)));
+					}
+					if (!UnqualifiedFiles.IsEmpty())
+					{
+						Changes.Reasons.Add(FText::Format(LOCTEXT("UsingsNotQualified", "These files keep `using` lines which can name other modules at their new place: {0}. The Output Log gives the reason."),
+							FText::FromString(FString::Join(UnqualifiedFiles, TEXT(", ")))));
+					}
+					for (const FTransferItem& TransferItem : TransferItems)
+					{
+						const FVerseEditItem& Item = TransferItem.Item;
+						if (!IsAssetTransfer(Item, EditKind))
+						{
+							continue;
+						}
+						auto IsReached = [&ReachedItems](const FVerseEditItem& Candidate)
+						{
+							return ReachedItems.ContainsByPredicate([&Candidate](const FVerseEditItem& Reached)
+							{
+								return Reached.VersePath == Candidate.VersePath && Reached.Folder == Candidate.Folder && Reached.Asset.GetSoftObjectPath() == Candidate.Asset.GetSoftObjectPath();
+							});
+						};
+						// A module with folders in several plugins moves whole only when each of its folders reached the target, else the full names of
+						// the code of a folder left behind would name the new path
+						const bool bIsReached = IsReached(Item) && (Item.Folder.IsEmpty() || Algo::AllOf(TransferItems, [&Item, &IsReached](const FTransferItem& Other)
+						{
+							return Other.Item.Folder.IsEmpty() || !IsSameVersePath(Other.Item.VersePath, Item.VersePath) || IsReached(Other.Item);
+						}));
+						const FString NewVersePath = Item.Folder.IsEmpty() ? Target.VersePath / Item.Asset.AssetName.ToString() + GetAssetVerseSuffix(Item) : Target.VersePath / TransferItem.NewName;
+						if (bIsReached)
+						{
+							Changes.bChangesAssets = true;
+							AddTransferred(TransferItem, NewVersePath);
+							continue;
+						}
+						// The engine makes the new folder before it moves or copies the assets, so the new folder counts as a change only when it holds
+						// files. The module then has items in both folders, as in the old Content Browser, which has no undo either. The full names of the
+						// module, its favorites and its collection lines stay. Only the full names of the assets and of the definitions of the .verse files
+						// which reached the new folder change, such as the .verse files which a data source moved with the folder, or each file of another
+						// folder of the module which moved whole
+						const FString NewFolder = Item.Folder.IsEmpty() ? FString() : Target.Folder / FPaths::GetCleanFilename(Item.Folder);
+						const bool bIsPartlyTransferred = !NewFolder.IsEmpty() && (IsReached(Item) || FolderHoldsAssets(NewFolder) || !FVerseCodeActions::FindFolderFiles(NewFolder).IsEmpty());
+						if (bIsPartlyTransferred)
+						{
+							Changes.bChangesAssets = true;
+							PartlyTransferredNames.AddUnique(Item.Name);
+							Changes.NewItemVersePaths.AddUnique(NewVersePath);
+							if (const TArray<FFolderAsset>* FolderAssets = FolderAssetsByFolder.Find(Item.Folder))
+							{
+								Changes.PathChanges.Append(MakeMovedAssetChanges(*FolderAssets, NewFolder, NewVersePath));
+							}
+							if (const TArray<FVerseCodeActions::FFolderDefinition>* FolderDefinitions = FolderDefinitionsByFolder.Find(Item.Folder))
+							{
+								Changes.PathChanges.Append(FVerseCodeActions::MakeMovedDefinitionChanges(*FolderDefinitions, Item.Folder, Item.VersePath, NewFolder, NewVersePath));
+							}
+						}
+						else
+						{
+							NotTransferredNames.AddUnique(Item.Name);
+						}
+					}
+				}
+				if (!PartlyTransferredNames.IsEmpty())
+				{
+					const FText Names = FText::FromString(FString::Join(PartlyTransferredNames, TEXT("``, ``")));
+					Changes.Reasons.Add(bIsMove
+						? FText::Format(LOCTEXT("PartlyMoved", "Only part of ``{0}`` is moved: some of its files stay in the old folder on disk. The Output Log gives the reason."), Names)
+						: FText::Format(LOCTEXT("PartlyCopied", "Only part of ``{0}`` is copied: some of its files are missing in the copy. The Output Log gives the reason."), Names));
+				}
+				if (!NotTransferredNames.IsEmpty())
+				{
+					Changes.Reasons.Add(FText::Format(LOCTEXT("NotTransferred", "Cannot {0} ``{1}``. The Output Log gives the reason."),
+						Verb, FText::FromString(FString::Join(NotTransferredNames, TEXT("``, ``")))));
+				}
+				if (Changes.NewItemVersePaths.IsEmpty())
+				{
+					Result->SetFailed(FText::Join(FText::FromString(TEXT("\n")), Changes.Reasons));
+					return;
+				}
+				// The checks of the run can leave out each item which starts a Verse build
+				Changes.bChangesVerseProgram = Algo::AnyOf(TransferItems, [](const FTransferItem& TransferItem) { return StartsTransferBuild(TransferItem.Item); });
+				FinishEdit(Result, EditKind, MoveTemp(Changes));
+			};
+			return { .Run = MoveTemp(Run), .NumRefused = NumRefused };
+		}
+
+		/** The module which receives a move or a copy, with each folder of the module which can take the items */
+		struct FTransferTargets
+		{
+			FVerseEditItem TargetItem;
+
+			/** One target for each editable folder of TargetItem, or one target with no folder for an inline module */
+			TArray<FVerseEditTarget> Targets;
+
+			/** The editable folders of TargetItem, with their packages and plugins */
+			TArray<FVerseModuleFolder> Folders;
+		};
+
+		/**
+		 * Returns the module of TargetRow and its targets for a move or a copy of EditKind, or unset with the reason in OutReason: TargetRow is no
+		 * module, or the project can edit none of its folders. Reads the folders of the module, and no file. The caller checks the legacy
+		 * .vmodule files of the packages of the folders
+		 */
+		static TOptional<FTransferTargets> FindTransferTargets(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle TargetRow,
+			EVerseEditKind EditKind, const FVerseEditSources& Sources, FText& OutReason)
+		{
+			const FText Verb = GetVerseEditVerb(EditKind);
+			TOptional<FVerseEditItem> TargetItem = MakeVerseEditItem(Storage, TargetRow, Sources);
+			const bool bIsModule = TargetItem.IsSet() && TargetItem->Kind != EVerseEditItemKind::Asset && TargetItem->Kind != EVerseEditItemKind::VerseDefinition;
+			if (!bIsModule)
+			{
+				// The view shows its own reason when a refresh removed the target
+				if (Storage.IsRowAvailable(TargetRow))
+				{
+					OutReason = FText::Format(LOCTEXT("TargetNotModule", "Cannot {0} items into ``{1}``: it is not a module."), Verb, FText::FromString(GetVersePathNameString(Storage, TargetRow)));
+				}
+				return {};
+			}
+			const FText TargetReadOnlyError = FText::Format(LOCTEXT("TargetReadOnly", "Cannot {0} items into ``{1}``: the project cannot edit it."), Verb, FText::FromString(TargetItem->Name));
+			// Several packages and plugins can share the Verse path of the module, and an editable one above a read-only one can still hold a folder
+			// of the module, as FindSharedEditError takes any editable package or plugin at or above a module
+			const FVersePackagePath* EditableRoot = nullptr;
+			for (const TArray<FVersePackagePath>* Roots : { &Sources.Packages, &Sources.Plugins })
+			{
+				for (const FVersePackagePath& Root : *Roots)
+				{
+					const bool bIsDeeper = !EditableRoot || TrimVersePathEnd(Root.VersePath).Len() > TrimVersePathEnd(EditableRoot->VersePath).Len();
+					if (!Root.bIsReadOnly && IsAtOrBelowVersePath(TargetItem->VersePath, Root.VersePath) && bIsDeeper)
+					{
+						EditableRoot = &Root;
+					}
+				}
+			}
+			if (!EditableRoot)
+			{
+				OutReason = TargetReadOnlyError;
+				return {};
+			}
+			FTransferTargets Result{ .TargetItem = MoveTemp(*TargetItem) };
+			if (Result.TargetItem.Kind == EVerseEditItemKind::InlineModule)
+			{
+				Result.Targets.Add({ .VersePath = Result.TargetItem.VersePath, .RootVersePath = EditableRoot->VersePath, .RootName = EditableRoot->Name });
+				return Result;
+			}
+			TOptional<TArray<FVerseModuleFolder>> Folders = FindEditableModuleFolders(Result.TargetItem.VersePath, Result.TargetItem.Kind, Sources, Verb, Result.TargetItem.Name, OutReason);
+			if (!Folders.IsSet())
+			{
+				return {};
+			}
+			if (Folders->IsEmpty())
+			{
+				OutReason = TargetReadOnlyError;
+				return {};
+			}
+			for (const FVerseModuleFolder& Folder : *Folders)
+			{
+				Result.Targets.Add({ .VersePath = Result.TargetItem.VersePath, .Folder = Folder.Folder, .RootVersePath = Folder.Root->VersePath, .RootName = Folder.Root->Name });
+			}
+			Result.Folders = MoveTemp(*Folders);
+			return Result;
+		}
+
+		/**
+		 * Returns the move or the copy of Items into the module of TargetRow, or an empty function with the reason in OutReason. For a module
+		 * with editable folders in several packages or plugins, the edit opens a menu which asks which one receives the items
+		 */
+		static FVerseEditRun MakeTransferEdit(const UE::Editor::DataStorage::ICoreProvider& Storage, TConstArrayView<FVerseEditItem> Items,
+			UE::Editor::DataStorage::RowHandle TargetRow, EVerseEditKind EditKind, const FVerseEditSources& Sources, FText& OutReason)
+		{
+			const FText Verb = GetVerseEditVerb(EditKind);
+			const TOptional<FTransferTargets> TransferTargets = FindTransferTargets(Storage, TargetRow, EditKind, Sources, OutReason);
+			if (!TransferTargets.IsSet())
+			{
+				return {};
+			}
+			const FVerseEditItem& TargetItem = TransferTargets->TargetItem;
+			const TArray<FVerseEditTarget>& Targets = TransferTargets->Targets;
+			if (const TOptional<FText> LegacyError = FindLegacyModuleFilesError(TransferTargets->Folders, Verb, TargetItem.Name))
+			{
+				OutReason = LegacyError.GetValue();
+				return {};
+			}
+			TArray<TPair<FString, FTargetTransfer>> TargetTransfers;
+			FText FirstReason;
+			for (const FVerseEditTarget& Target : Targets)
+			{
+				FText Reason;
+				if (FTargetTransfer Transfer = MakeTransferIntoTarget(Items, TargetItem, Target, EditKind, Sources, Reason); Transfer.Run)
+				{
+					TargetTransfers.Emplace(Target.RootName, MoveTemp(Transfer));
+				}
+				else if (FirstReason.IsEmpty())
+				{
+					FirstReason = MoveTemp(Reason);
+				}
+			}
+			// A folder which refuses some of the items is offered only when no folder takes all of them
+			const bool bHasFullTransfer = TargetTransfers.ContainsByPredicate([](const TPair<FString, FTargetTransfer>& Transfer) { return Transfer.Value.NumRefused == 0; });
+			TArray<TPair<FString, FVerseEditRun>> Transfers;
+			for (TPair<FString, FTargetTransfer>& Transfer : TargetTransfers)
+			{
+				if (!bHasFullTransfer || Transfer.Value.NumRefused == 0)
+				{
+					Transfers.Emplace(Transfer.Key, MoveTemp(Transfer.Value.Run));
+				}
+			}
+			if (Transfers.IsEmpty())
+			{
+				OutReason = MoveTemp(FirstReason);
+				return {};
+			}
+			if (Transfers.Num() == 1)
+			{
+				return MoveTemp(Transfers[0].Value);
+			}
+			return [Transfers = MoveTemp(Transfers), Verb](const TSharedRef<UE::Editor::ContentBrowser::FItemEditResult>& Result)
+			{
+				// A picked edit can stay Pending while it runs, such as while a dialog of source control waits for the user
+				const TSharedRef<bool> bIsPicked = MakeShared<bool>(false);
+				FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+				MenuBuilder.BeginSection("TargetRoot", FText::Format(LOCTEXT("TargetRootHeading", "{0} into the folder of"), Verb));
+				for (const TPair<FString, FVerseEditRun>& Transfer : Transfers)
+				{
+					MenuBuilder.AddMenuEntry(FText::FromString(Transfer.Key),
+						FText::Format(LOCTEXT("TargetRootToolTip", "Put the items in the folder of ``{0}`` on disk."), FText::FromString(Transfer.Key)),
+						FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([Run = Transfer.Value, Result, bIsPicked]()
+						{
+							*bIsPicked = true;
+							Run(Result);
+						})));
+				}
+				MenuBuilder.EndSection();
+				// The entry of the drop menu closes the drop menu before it runs, so this menu opens on top of no other menu
+				const TSharedPtr<SWindow> Window = FSlateApplication::Get().GetActiveTopLevelRegularWindow();
+				const TSharedPtr<IMenu> Menu = Window ? FSlateApplication::Get().PushMenu(Window.ToSharedRef(), FWidgetPath(), MenuBuilder.MakeWidget(),
+					FSlateApplication::Get().GetCursorPos(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)) : nullptr;
+				if (!Menu)
+				{
+					Result->SetCancelled();
+					return;
+				}
+				// A menu closes before its entry runs, so a close with no pick shows on the next frame, with the edit still pending
+				Menu->GetOnMenuDismissed().AddLambda([Result, bIsPicked](TSharedRef<IMenu>)
+				{
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Result, bIsPicked](float)
+					{
+						if (!*bIsPicked)
+						{
+							Result->SetCancelled();
+						}
+						return false;
+					}));
+				});
 			};
 		}
 
@@ -1236,7 +2436,16 @@ namespace VerseContentBrowser
 				}
 				Items.Add(MoveTemp(Item.GetValue()));
 			}
-			TOptional<TArray<FVerseEditItem>> EditedItems = FindItemsToEdit(MoveTemp(Items), Edit.Kind, Sources, OutReason);
+			// A duplicate takes no module, and its names follow the order of its rows, so it keeps each item
+			TOptional<TArray<FVerseEditItem>> EditedItems;
+			if (Edit.Kind == EVerseEditKind::Duplicate)
+			{
+				EditedItems = MoveTemp(Items);
+			}
+			else
+			{
+				EditedItems = FindItemsToEdit(MoveTemp(Items), Edit.Kind, Sources, OutReason);
+			}
 			if (!EditedItems.IsSet() || EditedItems->IsEmpty())
 			{
 				return {};
@@ -1253,9 +2462,14 @@ namespace VerseContentBrowser
 			switch (Edit.Kind)
 			{
 			case EVerseEditKind::Rename:
-				return MakeRenameEdit(*EditedItems, Edit.NewName, Sources, OutReason);
+				return MakeRenameEdit(*EditedItems, Edit.NewNames.IsEmpty() ? FString() : Edit.NewNames[0], Sources, OutReason);
+			case EVerseEditKind::Duplicate:
+				return MakeDuplicateEdit(*EditedItems, Edit.NewNames, Sources, OutReason);
 			case EVerseEditKind::Delete:
 				return MakeDeleteEdit(*EditedItems, Sources, OutReason);
+			case EVerseEditKind::Move:
+			case EVerseEditKind::Copy:
+				return MakeTransferEdit(Storage, *EditedItems, Edit.TargetLocation, Edit.Kind, Sources, OutReason);
 			}
 			return {};
 		}
@@ -1267,8 +2481,14 @@ namespace VerseContentBrowser
 		{
 		case EVerseEditKind::Rename:
 			return LOCTEXT("RenameVerb", "rename");
+		case EVerseEditKind::Duplicate:
+			return LOCTEXT("DuplicateVerb", "duplicate");
 		case EVerseEditKind::Delete:
 			return LOCTEXT("DeleteVerb", "delete");
+		case EVerseEditKind::Move:
+			return LOCTEXT("MoveVerb", "move");
+		case EVerseEditKind::Copy:
+			return LOCTEXT("CopyVerb", "copy");
 		}
 		return FText();
 	}
@@ -1462,6 +2682,86 @@ namespace VerseContentBrowser
 			}
 		}
 		return {};
+	}
+
+	TOptional<FText> FindDuplicateNameError(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, const FString& NewName)
+	{
+		const FVerseEditSources& Sources = GatherVerseEditSources();
+		const TOptional<FVerseEditItem> Item = MakeVerseEditItem(Storage, Row, Sources);
+		if (!Item.IsSet())
+		{
+			return LOCTEXT("DuplicateNoItem", "Cannot duplicate the selected item: the Verse Browser edits only modules, classes, interfaces, structs and assets.");
+		}
+		if (TOptional<FText> SharedError = FindSharedEditError(*Item, EVerseEditKind::Duplicate, Sources))
+		{
+			return SharedError;
+		}
+		if (Item->Kind != EVerseEditItemKind::VerseDefinition && Item->Kind != EVerseEditItemKind::Asset)
+		{
+			return FText::Format(LOCTEXT("ModuleDuplicate", "Cannot duplicate ``{0}``: the Verse Browser cannot duplicate a module."), FText::FromString(Item->Name));
+		}
+		return Private::FindTransferNameError(*Item, EVerseEditKind::Duplicate, FPaths::GetPath(Item->VersePath), FString(), Private::MakeCopyName(*Item, NewName), /*FreedItem=*/ nullptr, Sources);
+	}
+
+	TOptional<FText> FindTransferError(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::RowHandle TargetRow,
+		EVerseEditKind EditKind)
+	{
+		const FVerseEditSources& Sources = GatherVerseEditSources();
+		const TOptional<FVerseEditItem> Item = MakeVerseEditItem(Storage, Row, Sources);
+		if (!Item.IsSet())
+		{
+			return FText::Format(LOCTEXT("TransferNoItem", "Cannot {0} the selected item: the Verse Browser edits only modules, classes, interfaces, structs and assets."),
+				GetVerseEditVerb(EditKind));
+		}
+		if (TOptional<FText> SharedError = FindSharedEditError(*Item, EditKind, Sources))
+		{
+			return SharedError;
+		}
+		// The edit of the rows refuses each item while the Content Browser discovers assets, as MakeEditOfRows does
+		if (IAssetRegistry::GetChecked().IsGathering())
+		{
+			return FText::Format(LOCTEXT("AssetsLoading", "Cannot {0} items while the Content Browser discovers assets."), GetVerseEditVerb(EditKind));
+		}
+		FText TargetReason;
+		const TOptional<Private::FTransferTargets> TransferTargets = Private::FindTransferTargets(Storage, TargetRow, EditKind, Sources, TargetReason);
+		if (!TransferTargets.IsSet())
+		{
+			return TargetReason;
+		}
+		if (const TOptional<FText> LegacyError = Private::FindLegacyModuleFilesError(TransferTargets->Folders, GetVerseEditVerb(EditKind), TransferTargets->TargetItem.Name))
+		{
+			return LegacyError;
+		}
+		// The checks change nothing on disk, and the checks of the folders of one module read the same parent folder
+		const FScopedFolderQueryCache FolderQueryCache;
+		// A moved item and a folder keep their name, and a copy of another item takes a free name when its name is taken
+		const bool bKeepsName = EditKind == EVerseEditKind::Move || !Item->Folder.IsEmpty();
+		const FVerseCodeActions CodeActions(Sources);
+		TOptional<FText> FirstError;
+		for (const FVerseEditTarget& Target : TransferTargets->Targets)
+		{
+			TOptional<FText> Error = Private::FindTransferPlaceError(*Item, TransferTargets->TargetItem, Target, EditKind);
+			if (!Error && bKeepsName)
+			{
+				Error = Private::FindTransferNameError(*Item, EditKind, Target.VersePath, Target.Folder, Item->Name, EditKind == EVerseEditKind::Move ? &Item.GetValue() : nullptr, Sources);
+			}
+			if (!Error)
+			{
+				if (FText ItemError = Private::FindTransferItemError(*Item, Target, bKeepsName ? Item->Name : FString(), EditKind, CodeActions, Sources); !ItemError.IsEmpty())
+				{
+					Error = MoveTemp(ItemError);
+				}
+			}
+			if (!Error)
+			{
+				return {};
+			}
+			if (!FirstError)
+			{
+				FirstError = MoveTemp(Error);
+			}
+		}
+		return FirstError;
 	}
 
 	TOptional<TArray<FVerseEditItem>> FindItemsToEdit(TArray<FVerseEditItem> Items, EVerseEditKind EditKind, const FVerseEditSources& Sources, FText& OutReason)

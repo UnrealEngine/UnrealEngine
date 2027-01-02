@@ -1240,7 +1240,31 @@ bool FVerseContentSource::CanRenameItem(UE::Editor::DataStorage::RowHandle InRow
 
 TSharedRef<UE::Editor::ContentBrowser::FItemEditResult> FVerseContentSource::RenameItem(UE::Editor::DataStorage::RowHandle InRow, const FString& InNewName) const
 {
-	return RunEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Rename, .Rows = MakeArrayView(&InRow, 1), .NewName = InNewName });
+	return RunEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Rename, .Rows = MakeArrayView(&InRow, 1), .NewNames = MakeArrayView(&InNewName, 1) });
+}
+
+bool FVerseContentSource::CanDuplicateItem(UE::Editor::DataStorage::RowHandle InRow, const FString* InNewName, FText* OutError) const
+{
+	// The view checks many names for the free name of one copy, after a check of the item with no name, so a name check reads only the asset
+	// registry, the folders of the module and its .verse files, once per frame, and BulkDuplicateItems checks the item again
+	if (!InNewName)
+	{
+		return static_cast<bool>(MakeEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Duplicate, .Rows = MakeArrayView(&InRow, 1) }, OutError));
+	}
+	const UE::Editor::DataStorage::ICoreProvider* CurrentStorage =
+		UE::Editor::DataStorage::GetDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+	TOptional<FText> Error = CurrentStorage ? VerseContentBrowser::FindDuplicateNameError(*CurrentStorage, InRow, *InNewName)
+		: TOptional<FText>(FText::Format(LOCTEXT("NoDataStorage", "Cannot {0} items while the editor shuts down."), VerseContentBrowser::GetVerseEditVerb(VerseContentBrowser::EVerseEditKind::Duplicate)));
+	if (Error.IsSet() && OutError)
+	{
+		*OutError = MoveTemp(*Error);
+	}
+	return !Error.IsSet();
+}
+
+TSharedRef<UE::Editor::ContentBrowser::FItemEditResult> FVerseContentSource::BulkDuplicateItems(TConstArrayView<UE::Editor::DataStorage::RowHandle> InRows, TConstArrayView<FString> InNewNames) const
+{
+	return RunEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Duplicate, .Rows = InRows, .NewNames = InNewNames });
 }
 
 bool FVerseContentSource::CanDeleteItem(UE::Editor::DataStorage::RowHandle InRow, FText* OutError) const
@@ -1255,6 +1279,43 @@ bool FVerseContentSource::CanDeleteItem(UE::Editor::DataStorage::RowHandle InRow
 TSharedRef<UE::Editor::ContentBrowser::FItemEditResult> FVerseContentSource::BulkDeleteItems(TConstArrayView<UE::Editor::DataStorage::RowHandle> InRows) const
 {
 	return RunEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Delete, .Rows = InRows });
+}
+
+bool FVerseContentSource::CanMoveItem(UE::Editor::DataStorage::RowHandle InRow, UE::Editor::DataStorage::RowHandle InTargetLocation, FText* OutError) const
+{
+	return CanTransferItem(InRow, InTargetLocation, VerseContentBrowser::EVerseEditKind::Move, OutError);
+}
+
+TSharedRef<UE::Editor::ContentBrowser::FItemEditResult> FVerseContentSource::BulkMoveItems(TConstArrayView<UE::Editor::DataStorage::RowHandle> InRows, UE::Editor::DataStorage::RowHandle InTargetLocation) const
+{
+	return RunEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Move, .Rows = InRows, .TargetLocation = InTargetLocation });
+}
+
+bool FVerseContentSource::CanCopyItem(UE::Editor::DataStorage::RowHandle InRow, UE::Editor::DataStorage::RowHandle InTargetLocation, FText* OutError) const
+{
+	return CanTransferItem(InRow, InTargetLocation, VerseContentBrowser::EVerseEditKind::Copy, OutError);
+}
+
+bool FVerseContentSource::CanTransferItem(UE::Editor::DataStorage::RowHandle InRow, UE::Editor::DataStorage::RowHandle InTargetLocation, VerseContentBrowser::EVerseEditKind EditKind,
+	FText* OutError) const
+{
+	const UE::Editor::DataStorage::ICoreProvider* CurrentStorage =
+		UE::Editor::DataStorage::GetDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+	// The check of one row runs the checks of the edit for that row, as the view moves or copies the rows which pass and shows the reason of
+	// each other row, as the old Content Browser does. The view checks each dragged row on each location under the cursor, so the checks keep
+	// their reads for the frame, such as the files of a package for the access check
+	TOptional<FText> Error = CurrentStorage ? VerseContentBrowser::FindTransferError(*CurrentStorage, InRow, InTargetLocation, EditKind)
+		: TOptional<FText>(FText::Format(LOCTEXT("NoDataStorage", "Cannot {0} items while the editor shuts down."), VerseContentBrowser::GetVerseEditVerb(EditKind)));
+	if (Error.IsSet() && OutError)
+	{
+		*OutError = MoveTemp(*Error);
+	}
+	return !Error.IsSet();
+}
+
+TSharedRef<UE::Editor::ContentBrowser::FItemEditResult> FVerseContentSource::BulkCopyItems(TConstArrayView<UE::Editor::DataStorage::RowHandle> InRows, UE::Editor::DataStorage::RowHandle InTargetLocation) const
+{
+	return RunEdit({ .Kind = VerseContentBrowser::EVerseEditKind::Copy, .Rows = InRows, .TargetLocation = InTargetLocation });
 }
 
 FName FVerseContentSource::GetAddNewMenuName() const

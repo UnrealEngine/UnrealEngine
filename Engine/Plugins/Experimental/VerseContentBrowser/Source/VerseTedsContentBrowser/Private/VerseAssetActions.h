@@ -168,15 +168,33 @@ namespace VerseContentBrowser
 	FString MakeAssetName(const FVerseEditItem& Item, const FString& NewName);
 
 	/**
-	 * Returns why a rename would leave an asset or a .verse file of Folders in its folder, else unset: source control shows the file as checked
-	 * out by another user or out of date, or gives no states. Asks source control for the current states, which takes a moment
+	 * Returns why a rename or a move would leave an asset or a .verse file of Folders in its folder, else unset: source control shows the file
+	 * as checked out by another user or out of date, or gives no states. Asks source control for the current states, which takes a moment
 	 */
 	TOptional<FText> FindFolderFileLockError(TConstArrayView<FString> Folders, const FText& Verb, const FString& Name);
 
+	/** Returns true when the folder at the full path Folder holds no asset named AssetName, on disk or only in memory */
+	bool IsAssetNameFree(const FString& Folder, const FString& AssetName);
+
+	/**
+	 * Returns the copy of the asset of Item into the folder at the full path Folder, named AssetName, for an edit of EditKind (Duplicate or
+	 * Copy), or an empty function with the reason in OutReason. The copy goes through IAssetTools::DuplicateAsset, as the Duplicate of the old
+	 * Content Browser does. With an empty AssetName, only checks that Item can be copied into Folder. The copy returns false when it failed
+	 */
+	TFunction<bool()> MakeAssetCopy(const FVerseEditItem& Item, const FString& Folder, const FString& AssetName, EVerseEditKind EditKind, FText& OutReason);
+
+	/**
+	 * Returns the move or the copy of the assets and the folders of Items into the folder of Target, through the data sources of the Content
+	 * Browser, or an empty function with the reason in OutReason. The edit returns the items which reached Target: an asset which the engine
+	 * moved or copied, or a folder which left no asset and no .verse file behind in a move, or whose assets and .verse files all reached Target
+	 * in a copy. Another file, such as a .txt file, belongs to no module and can stay
+	 */
+	TFunction<TArray<FVerseEditItem>()> MakeAssetTransfer(TConstArrayView<FVerseEditItem> Items, const FVerseEditTarget& Target, EVerseEditKind EditKind, FText& OutReason);
+
 	/**
 	 * Returns the rename of the asset or of the folder of Item to NewName, or an empty function with the reason in OutReason. With an empty
-	 * NewName, only checks that Item can be renamed. The rename returns false when it failed, when the user cancelled it, or when a file of the
-	 * folder stays in the old folder
+	 * NewName, only checks that Item can be renamed. The rename returns false when it failed, when the user cancelled it, or when an asset or a
+	 * .verse file of the folder stays in the old folder
 	 */
 	TFunction<bool()> MakeAssetRename(const FVerseEditItem& Item, const FString& NewName, FText& OutReason);
 } // namespace VerseContentBrowser

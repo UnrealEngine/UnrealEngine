@@ -533,6 +533,112 @@ void FVerseItemActionsSpec::Define()
 		});
 	});
 
+	Describe("MakeVerseFileFromBlock", [this]()
+	{
+		It("Takes the using lines of each scope around the block, and the block with no indentation", [this]()
+		{
+			// The using lines after the block count for the scopes around it, and the one in the body of the class gravel does not
+			const FString Text = TEXT("using { /Verse.org/Simulation }\n\nInline := module:\n    using { /MyGame/Props }\n    other := class{}\n    rock<public> := class:\n        A:int = 0\n")
+				TEXT("    gravel := class:\n        using { /MyGame/Gravel }\n    using { /MyGame/Later } # A comment\nusing { /Verse.org/Random }\n");
+			const TOptional<FVerseDeclarationBlock> Block = FindVerseDeclaration(Text, { TEXT("Inline"), TEXT("rock") }, EVerseDeclarationKind::Definition);
+			if (!TestTrue(TEXT("The block of the class rock"), Block.IsSet()))
+			{
+				return;
+			}
+			const FString UsingLines = TEXT("using { /Verse.org/Simulation }\nusing { /MyGame/Props }\nusing { /MyGame/Later }\nusing { /Verse.org/Random }\n\n");
+			TestEqualSensitive(TEXT("The new file of the copy named stone"), MakeVerseFileFromBlock(Text, *Block, TEXT("stone")),
+				UsingLines + TEXT("stone<public> := class:\n    A:int = 0\n"));
+			TestEqualSensitive(TEXT("The new file of a copy which keeps the name"), MakeVerseFileFromBlock(Text, *Block, FStringView()),
+				UsingLines + TEXT("rock<public> := class:\n    A:int = 0\n"));
+		});
+	});
+
+	Describe("QualifyRelativeUsings", [this]()
+	{
+		// The module of a line shows the scope which the line gave, and Kept has no module
+		auto FindModule = [](FStringView UsingText, const FString& ScopeVersePath)
+		{
+			return UsingText.Equals(TEXTVIEW("Kept"), ESearchCase::CaseSensitive) ? FString() : ScopeVersePath / FString(UsingText);
+		};
+
+		It("Resolves a relative using line from the inline module around it", [this, FindModule]()
+		{
+			const FString Text = TEXT("using { Shapes }\nInline := module:\n    using { Tools }\n\n    Inner<public> := module:\n        using { Deep }\n    using { After }\nusing { Last }\n");
+			TestEqualSensitive(TEXT("Each line takes the module of its scope, also after a blank line and after the end of an inner module"), QualifyRelativeUsings(Text, TEXT("/MyGame/Props"), FindModule),
+				FString(TEXT("using { /MyGame/Props/Shapes }\nInline := module:\n    using { /MyGame/Props/Inline/Tools }\n\n    Inner<public> := module:\n")
+					TEXT("        using { /MyGame/Props/Inline/Inner/Deep }\n    using { /MyGame/Props/Inline/After }\nusing { /MyGame/Props/Last }\n")));
+		});
+
+		It("Resolves a relative using line of a body in braces from the module of the braces", [this, FindModule]()
+		{
+			const FString Text = TEXT("Braced := module{\nusing { InBraces }\n}\nNextLine := module\n{\n    using { OnNextLine }\n}\nusing { After }\n");
+			TestEqualSensitive(TEXT("Each line takes the module of its braces"), QualifyRelativeUsings(Text, TEXT("/MyGame/Props"), FindModule),
+				FString(TEXT("Braced := module{\nusing { /MyGame/Props/Braced/InBraces }\n}\nNextLine := module\n{\n    using { /MyGame/Props/NextLine/OnNextLine }\n}\nusing { /MyGame/Props/After }\n")));
+		});
+
+		It("Keeps a using line with a full path or with no module", [this, FindModule]()
+		{
+			const FString Text = TEXT("using { /MyGame/Full }\nusing { (/MyGame:)Props }\nusing { Kept }\n");
+			TestEqualSensitive(TEXT("The lines stay"), QualifyRelativeUsings(Text, TEXT("/MyGame/Props"), FindModule), Text);
+		});
+	});
+
+	Describe("MakeMovedDefinitionChanges", [this]()
+	{
+		It("Changes the Verse path of each definition of a moved file", [this]()
+		{
+			const FString Root = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VerseEditTest"));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().DeleteDirectory(*Root, /*RequireExists=*/ false, /*Tree=*/ true);
+			};
+			const FString OldFolder = Root / TEXT("Props");
+			const FString NewFolder = Root / TEXT("Moved/Props");
+			TestTrue(TEXT("The file which moves"), FFileHelper::SaveStringToFile(TEXT("rock := class{}\nInline<public> := module:\n    pebble := class{}\nMake(X:int):int = X\nvar<private> Score:int = 0\n"),
+				*(OldFolder / TEXT("rocks.verse"))));
+			TestTrue(TEXT("The file which stays"), FFileHelper::SaveStringToFile(TEXT("boulder := class{}\n"), *(OldFolder / TEXT("boulders.verse"))));
+			const TArray<FVerseCodeActions::FFolderDefinition> Definitions = FVerseCodeActions::FindFolderDefinitions(OldFolder);
+			TestTrue(TEXT("The file moves"), IFileManager::Get().Move(*(NewFolder / TEXT("rocks.verse")), *(OldFolder / TEXT("rocks.verse"))));
+			const TArray<FVersePathChange> Changes = FVerseCodeActions::MakeMovedDefinitionChanges(Definitions, OldFolder, TEXT("/MyGame/Props"), NewFolder, TEXT("/MyGame/Moved/Props"));
+			if (!TestEqual(TEXT("One change for each definition of the moved file"), Changes.Num(), 4))
+			{
+				return;
+			}
+			const TCHAR* Names[] = { TEXT("rock"), TEXT("Inline"), TEXT("Make"), TEXT("Score") };
+			for (int32 Index = 0; Index < Changes.Num(); ++Index)
+			{
+				TestEqualSensitive(TEXT("The old path"), Changes[Index].OldVersePath, FString(TEXT("/MyGame/Props/")) + Names[Index]);
+				TestEqualSensitive(TEXT("The new path"), Changes[Index].NewVersePath, FString(TEXT("/MyGame/Moved/Props/")) + Names[Index]);
+				TestEqual(TEXT("Only the inline module is a module"), Changes[Index].bIsModule, Index == 1);
+			}
+		});
+
+		It("Changes the module of a subfolder which moved whole, with no change below it", [this]()
+		{
+			const FString Root = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VerseEditTest"));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().DeleteDirectory(*Root, /*RequireExists=*/ false, /*Tree=*/ true);
+			};
+			const FString OldFolder = Root / TEXT("Props");
+			const FString NewFolder = Root / TEXT("Moved/Props");
+			TestTrue(TEXT("The file of the subfolder Whole"), FFileHelper::SaveStringToFile(TEXT("stone := class{}\n"), *(OldFolder / TEXT("Whole/stones.verse"))));
+			TestTrue(TEXT("The file of the subfolder Part which moves"), FFileHelper::SaveStringToFile(TEXT("gravel := class{}\n"), *(OldFolder / TEXT("Part/gravels.verse"))));
+			TestTrue(TEXT("The file of the subfolder Part which stays"), FFileHelper::SaveStringToFile(TEXT("sand := class{}\n"), *(OldFolder / TEXT("Part/sands.verse"))));
+			const TArray<FVerseCodeActions::FFolderDefinition> Definitions = FVerseCodeActions::FindFolderDefinitions(OldFolder);
+			TestTrue(TEXT("The subfolder Whole moves"), IFileManager::Get().Move(*(NewFolder / TEXT("Whole/stones.verse")), *(OldFolder / TEXT("Whole/stones.verse"))));
+			TestTrue(TEXT("A file of the subfolder Part moves"), IFileManager::Get().Move(*(NewFolder / TEXT("Part/gravels.verse")), *(OldFolder / TEXT("Part/gravels.verse"))));
+			const TArray<FVersePathChange> Changes = FVerseCodeActions::MakeMovedDefinitionChanges(Definitions, OldFolder, TEXT("/MyGame/Props"), NewFolder, TEXT("/MyGame/Moved/Props"));
+			if (!TestEqual(TEXT("The module of Whole and the class of Part which moved"), Changes.Num(), 2))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The module of the subfolder Whole"), Changes[0].OldVersePath, FString(TEXT("/MyGame/Props/Whole")));
+			TestTrue(TEXT("The subfolder Whole is a module"), Changes[0].bIsModule);
+			TestEqualSensitive(TEXT("The class of the subfolder Part which moved"), Changes[1].NewVersePath, FString(TEXT("/MyGame/Moved/Props/Part/gravel")));
+		});
+	});
+
 	Describe("RewriteVerseFullNamesInPackages", [this]()
 	{
 		It("Rewrites the files of each editable package from the module of their folder", [this]()
@@ -890,6 +996,80 @@ void FVerseItemActionsSpec::Define()
 			TestEqualSensitive(TEXT("The new Verse path of the other class"), StoneRename(), FString(TEXT("/VerseRenameTest/Props/slab")));
 			TestEqualSensitive(TEXT("The file of two classes keeps its name"), ReadFile(StoneFile), FString(TEXT("slab := class{}\n\npebble := class{}\n")));
 			TestFalse(TEXT("No file of the new name"), IFileManager::Get().FileExists(*(PackageFolder / TEXT("Props/slab.verse"))));
+		});
+	});
+
+	Describe("MakeTransfer", [this]()
+	{
+		It("Duplicates, copies and moves a class, with its whole file only when the file holds the class alone", [this]()
+		{
+			// A copy and a move mark their new file for add. Source control refuses a file of the Intermediate folder, or keeps its pending add
+			// after the cleanup deletes the file
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				AddInfo(TEXT("Skipped: a copy marks its new file for add, so the test runs with source control off."));
+				return;
+			}
+			const FString PackageFolder = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VerseEditTest"));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().DeleteDirectory(*PackageFolder, /*RequireExists=*/ false, /*Tree=*/ true);
+			};
+			TestTrue(TEXT("The folder Props exists"), IFileManager::Get().MakeDirectory(*(PackageFolder / TEXT("Props")), /*Tree=*/ true));
+			TestTrue(TEXT("The folder Rocks exists"), IFileManager::Get().MakeDirectory(*(PackageFolder / TEXT("Rocks")), /*Tree=*/ true));
+			const FString RockFile = PackageFolder / TEXT("Props/rock.verse");
+			const FString StoneFile = PackageFolder / TEXT("Props/stone.verse");
+			TestTrue(TEXT("The file of the class rock"), FFileHelper::SaveStringToFile(TEXT("# A rock\nrock := class:\n    A:int = 0\n"), *RockFile));
+			TestTrue(TEXT("The file of a class and an inline module"), FFileHelper::SaveStringToFile(TEXT("stone := class{}\n\nInline := module:\n    pebble := class{}\n"), *StoneFile));
+			// The file boulder.verse declares no boulder, so only the file takes the name
+			TestTrue(TEXT("The file of another name"), FFileHelper::SaveStringToFile(TEXT("other := class{}\n"), *(PackageFolder / TEXT("Props/boulder.verse"))));
+			const FVerseEditSources FailedBuild{
+				.Packages = { FVersePackagePath{ .VersePath = TEXT("/VerseTransferTest"), .bIsReadOnly = false, .DirPath = PackageFolder, .Name = TEXT("VerseTransferTest") } },
+				.CodeModelState = EVerseCodeModelState::LastBuildFailed,
+			};
+			auto ReadFile = [](const FString& FilePath)
+			{
+				FString Text;
+				FFileHelper::LoadFileToString(Text, *FilePath);
+				return Text;
+			};
+			const FVerseEditTarget Props{ .VersePath = TEXT("/VerseTransferTest/Props") };
+			const FVerseEditTarget Rocks{ .VersePath = TEXT("/VerseTransferTest/Rocks"), .Folder = PackageFolder / TEXT("Rocks"), .RootVersePath = TEXT("/VerseTransferTest"),
+				.RootName = TEXT("VerseTransferTest") };
+			const FVerseEditItem Rock{ .Kind = EVerseEditItemKind::VerseDefinition, .Name = TEXT("rock"), .VersePath = TEXT("/VerseTransferTest/Props/rock") };
+
+			FText Reason;
+			const TFunction<FString()> RockDuplicate = FVerseCodeActions(FailedBuild).MakeTransfer(Rock, Props, TEXT("rock1"), EVerseEditKind::Duplicate, Reason);
+			if (!TestTrue(TEXT("A duplicate of the class rock"), static_cast<bool>(RockDuplicate)))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The Verse path of the copy"), RockDuplicate(), FString(TEXT("/VerseTransferTest/Props/rock1")));
+			TestEqualSensitive(TEXT("The copy takes the whole file"), ReadFile(PackageFolder / TEXT("Props/rock1.verse")), FString(TEXT("# A rock\nrock1 := class:\n    A:int = 0\n")));
+			TestEqualSensitive(TEXT("The file of the class stays as it was"), ReadFile(RockFile), FString(TEXT("# A rock\nrock := class:\n    A:int = 0\n")));
+			TestFalse(TEXT("No duplicate into a file which exists"), static_cast<bool>(FVerseCodeActions(FailedBuild).MakeTransfer(Rock, Props, TEXT("boulder"), EVerseEditKind::Duplicate, Reason)));
+
+			const FVerseEditItem Pebble{ .Kind = EVerseEditItemKind::VerseDefinition, .Name = TEXT("pebble"), .VersePath = TEXT("/VerseTransferTest/Props/Inline/pebble") };
+			const TFunction<FString()> PebbleCopy = FVerseCodeActions(FailedBuild).MakeTransfer(Pebble, { .VersePath = TEXT("/VerseTransferTest/Props/Inline") }, TEXT("pebble1"),
+				EVerseEditKind::Copy, Reason);
+			if (!TestTrue(TEXT("A copy of the class pebble into its inline module"), static_cast<bool>(PebbleCopy)))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The Verse path of the copy in the inline module"), PebbleCopy(), FString(TEXT("/VerseTransferTest/Props/Inline/pebble1")));
+			TestEqualSensitive(TEXT("The copy goes after the class, in its file"), ReadFile(StoneFile),
+				FString(TEXT("stone := class{}\n\nInline := module:\n    pebble := class{}\n    pebble1 := class{}\n")));
+
+			const FVerseEditItem Stone{ .Kind = EVerseEditItemKind::VerseDefinition, .Name = TEXT("stone"), .VersePath = TEXT("/VerseTransferTest/Props/stone") };
+			const TFunction<FString()> StoneMove = FVerseCodeActions(FailedBuild).MakeTransfer(Stone, Rocks, TEXT("stone"), EVerseEditKind::Move, Reason);
+			if (!TestTrue(TEXT("A move of the class stone"), static_cast<bool>(StoneMove)))
+			{
+				return;
+			}
+			TestEqualSensitive(TEXT("The Verse path after the move"), StoneMove(), FString(TEXT("/VerseTransferTest/Rocks/stone")));
+			TestEqualSensitive(TEXT("The new file holds the class alone"), ReadFile(PackageFolder / TEXT("Rocks/stone.verse")), FString(TEXT("stone := class{}\n")));
+			TestEqualSensitive(TEXT("The old file keeps the other definitions"), ReadFile(StoneFile),
+				FString(TEXT("Inline := module:\n    pebble := class{}\n    pebble1 := class{}\n")));
 		});
 	});
 

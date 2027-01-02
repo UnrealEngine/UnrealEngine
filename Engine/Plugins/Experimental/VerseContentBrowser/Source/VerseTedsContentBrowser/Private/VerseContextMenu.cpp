@@ -35,8 +35,8 @@ namespace VerseContentBrowser
 	namespace Private
 	{
 		/**
-		 * Returns why the edit of EditKind cannot run on Rows, or an empty text when the edit can run. Checks a delete on each row alone, as the
-		 * view deletes the rows which can be deleted
+		 * Returns why the edit of EditKind cannot run on Rows, or an empty text when the edit can run. Checks a duplicate and a delete on each row
+		 * alone, as the view duplicates or deletes the rows which pass
 		 */
 		static FText FindEditReason(
 			const UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -46,7 +46,7 @@ namespace VerseContentBrowser
 			// The checks of sibling modules read the same parent folder, and the menu changes nothing on disk while it opens
 			const FScopedFolderQueryCache FolderQueryCache;
 			FText FirstReason;
-			if (EditKind != EVerseEditKind::Delete)
+			if (EditKind != EVerseEditKind::Duplicate && EditKind != EVerseEditKind::Delete)
 			{
 				if (MakeVerseItemEdit(Storage, FVerseEdit{ .Kind = EditKind, .Rows = Rows }, &FirstReason))
 				{
@@ -319,11 +319,15 @@ namespace VerseContentBrowser
 		}
 		if (!bIsFolderSelection)
 		{
-			// The Rename command takes the rows of the whole selection, as the root row selected with an item makes two rows. The checks of
-			// Rename and Delete read the same folders
+			// The Rename command takes the rows of the whole selection, as the root row selected with an item makes two rows. The Duplicate and
+			// Delete commands run on each row which passes and show the reason of each other row, the root row too, as the old Content Browser
+			// does. So only their tooltips read the rows of the menu, which give the reason of an item over the reason of the root row. The
+			// checks of Rename, Duplicate and Delete read the same folders
 			const FScopedFolderQueryCache FolderQueryCache;
 			Private::AddEditEntry(MenuBuilder, Storage, SelectedRows, EVerseEditKind::Rename, FGenericCommands::Get().Rename,
 				LOCTEXT("Rename", "Rename"), LOCTEXT("RenameToolTip", "Rename the selected item."));
+			Private::AddEditEntry(MenuBuilder, Storage, Rows, EVerseEditKind::Duplicate, FGenericCommands::Get().Duplicate,
+				LOCTEXT("Duplicate", "Duplicate"), LOCTEXT("DuplicateToolTip", "Create a copy of the selected items."));
 			Private::AddEditEntry(MenuBuilder, Storage, Rows, EVerseEditKind::Delete, FGenericCommands::Get().Delete,
 				LOCTEXT("Delete", "Delete"), LOCTEXT("DeleteToolTip", "Delete the selected items."));
 			MenuBuilder.EndSection();

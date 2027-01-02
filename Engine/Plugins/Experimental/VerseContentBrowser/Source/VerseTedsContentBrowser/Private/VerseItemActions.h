@@ -21,8 +21,8 @@ namespace UE::Editor::DataStorage { class ICoreProvider; }
 
 /**
  * The edits of the items of the Verse content source. An asset or a module with a folder uses the asset actions of the old Content Browser,
- * such as MakeAssetDelete. A Verse definition or an inline module uses FVerseCodeActions. After a rename, the favorites and the collection
- * items move to the new Verse path. An edit which changes the Verse program starts the Verse build
+ * such as MakeAssetDelete. A Verse definition or an inline module uses FVerseCodeActions. After a rename or a move, the favorites and the
+ * collection items move to the new Verse path. An edit which changes the Verse program starts the Verse build
  */
 namespace VerseContentBrowser
 {
@@ -30,7 +30,10 @@ namespace VerseContentBrowser
 	enum class EVerseEditKind : uint8
 	{
 		Rename,
+		Duplicate,
 		Delete,
+		Move,
+		Copy,
 	};
 
 	/** An edit of items of the Verse content source */
@@ -41,8 +44,14 @@ namespace VerseContentBrowser
 		/** The rows of the items to edit, before the edit. A rename takes one row */
 		TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows;
 
-		/** The name after a rename. Empty to check the rename with no name */
-		FString NewName;
+		/**
+		 * The name after a rename, or the name of the copy of each row of a duplicate, in the order of Rows. Empty to check the edit with no
+		 * name. The run of a duplicate gives a free name to a row with no name
+		 */
+		TConstArrayView<FString> NewNames;
+
+		/** The navigable row which receives a move or a copy */
+		UE::Editor::DataStorage::RowHandle TargetLocation = UE::Editor::DataStorage::InvalidRowHandle;
 	};
 
 	/** The run of an edit of the Verse content source, which updates Result until the edit ends */
@@ -85,6 +94,22 @@ namespace VerseContentBrowser
 
 		/** Whether the asset has no Verse definition (such as a level). An edit of an extra asset does not change the Verse program */
 		bool bIsExtraAsset = false;
+	};
+
+	/** The folder of a module which receives a move or a copy */
+	struct FVerseEditTarget
+	{
+		/** The Verse path of the module, such as /MyGame/Props */
+		FString VersePath;
+
+		/** The full path of the folder of the module */
+		FString Folder;
+
+		/** The Verse path of the package or the plugin which holds Folder */
+		FString RootVersePath;
+
+		/** The name of that package or plugin, such as MyGame */
+		FString RootName;
 	};
 
 	/** The Verse packages, the Verse plugins and the state of the Verse Code Model for the checks of the edits */
@@ -144,6 +169,21 @@ namespace VerseContentBrowser
 	 * checks of the item which read the disk run only in MakeVerseItemEdit, as the inline rename checks each new name as the user types it
 	 */
 	TOptional<FText> FindRenameNameError(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, const FString& NewName);
+
+	/**
+	 * Returns why a copy of the item of Row named NewName cannot be made beside the item, else unset. Checks the item as FindSharedEditError
+	 * does, then the name. The view checks many names for the free name of one copy, so the name check reads only the asset registry, the
+	 * folders of the module and its .verse files, and the checks of the item run only in MakeVerseItemEdit
+	 */
+	TOptional<FText> FindDuplicateNameError(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, const FString& NewName);
+
+	/**
+	 * Returns why the item of Row cannot move into the module of TargetRow, or be copied there for an EditKind of Copy, else unset. Runs each
+	 * check of MakeVerseItemEdit for one item, except the checks of the run: the links on disk below a moved folder, source control and the
+	 * unsaved uses of the item in the open Verse text editors
+	 */
+	TOptional<FText> FindTransferError(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::RowHandle TargetRow,
+		EVerseEditKind EditKind);
 
 	/**
 	 * Returns the items which an edit of EditKind of Items changes: drops each item which another item of Items covers, such as the variable

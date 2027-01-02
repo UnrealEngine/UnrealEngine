@@ -7,6 +7,7 @@
 #include "VerseExtraItems.h"
 #include "VerseFileUtils.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "AssetDeleteModel.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -23,9 +24,11 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
@@ -35,12 +38,14 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "Settings/EditorProjectSettings.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "VerseCodeModel.h"
 #include "VerseCodeModelSubsystem.h"
 
@@ -169,6 +174,43 @@ namespace VerseContentBrowser
 			{
 				UContentBrowserDataSource* DataSource = ItemData.GetOwnerDataSource();
 				if (!DataSource || !DataSource->CanRenameItem(ItemData, NewName, HideFolderIfEmptyFilter.Get(), OutReason))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/**
+		 * Returns true when each data source of Item can duplicate its part of Item, else false with the reason of the first one which cannot.
+		 * FContentBrowserItem::CanDuplicate is true when one data source can duplicate its part, and MakeAssetCopy duplicates the asset itself,
+		 * not through each data source
+		 */
+		static bool CanDuplicateEachPart(const FContentBrowserItem& Item, FText* OutReason)
+		{
+			for (const FContentBrowserItemData& ItemData : Item.GetInternalItems())
+			{
+				UContentBrowserDataSource* DataSource = ItemData.GetOwnerDataSource();
+				if (!DataSource || !DataSource->CanDuplicateItem(ItemData, OutReason))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/**
+		 * Returns true when each data source of Item can move its part of Item into the Content Browser folder TargetPath, or copy it there for
+		 * a copy, else false with the reason of the first one which cannot, as CanRenameEachPart does
+		 */
+		static bool CanTransferEachPart(const FContentBrowserItem& Item, FName TargetPath, EVerseEditKind EditKind, FText* OutReason)
+		{
+			for (const FContentBrowserItemData& ItemData : Item.GetInternalItems())
+			{
+				UContentBrowserDataSource* DataSource = ItemData.GetOwnerDataSource();
+				const bool bCanTransfer = DataSource && (EditKind == EVerseEditKind::Move ? DataSource->CanMoveItem(ItemData, TargetPath, OutReason)
+					: DataSource->CanCopyItem(ItemData, TargetPath, OutReason));
+				if (!bCanTransfer)
 				{
 					return false;
 				}
@@ -966,7 +1008,16 @@ namespace VerseContentBrowser
 			// A data source of .verse files, such as the one of the Verse Explorer, can move them with the folder, with no word to the asset
 			// registry and the open Verse text editors
 			const TArray<FString> OldFilePaths = NewFolder.IsEmpty() ? TArray<FString>() : FVerseCodeActions::FindFolderFiles(Item.Folder);
+			// The dialog of this task holds the Cancel button of the slow task of such a data source, whose Rename returns no result which tells
+			// a cancel. The editor clears the cancel of an earlier task when it opens the dialog
+			TOptional<FScopedSlowTask> SlowTask;
+			if (!NewFolder.IsEmpty())
+			{
+				SlowTask.Emplace(1.0f, LOCTEXT("RenameFolderTask", "Renaming the folder..."));
+				SlowTask->MakeDialog(/*bShowCancelButton=*/ true);
+			}
 			const bool bIsRenamed = CurrentItem.Rename(AssetName);
+			const bool bIsCancelled = SlowTask.IsSet() && SlowTask->ShouldCancel();
 			FVerseCodeActions::NotifyFolderFilesMoved(OldFilePaths, Item.Folder, NewFolder);
 			if (!bIsRenamed)
 			{
@@ -988,8 +1039,223 @@ namespace VerseContentBrowser
 			{
 				return NewFolder.IsEmpty();
 			}
-			// The assets have their new folder already, and the caller tells the user of the .verse files which stay
-			return FVerseCodeActions::MoveFolderFiles(Item.Folder, NewFolder);
+			// The assets have their new folder already, and the caller tells the user of the .verse files which stay. After a cancel, the .verse
+			// files which the data source did not move stay in the old folder
+			UE_CLOGF(bIsCancelled, LogVerseAssetActions, Warning, "The user cancelled the rename of '%ls', so the .verse files which it did not reach stay in the old folder.", *Item.Folder);
+			return bIsCancelled ? FVerseCodeActions::FindFolderFiles(Item.Folder).IsEmpty() : FVerseCodeActions::MoveFolderFiles(Item.Folder, NewFolder);
+		};
+	}
+
+	bool IsAssetNameFree(const FString& Folder, const FString& AssetName)
+	{
+		const FString PackagePath = Private::FindFolderPackagePath(Folder);
+		if (PackagePath.IsEmpty())
+		{
+			return false;
+		}
+		const FString PackageName = PackagePath / AssetName;
+		// An unsaved copy exists only in memory
+		return !FPackageName::DoesPackageExist(PackageName) && !FindPackage(nullptr, *PackageName);
+	}
+
+	TFunction<bool()> MakeAssetCopy(const FVerseEditItem& Item, const FString& Folder, const FString& AssetName, EVerseEditKind EditKind, FText& OutReason)
+	{
+		const FText Verb = GetVerseEditVerb(EditKind);
+		const FString PackagePath = Private::FindFolderPackagePath(Folder);
+		const FName TargetPath = Private::FindFolderVirtualPath(Folder);
+		if (PackagePath.IsEmpty() || TargetPath.IsNone())
+		{
+			OutReason = FText::Format(LOCTEXT("TargetNotFolder", "Cannot {0} ``{1}``: its target has no folder in the Content Browser."), Verb, FText::FromString(Item.Name));
+			return {};
+		}
+		// IAssetTools::DuplicateAsset is the copy of the Duplicate of the old Content Browser, so each data source checks a duplicate. The copy
+		// check also checks that the target folder is writable, also for a duplicate into the folder of the asset
+		const FContentBrowserItem ContentBrowserItem = Private::FindContentBrowserItem(Item, OutReason);
+		if (!ContentBrowserItem.IsValid() || !Private::CanDuplicateEachPart(ContentBrowserItem, &OutReason)
+			|| !Private::CanTransferEachPart(ContentBrowserItem, TargetPath, EVerseEditKind::Copy, &OutReason))
+		{
+			return {};
+		}
+		if (AssetName.IsEmpty())
+		{
+			return [] { return false; };
+		}
+		if (!FName::IsValidXName(AssetName, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, &OutReason))
+		{
+			return {};
+		}
+		if (!IsAssetNameFree(Folder, AssetName))
+		{
+			OutReason = FText::Format(LOCTEXT("AssetNameTaken", "Cannot {0} ``{1}``: an asset named ``{2}`` already exists in its target folder."),
+				Verb, FText::FromString(Item.Name), FText::FromString(AssetName));
+			return {};
+		}
+		return [Item, Folder, PackagePath, AssetName]()
+		{
+			// The name can be taken between the check and the run, such as by another copy of the same edit. The old Content Browser loads a level
+			// with its external actors before a duplicate, or the copy of a World Partition level has none
+			UObject* Asset = IsAssetNameFree(Folder, AssetName) ? Item.Asset.GetAsset({ ULevel::LoadAllExternalObjectsTag }) : nullptr;
+			return Asset && IAssetTools::Get().DuplicateAsset(AssetName, PackagePath, Asset);
+		};
+	}
+
+	TFunction<TArray<FVerseEditItem>()> MakeAssetTransfer(TConstArrayView<FVerseEditItem> Items, const FVerseEditTarget& Target, EVerseEditKind EditKind, FText& OutReason)
+	{
+		const FText Verb = GetVerseEditVerb(EditKind);
+		const FName TargetPath = Private::FindFolderVirtualPath(Target.Folder);
+		if (TargetPath.IsNone())
+		{
+			OutReason = FText::Format(LOCTEXT("TargetFolderNotFound", "Cannot {0} items into ``{1}``: it has no folder in the Content Browser."),
+				Verb, FText::FromString(FPaths::GetCleanFilename(Target.VersePath)));
+			return {};
+		}
+		for (const FVerseEditItem& Item : Items)
+		{
+			const FContentBrowserItem ContentBrowserItem = Private::FindContentBrowserItem(Item, OutReason);
+			if (!ContentBrowserItem.IsValid() || !Private::CanTransferEachPart(ContentBrowserItem, TargetPath, EditKind, &OutReason))
+			{
+				return {};
+			}
+			if (!Item.Folder.IsEmpty() && IFileManager::Get().DirectoryExists(*(Target.Folder / FPaths::GetCleanFilename(Item.Folder))))
+			{
+				OutReason = FText::Format(LOCTEXT("TargetFolderExists", "Cannot {0} ``{1}``: the folder of ``{2}`` on disk already holds a folder of that name."),
+					Verb, FText::FromString(Item.Name), FText::FromString(FPaths::GetCleanFilename(Target.VersePath)));
+				return {};
+			}
+			if (Item.Asset.IsValid() && !IsAssetNameFree(Target.Folder, Item.Asset.AssetName.ToString()))
+			{
+				OutReason = FText::Format(LOCTEXT("TargetAssetExists", "Cannot {0} ``{1}``: an asset named ``{2}`` already exists in ``{3}``."),
+					Verb, FText::FromString(Item.Name), FText::FromName(Item.Asset.AssetName), FText::FromString(FPaths::GetCleanFilename(Target.VersePath)));
+				return {};
+			}
+		}
+		return [Items = TArray<FVerseEditItem>(Items), Target, TargetPath, EditKind]() -> TArray<FVerseEditItem>
+		{
+			// The engine defers a move which starts while the Content Browser discovers assets, and the edit would then find no asset at the
+			// target. The edit is refused then, as MakeVerseItemEdit refuses it, and the run can start later from the menu of the plugins
+			if (IAssetRegistry::GetChecked().IsGathering())
+			{
+				UE_LOGF(LogVerseAssetActions, Warning, "Cannot move or copy items while the Content Browser discovers assets.");
+				return {};
+			}
+			const bool bIsMove = EditKind == EVerseEditKind::Move;
+			// The disk and the Content Browser can change between the check and the run, such as while the drop menu is open. The data sources
+			// take their parts in one call each, as the drop of the old Content Browser does, so the engine asks once to fix the referencers
+			TMap<UContentBrowserDataSource*, TArray<FContentBrowserItemData>> PartsBySource;
+			TArray<FVerseEditItem> CheckedItems;
+			TMap<FString, TArray<FString>> OldFilePathsByFolder;
+			// The folders of one module in several plugins share one new folder, so only the removal of an empty old folder tells its move: the
+			// engine deletes the folder from the disk and its path from the asset registry, also for a path with no folder on disk
+			TArray<FString> EmptyFolders;
+			for (const FVerseEditItem& Item : Items)
+			{
+				FText Reason;
+				const FContentBrowserItem CurrentItem = Private::FindContentBrowserItem(Item, Reason);
+				if (!CurrentItem.IsValid() || !Private::CanTransferEachPart(CurrentItem, TargetPath, EditKind, &Reason))
+				{
+					UE_CLOGF(!Reason.IsEmpty(), LogVerseAssetActions, Warning, "%ls", *Reason.ToString());
+					continue;
+				}
+				for (const FContentBrowserItemData& ItemData : CurrentItem.GetInternalItems())
+				{
+					PartsBySource.FindOrAdd(ItemData.GetOwnerDataSource()).Add(ItemData);
+				}
+				// A data source of .verse files, such as the one of the Verse Explorer, can move them with the folder, with no word to the asset
+				// registry and the open Verse text editors
+				if (!Item.Folder.IsEmpty())
+				{
+					OldFilePathsByFolder.Add(Item.Folder, FVerseCodeActions::FindFolderFiles(Item.Folder));
+					TArray<FString> FolderFiles;
+					IFileManager::Get().FindFilesRecursive(FolderFiles, *Item.Folder, TEXT("*"), /*Files=*/ true, /*Directories=*/ false);
+					if (FolderFiles.IsEmpty())
+					{
+						EmptyFolders.Add(Item.Folder);
+					}
+				}
+				CheckedItems.Add(Item);
+			}
+			// The dialog of this task holds the Cancel button of the slow tasks of the data sources, whose BulkMoveItems and BulkCopyItems
+			// return no result which tells a cancel. The editor clears the cancel of an earlier task when it opens the dialog
+			FScopedSlowTask SlowTask(static_cast<float>(PartsBySource.Num()), bIsMove ? LOCTEXT("MoveItemsTask", "Moving items...") : LOCTEXT("CopyItemsTask", "Copying items..."));
+			SlowTask.MakeDialog(/*bShowCancelButton=*/ true);
+			for (TPair<UContentBrowserDataSource*, TArray<FContentBrowserItemData>>& SourceParts : PartsBySource)
+			{
+				SlowTask.EnterProgressFrame();
+				if (bIsMove)
+				{
+					SourceParts.Key->BulkMoveItems(SourceParts.Value, TargetPath);
+				}
+				else
+				{
+					SourceParts.Key->BulkCopyItems(SourceParts.Value, TargetPath);
+				}
+				if (SlowTask.ShouldCancel())
+				{
+					break;
+				}
+			}
+			const bool bIsCancelled = SlowTask.ShouldCancel();
+			UE_CLOGF(bIsCancelled, LogVerseAssetActions, Warning, "The user cancelled the %ls, so the .verse files which it did not reach stay in their folder.", bIsMove ? TEXT("move") : TEXT("copy"));
+			// BulkMoveItems and BulkCopyItems return true when any part of the drop reached the target, so each item is checked in the target
+			TArray<FVerseEditItem> ReachedItems;
+			for (const FVerseEditItem& Item : CheckedItems)
+			{
+				if (Item.Folder.IsEmpty())
+				{
+					const FString AssetName = Item.Asset.AssetName.ToString();
+					const FString TargetPackagePath = Private::FindFolderPackagePath(Target.Folder);
+					const FSoftObjectPath NewAssetPath(FTopLevelAssetPath(FName(TargetPackagePath / AssetName), Item.Asset.AssetName));
+					const FAssetData NewAsset = IAssetRegistry::GetChecked().GetAssetByObjectPath(NewAssetPath);
+					if (NewAsset.IsValid() && !NewAsset.IsRedirector())
+					{
+						ReachedItems.Add(Item);
+					}
+					continue;
+				}
+				const FString NewFolder = Target.Folder / FPaths::GetCleanFilename(Item.Folder);
+				// The engine adds the path of an empty folder to the asset registry only, and the path of a folder which it did not reach is in
+				// neither place
+				const FString NewPackagePath = Private::FindFolderPackagePath(NewFolder);
+				auto HasNewFolder = [&NewFolder, &NewPackagePath]()
+				{
+					return IFileManager::Get().DirectoryExists(*NewFolder) || (!NewPackagePath.IsEmpty() && IAssetRegistry::GetChecked().PathExists(NewPackagePath));
+				};
+				if (!bIsMove)
+				{
+					// CopyFolderFiles copies only the .verse files, so a folder which holds assets needs each of its assets in the copy too, as the
+					// engine copies the assets which it loads. The copy of an asset takes a name which the project allows, as
+					// ObjectTools::DuplicateSingleObject gives it, so the copy of an older asset named before the Verse name rule has another name
+					const FString OldPackagePath = Private::FindFolderPackagePath(Item.Folder);
+					const bool bHasAssetCopies = !NewPackagePath.IsEmpty() && Algo::AllOf(Private::FindFolderAssets(Item.Folder), [&OldPackagePath, &NewPackagePath](const FAssetData& Asset)
+					{
+						FString NewAssetName = Asset.AssetName.ToString();
+						ObjectTools::MakeAssetNameAllowedInline(NewAssetName);
+						const FString NewPackageName = NewPackagePath + Asset.PackagePath.ToString().RightChop(OldPackagePath.Len()) + TEXT("/") + NewAssetName;
+						return Asset.IsRedirector() || FPackageName::DoesPackageExist(NewPackageName) || FindPackage(nullptr, *NewPackageName);
+					});
+					// The .verse files which a data source copied get their marks for add and the word to the Verse editors also when the copy of
+					// the assets failed or the user cancelled, and the .verse files which it did not copy then stay out of the copy
+					const bool bHasFileCopies = FVerseCodeActions::CopyFolderFiles(Item.Folder, NewFolder, /*bCopiesMissingFiles=*/ bHasAssetCopies && !bIsCancelled);
+					if (bHasAssetCopies && bHasFileCopies && HasNewFolder())
+					{
+						ReachedItems.Add(Item);
+					}
+					continue;
+				}
+				FVerseCodeActions::NotifyFolderFilesMoved(OldFilePathsByFolder.FindRef(Item.Folder), Item.Folder, NewFolder);
+				// AssetViewUtils::MoveFolders reports a move as done also when an asset stays in the old folder. Therefore the .verse files move
+				// only when the old folder holds no asset, so the module stays in one folder as long as the caller can tell. After a cancel, the
+				// .verse files which the data source did not move stay in the old folder
+				const FString OldPackagePath = Private::FindFolderPackagePath(Item.Folder);
+				const bool bIsOldFolderGone = !IFileManager::Get().DirectoryExists(*Item.Folder) && (OldPackagePath.IsEmpty() || !IAssetRegistry::GetChecked().PathExists(OldPackagePath));
+				const bool bHasLeftOldFolder = EmptyFolders.Contains(Item.Folder) ? bIsOldFolderGone : HasNewFolder() || bIsOldFolderGone;
+				if (bHasLeftOldFolder && !Private::HoldsAssets(Item.Folder)
+					&& (bIsCancelled ? FVerseCodeActions::FindFolderFiles(Item.Folder).IsEmpty() : FVerseCodeActions::MoveFolderFiles(Item.Folder, NewFolder)))
+				{
+					ReachedItems.Add(Item);
+				}
+			}
+			return ReachedItems;
 		};
 	}
 } // namespace VerseContentBrowser
