@@ -14,6 +14,9 @@ struct FSkeletalMeshExtension : public FSkinnedAssetExtension
 {
 	GENERATED_BODY()
 
+#if WITH_EDITOR
+	virtual TOptional<FSkinnedAssetBuildSettings> GetBuildSettings(const ITargetPlatform& TargetPlatform) const override;
+#endif
 	virtual void AddPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	virtual void SerializeEnd(FArchive& Ar) override;
 	virtual void UpdateReferenceSkeleton() override;

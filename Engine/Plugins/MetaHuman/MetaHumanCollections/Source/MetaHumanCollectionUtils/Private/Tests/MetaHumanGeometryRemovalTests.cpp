@@ -15,6 +15,7 @@
 #include "MeshDescription.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshTypes.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -269,7 +270,7 @@ bool FMetaHumanHiddenGeometryPreflightTest::RunTest(const FString& InParams)
 
 	Mesh->GetLODInfo(1)->ReductionSettings.BaseLOD = 0;
 	Mesh->GetLODInfo(1)->ReductionSettings.NumOfTrianglesPercentage = 0.5f;
-	if (Mesh->IsReductionActive(1))
+	if (Mesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(1))
 	{
 		UTEST_FALSE("Reduction-generated LODs fail instead of being skipped", TryRemoveHiddenGeometry(Mesh.Get(), Maps, FailureReason));
 		UTEST_TRUE("Generated LOD failure identifies LOD 1", FailureReason.ToString().Contains(TEXT("LOD 1")));

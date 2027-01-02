@@ -15,6 +15,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "EngineLogs.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MeshUtilities.h"
@@ -442,6 +443,12 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 
 	if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner))
 	{
+		if (!SkelMesh->GetPartial<FSkeletalMeshBuildData>().FindBuildSettings(*TargetPlatform))
+		{
+			// Without the settings the mesh has no key, so the data could neither be found in the cache nor stored there
+			return;
+		}
+
 		if (SkelMesh->IsNaniteAssembly() && !NaniteAssembliesSupported())
 		{
 			// Pop up a notification to warn the user about assembly support
@@ -459,7 +466,7 @@ void UE::SkeletalMeshRenderData::Cache(FSkeletalMeshRenderData& RenderData, cons
 	{
 		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner))
 		{
-			return SkelMesh->BuildDerivedDataKey(TargetPlatform, DirectConversionOverride);
+			return SkelMesh->GetPartial<FSkeletalMeshBuildData>().BuildDerivedDataKey(TargetPlatform, DirectConversionOverride);
 		}
 		return Owner->BuildDerivedDataKey(TargetPlatform);
 	};
@@ -1159,7 +1166,7 @@ void UE::SkeletalMeshRenderData::BuildFromLODModel(
 	for (const FSkeletalMeshVertexAttributeInfo& VertexAttributeInfo: VertexAttributeInfos)
 	{
 		// Respect per-platform EnabledForRender overrides on direct-conversion builds (matching BuildSkeletalMesh
-		// and ComputeDeriveDataCacheKey). Callers that disable an attribute for a target platform intentionally
+		// and FSkeletalMeshBuildData::ComputeLODInfoKey). Callers that disable an attribute for a target platform intentionally
 		// omit its render buffer on that platform.
 		const bool bEnabledForRender = BuildSettings.TargetPlatform
 			? VertexAttributeInfo.EnabledForRender.GetValueForPlatform(*BuildSettings.TargetPlatform->IniPlatformName())

@@ -22,7 +22,7 @@
 #include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
 #include "CoreGlobals.h"
-#include "Engine/RendererSettings.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -32,7 +32,9 @@
 #include "Rendering/SkeletalMeshRenderDataBuild.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkinnedAssetCompiler.h"
+#include "SkinnedAssetEngineFunctions.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -51,7 +53,6 @@
 #include "UObject/PackageReload.h"
 #endif
 #if WITH_EDITOR
-#include "GPUSkinVertexFactory.h"
 #include "IMeshBuilderModule.h"
 #endif
 
@@ -870,23 +871,19 @@ namespace UE::Chaos::DeformableAssetBase::Private
 
 void UChaosDeformableAssetBase::AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform)
 {
-	// Max GPU skin bones (deprecated, kept for DDC key backward compatibility)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(TargetPlatform);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	InOutKeySuffix += FString::FromInt(MaxGPUSkinBones);
+	const FSkinnedAssetBuildSettings EngineSettings = FSkinnedAssetEngineFunctions::MakeBuildSettings(*TargetPlatform);
+
+	// Only part of the key; the build doesn't read it
+	InOutKeySuffix += FString::FromInt(EngineSettings.MaxGPUSkinBones);
 
 	// Mesh builder module settings
 	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(InOutKeySuffix, EMeshBuilderDDCKeyFlags::Skeletal);
 
 	// Unlimited bone influences mode
-	const bool bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform);
-	InOutKeySuffix += bUnlimitedBoneInfluences ? TEXT("1") : TEXT("0");
+	InOutKeySuffix += EngineSettings.bUnlimitedBoneInfluences ? TEXT("1") : TEXT("0");
 
 	// Default bone influence limit
-	InOutKeySuffix += FString::FromInt(
-		GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(
-			*TargetPlatform->IniPlatformName()));
+	InOutKeySuffix += FString::FromInt(EngineSettings.DefaultBoneInfluenceLimit);
 
 	// LODInfo build GUIDs
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -896,7 +893,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		check(LODInfos.IsValidIndex(LODIndex));
 		FSkeletalMeshLODInfo& LOD = LODInfos[LODIndex];
-		LOD.BuildGUID = LOD.ComputeDeriveDataCacheKey(nullptr);
+		LOD.BuildGUID = FSkeletalMeshBuildData::ComputeLODInfoKey(LOD, nullptr);
 		InOutKeySuffix += LOD.BuildGUID.ToString(EGuidFormats::Digits);
 	}
 }

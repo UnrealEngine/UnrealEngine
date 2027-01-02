@@ -16,11 +16,11 @@
 #include "LODUtilities.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
-#include "Nanite/NaniteEngineUtilities.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLODBuildContext.h"
 #include "SkinnedMeshComponentScopes.h"
@@ -175,7 +175,7 @@ private:
 		UpdateContext.SkeletalMesh = SkeletalMesh;
 
 		// We are reduce ourself in this case we reduce ourself from the original data and return true.
-		if (SkeletalMesh->IsReductionActive(LODIndex))
+		if (SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex))
 		{
 			// Update the original reduction data since we just build a new LODModel.
 			if (LODInfo->ReductionSettings.BaseLOD == LODIndex && SkeletalMesh->HasMeshDescription(LODIndex))
@@ -234,7 +234,7 @@ bool FMeshUtilities::BuildSkeletalMeshLOD(FSkeletalMeshRenderData& OutRenderData
 
 	const bool bIsAssembly = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteAssembly();
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(SkeletalMeshBuildParameters.TargetPlatform);
-	const bool bFallbackPotentiallyReduced = Nanite::IsFallbackPotentiallyReduced(SkeletalMeshBuildParameters.SkeletalMesh);
+	const bool bFallbackPotentiallyReduced = SkeletalMeshBuildParameters.SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsNaniteFallbackPotentiallyReduced();
 	const bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
 
 	if (bIsAssembly)

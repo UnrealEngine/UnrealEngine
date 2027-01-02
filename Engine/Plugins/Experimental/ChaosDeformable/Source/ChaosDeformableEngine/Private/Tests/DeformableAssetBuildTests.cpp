@@ -6,13 +6,17 @@
 // Cloth sources only carry render data in editor builds (built through the DDC), which the merged LOD count depends on
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "AssetCompilingManager.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosDeformable/DeformableAsset.h"
 #include "ChaosDeformable/DeformableFleshSimulationModel.h"
 #include "ChaosFlesh/FleshAsset.h"
 #include "Containers/ArrayView.h"
+#include "Engine/RendererSettings.h"
 #include "GeometryCollection/Facades/CollectionTransformSourceFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/Guid.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -72,6 +76,31 @@ bool FDeformableAssetBuildMergedLODCountTest::RunTest(const FString& Parameters)
 	BuildAndCheck(TEXT("One and two LOD cloths"), { ClothOneLOD.Get(), ClothTwoLODs.Get() }, 2);
 	// Flesh render data is always one LOD
 	BuildAndCheck(TEXT("Two LOD cloth and flesh"), { ClothTwoLODs.Get(), Flesh.Get() }, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeformableAssetBuildSettingsKeyTest, "ChaosDeformable.Asset.BuildSettingsKey",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeformableAssetBuildSettingsKeyTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Chaos::Deformable::Private::AssetBuildTests;
+
+	const ITargetPlatform* const Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	const TStrongObjectPtr<UChaosClothAsset> Cloth = MakeAssetBuildCloth(1);
+	const FString Key = Cloth->BuildDerivedDataKey(Platform);
+	TestFalse(TEXT("The asset has a key"), Key.IsEmpty());
+
+	// Catches: assets that keep the data of the old bone influence limit after the project changes it
+	// Builds on other threads read the setting, so they have to be done
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	URendererSettings* const RendererSettings = GetMutableDefault<URendererSettings>();
+	{
+		const int32 CurrentLimit = RendererSettings->DefaultBoneInfluenceLimit.GetValueForPlatform(*Platform->IniPlatformName());
+		const TGuardValue<FPerPlatformInt> Guard(RendererSettings->DefaultBoneInfluenceLimit, FPerPlatformInt(CurrentLimit == 7 ? 6 : 7));
+		TestNotEqual(TEXT("The project's bone influence limit is in the key"), Cloth->BuildDerivedDataKey(Platform), Key);
+	}
+	TestEqual(TEXT("The key is back after the project's setting is"), Cloth->BuildDerivedDataKey(Platform), Key);
 	return true;
 }
 

@@ -10,6 +10,15 @@
 
 FSkinnedAssetExtension::~FSkinnedAssetExtension() = default;
 
+#if WITH_EDITOR
+
+TOptional<FSkinnedAssetBuildSettings> FSkinnedAssetExtension::GetBuildSettings(const ITargetPlatform& TargetPlatform) const
+{
+	return {};
+}
+
+#endif // WITH_EDITOR
+
 void FSkinnedAssetExtension::AddPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 }

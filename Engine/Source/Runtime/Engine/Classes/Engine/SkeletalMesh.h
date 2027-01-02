@@ -428,27 +428,6 @@ namespace NSSkeletalMeshSourceFileLabels
 }
 #endif
 
-/* Scoped SkeletalMeshRenderData
- * All to get access to SkeletalMeshRenderData for a given platform an ensuring the data are thread-safe during the entire scope
- */
-struct FScopedSkeletalMeshRenderData
-{
-public:
-	UE_DEPRECATED(5.4, "This class is deprecated, there is no replacement because this is not a safe async design.")
-	UE_API FScopedSkeletalMeshRenderData(USkeletalMesh* Mesh);
-	
-	UE_API ~FScopedSkeletalMeshRenderData();
-
-	UE_DEPRECATED(5.4, "This class is deprecated, there is no replacement because this is not a safe async design.")
-	UE_API const FSkeletalMeshRenderData* GetData() const;
-private:
-	FEvent* Lock = nullptr;
-	USkeletalMesh* Mesh = nullptr;
-	FSkeletalMeshRenderData* Data = nullptr;
-
-	friend class USkeletalMesh;
-};
-
 /**
  * SkeletalMesh is geometry bound to a hierarchical skeleton of bones which can be animated for the purpose of deforming the mesh.
  * Skeletal Meshes are built up of two parts; a set of polygons composed to make up the surface of the mesh, and a hierarchical skeleton which can be used to animate the polygons.
@@ -476,15 +455,6 @@ private:
 	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
 	UPROPERTY(EditAnywhere, EditFixedSize, Category=LevelOfDetailModels)
 	TArray<FSkeletalMeshSourceModel> SourceModels;
-
-#if WITH_EDITORONLY_DATA
-	/** Processed skeletal mesh geometry information (not used at runtime). */
-	/** NOTE: This data is slated for removal in future versions of UE. Do not rely on it. Use either the
-	 *  render data, or source models, as needed.
-	 */
-	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
-	TSharedPtr<FSkeletalMeshModel> ImportedModel;
-#endif
 
 	/** Rendering resources used at runtime */
 	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
@@ -696,33 +666,12 @@ public:
 	// End USkeletalMeshEditorData public skeletalmesh API
 	//////////////////////////////////////////////////////////////////////////
 
-	/** Get the number of imported vertices. This returns 0 if GetImportedModel() returns a nullptr.
-	  * This is the number of vertices as they appear in the source asset, for example 8 for a cube. */
-	UE_API int32 GetNumImportedVertices() const;
-
 	/** Get the imported data for this skeletal mesh. */
-	virtual FSkeletalMeshModel* GetImportedModel() const override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::ImportedModel);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ImportedModel.Get();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-private:
-	void SetImportedModel(TSharedPtr<FSkeletalMeshModel> InImportedModel)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::ImportedModel);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ImportedModel = InImportedModel;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-public:
+	UE_API virtual FSkeletalMeshModel* GetImportedModel() const override;
 #endif //WITH_EDITORONLY_DATA
 
 
 #if WITH_EDITOR
-    /** Warn if the platform supports the minimal number of per vertex bone weights */
-	UE_API void ValidateBoneWeights(const ITargetPlatform* TargetPlatform);
 	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual void ClearAllCachedCookedPlatformData() override;
@@ -859,9 +808,6 @@ public:
 
 	/* Return true if this skeletalmesh was never build since its creation. USkinnedAsset interface. */
 	UE_API virtual bool IsInitialBuildDone() const override;
-
-	/* Return true if the reduction settings are setup to reduce a LOD*/
-	UE_API bool IsReductionActive(int32 LODIndex) const;
 
 	/* Get a copy of the reduction settings for a specified LOD index. */
 	UE_API struct FSkeletalMeshOptimizationSettings GetReductionSettings(int32 LODIndex) const;
@@ -2215,33 +2161,16 @@ public:
 	/** Generate the derived data key for the given platform. USkinnedAsset interface. */
 	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
 
-	/**
-	 * Overload that pins the direct-conversion override CVar value captured at build start so async builds
-	 * cannot mismatch the DDC key and serialized payload if the CVar changes mid-build.
-	 */
-	UE_API FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform, int32 DirectConversionOverride);
-
 	/** Returns the current value of r.SkeletalMesh.DirectConversionOverride for pinning across an async build. */
 	static UE_API int32 GetDirectConversionOverride();
 
 	/** Generate the derived data key used to fetch derived data */
 	UE_API FString GetDerivedDataKey();
-
-	/** Get a skeletal mesh render data for requested platform. */
-	UE_API static void GetPlatformSkeletalMeshRenderData(const ITargetPlatform* Platform, FScopedSkeletalMeshRenderData& Out);
 #endif 
 
 private:
 
 #if WITH_EDITOR
-	/** Generate SkeletalMeshRenderData from ImportedModel */
-	UE_API void CacheDerivedData(FSkinnedAssetCompilationContext* ContextPtr);
-	
-	/**
-	 * Caches derived renderable for cooked platforms currently active.
-	 */
-	UE_API void PrepareDerivedDataForActiveTargetPlatforms();
-
 	/**
 	 * Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface.
 	 */

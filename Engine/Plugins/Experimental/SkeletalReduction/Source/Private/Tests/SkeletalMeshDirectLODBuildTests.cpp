@@ -19,6 +19,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "MeshDescription.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -32,6 +33,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshReductionSettings.h"
@@ -282,11 +284,11 @@ bool FSkeletalMeshDirectLODBuildTest::RunTest(const FString& Parameters)
 
 	// The skin weight setting is only part of the build key of meshes that are built directly.
 	FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(1);
-	const FGuid InterpolatedDirectKey = LODInfo->ComputeDeriveDataCacheKey(nullptr, true);
-	const FGuid InterpolatedKey = LODInfo->ComputeDeriveDataCacheKey(nullptr, false);
+	const FGuid InterpolatedDirectKey = FSkeletalMeshBuildData::ComputeLODInfoKey(*LODInfo, nullptr, true);
+	const FGuid InterpolatedKey = FSkeletalMeshBuildData::ComputeLODInfoKey(*LODInfo, nullptr, false);
 	LODInfo->ReductionSettings.bInterpolateSkinWeights = false;
-	TestNotEqual(TEXT("The skin weight setting changes the build key of a directly built mesh"), LODInfo->ComputeDeriveDataCacheKey(nullptr, true), InterpolatedDirectKey);
-	TestEqual(TEXT("The skin weight setting leaves the build key of other meshes alone"), LODInfo->ComputeDeriveDataCacheKey(nullptr, false), InterpolatedKey);
+	TestNotEqual(TEXT("The skin weight setting changes the build key of a directly built mesh"), FSkeletalMeshBuildData::ComputeLODInfoKey(*LODInfo, nullptr, true), InterpolatedDirectKey);
+	TestEqual(TEXT("The skin weight setting leaves the build key of other meshes alone"), FSkeletalMeshBuildData::ComputeLODInfoKey(*LODInfo, nullptr, false), InterpolatedKey);
 
 	return true;
 }
@@ -1795,6 +1797,13 @@ bool FSkeletalMeshPostLoadRecoverSectionSanitizationTest::RunTest(const FString&
 	if (!TestNotNull(TEXT("Running target platform is available"), RunningPlatform))
 	{
 		return false;
+	}
+
+	// A mesh that was just read from disk has no render data, but the duplicates do. PostLoad keeps it, and in cases 1 and 2 it
+	// doesn't match the edited sections until the rebuild. An import data mismatch is still an error.
+	if (FApp::CanEverRender())
+	{
+		AddExpectedErrorPlain(TEXT("bImportDataInSync=1, bRenderDataInSync=0"), EAutomationExpectedErrorFlags::Contains, 2);
 	}
 
 	auto ClearLOD0SourceData = [this](USkeletalMesh* Mesh) -> bool

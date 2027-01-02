@@ -17,6 +17,14 @@
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalRenderGPUSkin.h"
 
+#if WITH_EDITOR
+#include "Engine/RendererSettings.h"
+#include "Engine/SkinnedAssetExtension.h"
+#include "GPUSkinCache.h"
+#include "GPUSkinVertexFactory.h"
+#include "Interfaces/ITargetPlatform.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedAssetEngineFunctions)
 
 #if INTEL_ISPC
@@ -343,6 +351,22 @@ void FSkinnedAssetEngineFunctions::GetVertexFactoryTypesPerMaterialIndex(FPSOPre
 		}
 	}
 }
+
+#if WITH_EDITOR
+
+FSkinnedAssetBuildSettings FSkinnedAssetEngineFunctions::MakeBuildSettings(const ITargetPlatform& TargetPlatform)
+{
+	FSkinnedAssetBuildSettings Settings;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Settings.MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(&TargetPlatform);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Settings.DefaultBoneInfluenceLimit = GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(*TargetPlatform.IniPlatformName());
+	Settings.bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(&TargetPlatform);
+	Settings.bStoreDuplicatedVertices = GPUSkinCacheStoreDuplicatedVertices();
+	return Settings;
+}
+
+#endif // WITH_EDITOR
 
 USkeleton* FSkeletalMeshEngineFunctions::GetSkeleton()
 {

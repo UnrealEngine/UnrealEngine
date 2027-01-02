@@ -8,11 +8,19 @@
 #include "Algo/Transform.h"
 #include "Animation/MorphTarget.h"
 #include "ClothingAssetBase.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "IMeshReductionInterfaces.h"
+#include "IMeshReductionManagerModule.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "MeshDescription.h"
+#include "MeshUtilities.h"
 #include "Misc/App.h"
+#include "Misc/UObjectToken.h"
+#include "Modules/ModuleManager.h"
 #include "RenderAssetsLogs.h"
 #include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -33,6 +41,200 @@
 #if WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "SkeletalMesh"
+
+FSkeletalMeshBuildData::FSkeletalMeshBuildData()
+	: ImportedModel(MakeShared<FSkeletalMeshModel>())
+{
+}
+
+FSkeletalMeshModel* FSkeletalMeshBuildData::GetImportedModel() const
+{
+	GetOwner().WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::ImportedModel);
+	return ImportedModel.Get();
+}
+
+int32 FSkeletalMeshBuildData::GetNumImportedVertices() const
+{
+	const FSkeletalMeshModel* SkeletalMeshModel = GetImportedModel();
+	if (SkeletalMeshModel && !SkeletalMeshModel->LODModels.IsEmpty())
+	{
+		const int32 MaxIndex = SkeletalMeshModel->LODModels[0].MaxImportVertex;
+		return (MaxIndex > 0) ? (MaxIndex + 1) : 0;
+	}
+
+	return 0;
+}
+
+void FSkeletalMeshBuildData::SerializeImportedModel(FArchive& Ar)
+{
+	USkeletalMesh& Mesh = GetOwner();
+	FSkeletalMeshModelLegacyLoadInputs LegacyLoadInputs;
+	if (Ar.IsLoading())
+	{
+		LegacyLoadInputs.bHasVertexColors = Mesh.GetHasVertexColors();
+		for (int32 LODIndex = 0; LODIndex < Mesh.GetLODNum(); ++LODIndex)
+		{
+			LegacyLoadInputs.HasLODBeenSimplified.Add(Mesh.GetLODInfo(LODIndex)->bHasBeenSimplified);
+		}
+	}
+	GetImportedModel()->Serialize(Ar, &Mesh, LegacyLoadInputs);
+}
+
+void FSkeletalMeshBuildData::SkipLegacySourceModel(FArchive& Ar)
+{
+	USkeletalMesh& Mesh = GetOwner();
+	FSkeletalMeshLODModel DummyLODModel;
+	DummyLODModel.Serialize(Ar, &Mesh, Mesh.GetHasVertexColors());
+}
+
+void FSkeletalMeshBuildData::InvalidateImportedModel()
+{
+	// Create new DDC guid
+	GetImportedModel()->GenerateNewGUID();
+}
+
+void FSkeletalMeshBuildData::CheckRenderDataInSync() const
+{
+	const USkeletalMesh& Mesh = GetOwner();
+	if (GetImportedModel())
+	{
+		for (int32 LODIndex = 0; LODIndex < Mesh.GetLODNum(); ++LODIndex)
+		{
+			if (!GetImportedModel()->LODModels.IsValidIndex(LODIndex) || !Mesh.GetSkeletalMeshRenderData()->LODRenderData.IsValidIndex(LODIndex))
+			{
+				continue;
+			}
+			const FSkeletalMeshLODModel& ImportLODModel = GetImportedModel()->LODModels[LODIndex];
+			FSkeletalMeshLODRenderData& RenderLODModel = Mesh.GetSkeletalMeshRenderData()->LODRenderData[LODIndex];
+			checkf(ImportLODModel.Sections.Num() == RenderLODModel.RenderSections.Num(), TEXT("Mismatch between import and render LOD model section count for %s LOD %d. %d vs %d"),
+				*Mesh.GetPathName(), LODIndex, ImportLODModel.Sections.Num(), RenderLODModel.RenderSections.Num());
+			for (int32 SectionIndex = 0; SectionIndex < ImportLODModel.Sections.Num(); ++SectionIndex)
+			{
+				const FSkelMeshSection& ImportSection = ImportLODModel.Sections[SectionIndex];
+
+				//In Editor we want to make sure the data is in sync between UserSectionsData and LODModel Sections
+				const FSkelMeshSourceSectionUserData& SectionUserData = ImportLODModel.UserSectionsData.FindChecked(ImportSection.OriginalDataSectionIndex);
+				bool bImportDataInSync = SectionUserData.bDisabled == ImportSection.bDisabled &&
+					SectionUserData.bCastShadow == ImportSection.bCastShadow &&
+					SectionUserData.bVisibleInRayTracing == ImportSection.bVisibleInRayTracing &&
+					SectionUserData.bRecomputeTangent == ImportSection.bRecomputeTangent &&
+					SectionUserData.RecomputeTangentsVertexMaskChannel == ImportSection.RecomputeTangentsVertexMaskChannel;
+				//Check the cloth only for parent section, since chunked section should not have cloth
+				if (bImportDataInSync && ImportSection.ChunkedParentSectionIndex == INDEX_NONE)
+				{
+					bImportDataInSync = SectionUserData.CorrespondClothAssetIndex == ImportSection.CorrespondClothAssetIndex &&
+						SectionUserData.ClothingData.AssetGuid == ImportSection.ClothingData.AssetGuid &&
+						SectionUserData.ClothingData.AssetLodIndex == ImportSection.ClothingData.AssetLodIndex;
+				}
+
+				//In Editor we want to make sure the data is in sync between UserSectionsData and RenderSections
+				const FSkelMeshRenderSection& RenderSection = RenderLODModel.RenderSections[SectionIndex];
+				bool bRenderDataInSync = SectionUserData.bDisabled == RenderSection.bDisabled &&
+					SectionUserData.bCastShadow == RenderSection.bCastShadow &&
+					SectionUserData.bVisibleInRayTracing == RenderSection.bVisibleInRayTracing &&
+					SectionUserData.bRecomputeTangent == RenderSection.bRecomputeTangent &&
+					SectionUserData.RecomputeTangentsVertexMaskChannel == RenderSection.RecomputeTangentsVertexMaskChannel &&
+					SectionUserData.CorrespondClothAssetIndex == RenderSection.CorrespondClothAssetIndex &&
+					SectionUserData.ClothingData.AssetGuid == RenderSection.ClothingData.AssetGuid &&
+					SectionUserData.ClothingData.AssetLodIndex == RenderSection.ClothingData.AssetLodIndex;
+
+				if (!bImportDataInSync || !bRenderDataInSync)
+				{
+					UE_ASSET_LOG(LogSkeletalMesh, Error, &Mesh, TEXT("Data out of sync in lod %d. bImportDataInSync=%d, bRenderDataInSync=%d. This happen when DDC cache has corrupted data (Key has change during the skeletalmesh build)"), LODIndex, bImportDataInSync, bRenderDataInSync);
+				}
+			}
+		}
+	}
+}
+
+bool FSkeletalMeshBuildData::IsInitialBuildDone() const
+{
+	//We are consider built if we have a valid lod model and a valid inline reduction cache
+	return GetImportedModel() != nullptr &&
+		GetImportedModel()->LODModels.Num() > 0 &&
+		GetImportedModel()->LODModels[0].Sections.Num() > 0 &&
+		GetImportedModel()->InlineReductionCacheDatas.Num() > 0;
+}
+
+bool FSkeletalMeshBuildData::IsReductionActive(int32 LODIndex) const
+{
+	const USkeletalMesh& Mesh = GetOwner();
+
+	//Invalid LOD are not reduced
+	if(!Mesh.IsValidLODIndex(LODIndex))
+	{
+		return false;
+	}
+
+	bool bReductionActive = false;
+	if (IMeshReduction* ReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface").GetSkeletalMeshReductionInterface())
+	{
+		FSkeletalMeshOptimizationSettings ReductionSettings = Mesh.GetReductionSettings(LODIndex);
+		uint32 LODVertexNumber = MAX_uint32;
+		uint32 LODTriNumber = MAX_uint32;
+		const FSkeletalMeshLODInfo* LODInfoPtr = Mesh.GetLODInfo(LODIndex);
+		const bool bLODHasBeenSimplified = LODInfoPtr && LODInfoPtr->bHasBeenSimplified;
+		//If we are not inline reduced, we wont set the LODVertexNumber and LODTriNumber from the LODModel or from the cache.
+		const bool bInlineReduction = LODInfoPtr && (LODInfoPtr->ReductionSettings.BaseLOD == LODIndex);
+		if (bInlineReduction && GetImportedModel() && GetImportedModel()->LODModels.IsValidIndex(LODIndex))
+		{
+			if (!bLODHasBeenSimplified)
+			{
+				LODVertexNumber = 0;
+				LODTriNumber = 0;
+				const FSkeletalMeshLODModel& LODModel = GetImportedModel()->LODModels[LODIndex];
+				//We can take the vertices and triangles count from the source model
+				for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+				{
+					const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+
+					//Make sure the count fit in a uint32
+					LODVertexNumber += Section.NumVertices < 0 ? 0 : Section.NumVertices;
+					LODTriNumber += Section.NumTriangles;
+				}
+			}
+			else if (GetImportedModel()->InlineReductionCacheDatas.IsValidIndex(LODIndex))
+			{
+				//In this case we have to use the inline cache reduction data to know how many vertices/triangles we have before the reduction
+				GetImportedModel()->InlineReductionCacheDatas[LODIndex].GetCacheGeometryInfo(LODVertexNumber, LODTriNumber);
+			}
+		}
+		bReductionActive = ReductionModule->IsReductionActive(ReductionSettings, LODVertexNumber, LODTriNumber);
+	}
+	return bReductionActive;
+}
+
+void FSkeletalMeshBuildData::PrepareForAsyncCompilation()
+{
+	// Make sure the target platform is properly initialized before accessing it from multiple threads
+	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
+	ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
+	check(RunningPlatform);
+
+	// Ensure those modules are loaded on the main thread - we'll need them in async tasks
+	FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
+	FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>(TEXT("MeshReductionInterface"));
+	IEditorMeshBuilderProvider* MeshBuilderProvider = GetEditorMeshBuilderProvider();
+	MeshBuilderProvider->LoadForPlatform(nullptr);
+	for (const ITargetPlatform* TargetPlatform : TargetPlatformManager.GetActiveTargetPlatforms())
+	{
+		MeshBuilderProvider->LoadForPlatform(TargetPlatform);
+	}
+}
+
+void FSkeletalMeshBuildData::SetNumReductionCaches(int32 NumLODs)
+{
+	GetImportedModel()->InlineReductionCacheDatas.SetNum(NumLODs);
+}
+
+void FSkeletalMeshBuildData::RemoveReductionCache(int32 LODIndex)
+{
+	FSkeletalMeshModel* Model = GetImportedModel();
+	if (Model->InlineReductionCacheDatas.IsValidIndex(LODIndex))
+	{
+		Model->InlineReductionCacheDatas.RemoveAt(LODIndex);
+	}
+}
 
 void FSkeletalMeshBuildData::RebuildMorphTargetNamesFromLODModels(bool bInKeepExistingNames)
 {
@@ -857,5 +1059,68 @@ void FSkeletalMeshBuildData::GetMeshDescriptionFromLODModel(int32 LODIndex, FMes
 }
 
 #undef LOCTEXT_NAMESPACE
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FSkeletalMeshBuildFunctions
+
+FString FSkeletalMeshBuildFunctions::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform, int32 DirectConversionOverride)
+{
+	return GetOwner().GetPartial<FSkeletalMeshBuildData>().BuildDerivedDataKey(TargetPlatform, DirectConversionOverride);
+}
+
+bool FSkeletalMeshBuildFunctions::IsInitialBuildDone() const
+{
+	return GetOwner().GetPartial<FSkeletalMeshBuildData>().IsInitialBuildDone();
+}
+
+void FSkeletalMeshBuildFunctions::PrepareForAsyncCompilation()
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().PrepareForAsyncCompilation();
+}
+
+void FSkeletalMeshBuildFunctions::CacheDerivedData(FSkinnedAssetCompilationContext& Context)
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().CacheDerivedData(Context);
+}
+
+void FSkeletalMeshBuildFunctions::PrepareDerivedDataForActiveTargetPlatforms()
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().PrepareDerivedDataForActiveTargetPlatforms();
+}
+
+FSkeletalMeshRenderData* FSkeletalMeshBuildFunctions::GetPlatformRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving)
+{
+	return &GetOwner().GetPartial<FSkeletalMeshBuildData>().GetPlatformRenderData(TargetPlatform, bIsSerializeSaving);
+}
+
+void FSkeletalMeshBuildFunctions::CheckRenderDataInSync() const
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().CheckRenderDataInSync();
+}
+
+void FSkeletalMeshBuildFunctions::SerializeImportedModel(FArchive& Ar)
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().SerializeImportedModel(Ar);
+}
+
+void FSkeletalMeshBuildFunctions::SkipLegacySourceModel(FArchive& Ar)
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().SkipLegacySourceModel(Ar);
+}
+
+void FSkeletalMeshBuildFunctions::InvalidateImportedModel()
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().InvalidateImportedModel();
+}
+
+void FSkeletalMeshBuildFunctions::SetNumReductionCaches(int32 NumLODs)
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().SetNumReductionCaches(NumLODs);
+}
+
+void FSkeletalMeshBuildFunctions::RemoveReductionCache(int32 LODIndex)
+{
+	GetOwner().GetPartial<FSkeletalMeshBuildData>().RemoveReductionCache(LODIndex);
+}
 
 #endif // WITH_EDITOR

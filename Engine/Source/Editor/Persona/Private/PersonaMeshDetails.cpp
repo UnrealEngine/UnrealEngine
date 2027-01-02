@@ -65,6 +65,7 @@
 #include "PropertyEditorDelegates.h"
 #include "IEditableSkeleton.h"
 #include "IMeshReductionManagerModule.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkinnedMeshComponentScopes.h"
 #include "SkinWeightProfileHelpers.h"
@@ -390,7 +391,7 @@ public:
 		const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings = bValidLODSettings ? &SkeletalMesh->GetLODSettings()->GetSettingsForLODLevel(LODIndex) : nullptr;
 
 		const bool bUseDirectConversion = SkeletalMesh->ShouldUseDirectConversion();
-		FGuid BuildGUID = LODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings, bUseDirectConversion, bUseDirectConversion ? GetTargetPlatformManagerRef().GetRunningTargetPlatform() : nullptr);
+		FGuid BuildGUID = FSkeletalMeshBuildData::ComputeLODInfoKey(*LODInfo, SkeletalMeshLODGroupSettings, bUseDirectConversion, bUseDirectConversion ? GetTargetPlatformManagerRef().GetRunningTargetPlatform() : nullptr);
 		if (LODInfo->BuildGUID != BuildGUID)
 		{
 			return true;
@@ -4187,7 +4188,7 @@ void FPersonaMeshDetails::RestoreNonReducedLOD(int32 LODIndex)
 	check(SkelMesh);
 
 	FSkeletalMeshLODInfo* CurrentLODInfo = SkelMesh->GetLODInfo(LODIndex);
-	const bool bIsReductionActive = SkelMesh->IsReductionActive(LODIndex);
+	const bool bIsReductionActive = SkelMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex);
 	const bool bIsLODModelbuildDataAvailable = SkelMesh->HasMeshDescription(LODIndex);
 
 	if (CurrentLODInfo->bHasBeenSimplified
@@ -4317,7 +4318,7 @@ void FPersonaMeshDetails::RegenerateOneLOD(int32 LODIndex)
 		bool bIsLODModelbuildDataAvailable = SkelMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex) && SkelMesh->HasMeshDescription(LODIndex);
 		if (LODIndex == CurrentLODInfo.ReductionSettings.BaseLOD
 			&& CurrentLODInfo.bHasBeenSimplified
-			&& !SkelMesh->IsReductionActive(LODIndex)
+			&& !SkelMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex)
 			&& (bIsLODModelbuildDataAvailable))
 		{
 			//The build of the skeletalmesh will restore the data properly
@@ -4325,7 +4326,7 @@ void FPersonaMeshDetails::RegenerateOneLOD(int32 LODIndex)
 			return;
 		}
 		else if (!CurrentLODInfo.bHasBeenSimplified
-			&& !SkelMesh->IsReductionActive(LODIndex))
+			&& !SkelMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex))
 		{
 			//Nothing to reduce
 			return;
@@ -4379,7 +4380,7 @@ FReply FPersonaMeshDetails::RegenerateLOD(int32 LODIndex)
 	if (SkelMesh->IsValidLODIndex(LODIndex))
 	{
 		const FSkeletalMeshLODInfo& CurrentLODInfo = *(SkelMesh->GetLODInfo(LODIndex));
-		const bool bIsReductionActive = SkelMesh->IsReductionActive(LODIndex);
+		const bool bIsReductionActive = SkelMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex);
 		if (CurrentLODInfo.bHasBeenSimplified == false && (LODIndex > 0 || bIsReductionActive))
 		{
 			if (LODIndex > 0)
@@ -4583,7 +4584,7 @@ void FPersonaMeshDetails::ApplyChanges()
 			for (int32 LODIdx = 0; LODIdx < LODCount; LODIdx++)
 			{
 				FSkeletalMeshLODInfo& CurrentLODInfo = *(SkelMesh->GetLODInfo(LODIdx));
-				bool bIsReductionActive = SkelMesh->IsReductionActive(LODIdx);
+				bool bIsReductionActive = SkelMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIdx);
 				
 				if (CurrentLODInfo.bHasBeenSimplified == false && bIsReductionActive)
 				{
@@ -5023,7 +5024,7 @@ FReply FPersonaMeshDetails::OnReimportLodClicked(EReimportButtonType InReimportT
 			//Avoid changing the settings if the skeletal mesh is using a LODSettings asset valid for this LOD
 			bool bUseLODSettingAsset = SkelMesh->GetLODSettings() != nullptr && SkelMesh->GetLODSettings()->GetNumberOfSettings() > InLODIndex;
 			//Make the reduction settings change according to the context
-			if (!bUseLODSettingAsset && SkelMesh->IsReductionActive(InLODIndex) && LODInfo->bHasBeenSimplified && !SkelMesh->HasMeshDescription(InLODIndex))
+			if (!bUseLODSettingAsset && SkelMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(InLODIndex) && LODInfo->bHasBeenSimplified && !SkelMesh->HasMeshDescription(InLODIndex))
 			{
 				FSkeletalMeshOptimizationSettings& ReductionSettings = LODInfo->ReductionSettings;
 				//Backup the reduction settings

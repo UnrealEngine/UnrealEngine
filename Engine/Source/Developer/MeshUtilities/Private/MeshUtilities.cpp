@@ -5659,7 +5659,7 @@ void FMeshUtilities::CreateImportDataFromLODModel(USkeletalMesh* SkeletalMesh, b
 
 		// If the mesh was not pulled out of the reduction data, we need to reset the LOD settings
 		// so that the mesh doesn't get reduced again if it gets regenerated.
-		const bool bReductionActive = SkeletalMesh->IsReductionActive(LodIndex);
+		const bool bReductionActive = SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LodIndex);
 		const bool bInlineReduction = (ThisLODInfo->ReductionSettings.BaseLOD == LodIndex);
 		if (bReductionActive && !bInlineReduction)
 		{

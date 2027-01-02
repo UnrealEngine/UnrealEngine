@@ -9,6 +9,7 @@
 #include "Animation/Skeleton.h"
 #include "ReferenceSkeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -245,15 +246,15 @@ FString UMLDeformerInputInfo::GenerateMeshCompatibilityErrorString(USkeletalMesh
 	}
 	
 	// Check vertex count.
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	if ((NumBaseMeshVertices > 0 && NumTargetMeshVertices > 0) &&
-		NumBaseMeshVertices != InSkeletalMesh->GetNumImportedVertices())
+		NumBaseMeshVertices != InSkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices())
 	{
 		ErrorString += FString::Format(TEXT("The number of vertices that the network was trained on ({0} verts) doesn't match the skeletal mesh '{1}' ({2} verts)..\n"), 
 			{
 				NumBaseMeshVertices, 
 				InSkeletalMesh->GetName(),
-				InSkeletalMesh->GetNumImportedVertices(),
+				InSkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices(),
 			} );
 	}
 #endif

@@ -138,7 +138,7 @@ namespace RemoveLODHelper
 		FSkeletalMeshModel* SkelMeshModel = SkeletalMesh->GetImportedModel();
 		for (int32 LODIndex = RefLODIndex + 1; LODIndex < LODCount; ++LODIndex)
 		{
-			if (!SkeletalMesh->IsReductionActive(LODIndex))
+			if (!SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex))
 			{
 				continue;
 			}
@@ -205,7 +205,7 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 			}
 
 			//Adjust the reduction baseLOD
-			if(SkeletalMesh->IsReductionActive(NextLODIndex) && NextLODInfo->ReductionSettings.BaseLOD > DesiredLOD)
+			if(SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(NextLODIndex) && NextLODInfo->ReductionSettings.BaseLOD > DesiredLOD)
 			{
 				NextLODInfo->ReductionSettings.BaseLOD--;
 			}
@@ -2624,7 +2624,7 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 	{
 		const FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(DependentLODIndex);
 		//Only add active reduction LOD that are not inline reducted (inline mean they do not depend on LODIndex)
-		if (LODInfo && (SkeletalMesh->IsReductionActive(DependentLODIndex) || LODInfo->bHasBeenSimplified) && DependentLODIndex > LODInfo->ReductionSettings.BaseLOD && DependentLOD[LODInfo->ReductionSettings.BaseLOD])
+		if (LODInfo && (SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(DependentLODIndex) || LODInfo->bHasBeenSimplified) && DependentLODIndex > LODInfo->ReductionSettings.BaseLOD && DependentLOD[LODInfo->ReductionSettings.BaseLOD])
 		{
 			TArray<int32>& LODDependencies = Dependencies.FindOrAdd(LODInfo->ReductionSettings.BaseLOD);
 			LODDependencies.Add(DependentLODIndex);
@@ -4566,7 +4566,7 @@ bool FLODUtilities::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LO
 	//Grab the reference data
 	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	const FSkeletalMeshLODInfo& LODInfo = *(SkeletalMesh->GetLODInfo(LODIndex));
-	const bool bIsReductionActive = SkeletalMesh->IsReductionActive(LODIndex);
+	const bool bIsReductionActive = SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex);
 	if (bIsReductionActive && LODInfo.ReductionSettings.BaseLOD < LODIndex)
 	{
 		//No need to strip if the LOD is reduce using another LOD as the source data

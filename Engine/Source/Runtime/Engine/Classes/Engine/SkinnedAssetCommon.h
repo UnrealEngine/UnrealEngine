@@ -26,7 +26,6 @@ class FSkeletalMeshLODModel;
 class UAnimSequence;
 class UMaterialInterface;
 struct FSkelMeshSection;
-struct FSkeletalMeshLODGroupSettings;
 
 
 //This is the total cloth time split up among multiple computation (updating gpu, updating sim, etc...)
@@ -347,16 +346,6 @@ struct FSkeletalMeshLODInfo
 	//We use this GUID to store the LOD Key so we can know if the LOD needs to be rebuilt
 	//This GUID is set when we Cache the render data (build function)
 	FThreadSafeBuildGUID BuildGUID;
-
-	/**
-	 * @param bIncludeDirectConversionSettings Whether the settings that only apply when the render mesh is built directly from the
-	 *   mesh description are part of the key. Leaving them out keeps the keys of other meshes unchanged.
-	 * @param TargetPlatform Optional target platform for per-platform vertex attribute filtering when bIncludeDirectConversionSettings is true.
-	 */
-	UE_API FGuid ComputeDeriveDataCacheKey(
-		const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings,
-		bool bIncludeDirectConversionSettings = false,
-		const ITargetPlatform* TargetPlatform = nullptr);
 #endif
 
 	FSkeletalMeshLODInfo()

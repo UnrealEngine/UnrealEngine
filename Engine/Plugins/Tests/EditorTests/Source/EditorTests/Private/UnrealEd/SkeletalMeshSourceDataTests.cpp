@@ -21,6 +21,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkinnedAssetCompiler.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -77,13 +78,13 @@ FGuid ComputeDefaultKey(UAnimSequence* Pose, UAnimSequence* PoseOverride)
 	FSkeletalMeshLODInfo LODInfo;
 	LODInfo.BakePose = Pose;
 	LODInfo.BakePoseOverride = PoseOverride;
-	return LODInfo.ComputeDeriveDataCacheKey(nullptr);
+	return FSkeletalMeshBuildData::ComputeLODInfoKey(LODInfo, nullptr);
 }
 
 // The build key of a LOD of a mesh
 FGuid ComputeKey(USkeletalMesh* Mesh, int32 LODIndex)
 {
-	return Mesh->GetLODInfo(LODIndex)->ComputeDeriveDataCacheKey(nullptr, Mesh->ShouldUseDirectConversion());
+	return FSkeletalMeshBuildData::ComputeLODInfoKey(*Mesh->GetLODInfo(LODIndex), nullptr, Mesh->ShouldUseDirectConversion());
 }
 
 // The LOD settings that the test meshes set to other values than the defaults, as text.

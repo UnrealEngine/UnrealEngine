@@ -17,12 +17,14 @@
 
 #define UE_API ENGINE_API
 
+class ITargetPlatform;
 class UMeshDeformer;
 class UMeshDeformerCollection;
 class UPhysicsAsset;
 class USkeletalMeshSocket;
 class USkeleton;
 class USkinnedMeshComponent;
+struct FSkinnedAssetBuildSettings;
 
 /**
  * The Engine objects of a skinned asset, for code that has a USkinnedAsset and not its type: the skeleton, the physics assets, the sockets
@@ -87,6 +89,11 @@ struct FSkinnedAssetEngineFunctions
 	 * The component is the one that draws the asset, or null if it isn't known. The asset must have render data.
 	 */
 	UE_API void GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList, USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel);
+
+#if WITH_EDITOR
+	/** The settings for the derived data key of every skinned asset on a platform, from the renderer settings and the skin cache. */
+	UE_API static FSkinnedAssetBuildSettings MakeBuildSettings(const ITargetPlatform& TargetPlatform);
+#endif
 };
 
 /** Gives skeletal meshes the functions above, from their FSkeletalMeshEngineData. */

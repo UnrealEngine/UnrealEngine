@@ -46,7 +46,6 @@
 #include "Logging/StructuredLog.h"
 #include "Rendering/NaniteResources.h"
 #include "RenderUtils.h"
-#include "Nanite/NaniteEngineUtilities.h"
 #include "Nanite/NaniteMeshDataStats.h"
 #include "UObject/Package.h"
 DEFINE_LOG_CATEGORY(LogSkeletalMeshBuilder);

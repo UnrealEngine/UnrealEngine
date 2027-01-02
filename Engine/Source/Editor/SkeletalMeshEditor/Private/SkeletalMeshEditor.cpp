@@ -153,7 +153,7 @@ bool IsReductionParentBaseLODUseSkeletalMeshBuildWorkflow(USkeletalMesh* Skeleta
 	{
 		return true;
 	}
-	if (LODInfo->bHasBeenSimplified || SkeletalMesh->IsReductionActive(TestLODIndex))
+	if (LODInfo->bHasBeenSimplified || SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(TestLODIndex))
 	{
 		int32 ReduceBaseLOD = LODInfo->ReductionSettings.BaseLOD;
 		if (ReduceBaseLOD < TestLODIndex)
@@ -196,7 +196,7 @@ bool FSkeletalMeshEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 			const bool bUseDirectConversion = SkeletalMesh->ShouldUseDirectConversion();
 			const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-			FGuid BuildGUID = LODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings, bUseDirectConversion, bUseDirectConversion ? TargetPlatform : nullptr);
+			FGuid BuildGUID = FSkeletalMeshBuildData::ComputeLODInfoKey(*LODInfo, SkeletalMeshLODGroupSettings, bUseDirectConversion, bUseDirectConversion ? TargetPlatform : nullptr);
 			if (LODInfo->BuildGUID != BuildGUID)
 			{
 				bHaveModifiedLOD = true;

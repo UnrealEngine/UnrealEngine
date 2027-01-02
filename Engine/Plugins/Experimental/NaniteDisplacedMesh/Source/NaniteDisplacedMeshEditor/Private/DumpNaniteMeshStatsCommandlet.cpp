@@ -35,6 +35,7 @@
 #include "Rendering/NaniteResources.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshDerivedData.h"
 #include "StaticMeshEditorData.h"
@@ -865,7 +866,7 @@ namespace UE::NaniteDisplacedMesh::Private::DumpMeshStats
 		{
 			for (int32 i = 0; i < Out.NumLODs; ++i)
 			{
-				if (SkeletalMesh.IsReductionActive(i))
+				if (SkeletalMesh.GetPartial<FSkeletalMeshBuildData>().IsReductionActive(i))
 				{
 					++Out.NumAutoGenLODs;
 				}
@@ -2397,7 +2398,7 @@ void UDumpNaniteMeshStatsCommandlet::RebuildSkeletalMeshRenderData(USkeletalMesh
 		// The scope locks the mesh's properties for this thread's build. Without the build scope, reading them here
 		// (the platform build and the caller's collection both do) waits on that same lock and never returns.
 		FSkinnedAssetAsyncBuildScope AsyncBuildScope(&SkeletalMesh);
-		USkeletalMesh::GetPlatformSkeletalMeshRenderData(&TargetPlatform, Scoped);
+		FSkeletalMeshBuildData::GetPlatformSkeletalMeshRenderData(&TargetPlatform, Scoped);
 		UseRenderData(const_cast<FSkeletalMeshRenderData*>(Scoped.GetData()));
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS

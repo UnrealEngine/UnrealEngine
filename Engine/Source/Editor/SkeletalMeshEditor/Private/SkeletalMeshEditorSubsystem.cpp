@@ -28,6 +28,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScopedTransaction.h"
 #include "EditorScriptingHelpers.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshClothingSystemUtilities.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshTypes.h"
@@ -907,7 +908,7 @@ int32 USkeletalMeshEditorSubsystem::ImportLOD(USkeletalMesh* BaseMesh, const int
 
 	//We want to remove the Reduction this LOD if the following conditions are met
 	if (BaseMesh->IsValidLODIndex(LODIndex) //Only test valid LOD, this function can add LODs
-		&& BaseMesh->IsReductionActive(LODIndex) //We remove reduction settings only if they are active
+		&& BaseMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LODIndex) //We remove reduction settings only if they are active
 		&& BaseMesh->GetLODInfo(LODIndex) //this test is redundant (IsReductionActive test this), but to avoid static analysis
 		&& BaseMesh->GetLODInfo(LODIndex)->ReductionSettings.BaseLOD < LODIndex //We do not remove the reduction if the reduction is base on this LOD imported data
 		&& (!BaseMesh->GetLODSettings() || BaseMesh->GetLODSettings()->GetNumberOfSettings() < LODIndex)) //We do not remove the reduction if the skeletal mesh is using a LODSettings for this LOD

@@ -4,6 +4,9 @@
 #pragma once
 
 #include "Engine/SkeletalMesh.h"
+#include "Misc/Optional.h"
+#include "SkinnedAssetBuildFunctions.h"
+#include "Templates/SharedPointer.h"
 
 #include "SkeletalMeshBuildData.generated.h"
 
@@ -11,17 +14,140 @@
 
 #if WITH_EDITOR
 
+class FEvent;
+class FSkeletalMeshModel;
+class FSkeletalMeshRenderData;
+class FSkinnedAssetCompilationContext;
+class ITargetPlatform;
+struct FAppendToClassSchemaContext;
 struct FMeshDescription;
 struct FMorphTargetLODModel;
+struct FSkeletalMeshLODGroupSettings;
+struct FSkeletalMeshLODInfo;
+struct FSkinnedAssetBuildSettings;
+
+namespace UE::Cook { class FCookEventContext; }
+namespace UE::Cook { enum class ECookEvent : uint32; }
+
+/* Scoped SkeletalMeshRenderData
+ * All to get access to SkeletalMeshRenderData for a given platform an ensuring the data are thread-safe during the entire scope
+ */
+struct FScopedSkeletalMeshRenderData
+{
+public:
+	UE_DEPRECATED(5.4, "This class is deprecated, there is no replacement because this is not a safe async design.")
+	UE_API FScopedSkeletalMeshRenderData(USkeletalMesh* Mesh);
+
+	UE_API ~FScopedSkeletalMeshRenderData();
+
+	UE_DEPRECATED(5.4, "This class is deprecated, there is no replacement because this is not a safe async design.")
+	UE_API const FSkeletalMeshRenderData* GetData() const;
+
+private:
+	FEvent* Lock = nullptr;
+	USkeletalMesh* Mesh = nullptr;
+	FSkeletalMeshRenderData* Data = nullptr;
+
+	friend struct FSkeletalMeshBuildData;
+};
 
 /**
- * The functions that edit what a skeletal mesh is built from: its source mesh descriptions and its imported model.
+ * What a skeletal mesh is built from and how it's built: its imported model, the functions that edit the model and the source mesh
+ * descriptions, its derived data key, and the render data it caches for the running platform and for cook platforms.
  * Code calls them as Mesh->GetPartial<FSkeletalMeshBuildData>().X().
  */
 UPARTIAL(USkeletalMesh)
 struct FSkeletalMeshBuildData
 {
 	GENERATED_BODY()
+
+	FSkeletalMeshBuildData();
+
+	// The functions the runtime calls on partials
+
+	void PostInitProperties();
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+	void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext);
+	bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform);
+	void ClearAllCachedCookedPlatformData();
+
+	// Imported model
+
+	/** Returns the imported model. Waits for an asynchronous build of the mesh that still uses it. */
+	FSkeletalMeshModel* GetImportedModel() const;
+
+	/** Returns the number of vertices as they appear in the source asset, for example 8 for a cube. */
+	UE_API int32 GetNumImportedVertices() const;
+
+	/** Serializes the imported model. */
+	void SerializeImportedModel(FArchive& Ar);
+
+	/** Reads and drops the copy of the source model that old meshes were saved with. */
+	void SkipLegacySourceModel(FArchive& Ar);
+
+	/** Gives the imported model a new id, so that the mesh gets a new derived data key. */
+	void InvalidateImportedModel();
+
+	/** Reports the sections whose settings differ between the imported model and the render data. */
+	void CheckRenderDataInSync() const;
+
+	// Derived data key
+
+	/** Returns the project and platform settings that the mesh is built with. Logs an error and returns nothing if its class doesn't supply them. */
+	TOptional<FSkinnedAssetBuildSettings> FindBuildSettings(const ITargetPlatform& TargetPlatform) const;
+
+	/**
+	 * Returns the derived data key of the mesh, or an empty string if FindBuildSettings finds none.
+	 * DirectConversionOverride is the value of r.SkeletalMesh.DirectConversionOverride to use. An asynchronous build passes the one it started
+	 * with, so that the key and the data match if the console variable changes during the build.
+	 */
+	FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform, int32 DirectConversionOverride);
+
+	/**
+	 * Returns the part of the derived data key that the settings of an LOD give.
+	 * @param bIncludeDirectConversionSettings Whether the settings that only apply when the render mesh is built directly from the
+	 *   mesh description are part of the key. Leaving them out keeps the keys of other meshes unchanged.
+	 * @param TargetPlatform Optional target platform for per-platform vertex attribute filtering when bIncludeDirectConversionSettings is true.
+	 */
+	UE_API static FGuid ComputeLODInfoKey(
+		FSkeletalMeshLODInfo& LODInfo,
+		const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings,
+		bool bIncludeDirectConversionSettings = false,
+		const ITargetPlatform* TargetPlatform = nullptr);
+
+	/** Returns whether the Nanite build may replace LOD 0 by a fallback with fewer triangles. */
+	UE_API bool IsNaniteFallbackPotentiallyReduced() const;
+
+	// Build
+
+	/** Returns whether the mesh has been built since it was created. */
+	bool IsInitialBuildDone() const;
+
+	/** Returns whether the reduction settings of an LOD make the build reduce it. */
+	UE_API bool IsReductionActive(int32 LODIndex) const;
+
+	/** Loads the modules that the build uses on other threads. Call it on the game thread. */
+	void PrepareForAsyncCompilation();
+
+	/** Makes room for what the reduction of each LOD keeps. The LODs are reduced on several threads, so call it before the build starts. */
+	void SetNumReductionCaches(int32 NumLODs);
+
+	/** Removes what the reduction of an LOD kept, when the LOD is removed. */
+	void RemoveReductionCache(int32 LODIndex);
+
+	// Render data
+
+	/** Caches the render data of the running platform. */
+	void CacheDerivedData(FSkinnedAssetCompilationContext& Context);
+
+	/** Caches the render data of the active target platforms other than the running one. */
+	void PrepareDerivedDataForActiveTargetPlatforms();
+
+	/** Returns the render data of a platform, and caches it if it isn't there yet. */
+	FSkeletalMeshRenderData& GetPlatformRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving);
+
+	/** Get a skeletal mesh render data for requested platform. */
+	UE_API static void GetPlatformSkeletalMeshRenderData(const ITargetPlatform* TargetPlatform, FScopedSkeletalMeshRenderData& Out);
 
 	// Morph targets
 
@@ -113,6 +239,34 @@ struct FSkeletalMeshBuildData
 
 	/** Makes a mesh description from an LOD of the imported model, for LODs that don't have one of their own. The model must have the LOD. */
 	UE_API void GetMeshDescriptionFromLODModel(int32 LODIndex, FMeshDescription& OutMeshDescription) const;
+
+private:
+	void CachePlatform(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& PlatformRenderData, bool bIsSerializeSaving);
+
+	/** Warns about LODs with more bone influences than mobile platforms support. */
+	void ValidateBoneWeights(const ITargetPlatform* TargetPlatform) const;
+
+	TSharedPtr<FSkeletalMeshModel> ImportedModel;
+};
+
+/** Makes the functions of FSkeletalMeshBuildData the ones that the asset's classes call to build a skeletal mesh. */
+UPARTIAL(USkeletalMesh)
+struct FSkeletalMeshBuildFunctions : public FSkinnedAssetBuildFunctions
+{
+	GENERATED_BODY()
+
+	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform, int32 DirectConversionOverride) override;
+	virtual bool IsInitialBuildDone() const override;
+	virtual void PrepareForAsyncCompilation() override;
+	virtual void CacheDerivedData(FSkinnedAssetCompilationContext& Context) override;
+	virtual void PrepareDerivedDataForActiveTargetPlatforms() override;
+	virtual FSkeletalMeshRenderData* GetPlatformRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving) override;
+	virtual void CheckRenderDataInSync() const override;
+	virtual void SerializeImportedModel(FArchive& Ar) override;
+	virtual void SkipLegacySourceModel(FArchive& Ar) override;
+	virtual void InvalidateImportedModel() override;
+	virtual void SetNumReductionCaches(int32 NumLODs) override;
+	virtual void RemoveReductionCache(int32 LODIndex) override;
 };
 
 #endif // WITH_EDITOR

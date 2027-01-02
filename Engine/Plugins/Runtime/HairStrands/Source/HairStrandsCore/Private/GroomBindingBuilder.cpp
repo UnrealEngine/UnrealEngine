@@ -20,6 +20,7 @@
 #include "GroomRBFDeformer.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "SkeletalMeshBuildData.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Eigen for large matrix inversion
@@ -2905,7 +2906,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 				else
 				{
 					FSkinnedAssetAsyncBuildScope AsyncBuildScope(InSourceSkeletalMesh);
-					USkeletalMesh::GetPlatformSkeletalMeshRenderData(TargetPlatform, SourceSkeletalMeshScopedData);
+					FSkeletalMeshBuildData::GetPlatformSkeletalMeshRenderData(TargetPlatform, SourceSkeletalMeshScopedData);
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					SourceMeshData = TUniquePtr<GroomBinding_Mesh::FSkeletalMeshData, TDefaultDelete<GroomBinding_Mesh::IMeshData>>(new GroomBinding_Mesh::FSkeletalMeshData(InSourceSkeletalMesh, SourceSkeletalMeshScopedData.GetData(), In.SourceMeshLOD));
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -2931,7 +2932,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 				else
 				{
 					FSkinnedAssetAsyncBuildScope AsyncBuildScope(In.TargetSkeletalMesh);
-					USkeletalMesh::GetPlatformSkeletalMeshRenderData(TargetPlatform, TargetSkeletalMeshScopedData);
+					FSkeletalMeshBuildData::GetPlatformSkeletalMeshRenderData(TargetPlatform, TargetSkeletalMeshScopedData);
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					TargetMeshData = TUniquePtr<GroomBinding_Mesh::FSkeletalMeshData, TDefaultDelete<GroomBinding_Mesh::IMeshData>>(new GroomBinding_Mesh::FSkeletalMeshData(In.TargetSkeletalMesh, TargetSkeletalMeshScopedData.GetData(), In.TargetMeshMinLOD));
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS

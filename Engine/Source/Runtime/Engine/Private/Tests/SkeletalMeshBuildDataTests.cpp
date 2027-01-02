@@ -7,15 +7,26 @@
 
 #include "Animation/MorphTarget.h"
 #include "Animation/Skeleton.h"
+#include "AssetCompilingManager.h"
 #include "BoneWeights.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
+#include "Engine/NaniteAssemblyData.h"
+#include "Engine/RendererSettings.h"
+#include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Hash/Blake3.h"
+#include "IMeshReductionManagerModule.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/SecureHash.h"
+#include "Modules/ModuleManager.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -25,7 +36,9 @@
 #include "Rendering/SkinWeightProfile.h"
 #include "Rendering/SkinWeightProfileDefaults.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
+#include "RenderUtils.h"
 #include "ScopedTransaction.h"
+#include "Serialization/CompactBinary.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshAttributes.h"
@@ -34,7 +47,9 @@
 #include "SkinnedAssetCompiler.h"
 #include "StripDataFlags.h"
 #include "Tests/AutomationCommon.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 namespace UE::SkeletalMeshBuildData::Tests
@@ -54,8 +69,8 @@ namespace
 		~FDiscardedTransaction() { Cancel(); }
 	};
 
-	/** Builds a mesh with two LODs of two sections, which all have the morph target and the skin weight profiles above. */
-	USkeletalMesh* MakeMesh()
+	/** Builds a mesh with two LODs of two sections, which all have the skin weight profiles above and, unless it is left out, the morph target. */
+	USkeletalMesh* MakeMesh(bool bWithMorphTarget = true)
 	{
 		const FName RootBone("Root");
 		USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -94,7 +109,10 @@ namespace
 			Attributes.GetBoneParentIndices().Set(BoneID, INDEX_NONE);
 			Attributes.GetBonePoses().Set(BoneID, FTransform::Identity);
 
-			Attributes.RegisterMorphTargetAttribute(AuthoredMorph, false);
+			if (bWithMorphTarget)
+			{
+				Attributes.RegisterMorphTargetAttribute(AuthoredMorph, false);
+			}
 			Attributes.RegisterSkinWeightAttribute(HeavyProfile);
 			Attributes.RegisterSkinWeightAttribute(LightProfile);
 
@@ -110,7 +128,10 @@ namespace
 				{
 					const FVertexID Vertex = Description.CreateVertex();
 					Attributes.GetVertexPositions()[Vertex] = Corner + Offset;
-					Attributes.GetVertexMorphPositionDelta(AuthoredMorph)[Vertex] = FVector3f(0.0f, 0.0f, 5.0f);
+					if (bWithMorphTarget)
+					{
+						Attributes.GetVertexMorphPositionDelta(AuthoredMorph)[Vertex] = FVector3f(0.0f, 0.0f, 5.0f);
+					}
 
 					const FVertexInstanceID Instance = Description.CreateVertexInstance(Vertex);
 					Attributes.GetVertexInstanceUVs().Set(Instance, 0, FVector2f(Corner.X, Corner.Y) / 10.0f);
@@ -151,9 +172,9 @@ namespace
 	}
 
 	/** Returns the mesh, or null after reporting an error if the build didn't give the two LODs of two sections. */
-	USkeletalMesh* MakeCheckedMesh(FAutomationTestBase& Test)
+	USkeletalMesh* MakeCheckedMesh(FAutomationTestBase& Test, bool bWithMorphTarget = true)
 	{
-		USkeletalMesh* Mesh = MakeMesh();
+		USkeletalMesh* Mesh = MakeMesh(bWithMorphTarget);
 		const FSkeletalMeshModel* Model = Mesh->GetImportedModel();
 		if (!Test.TestNotNull(TEXT("The mesh has an imported model"), Model))
 		{
@@ -940,6 +961,411 @@ bool FLegacyClothingSectionsTest::RunTest(const FString& Parameters)
 	USkeletalMesh* NewMesh = MakeLegacyMesh(GetTransientPackage());
 	NewMesh->GetPartial<FSkeletalMeshBuildData>().RemoveLegacyClothingSections();
 	TestEqual(TEXT("A mesh with the current version doesn't change"), NewMesh->GetImportedModel()->LODModels[0].Sections.Num(), 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDerivedDataKeyTest, "System.Engine.SkeletalMeshBuildData.DerivedDataKey", TestFlags)
+bool FDerivedDataKeyTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	FSkeletalMeshBuildData& BuildData = Mesh->GetPartial<FSkeletalMeshBuildData>();
+	const ITargetPlatform* Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	const int32 DirectConversionOverride = USkeletalMesh::GetDirectConversionOverride();
+
+	const FString Key = BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride);
+	TestFalse(TEXT("The key isn't empty"), Key.IsEmpty());
+	TestEqual(TEXT("The key doesn't change by building it"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+	TestEqual(TEXT("The mesh has the same key"), Mesh->BuildDerivedDataKey(Platform), Key);
+
+	// Builds on other threads read the project's setting
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();
+	{
+		const int32 CurrentLimit = RendererSettings->DefaultBoneInfluenceLimit.GetValueForPlatform(*Platform->IniPlatformName());
+		const TGuardValue<FPerPlatformInt> Guard(RendererSettings->DefaultBoneInfluenceLimit, FPerPlatformInt(CurrentLimit == 7 ? 6 : 7));
+		TestNotEqual(TEXT("The project's bone influence limit is in the key"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+	}
+	TestEqual(TEXT("The key is back after the project's setting is"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+
+	FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(1);
+	if (!TestNotNull(TEXT("LOD 1 has settings"), LODInfo))
+	{
+		return false;
+	}
+	LODInfo->BuildSettings.bUseFullPrecisionUVs = !LODInfo->BuildSettings.bUseFullPrecisionUVs;
+	TestNotEqual(TEXT("The build settings of each LOD are in the key"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+	LODInfo->BuildSettings.bUseFullPrecisionUVs = !LODInfo->BuildSettings.bUseFullPrecisionUVs;
+	TestEqual(TEXT("The key is back after the LOD's setting is"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+
+	BuildData.InvalidateImportedModel();
+	TestNotEqual(TEXT("A new id of the imported model changes the key"), BuildData.BuildDerivedDataKey(Platform, DirectConversionOverride), Key);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuplicateTest, "System.Engine.SkeletalMeshBuildData.Duplicate", TestFlags)
+bool FDuplicateTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+
+	// A duplicate is serialized from the mesh, so it only has the same model if the model is read where it was written
+	USkeletalMesh* Copy = DuplicateObject<USkeletalMesh>(Mesh, GetTransientPackage());
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Copy });
+	const FSkeletalMeshModel* Model = Mesh->GetImportedModel();
+	const FSkeletalMeshModel* CopyModel = Copy->GetImportedModel();
+	TestTrue(TEXT("The copy has its own model"), CopyModel != nullptr && CopyModel != Model);
+	if (!CopyModel || !TestEqual(TEXT("Number of LODs"), CopyModel->LODModels.Num(), Model->LODModels.Num()))
+	{
+		return false;
+	}
+	for (int32 LODIndex = 0; LODIndex < Model->LODModels.Num(); ++LODIndex)
+	{
+		const FSkeletalMeshLODModel& LODModel = Model->LODModels[LODIndex];
+		const FSkeletalMeshLODModel& CopyLODModel = CopyModel->LODModels[LODIndex];
+		TestEqual(TEXT("Number of sections"), CopyLODModel.Sections.Num(), LODModel.Sections.Num());
+		TestTrue(TEXT("The vertices"), CopyLODModel.NumVertices == LODModel.NumVertices && CopyLODModel.MaxImportVertex == LODModel.MaxImportVertex);
+		TestTrue(TEXT("The indices"), CopyLODModel.IndexBuffer == LODModel.IndexBuffer);
+		TestTrue(TEXT("The morph target"), CopyLODModel.MorphTargets.Contains(AuthoredMorph));
+	}
+	TestEqual(TEXT("Number of imported vertices"), Copy->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices(), Mesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices());
+
+	const ITargetPlatform* Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	TestEqual(TEXT("The copy has the same key"), Copy->BuildDerivedDataKey(Platform), Mesh->BuildDerivedDataKey(Platform));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FClassSchemaTest, "System.Engine.SkeletalMeshBuildData.ClassSchema", TestFlags)
+bool FClassSchemaTest::RunTest(const FString& Parameters)
+{
+	// A class that leaves the build's versions out doesn't cook its meshes again when they change, and one that adds more cooks them all again.
+	// What the build adds isn't checked, as it changes with each version.
+	FBlake3 MeshHasher;
+	FAppendToClassSchemaContext MeshContext(&MeshHasher);
+	USkeletalMesh::AppendToClassSchema(MeshContext);
+
+	FBlake3 ExpectedHasher;
+	FAppendToClassSchemaContext ExpectedContext(&ExpectedHasher);
+	USkinnedAsset::AppendToClassSchema(ExpectedContext);
+	const FBlake3Hash BaseHash = ExpectedHasher.Finalize();
+	FSkeletalMeshBuildData::AppendToClassSchema(ExpectedContext);
+
+	const FBlake3Hash MeshHash = MeshHasher.Finalize();
+	TestTrue(TEXT("The class adds the build's versions to its schema"), MeshHash != BaseHash);
+	TestTrue(TEXT("Nothing else adds to it"), MeshHash == ExpectedHasher.Finalize());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewMeshTest, "System.Engine.SkeletalMeshBuildData.NewMesh", TestFlags)
+bool FNewMeshTest::RunTest(const FString& Parameters)
+{
+	const USkeletalMesh* NewMesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+	const FSkeletalMeshModel* NewModel = NewMesh->GetImportedModel();
+	TestTrue(TEXT("A new mesh has an imported model without LODs"), NewModel != nullptr && NewModel->LODModels.IsEmpty());
+	TestEqual(TEXT("A new mesh has no imported vertices"), NewMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices(), 0);
+	TestFalse(TEXT("A new mesh isn't built"), NewMesh->IsInitialBuildDone());
+
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	TestTrue(TEXT("A mesh is built after its first build"), Mesh->IsInitialBuildDone());
+	TestEqual(TEXT("Number of imported vertices"), Mesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices(), 6);
+
+	const FSkeletalMeshModel* Model = Mesh->GetImportedModel();
+	TestEqual(TEXT("The build makes room for what the reduction of each LOD keeps"), Model->InlineReductionCacheDatas.Num(), 2);
+	Mesh->SetNumSourceModels(1);
+	TestEqual(TEXT("Removing an LOD removes what its reduction kept"), Model->InlineReductionCacheDatas.Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReductionTest, "System.Engine.SkeletalMeshBuildData.Reduction", TestFlags)
+bool FReductionTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	FSkeletalMeshBuildData& BuildData = Mesh->GetPartial<FSkeletalMeshBuildData>();
+	FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(1);
+	if (!TestNotNull(TEXT("LOD 1 has settings"), LODInfo))
+	{
+		return false;
+	}
+
+	const bool bHasReduction = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface").GetSkeletalMeshReductionInterface() != nullptr;
+	TestFalse(TEXT("An LOD with all its triangles isn't reduced"), BuildData.IsReductionActive(1));
+	LODInfo->ReductionSettings.NumOfTrianglesPercentage = 0.5f;
+	TestEqual(TEXT("An LOD with half its triangles is reduced, if the project has mesh reduction"), BuildData.IsReductionActive(1), bHasReduction);
+	TestFalse(TEXT("The setting of an LOD doesn't reduce another one"), BuildData.IsReductionActive(0));
+	TestFalse(TEXT("An LOD that isn't there isn't reduced"), BuildData.IsReductionActive(5));
+
+	FMeshNaniteSettings NaniteSettings = Mesh->GetNaniteSettings();
+	NaniteSettings.bEnabled = true;
+	NaniteSettings.FallbackTarget = ENaniteFallbackTarget::PercentTriangles;
+	NaniteSettings.FallbackPercentTriangles = 0.5f;
+	Mesh->SetNaniteSettings(NaniteSettings);
+	TestFalse(TEXT("A mesh with morph targets keeps its LOD 0"), BuildData.IsNaniteFallbackPotentiallyReduced());
+
+	Mesh->SetMorphTargetNames({});
+	TestTrue(TEXT("Without them, Nanite may replace it"), BuildData.IsNaniteFallbackPotentiallyReduced());
+	NaniteSettings.FallbackPercentTriangles = 1.0f;
+	Mesh->SetNaniteSettings(NaniteSettings);
+	TestFalse(TEXT("A fallback with all the triangles isn't reduced"), BuildData.IsNaniteFallbackPotentiallyReduced());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBoneInfluenceWarningTest, "System.Engine.SkeletalMeshBuildData.BoneInfluenceWarning", TestFlags)
+bool FBoneInfluenceWarningTest::RunTest(const FString& Parameters)
+{
+	const ITargetPlatform* MobilePlatform = nullptr;
+	for (const ITargetPlatform* Platform : GetTargetPlatformManagerRef().GetTargetPlatforms())
+	{
+		if (Platform->SupportsFeature(ETargetPlatformFeatures::MobileRendering))
+		{
+			MobilePlatform = Platform;
+			break;
+		}
+	}
+	if (!MobilePlatform)
+	{
+		AddInfo(TEXT("Skipped: no target platform here has mobile rendering"));
+		return true;
+	}
+
+	constexpr bool bWithMorphTarget = false;
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this, bWithMorphTarget);
+	if (!Mesh)
+	{
+		return false;
+	}
+
+	// A build for the platform replaces the sections of the imported model, so they are changed after it
+	TestTrue(TEXT("The platform's data is there"), Mesh->IsCachedCookedPlatformDataLoaded(MobilePlatform));
+	TArray<FSkelMeshSection>& Sections = Mesh->GetImportedModel()->LODModels[0].Sections;
+	if (!TestFalse(TEXT("The mesh has a section"), Sections.IsEmpty()))
+	{
+		return false;
+	}
+
+	// Catches: no warning over the limit, or one at the limit, which would be the second
+	AddExpectedMessagePlain(TEXT("has more than 12 max bone influences"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	Sections[0].MaxBoneInfluences = 12;
+	Mesh->IsCachedCookedPlatformDataLoaded(MobilePlatform);
+	Sections[0].MaxBoneInfluences = 13;
+	Mesh->IsCachedCookedPlatformDataLoaded(MobilePlatform);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlatformRenderDataTest, "System.Engine.SkeletalMeshBuildData.PlatformRenderData", TestFlags)
+bool FPlatformRenderDataTest::RunTest(const FString& Parameters)
+{
+	// Morph targets can need other data for the running platform than the mesh renders with, so this mesh has none
+	constexpr bool bWithMorphTarget = false;
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this, bWithMorphTarget);
+	if (!Mesh)
+	{
+		return false;
+	}
+	ITargetPlatformManagerModule& PlatformManager = GetTargetPlatformManagerRef();
+	const ITargetPlatform* RunningPlatform = PlatformManager.GetRunningTargetPlatform();
+	const ITargetPlatform* CookPlatform = nullptr;
+	for (const ITargetPlatform* Platform : PlatformManager.GetTargetPlatforms())
+	{
+		if (Platform != RunningPlatform && Platform->IniPlatformName() == RunningPlatform->IniPlatformName() && Platform->RequiresCookedData() && !Platform->IsServerOnly())
+		{
+			CookPlatform = Platform;
+			break;
+		}
+	}
+	if (!TestNotNull(TEXT("There is a cook platform"), CookPlatform))
+	{
+		return false;
+	}
+
+	FSkeletalMeshRenderData& RenderData = *Mesh->GetResourceForRendering();
+	const bool bPlatformsShareData = Mesh->BuildDerivedDataKey(CookPlatform) == Mesh->BuildDerivedDataKey(RunningPlatform);
+	TestTrue(TEXT("The cook platform's data is there once the cook asks for it"), Mesh->IsCachedCookedPlatformDataLoaded(CookPlatform));
+	TestEqual(TEXT("It is next to the running platform's data, unless it is the same"), RenderData.NextCachedRenderData.IsValid(), !bPlatformsShareData);
+	if (!RenderData.NextCachedRenderData)
+	{
+		RenderData.NextCachedRenderData = MakeUnique<FSkeletalMeshRenderData>();
+	}
+	Mesh->ClearAllCachedCookedPlatformData();
+	TestFalse(TEXT("The data of the other platforms is gone after the cook"), RenderData.NextCachedRenderData.IsValid());
+	TestEqual(TEXT("The mesh still has the data it renders with"), RenderData.LODRenderData.Num(), 2);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FScopedSkeletalMeshRenderData ScopedData(Mesh);
+	{
+		// Without this scope, the game thread would wait for its own lock
+		const FSkinnedAssetAsyncBuildScope AsyncBuildScope(Mesh);
+		FSkeletalMeshBuildData::GetPlatformSkeletalMeshRenderData(RunningPlatform, ScopedData);
+		TestEqual(TEXT("The mesh renders with the data of the running platform's key"), Mesh->GetResourceForRendering()->DerivedDataKey, Mesh->BuildDerivedDataKey(RunningPlatform));
+		TestTrue(TEXT("The running platform has the data the mesh renders with"), ScopedData.GetData() != nullptr && ScopedData.GetData() == Mesh->GetResourceForRendering());
+
+		FSkeletalMeshBuildData::GetPlatformSkeletalMeshRenderData(CookPlatform, ScopedData);
+		const FSkeletalMeshRenderData* CookData = ScopedData.GetData();
+		if (TestNotNull(TEXT("The cook platform has data"), CookData))
+		{
+			TestEqual(TEXT("Number of LODs for the cook platform"), CookData->LODRenderData.Num(), 2);
+		}
+
+		FSkeletalMeshBuildData::GetPlatformSkeletalMeshRenderData(CookPlatform, ScopedData);
+		TestTrue(TEXT("The data of the cook platform is kept"), ScopedData.GetData() == CookData);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNoBuildCodeTest, "System.Engine.SkeletalMeshBuildData.NoBuildCode", TestFlags)
+bool FNoBuildCodeTest::RunTest(const FString& Parameters)
+{
+	// The base class itself has no partial that overrides the functions
+	FSkinnedAssetBuildFunctions& Functions = GetMutableDefault<USkinnedAsset>()->GetPartial<FSkinnedAssetBuildFunctions>();
+	AddExpectedErrorPlain(TEXT("can't be loaded or saved with its editor data"), EAutomationExpectedErrorFlags::Contains, 2);
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	Functions.SerializeImportedModel(Writer);
+	TestTrue(TEXT("Saving without the imported model is an error"), Writer.IsError());
+
+	Bytes.AddZeroed(16);
+	FMemoryReader Reader(Bytes);
+	Functions.SerializeImportedModel(Reader);
+	TestTrue(TEXT("Loading without the imported model is an error"), Reader.IsError());
+
+	TestFalse(TEXT("The asset isn't built"), Functions.IsInitialBuildDone());
+
+	// Each of these reports what is missing and leaves the asset without it
+	const ITargetPlatform* Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	AddExpectedErrorPlain(TEXT("has no derived data key"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestTrue(TEXT("The asset has no key"), Functions.BuildDerivedDataKey(Platform, USkeletalMesh::GetDirectConversionOverride()).IsEmpty());
+
+	AddExpectedErrorPlain(TEXT("gets no render data"), EAutomationExpectedErrorFlags::Contains, 1);
+	FSkinnedAssetCompilationContext Context;
+	Functions.CacheDerivedData(Context);
+
+	AddExpectedErrorPlain(TEXT("has no render data for the platform"), EAutomationExpectedErrorFlags::Contains, 1);
+	constexpr bool bIsSerializeSaving = false;
+	TestNull(TEXT("The platform has no render data"), Functions.GetPlatformRenderData(Platform, bIsSerializeSaving));
+
+	AddExpectedErrorPlain(TEXT("can't be loaded with its editor data"), EAutomationExpectedErrorFlags::Contains, 1);
+	FMemoryReader LegacyReader(Bytes);
+	Functions.SkipLegacySourceModel(LegacyReader);
+	TestTrue(TEXT("Loading an old asset without its source model is an error"), LegacyReader.IsError());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLegacySourceModelTest, "System.Engine.SkeletalMeshBuildData.LegacySourceModel", TestFlags)
+bool FLegacySourceModelTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Mesh = MakeCheckedMesh(*this);
+	if (!Mesh)
+	{
+		return false;
+	}
+	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[0];
+	const int32 NumSections = LODModel.Sections.Num();
+
+	// The mesh goes on reading after the copy, so all of it has to be read
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	LODModel.Serialize(Writer, Mesh, Mesh->GetHasVertexColors());
+	const int64 CopySize = Writer.Tell();
+	int32 Marker = 1234;
+	Writer << Marker;
+
+	FMemoryReader Reader(Bytes);
+	Mesh->GetPartial<FSkeletalMeshBuildData>().SkipLegacySourceModel(Reader);
+	TestFalse(TEXT("The copy can be read"), Reader.IsError());
+	TestTrue(TEXT("The copy has data"), CopySize > 0);
+	TestEqual(TEXT("The reader is at the end of the copy"), Reader.Tell(), CopySize);
+	TestEqual(TEXT("The mesh keeps its own model"), Mesh->GetImportedModel()->LODModels[0].Sections.Num(), NumSections);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNaniteAssemblyKeyTest, "System.Engine.SkeletalMeshBuildData.NaniteAssemblyKey", TestFlags)
+bool FNaniteAssemblyKeyTest::RunTest(const FString& Parameters)
+{
+	USkeletalMesh* Part = MakeCheckedMesh(*this);
+	USkeletalMesh* Assembly = MakeCheckedMesh(*this);
+	if (!Part || !Assembly)
+	{
+		return false;
+	}
+	const ITargetPlatform* Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+
+	FMeshNaniteSettings NaniteSettings = Assembly->GetNaniteSettings();
+	NaniteSettings.bEnabled = true;
+	NaniteSettings.NaniteAssemblyData.Parts.AddDefaulted_GetRef().MeshObjectPath = FSoftObjectPath(Part);
+	NaniteSettings.NaniteAssemblyData.Nodes.AddDefaulted_GetRef().PartIndex = 0;
+	Assembly->SetNaniteSettings(NaniteSettings);
+	Assembly->RecacheNaniteAssemblyReferences();
+	const FString Key = Assembly->BuildDerivedDataKey(Platform);
+	TestEqual(TEXT("The key doesn't change by building it"), Assembly->BuildDerivedDataKey(Platform), Key);
+
+	// An assembly is built from its parts, so it has to be built again when one of them changes
+	Part->GetPartial<FSkeletalMeshBuildData>().InvalidateImportedModel();
+	const bool bIsNaniteBuilt = DoesTargetPlatformSupportNanite(Platform) || Assembly->GetPartial<FSkeletalMeshBuildData>().IsNaniteFallbackPotentiallyReduced();
+	const bool bPartsAreInKey = NaniteAssembliesSupported() && bIsNaniteBuilt;
+	TestEqual(TEXT("A changed part changes the key, where assemblies are built"), Assembly->BuildDerivedDataKey(Platform) != Key, bPartsAreInKey);
+
+	Assembly->ClearCachedNaniteAssemblyReferences();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookDependenciesTest, "System.Engine.SkeletalMeshBuildData.CookDependencies", TestFlags)
+bool FCookDependenciesTest::RunTest(const FString& Parameters)
+{
+	// Only the data of a mesh with morph targets depends on the console variable
+	for (const bool bWithMorphTarget : { true, false })
+	{
+		USkeletalMesh* Mesh = MakeCheckedMesh(*this, bWithMorphTarget);
+		if (!Mesh)
+		{
+			return false;
+		}
+
+		FObjectSaveContextData CookData;
+		CookData.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		UE::Cook::FCookEventContext CookContext(CookData);
+		Mesh->OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, CookContext);
+		const TArray<UE::Cook::FCookDependency>* Dependencies = CookData.BuildResultDependencies.Find(UE::Cook::BuildResult::NAME_Load);
+		if (!TestNotNull(TEXT("The cook event records load dependencies"), Dependencies))
+		{
+			return false;
+		}
+
+		const UE::Cook::FCookDependency* BuildVersion = Dependencies->FindByPredicate([](const UE::Cook::FCookDependency& Each)
+		{
+			return Each.GetFunctionName() == FName("HashSkeletalMeshBuildVersionForCook");
+		});
+		if (TestNotNull(TEXT("The build version is recorded"), BuildVersion))
+		{
+			FCbFieldViewIterator Args = BuildVersion->GetFunctionArgs();
+			++Args; // The version of the arguments
+			TestEqual(TEXT("It is the mesh's"), Args->AsInt32(), static_cast<int32>(Mesh->GetBuildVersion()));
+		}
+		const bool bHasConsoleVariable = Dependencies->ContainsByPredicate([](const UE::Cook::FCookDependency& Each)
+		{
+			return Each.GetType() == UE::Cook::ECookDependency::ConsoleVariable;
+		});
+		TestEqual(TEXT("The console variable is recorded for a mesh with morph targets"), bHasConsoleVariable, bWithMorphTarget);
+
+		FObjectSaveContextData NotCookingData;
+		UE::Cook::FCookEventContext NotCookingContext(NotCookingData);
+		Mesh->OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, NotCookingContext);
+		TestTrue(TEXT("A save that isn't a cook records nothing"), NotCookingData.BuildResultDependencies.IsEmpty());
+	}
 	return true;
 }
 }

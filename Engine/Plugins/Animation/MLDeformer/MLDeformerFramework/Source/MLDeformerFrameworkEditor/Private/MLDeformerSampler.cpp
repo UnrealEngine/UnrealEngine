@@ -17,6 +17,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
+#include "SkeletalMeshBuildData.h"
 
 namespace UE::MLDeformer
 {
@@ -139,7 +140,7 @@ namespace UE::MLDeformer
 			UpdateCurveValues();
 
 			// Zero the deltas.
-			const int NumFloats = SkeletalMesh->GetNumImportedVertices() * 3;	// xyz per vertex.
+			const int NumFloats = SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices() * 3;	// xyz per vertex.
 			VertexDeltas.Reset(NumFloats);
 			VertexDeltas.AddZeroed(NumFloats);
 		}

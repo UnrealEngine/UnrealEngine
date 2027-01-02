@@ -23,11 +23,11 @@
 #include "MeshBoneReduction.h"
 #include "Misc/MemStack.h"
 #include "Modules/ModuleManager.h"
-#include "Nanite/NaniteEngineUtilities.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshLODsBuild.h"
 #include "SkeletalMeshReductionSettings.h"
@@ -199,7 +199,7 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 	}
 
 	// Depends on the clothing, so this has to come before it is unbound
-	const bool bNaniteFallbackPotentiallyReduced = Nanite::IsFallbackPotentiallyReduced(SkeletalMesh);
+	const bool bNaniteFallbackPotentiallyReduced = SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsNaniteFallbackPotentiallyReduced();
 
 	if (SkeletalMesh->IsNaniteAssembly())
 	{

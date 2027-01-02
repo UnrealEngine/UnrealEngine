@@ -10,8 +10,18 @@
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 #include "Rendering/SkinWeightProfileDefaults.h"
 #include "SkeletalMeshEngineData.h"
+#include "SkinnedAssetEngineFunctions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshExtension)
+
+#if WITH_EDITOR
+
+TOptional<FSkinnedAssetBuildSettings> FSkeletalMeshExtension::GetBuildSettings(const ITargetPlatform& TargetPlatform) const
+{
+	return FSkinnedAssetEngineFunctions::MakeBuildSettings(TargetPlatform);
+}
+
+#endif // WITH_EDITOR
 
 void FSkeletalMeshExtension::AddPreloadDependencies(TArray<UObject*>& OutDeps)
 {

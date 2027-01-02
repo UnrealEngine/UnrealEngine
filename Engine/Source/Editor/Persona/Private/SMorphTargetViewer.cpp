@@ -783,7 +783,7 @@ void SMorphTargetViewer::CreateMorphTargetList( const FString& SearchText )
 				if (LodMorph != nullptr && MorphLodInfos[LodIndex].bIsValidLodMorph)
 				{
 					const bool bIsGeneratedByEngine = LodMorph->SourceFilename.IsEmpty() && LodMorph->bGeneratedByEngine;
-					if (LodIndex > 0 && bIsGeneratedByEngine && SkeletalMesh->IsReductionActive(LodIndex))
+					if (LodIndex > 0 && bIsGeneratedByEngine && SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(LodIndex))
 					{
 						FSkeletalMeshOptimizationSettings ReductionSettings = SkeletalMesh->GetReductionSettings(LodIndex);
 						const int32 ReductionBaseLodIndex = ReductionSettings.BaseLOD;

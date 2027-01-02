@@ -5169,7 +5169,7 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 				const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings = bValidLODSettings ? &LODSettings->GetSettingsForLODLevel(LODIndex) : nullptr;
 
 				FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
-				LODInfo->BuildGUID = LODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings);
+				LODInfo->BuildGUID = FSkeletalMeshBuildData::ComputeLODInfoKey(*LODInfo, SkeletalMeshLODGroupSettings);
 
 				LODModel.BuildStringID = LODModel.GetLODModelDeriveDataKey();
 			}
@@ -5511,7 +5511,7 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 					const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings = bValidLODSettings ? &LODSettings->GetSettingsForLODLevel(LODIndex) : nullptr;
 					const bool bUseDirectConversion = SkeletalMesh->ShouldUseDirectConversion();
 					const ITargetPlatform* RunningTargetPlatform = bUseDirectConversion ? GetTargetPlatformManagerRef().GetRunningTargetPlatform() : nullptr;
-					MeshLODInfo->BuildGUID = MeshLODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings, bUseDirectConversion, RunningTargetPlatform);
+					MeshLODInfo->BuildGUID = FSkeletalMeshBuildData::ComputeLODInfoKey(*MeshLODInfo, SkeletalMeshLODGroupSettings, bUseDirectConversion, RunningTargetPlatform);
 
 					const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 					LODModel.BuildStringID = LODModel.GetLODModelDeriveDataKey();

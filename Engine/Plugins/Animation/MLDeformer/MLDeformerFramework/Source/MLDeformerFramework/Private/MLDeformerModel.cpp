@@ -23,6 +23,7 @@
 #if WITH_EDITOR
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshBuildData.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerModel)
@@ -403,7 +404,7 @@ void UMLDeformerModel::SetTrainingDevice(const FString& DeviceName)
 
 	int32 UMLDeformerModel::ExtractNumImportedSkinnedVertices(const USkeletalMesh* SkeletalMesh)
 	{
-		return SkeletalMesh ? SkeletalMesh->GetNumImportedVertices() : 0;
+		return SkeletalMesh ? SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices() : 0;
 	}
 
 	void UMLDeformerModel::InvalidateMemUsage()

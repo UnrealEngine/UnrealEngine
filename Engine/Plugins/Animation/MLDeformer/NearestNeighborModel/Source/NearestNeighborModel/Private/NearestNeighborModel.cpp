@@ -29,6 +29,7 @@
 
 #if WITH_EDITOR
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshBuildData.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NearestNeighborModel)
@@ -850,9 +851,9 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	{
 		VertexMap = MoveTemp(VertexMapOpt.GetValue());
 		// TODO: check uniqueness
-		if (const int32 MaxIndex = FMath::Max(VertexMap); MaxIndex >= SkeletalMesh->GetNumImportedVertices())
+		if (const int32 MaxIndex = FMath::Max(VertexMap); MaxIndex >= SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices())
 		{
-			UE_LOGF(LogNearestNeighborModel, Error, "MaxIndex %d is invalid, SkeletalMesh has %d vertices.", MaxIndex, SkeletalMesh->GetNumImportedVertices());
+			UE_LOGF(LogNearestNeighborModel, Error, "MaxIndex %d is invalid, SkeletalMesh has %d vertices.", MaxIndex, SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices());
 			VertexMap.Reset();
 			return EOpFlag::Error;
 		}
@@ -904,7 +905,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 		}
 		BoneIndices.Add(BoneIndex);
 	}
-	const int32 NumImportedVertices = SkeletalMesh->GetNumImportedVertices();
+	const int32 NumImportedVertices = SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices();
 	TArray<float> Weights; 
 	Weights.SetNumZeroed(NumImportedVertices);
 	const TArray<FSkelMeshSection>& Sections = LODModel.Sections;
@@ -995,7 +996,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	}
 	TVertexAttributesConstRef<float> AttributesRef = AttributesSet.GetAttributesRef<float>(AttributeName);
 	
-	const int32 NumImportedVertices = SkeletalMesh->GetNumImportedVertices();
+	const int32 NumImportedVertices = SkeletalMesh->GetPartial<FSkeletalMeshBuildData>().GetNumImportedVertices();
 	VertexMap.Reset();
 	VertexMap.Reserve(NumImportedVertices);
 	VertexWeights.Reset();

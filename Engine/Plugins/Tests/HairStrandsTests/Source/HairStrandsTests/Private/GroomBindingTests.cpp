@@ -28,6 +28,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "ScopedTransaction.h"
+#include "SkeletalMeshBuildData.h"
 #include "Templates/Function.h"
 #include "Tests/ScopedTestTransactionBuffer.h"
 #include "UObject/StrongObjectPtr.h"
@@ -781,7 +782,7 @@ namespace UE::Groom::Test
 			{
 				// As in BuildHairRootGroupData: without this scope the game thread waits on its own lock
 				FSkinnedAssetAsyncBuildScope AsyncBuildScope(Mesh.Get());
-				USkeletalMesh::GetPlatformSkeletalMeshRenderData(CookPlatform, ScopedData);
+				FSkeletalMeshBuildData::GetPlatformSkeletalMeshRenderData(CookPlatform, ScopedData);
 			}
 			InWhileLocked();
 			return ScopedData.GetData() != nullptr;

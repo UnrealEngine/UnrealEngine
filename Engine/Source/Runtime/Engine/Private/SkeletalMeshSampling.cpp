@@ -281,6 +281,13 @@ FORCEINLINE_DEBUGGABLE void GetRegionValidData(USkeletalMesh* SkeletalMesh, FSke
 	}
 }
 
+// A mesh that couldn't be built has LODs without render data, and nothing to sample
+static bool HasRenderLOD(const USkeletalMesh& SkeletalMesh, int32 LODIndex)
+{
+	const FSkeletalMeshRenderData* RenderData = SkeletalMesh.GetResourceForRendering();
+	return SkeletalMesh.IsValidLODIndex(LODIndex) && RenderData && RenderData->LODRenderData.IsValidIndex(LODIndex);
+}
+
 void FSkeletalMeshSamplingInfo::BuildWholeMesh(USkeletalMesh* SkeletalMesh)
 {
 	//Build data for the whole mesh at each LOD.
@@ -291,7 +298,7 @@ void FSkeletalMeshSamplingInfo::BuildWholeMesh(USkeletalMesh* SkeletalMesh)
 		FSkeletalMeshLODInfo& LODInfo = *SkeletalMesh->GetLODInfo(LODIndex);
 		FSkeletalMeshSamplingLODBuiltData& WholeMeshBuiltData = BuiltData.WholeMeshBuiltData[LODIndex];
 
-		if (LODInfo.bSupportUniformlyDistributedSampling)
+		if (LODInfo.bSupportUniformlyDistributedSampling && HasRenderLOD(*SkeletalMesh, LODIndex))
 		{
 			WholeMeshBuiltData.AreaWeightedTriangleSampler.Init(SkeletalMesh, LODIndex, nullptr);
 		}
@@ -312,7 +319,7 @@ void FSkeletalMeshSamplingInfo::BuildRegions(USkeletalMesh* SkeletalMesh)
 		{
 			LODIndex = SkeletalMesh->GetResourceForRendering()->LODRenderData.Num() - 1;
 		}
-		if (!SkeletalMesh->IsValidLODIndex(LODIndex))
+		if (!HasRenderLOD(*SkeletalMesh, LODIndex))
 		{
 			continue;
 		}

@@ -25,6 +25,7 @@
 #include "Rendering/SkeletalMeshReductionSourceData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderUtils.h"
+#include "SkeletalMeshBuildData.h"
 #include "SkeletalMeshEngineData.h"
 #include "SkeletalMeshReductionSettings.h"
 #include "SkinnedAssetCompiler.h"
@@ -370,7 +371,7 @@ bool FSkeletalMeshBuildInputReducedInPlaceTest::RunTest(const FString& Parameter
 			const FString Build = FString::Printf(TEXT("%s, build %d"), *What, BuildIndex);
 			TestTrue(Build + TEXT(": the LOD is reduced"), IsNear(CountTriangles(*Mesh, 0), NumSourceTriangles / 2));
 			TestTrue(Build + TEXT(": the LOD is marked as simplified"), LODInfo->bHasBeenSimplified);
-			TestTrue(Build + TEXT(": the reduction stays active"), Mesh->IsReductionActive(0));
+			TestTrue(Build + TEXT(": the reduction stays active"), Mesh->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(0));
 
 			uint32 NumCachedVertices = 0;
 			uint32 NumCachedTriangles = 0;
@@ -459,7 +460,7 @@ bool FSkeletalMeshBuildInputAssemblyPartTest::RunTest(const FString& Parameters)
 
 			TestEqual(What + TEXT(": the part keeps its triangles"), CountTriangles(*Part, 0), NumPartTriangles);
 			TestTrue(What + TEXT(": the part is still marked as simplified"), PartLODInfo->bHasBeenSimplified);
-			TestTrue(What + TEXT(": the reduction of the part stays active"), Part->IsReductionActive(0));
+			TestTrue(What + TEXT(": the reduction of the part stays active"), Part->GetPartial<FSkeletalMeshBuildData>().IsReductionActive(0));
 			TestEqual(What + TEXT(": the stored data of the part is unchanged"), HashBuiltData(*Part), PartHash);
 			TestEqual(What + TEXT(": the part stores the same data when it is built after the assembly"), RebuildAndHash(*Part), PartHash);
 			TestEqual(What + TEXT(": stores the same data when it is built after the part"), RebuildAndHash(*Assembly), AssemblyHash);
