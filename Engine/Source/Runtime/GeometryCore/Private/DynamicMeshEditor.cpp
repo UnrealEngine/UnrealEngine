@@ -2851,13 +2851,19 @@ void FDynamicMeshEditor::AppendTriangles(const FDynamicMesh3* SourceMesh, const 
 
 	AddToIndexMap(IndexMaps.GetVertexMap(), CopiedVertexIDs);
 	AddToIndexMap(IndexMaps.GetGroupMap(), CopiedGroupIDs);
-	if (bComputeTriangleMap)
+	// AppendVertexAttributes copies attached triangle attributes through the triangle map
+	const bool bHasAttachedAttributes = SourceMesh->HasAttributes() && Mesh->HasAttributes() && !SourceMesh->Attributes()->GetAllAttachedAttributes().IsEmpty();
+	if (bComputeTriangleMap || bHasAttachedAttributes)
 	{
 		AddToIndexMap(IndexMaps.GetTriangleMap(), CopiedTriangleIDs);
 	}
 
 	AppendTriangleAttributes(SourceMesh, Mesh, CopiedTriangleIDs, IndexMaps);
 	AppendVertexAttributes(SourceMesh, Mesh, IndexMaps);
+	if (!bComputeTriangleMap)
+	{
+		IndexMaps.GetTriangleMap().Reset();
+	}
 }
 
 // Note: This is the legacy / direct TArray<FDynamicMesh3> version of SplitMesh
