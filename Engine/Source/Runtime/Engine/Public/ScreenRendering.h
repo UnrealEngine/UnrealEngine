@@ -10,6 +10,7 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 #include "RenderResource.h"
+#include "ScreenPixelShader.h"
 #include "ShaderParameters.h"
 #include "Shader.h"
 #include "GlobalShader.h"
@@ -58,39 +59,6 @@ public:
 };
 
 extern ENGINE_API TGlobalResource<FScreenVertexDeclaration> GScreenVertexDeclaration;
-
-/**
- * A pixel shader for rendering a textured screen element.
- */
-class FScreenPS : public FGlobalShader
-{
-	DECLARE_EXPORTED_SHADER_TYPE(FScreenPS,Global,ENGINE_API);
-public:
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return true; }
-
-	FScreenPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer):
-		FGlobalShader(Initializer)
-	{
-		InTexture.Bind(Initializer.ParameterMap,TEXT("InTexture"), SPF_Mandatory);
-		InTextureSampler.Bind(Initializer.ParameterMap,TEXT("InTextureSampler"));
-	}
-	FScreenPS() {}
-
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture)
-	{
-		SetTextureParameter(BatchedParameters,InTexture,InTextureSampler,Texture);
-	}
-
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FRHISamplerState* SamplerStateRHI, FRHITexture* TextureRHI)
-	{
-		SetTextureParameter(BatchedParameters,InTexture,InTextureSampler,SamplerStateRHI,TextureRHI);
-	}
-
-private:
-	LAYOUT_FIELD(FShaderResourceParameter, InTexture);
-	LAYOUT_FIELD(FShaderResourceParameter, InTextureSampler);
-};
 
 /**
  * A pixel shader for rendering a textured screen element, taking only the first slice of the array

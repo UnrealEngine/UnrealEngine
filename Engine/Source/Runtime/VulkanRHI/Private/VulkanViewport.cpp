@@ -16,9 +16,7 @@
 #include "StereoRenderUtils.h"
 #include "CommonRenderResources.h"
 #include "RHIStaticStates.h"
-#if WITH_ENGINE
-#include "ScreenRendering.h"
-#endif
+#include "ScreenPixelShader.h"
 
 FVulkanBackBuffer::FVulkanBackBuffer(FVulkanDevice& Device, FVulkanViewport* InViewport, EPixelFormat Format, uint32 SizeX, uint32 SizeY, ETextureCreateFlags UEFlags)
 	: FVulkanTexture(Device, FRHITextureCreateDesc::Create2D(TEXT("FVulkanBackBuffer"), SizeX, SizeY, Format).SetFlags(UEFlags).SetInitialState(ERHIAccess::Present), VK_NULL_HANDLE, {})
@@ -658,7 +656,6 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext& Context, FVu
 	// Copy and rotate the intermediate image to the BackBuffer with a pixel shader
 	if (bNeedsVulkanPreTransform)
 	{
-#if WITH_ENGINE
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		// No alpha blending, no depth tests or writes, no stencil tests or writes, no backface culling.
 		GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
@@ -697,10 +694,6 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext& Context, FVu
 		RHICmdList.EndRenderPass();
 
 		RHICmdList.Transition(FRHITransitionInfo(&SrcSurface, ERHIAccess::SRVGraphicsPixel, ERHIAccess::Present));
-#else
-		// FScreenPS lives in Engine.
-		checkNoEntry();
-#endif
 	}
 	else
 	{

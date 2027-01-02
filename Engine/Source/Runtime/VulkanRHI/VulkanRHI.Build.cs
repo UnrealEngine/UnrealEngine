@@ -44,15 +44,16 @@ public class VulkanRHI : ModuleRules
 			}
 		);
 
-		PrivateIncludePathModuleNames.Add("Shaders");
-
-		if (Target.bCompileAgainstEngine)
-		{
-			PrivateDependencyModuleNames.AddRange(["Engine", "HeadMountedDisplay"]);
-		}
+		// The HMD interfaces are found through modular features, so only their headers are needed.
+		PrivateIncludePathModuleNames.AddRange(["HeadMountedDisplay", "Shaders"]);
 
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
+			if (Target.bCompileAgainstEngine)
+			{
+				PrivateDependencyModuleNames.Add("Engine"); // PSOMetrics.h
+			}
+
 			PrivateIncludePathModuleNames.AddRange(
 				new string[]
 				{

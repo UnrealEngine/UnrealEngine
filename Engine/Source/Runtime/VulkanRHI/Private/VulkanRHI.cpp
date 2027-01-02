@@ -22,6 +22,7 @@
 #include "GlobalShader.h"
 #include "GlobalRenderResources.h"
 #include "HardwareInfo.h"
+#include "IHeadMountedDisplayModule.h"
 #include "RenderingThread.h"
 #include "RHICore.h"
 #include "VulkanResourceCollection.h"
@@ -58,10 +59,6 @@ TAtomic<uint64> GVulkanBufferViewHandleIdCounter{ 0 };
 TAtomic<uint64> GVulkanImageViewHandleIdCounter{ 0 };
 TAtomic<uint64> GVulkanSamplerHandleIdCounter{ 0 };
 TAtomic<uint64> GVulkanDSetLayoutHandleIdCounter{ 0 };
-
-#if WITH_ENGINE
-#include "IHeadMountedDisplayModule.h"
-#endif
 
 #define LOCTEXT_NAMESPACE "VulkanRHI"
 
@@ -224,7 +221,7 @@ static VkPhysicalDevice SelectPhysicalDevice(VkInstance InInstance)
 	}
 
 	// Allow HMD to override which graphics adapter is chosen, so we pick the adapter where the HMD is connected
-#if VULKAN_ENABLE_DESKTOP_HMD_SUPPORT && WITH_ENGINE
+#if VULKAN_ENABLE_DESKTOP_HMD_SUPPORT
 	if (IHeadMountedDisplayModule::IsAvailable())
 	{
 		static_assert(sizeof(uint64) == VK_LUID_SIZE);
@@ -554,9 +551,7 @@ void FVulkanDynamicRHI::Init()
 {
 	InitInstance();
 
-#if WITH_ENGINE
 	bIsStandaloneStereoDevice = IHeadMountedDisplayModule::IsAvailable() && IHeadMountedDisplayModule::Get().IsStandaloneStereoOnlyDevice();
-#endif
 
 	// Engine registers r.Streaming.PoolSize; a game without Engine has no streaming pool.
 	static const auto CVarStreamingTexturePoolSize = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Streaming.PoolSize"));

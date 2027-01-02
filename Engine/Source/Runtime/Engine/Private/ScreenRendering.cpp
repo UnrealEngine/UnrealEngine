@@ -12,7 +12,6 @@
 TGlobalResource<FScreenVertexDeclaration> GScreenVertexDeclaration;
 
 // Shader implementations.
-IMPLEMENT_SHADER_TYPE(, FScreenPS, TEXT("/Engine/Private/ScreenPixelShader.usf"), TEXT("Main"), SF_Pixel);
 IMPLEMENT_SHADER_TYPE(, FScreenFromSlice0PS, TEXT("/Engine/Private/ScreenPixelShader.usf"), TEXT("Main"), SF_Pixel);
 IMPLEMENT_SHADER_TYPE(, FScreenUnwrapSlicesPS, TEXT("/Engine/Private/ScreenPixelShader.usf"), TEXT("MainUnwrap"), SF_Pixel);
 IMPLEMENT_SHADER_TYPE(,FScreenPSInvertAlpha,TEXT("/Engine/Private/ScreenPixelShader.usf"),TEXT("MainInvertAlpha"),SF_Pixel);
