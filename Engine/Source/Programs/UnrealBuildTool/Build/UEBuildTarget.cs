@@ -7954,7 +7954,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Sets up the binaries for the target.
 		/// </summary>
-		protected void SetupBinaries(ILogger logger)
+		internal void SetupBinaries(ILogger logger)
 		{
 			// If we're using the new method for specifying binaries, fill in the binary configurations now
 			if (Rules.LaunchModuleName == null)
@@ -7969,6 +7969,14 @@ namespace UnrealBuildTool
 			DirectoryReference intermediateDirectory = launchModule.RulesFile.IsUnderDirectory(Unreal.EngineDirectory) && !ShouldCompileMonolithic()
 				? DirectoryReference.Combine(EngineIntermediateDirectory.ParentDirectory!, Configuration.ToString())
 				: ProjectIntermediateDirectory;
+
+			// The families of a module's test program write the same executable, and virtual paths hide which family's intermediate folder it is linked from.
+			// A subfolder named after the family makes their link command lines differ, so building another family links the executable again.
+			// The last folder stays the configuration, because a tool chain can take the name of the configuration from it.
+			if (Rules.InnerTestTargetRules?.ModuleTestsFamily is string moduleTestsFamily)
+			{
+				intermediateDirectory = DirectoryReference.Combine(intermediateDirectory, moduleTestsFamily, Configuration.ToString());
+			}
 
 			// Construct the output paths for this target's executable
 			DirectoryReference outputDirectory;
