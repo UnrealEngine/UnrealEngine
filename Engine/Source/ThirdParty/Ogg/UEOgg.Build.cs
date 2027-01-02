@@ -24,7 +24,7 @@ public class UEOgg : ModuleRules
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			string BinDir = "$(EngineDir)/Binaries/ThirdParty/Ogg/Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
-			LibDir = Path.Combine(OggLibPath, "Win64", "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
+			LibDir = Path.Combine(OggLibPath, "win64", "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
 
 			if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
 			{

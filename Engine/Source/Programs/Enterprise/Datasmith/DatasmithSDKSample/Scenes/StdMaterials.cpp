@@ -9,7 +9,7 @@
 
 #include "DatasmithSceneExporter.h"
 #include "Misc/Paths.h"
-#include "HAL/PlatformFilemanager.h"
+#include "HAL/PlatformFileManager.h"
 #include "DatasmithSceneFactory.h"
 #include "DatasmithMesh.h"
 #include "DatasmithMeshExporter.h"

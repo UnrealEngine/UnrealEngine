@@ -21,7 +21,7 @@ public class DX12 : ModuleRules
 			});
 
 			// D3DX12 extensions, mainly the residency helper from DirectX-Graphics-Samples
-			PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "Windows", "D3DX12", "include"));
+			PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "Windows", "D3DX12", "Include"));
 		}
 	}
 }

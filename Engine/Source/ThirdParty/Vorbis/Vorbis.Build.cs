@@ -27,7 +27,7 @@ public class Vorbis : ModuleRules
 			}
 			else
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(VorbisLibPath, "win64", "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(), "libvorbis_64.lib"));
+				PublicAdditionalLibraries.Add(Path.Combine(VorbisLibPath, "Win64", "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(), "libvorbis_64.lib"));
 				PublicDelayLoadDLLs.Add("libvorbis_64.dll");
 
 				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/Vorbis/Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/libvorbis_64.dll");

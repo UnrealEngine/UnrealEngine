@@ -6,7 +6,7 @@
 
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
-#include "Windows/MinimalWindowsAPI.h"
+#include "Windows/MinimalWindowsApi.h"
 // END EPIC MOD
 #include "LC_AllocatorStats.h"
 

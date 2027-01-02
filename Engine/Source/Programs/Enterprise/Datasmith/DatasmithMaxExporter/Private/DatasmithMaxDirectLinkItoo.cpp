@@ -21,7 +21,7 @@ MAX_INCLUDES_END
 #include "itreesinterface.H"
 #pragma warning( pop )
 
-#include "ircinterface.H"
+#include "ircinterface.h"
 #endif // WITH_ITOO_INTERFACE
 
 namespace DatasmithMaxDirectLink

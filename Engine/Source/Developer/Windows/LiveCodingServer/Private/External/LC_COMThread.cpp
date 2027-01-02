@@ -11,7 +11,7 @@
 #include "LC_Logging.h"
 #include "LC_Platform.h"
 #include "LC_Foundation_Windows.h"
-#include "Windows/MinimalWindowsAPI.h"
+#include "Windows/MinimalWindowsApi.h"
 #include <objidl.h>
 
 #include "Windows/AllowWindowsPlatformAtomics.h"

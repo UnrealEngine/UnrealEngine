@@ -14,7 +14,7 @@
 #include "RenderCore.h"
 
 #if VULKAN_QUERY_CALLSTACK
-#include "HAL/PlatformStackwalk.h"
+#include "HAL/PlatformStackWalk.h"
 #endif
 
 static int32 GTimestampQueryStage = 0;
