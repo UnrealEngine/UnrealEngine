@@ -14,6 +14,7 @@
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Animation/Skeleton.h"
+#include "ComponentReregisterContext.h"
 #include "Materials/MaterialInterface.h"
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"

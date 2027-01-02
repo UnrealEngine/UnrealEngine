@@ -9,6 +9,7 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
 #include "ChaosOutfitAsset/OutfitAssetPrivate.h"
+#include "ComponentReregisterContext.h"
 #include "Dataflow/DataflowContextAssetStore.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"

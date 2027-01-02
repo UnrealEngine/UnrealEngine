@@ -76,6 +76,13 @@ bool FSkeletalMeshExtensionReferenceSkeletonTest::RunTest(const FString& Paramet
 	Mesh->GetPartial<FSkinnedAssetExtension>().UpdateReferenceSkeleton();
 	TestEqual(TEXT("The mesh has the virtual bone too"), Mesh->GetRefSkeleton().GetNum(), 4);
 
+	// Catches: an old mesh whose duplicate bones are removed together with its virtual bones
+	const TArray<FDerivedBoneInfo, TInlineAllocator<8>> DerivedBones = Mesh->GetPartial<FSkinnedAssetExtension>().GetDerivedBones();
+	if (TestEqual(TEXT("The skeleton adds one bone"), DerivedBones.Num(), 1))
+	{
+		TestEqual(TEXT("It is the virtual bone"), DerivedBones[0].Name, VirtualBone);
+	}
+
 	// Duplicating loads the copy and post loads it
 	Mesh->SetRefSkeleton(MakeBones({ TEXT("A"), TEXT("B") }));
 	USkeletalMesh* Copy = DuplicateObject<USkeletalMesh>(Mesh, GetTransientPackage());
@@ -91,6 +98,7 @@ bool FSkeletalMeshExtensionReferenceSkeletonTest::RunTest(const FString& Paramet
 	Mesh->SetRefSkeleton(MakeBones({ TEXT("A") }));
 	Mesh->GetPartial<FSkinnedAssetExtension>().UpdateReferenceSkeleton();
 	TestEqual(TEXT("Without a skeleton the mesh keeps its own bones"), Mesh->GetRefSkeleton().GetNum(), 2);
+	TestTrue(TEXT("Without a skeleton no bones are added"), Mesh->GetPartial<FSkinnedAssetExtension>().GetDerivedBones().IsEmpty());
 	return true;
 }
 

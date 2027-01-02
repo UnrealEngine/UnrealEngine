@@ -11,7 +11,8 @@
 #include "Animation/MorphTarget.h"
 #endif //WITH_EDITOR
 #include "Async/AsyncWork.h"
-#include "SkinnedMeshComponentScopes.h"
+#include "Engine/SkinnedAssetBuildScope.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API ENGINE_API
 
@@ -44,7 +45,8 @@ public:
 class FSkinnedAssetBuildContext : public FSkinnedAssetCompilationContext
 {
 public:
-	TUniquePtr<class FSkinnedMeshComponentRecreateRenderStateContext> RecreateRenderStateContext;
+	/** Ends when the context is destroyed, after the build is finished. Null if the asset needs none. */
+	TUniquePtr<ISkinnedAssetBuildScope> BuildScope;
 };
 
 class FSkinnedAsyncTaskContext : public FSkinnedAssetCompilationContext

@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/IndirectArray.h"
 #include "CoreTypes.h"
+#include "Engine/SkinnedAssetBuildScope.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -19,7 +20,7 @@ class USkeletalMesh;
 class USkinnedAsset;
 
 /** Used to recreate all skinned mesh components for a given skinned asset. */
-class FSkinnedMeshComponentRecreateRenderStateContext
+class FSkinnedMeshComponentRecreateRenderStateContext : public ISkinnedAssetBuildScope
 {
 public:
 
@@ -30,7 +31,7 @@ public:
 	UE_API FSkinnedMeshComponentRecreateRenderStateContext(TArrayView<USkinnedAsset*> InSkinnedAssets, bool InRefreshBounds = false);
 
 	/** Destructor: recreates render state for all components that had their render states destroyed in the constructor. */
-	UE_API ~FSkinnedMeshComponentRecreateRenderStateContext();
+	UE_API virtual ~FSkinnedMeshComponentRecreateRenderStateContext() override;
 
 	/** Gets the number of components gathered from the constructor. */
 	int32 NumComponents() const { return SkinnedMeshComponents.Num(); }

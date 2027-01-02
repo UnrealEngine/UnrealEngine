@@ -9,6 +9,7 @@
 #include "Animation/Skeleton.h"
 #include "AssetCompilingManager.h"
 #include "BoneWeights.h"
+#include "ClothingAssetBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
@@ -51,6 +52,7 @@
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::SkeletalMeshBuildData::Tests
 {
@@ -945,6 +947,17 @@ bool FLegacyClothingSectionsTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// The clothing types are in modules above this one
+	const UClass* ClothingType = FindObject<UClass>(nullptr, TEXT("/Script/ClothingSystemRuntimeCommon.ClothingAssetCommon"));
+	const FStructProperty* ClothingGuidProperty = ClothingType ? FindFProperty<FStructProperty>(ClothingType, TEXT("AssetGuid")) : nullptr;
+	if (!TestNotNull(TEXT("The clothing type has a GUID"), ClothingGuidProperty) || !ClothingGuidProperty)
+	{
+		return false;
+	}
+	UClothingAssetBase* Clothing = NewObject<UClothingAssetBase>(OldMesh, ClothingType);
+	*ClothingGuidProperty->ContainerPtrToValuePtr<FGuid>(Clothing) = ClothingGuid;
+	OldMesh->GetPartial<FSkeletalMeshEngineData>().SetMeshClothingAssets({ nullptr, Clothing });
+
 	OldMesh->GetPartial<FSkeletalMeshBuildData>().RemoveLegacyClothingSections();
 	const FSkeletalMeshLODModel& OldModel = OldMesh->GetImportedModel()->LODModels[0];
 	if (!TestEqual(TEXT("The copy is removed"), OldModel.Sections.Num(), 1))
@@ -954,6 +967,7 @@ bool FLegacyClothingSectionsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The copy's vertices are removed"), static_cast<int32>(OldModel.NumVertices), 3);
 	TestEqual(TEXT("The copy's indices are removed"), OldModel.IndexBuffer.Num(), 3);
 	TestTrue(TEXT("The original section has the clothing"), OldModel.Sections[0].HasClothingData() && OldModel.Sections[0].ClothingData.AssetGuid == ClothingGuid);
+	TestEqual(TEXT("The original section refers to the clothing asset"), static_cast<int32>(OldModel.Sections[0].CorrespondClothAssetIndex), 1);
 	TestEqual(TEXT("The original section has the copy's bones"), OldModel.Sections[0].BoneMap.Num(), 1);
 	TestFalse(TEXT("The original section isn't a legacy one any more"), OldModel.Sections[0].bLegacyClothingSection_DEPRECATED);
 	TestTrue(TEXT("The user data of the original section has the clothing"), OldModel.UserSectionsData.FindChecked(0).ClothingData.AssetGuid == ClothingGuid);

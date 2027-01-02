@@ -8,7 +8,6 @@
 #if WITH_EDITOR
 
 #include "Animation/AnimSequence.h"
-#include "ClothingAssetBase.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
@@ -39,7 +38,6 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryHasher.h"
 #include "Serialization/MemoryWriter.h"
-#include "SkeletalMeshEngineData.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshBuildDDCKey.h"
 #include "StaticMeshBuildGlobals.h"
@@ -315,45 +313,6 @@ FGuid FSkeletalMeshBuildData::ComputeLODInfoKey(
 	return Guid;
 }
 
-// Fold each bound section's cloth render data guid into the derived data key in section order
-static void AppendClothingRenderDataToDDCKey(const USkeletalMesh& SkeletalMesh, FString& OutKeySuffix)
-{
-	// Map each clothing asset's binding guid to its render data guid
-	TMap<FGuid, FGuid> BindingToRenderDataGuid;
-	for (const UClothingAssetBase* const ClothingAsset : SkeletalMesh.GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets())
-	{
-		if (ClothingAsset)
-		{
-			if (const FGuid RenderDataKeyGuid = ClothingAsset->GetRenderDataKeyGuid(); RenderDataKeyGuid.IsValid())
-			{
-				BindingToRenderDataGuid.Add(ClothingAsset->GetAssetGuid(), RenderDataKeyGuid);
-			}
-		}
-	}
-	if (BindingToRenderDataGuid.IsEmpty())
-	{
-		return;
-	}
-
-	// Append each bound section's LOD index, imported section index, and render data guid, so moving a cloth to another section re-keys.
-	// Bone chunking makes the section order platform dependent, so the imported section index identifies the section.
-	const TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMesh.GetImportedModel()->LODModels;
-	for (int32 LODIndex = 0; LODIndex < LODModels.Num(); ++LODIndex)
-	{
-		for (const FSkelMeshSection& Section : LODModels[LODIndex].Sections)
-		{
-			if (Section.ChunkedParentSectionIndex == INDEX_NONE && Section.ClothingData.AssetGuid.IsValid())  // Only parent sections own a cloth binding
-			{
-				if (const FGuid* const RenderDataKeyGuid = BindingToRenderDataGuid.Find(Section.ClothingData.AssetGuid))
-				{
-					OutKeySuffix += FString::Printf(TEXT("%d_%d_"), LODIndex, Section.OriginalDataSectionIndex);
-					OutKeySuffix += RenderDataKeyGuid->ToString(EGuidFormats::Digits);
-				}
-			}
-		}
-	}
-}
-
 //Serialize the LODInfo and append the result to the KeySuffix to build the LODInfo part of the DDC KEY
 //Note: this serializer is only used to build the mesh DDC key, no versioning is required
 static void SerializeLODInfoForDDC(USkeletalMesh& SkeletalMesh, const ITargetPlatform* TargetPlatform, bool bUseDirectConversion, FString& KeySuffix)
@@ -386,7 +345,7 @@ static void SerializeLODInfoForDDC(USkeletalMesh& SkeletalMesh, const ITargetPla
 bool FSkeletalMeshBuildData::IsNaniteFallbackPotentiallyReduced() const
 {
 	const USkeletalMesh& Mesh = GetOwner();
-	const bool bHasClothing = Mesh.GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Num() > 0;
+	const bool bHasClothing = Mesh.GetPartial<FSkinnedAssetExtension>().HasClothingAssets();
 	const bool bHasMorphTargets = Mesh.GetNumMorphTargets() > 0;
 
 	// A mesh deformed over the vertices of its LOD 0 (morph targets, clothing, and the mesh deformers Support Nanite Deformation is for,
@@ -433,7 +392,7 @@ FString FSkeletalMeshBuildData::BuildDerivedDataKey(const ITargetPlatform* Targe
 	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
 	KeySuffix += TmpPartialKeySuffix;
 
-	AppendClothingRenderDataToDDCKey(Mesh, KeySuffix);
+	Mesh.GetPartial<FSkinnedAssetExtension>().AppendDerivedDataKey(KeySuffix);
 
 	// Only part of the key; the build doesn't read it
 	KeySuffix += FString::FromInt(EngineSettings->MaxGPUSkinBones);
@@ -522,7 +481,7 @@ FString FSkeletalMeshBuildData::BuildDerivedDataKey(const ITargetPlatform* Targe
 		KeySuffix += TEXT("_NSK_WIP_3");
 
 		// Nanite cloth data version. Only meshes with clothing assets are affected, so other meshes keep their key.
-		if (Mesh.GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().Num() > 0)
+		if (Mesh.GetPartial<FSkinnedAssetExtension>().HasClothingAssets())
 		{
 			KeySuffix += GNaniteClothDataVersion;
 		}

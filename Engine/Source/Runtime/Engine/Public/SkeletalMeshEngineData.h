@@ -52,6 +52,14 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	// (FPartialClass::Destructor), so this only keeps the destructor consistent with the virtual functions (C4265).
 	virtual ~FSkeletalMeshEngineData();
 
+	/** Creates the import data of a new mesh. */
+	void PostInitProperties();
+
+#if WITH_EDITOR
+	/** Checks that the mesh has a skeleton, and one that is compatible with it. Returns NotValidated when it finds nothing wrong. */
+	EDataValidationResult IsDataValid(FDataValidationContext& Context) const;
+#endif
+
 	UE_API USkeleton* GetSkeleton();
 	UFUNCTION(BlueprintGetter)
 	UE_API const USkeleton* GetSkeleton() const;
@@ -229,6 +237,11 @@ struct FSkeletalMeshEngineData : public IInterface_CollisionDataProvider, public
 	UE_API const FPreviewAssetAttachContainer& GetPreviewAttachedAssetContainer() const;
 	UE_API void SetPreviewAttachedAssetContainer(const FPreviewAssetAttachContainer& InPreviewAttachedAssetContainer);
 
+#if WITH_EDITOR
+	/** Removes the assets attached to the preview that can't be loaded, and returns how many there were. */
+	UE_API int32 ValidatePreviewAttachedObjects();
+#endif
+
 	/** Clothing of old assets, which the post load converts to clothing assets. */
 	UE_API TArray<FClothingAssetData_Legacy>& GetClothingAssets_DEPRECATED();
 #endif
@@ -333,6 +346,7 @@ protected:
 	TObjectPtr<UMeshDeformerCollection> TargetMeshDeformers;
 
 private:
+	friend struct FSkeletalMeshExtension;
 	friend class USkeletalMesh;
 
 	bool IsSocketOnMesh(const FName& InSocketName) const;

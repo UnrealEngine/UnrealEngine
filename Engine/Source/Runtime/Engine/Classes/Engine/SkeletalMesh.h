@@ -2036,7 +2036,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	static UE_API void DeclareCustomVersions(FArchive& Ar, const UClass* SpecificSubclass);
 #endif
-	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
 	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
@@ -2097,16 +2096,6 @@ public:
 	 * USkinnedAsset interface.
 	 */
 	UE_API virtual FMatrix GetComposedRefPoseMatrix( int32 InBoneIndex ) const override;
-
-#if WITH_EDITOR
-	/**
-	* Makes sure all attached objects are valid and removes any that aren't.
-	*
-	* @return		NumberOfBrokenAssets
-	*/
-	UE_API int32 ValidatePreviewAttachedObjects();
-
-#endif // #if WITH_EDITOR
 
 	/**
 	* Verify SkeletalMeshLOD is set up correctly	

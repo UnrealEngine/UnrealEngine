@@ -23,9 +23,11 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkinnedMeshComponentScopes.h"
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
+#include "Misc/DataValidation.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
 #endif
@@ -40,6 +42,39 @@
 #define LOCTEXT_NAMESPACE "SkeletalMesh"
 
 FSkeletalMeshEngineData::~FSkeletalMeshEngineData() = default;
+
+void FSkeletalMeshEngineData::PostInitProperties()
+{
+#if WITH_EDITORONLY_DATA
+	USkeletalMesh& Mesh = GetOwner();
+	if (!Mesh.HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SetAssetImportData(NewObject<UAssetImportData>(&Mesh, TEXT("AssetImportData")));
+	}
+#endif
+}
+
+#if WITH_EDITOR
+
+EDataValidationResult FSkeletalMeshEngineData::IsDataValid(FDataValidationContext& Context) const
+{
+	const USkeleton* const MeshSkeleton = GetSkeleton();
+	if (!MeshSkeleton)
+	{
+		Context.AddError(LOCTEXT("SkeletalMeshValidation_NoSkeleton", "This skeletal mesh asset has no Skeleton. Skeletal mesh asset need a valid skeleton."));
+		return EDataValidationResult::Invalid;
+	}
+
+	if (!MeshSkeleton->IsCompatibleMesh(&GetOwner()))
+	{
+		Context.AddError(FText::Format(LOCTEXT("SkeletalMeshValidation_IncompatibleSkeleton", "This skeletal mesh asset has an incompatible Skeleton '{0}'. Assign a compatible skeleton to this skeletal mesh asset."), FText::FromString(GetPathNameSafe(MeshSkeleton))));
+		return EDataValidationResult::Invalid;
+	}
+
+	return EDataValidationResult::NotValidated;
+}
+
+#endif // WITH_EDITOR
 
 USkeleton* FSkeletalMeshEngineData::GetSkeleton()
 {
@@ -884,6 +919,20 @@ void FSkeletalMeshEngineData::SetPreviewAttachedAssetContainer(const FPreviewAss
 	GetOwner().WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::PreviewAttachedAssetContainer);
 	PreviewAttachedAssetContainer = InPreviewAttachedAssetContainer;
 }
+
+#if WITH_EDITOR
+
+int32 FSkeletalMeshEngineData::ValidatePreviewAttachedObjects()
+{
+	const int32 NumBrokenAssets = GetPreviewAttachedAssetContainer().ValidatePreviewAttachedObjects();
+	if (NumBrokenAssets > 0)
+	{
+		GetOwner().MarkPackageDirty();
+	}
+	return NumBrokenAssets;
+}
+
+#endif // WITH_EDITOR
 
 TArray<FClothingAssetData_Legacy>& FSkeletalMeshEngineData::GetClothingAssets_DEPRECATED()
 {

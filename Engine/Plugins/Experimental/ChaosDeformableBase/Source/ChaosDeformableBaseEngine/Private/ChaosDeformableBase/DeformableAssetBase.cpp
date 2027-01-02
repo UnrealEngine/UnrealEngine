@@ -366,7 +366,7 @@ void UChaosDeformableAssetBase::BeginBuildInternal(FSkinnedAssetBuildContext& Co
 	SetInternalFlags(EInternalObjectFlags::Async);
 
 	// Unregister all instances of this component
-	Context.RecreateRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
+	Context.BuildScope = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
 
 	// Release the render data resources.
 	ReleaseResources();

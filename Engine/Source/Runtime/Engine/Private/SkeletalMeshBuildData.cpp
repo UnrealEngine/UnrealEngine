@@ -7,10 +7,10 @@
 #include "Algo/NoneOf.h"
 #include "Algo/Transform.h"
 #include "Animation/MorphTarget.h"
-#include "ClothingAssetBase.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "IMeshReductionInterfaces.h"
 #include "IMeshReductionManagerModule.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -967,10 +967,7 @@ void FSkeletalMeshBuildData::RemoveLegacyClothingSections()
 							Section.ClothMappingDataLODs = DuplicatedSection.ClothMappingDataLODs;
 						}
 
-						Section.CorrespondClothAssetIndex = Mesh.GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets().IndexOfByPredicate([&Section](const UClothingAssetBase* CurrAsset)
-						{
-							return CurrAsset && CurrAsset->GetAssetGuid() == Section.ClothingData.AssetGuid;
-						});
+						Section.CorrespondClothAssetIndex = Mesh.GetPartial<FSkinnedAssetExtension>().GetClothingAssetIndex(Section.ClothingData.AssetGuid);
 
 						Section.BoneMap = DuplicatedSection.BoneMap;
 						Section.bLegacyClothingSection_DEPRECATED = false;

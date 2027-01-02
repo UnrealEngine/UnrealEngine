@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include "ClothingAssetBase.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkinnedAssetExtension.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 #include "SkeletalMeshExtensionTestTypes.generated.h"
 
@@ -94,4 +97,58 @@ private:
 	TArray<FSkeletalMaterial> Materials;
 	FPerPlatformInt MinLod;
 	FPerPlatformBool DisableBelowMinLodStripping;
+};
+
+/** Clothing that counts the calls it gets. */
+UCLASS(HideDropdown)
+class USkeletalMeshExtensionTestClothing : public UClothingAssetBase
+{
+	GENERATED_BODY()
+
+public:
+	void SetGuids(const FGuid& InAssetGuid, const FGuid& InRenderDataKeyGuid)
+	{
+		AssetGuid = InAssetGuid;
+		RenderDataKeyGuid = InRenderDataKeyGuid;
+	}
+
+	virtual void PostLoad() override
+	{
+		Super::PostLoad();
+		++NumPostLoads;
+	}
+
+	virtual FGuid GetRenderDataKeyGuid() const override
+	{
+		return RenderDataKeyGuid;
+	}
+
+	virtual void GetSkinnedAssetDependencies(TArray<USkinnedAsset*>& OutDependencies) const override
+	{
+		OutDependencies.Append(Dependencies);
+	}
+
+	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override
+	{
+		++NumLODBiasUpdates;
+		ModelGuidAtLODBiasUpdate = SkeletalMesh->GetImportedModel()->SkeletalMeshModelGUID;
+	}
+
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) override
+	{
+		++NumUnbinds;
+	}
+
+	// The other functions that UClothingAssetBase declares with PURE_VIRTUAL. Builds with CHECK_PUREVIRTUALS need all of them.
+	virtual bool BindToSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex, const int32 InAssetLodIndex) override { return false; }
+	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override {}
+	virtual void RefreshBoneMapping(USkeletalMesh* InSkelMesh) override {}
+	virtual void PostUpdateAllAssets() override {}
+
+	TArray<USkinnedAsset*> Dependencies;
+	FGuid RenderDataKeyGuid;
+	FGuid ModelGuidAtLODBiasUpdate;
+	int32 NumPostLoads = 0;
+	int32 NumLODBiasUpdates = 0;
+	int32 NumUnbinds = 0;
 };

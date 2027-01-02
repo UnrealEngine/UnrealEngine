@@ -385,7 +385,7 @@ void FAnimationEditorPreviewScene::ValidatePreviewAttachedAssets(USkeletalMesh* 
 	int32 NumBrokenAssets = GetEditableSkeleton().IsValid() ? GetEditableSkeleton()->ValidatePreviewAttachedObjects() : 0;
 	if (PreviewSkeletalMesh)
 	{
-		NumBrokenAssets += PreviewSkeletalMesh->ValidatePreviewAttachedObjects();
+		NumBrokenAssets += PreviewSkeletalMesh->GetPartial<FSkeletalMeshEngineData>().ValidatePreviewAttachedObjects();
 	}
 
 	if (NumBrokenAssets > 0)

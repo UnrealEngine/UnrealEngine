@@ -5,8 +5,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetExtension.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -145,6 +147,47 @@ bool FSkinnedMeshRecreateRenderStateScopeTest::RunTest(const FString& Parameters
 		TestFalse(TEXT("No mesh: the component of the other mesh has no render state in the scope"), Scene.Other->IsRenderStateCreated());
 	}
 	Scene.TestRestored(*this, TEXT("No mesh"));
+
+	return true;
+}
+
+/** The scope that a mesh is built in is known only by its interface, and recreates the render state at its end. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinnedMeshBuildScopeTest,
+	"System.Engine.SkinnedMesh.ComponentScopes.Build",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkinnedMeshBuildScopeTest::RunTest(const FString& Parameters)
+{
+	if (!CanRunScopesTest(*this))
+	{
+		return true;
+	}
+
+	// Components elsewhere may use the asset itself
+	FScopesTestScene Scene;
+	if (!Scene.Create(*this, /*bCopyMesh*/ true))
+	{
+		return false;
+	}
+
+	{
+		const TUniquePtr<ISkinnedAssetBuildScope> Scope = Scene.Mesh->GetPartial<FSkinnedAssetExtension>().BeginBuild();
+		TestTrue(TEXT("Build: a mesh has a scope"), Scope.IsValid());
+		TestFalse(TEXT("Build: the first component has no render state in the scope"), Scene.First->IsRenderStateCreated());
+		TestFalse(TEXT("Build: the second component has no render state in the scope"), Scene.Second->IsRenderStateCreated());
+		TestTrue(TEXT("Build: the component of the other mesh keeps its render state"), Scene.Other->IsRenderStateCreated());
+	}
+	Scene.TestRestored(*this, TEXT("Build"));
+	if (!Scene.First->IsRenderStateCreated())
+	{
+		return false;
+	}
+
+	// Registering a component again creates the render state that it lost
+	Scene.First->GetPrimitiveComponentInterface()->DestroyRenderState();
+	TestFalse(TEXT("ReregisterComponents: the first component has no render state before"), Scene.First->IsRenderStateCreated());
+	Scene.Mesh->GetPartial<FSkinnedAssetExtension>().ReregisterComponents();
+	Scene.TestRestored(*this, TEXT("ReregisterComponents"));
 
 	return true;
 }

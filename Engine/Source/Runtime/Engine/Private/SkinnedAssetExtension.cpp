@@ -47,3 +47,64 @@ bool FSkinnedAssetExtension::NeedsHalfEdgeBuffer() const
 void FSkinnedAssetExtension::ApplyDefaultSkinWeightProfile(int32 LODIndex, FSkinWeightProfilesData& ProfilesData)
 {
 }
+
+#if WITH_EDITORONLY_DATA
+
+void FSkinnedAssetExtension::SerializeLegacyEditorData(FArchive& Ar)
+{
+}
+
+TArray<FDerivedBoneInfo, TInlineAllocator<8>> FSkinnedAssetExtension::GetDerivedBones() const
+{
+	return {};
+}
+
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+
+TUniquePtr<ISkinnedAssetBuildScope> FSkinnedAssetExtension::BeginBuild()
+{
+	return nullptr;
+}
+
+void FSkinnedAssetExtension::GetBuildDependencies(TArray<USkinnedAsset*>& OutDependencies) const
+{
+}
+
+void FSkinnedAssetExtension::AppendDerivedDataKey(FString& KeySuffix) const
+{
+}
+
+bool FSkinnedAssetExtension::HasClothingAssets() const
+{
+	return false;
+}
+
+int32 FSkinnedAssetExtension::GetClothingAssetIndex(const FGuid& AssetGuid) const
+{
+	return INDEX_NONE;
+}
+
+void FSkinnedAssetExtension::PostLoadClothing()
+{
+}
+
+void FSkinnedAssetExtension::UnbindUnusedClothing()
+{
+}
+
+void FSkinnedAssetExtension::UpdateClothingLODBias()
+{
+}
+
+bool FSkinnedAssetExtension::OnPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	return false;
+}
+
+void FSkinnedAssetExtension::ReregisterComponents()
+{
+}
+
+#endif // WITH_EDITOR

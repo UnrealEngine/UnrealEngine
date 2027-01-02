@@ -62,11 +62,11 @@
 #include "UObject/DevObjectVersion.h"
 #include "UnrealEngine.h"
 #include "EditorFramework/AssetImportData.h"
-#include "ClothingAssetBase.h"
 #include "Async/Async.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
+#include "Misc/ScopeExit.h"
 #include "PlatformInfo.h"
 #include "Animation/SkinWeightProfileManager.h"
 #include "BoneWeights.h"
@@ -307,18 +307,6 @@ bool USkeletalMesh::HasValidNaniteData() const
 	}
 
 	return false;
-}
-
-void USkeletalMesh::PostInitProperties()
-{
-#if WITH_EDITORONLY_DATA
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		GetPartial<FSkeletalMeshEngineData>().SetAssetImportData(NewObject<UAssetImportData>(this, TEXT("AssetImportData")));
-	}
-#endif
-
-	Super::PostInitProperties();
 }
 
 FBoxSphereBounds USkeletalMesh::GetBounds() const
@@ -613,19 +601,12 @@ void USkeletalMesh::CacheClothDependencies()
 {
 	ClothDependencyCache.Reset();
 	TArray<USkinnedAsset*> Dependencies;
-	for (UClothingAssetBase* const ClothingAsset : GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets())
+	GetPartial<FSkinnedAssetExtension>().GetBuildDependencies(Dependencies);
+	for (USkinnedAsset* const Dependency : Dependencies)
 	{
-		if (ClothingAsset)
+		if (Dependency)
 		{
-			Dependencies.Reset();
-			ClothingAsset->GetSkinnedAssetDependencies(Dependencies);
-			for (USkinnedAsset* const Dependency : Dependencies)
-			{
-				if (Dependency)
-				{
-					ClothDependencyCache.AddUnique(Dependency);
-				}
-			}
+			ClothDependencyCache.AddUnique(Dependency);
 		}
 	}
 }
@@ -1152,7 +1133,6 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	static const FName RayTracingMinLODPropName = GET_MEMBER_NAME_CHECKED(USkeletalMesh, RayTracingMinLOD);
 	static const FName ClothLODBiasModePropName = GET_MEMBER_NAME_CHECKED(USkeletalMesh, ClothLODBiasMode);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	static const FName PhysicsAssetPropName = FSkeletalMeshEngineData::GetPhysicsAssetMemberName();
 
 	check(IsInGameThread());
 
@@ -1163,9 +1143,11 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	}
 	
 	//Block any re-entrant call by incrementing PostEditChangeStackCounter. It will be decremented when we exit scope.
-	constexpr bool bCallPostEditChange = false;
-	constexpr bool bReRegisterComponents = false;
-	FScopedSkeletalMeshPostEditChange BlockRecursiveCallScope(this, bCallPostEditChange, bReRegisterComponents);
+	StackPostEditChange();
+	ON_SCOPE_EXIT
+	{
+		UnStackPostEditChange();
+	};
 
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	
@@ -1177,13 +1159,7 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		 PropertyThatChanged->GetFName() == ClothLODBiasModePropName))
 	{
 		// Update the extra cloth deformer mapping LOD bias using this cloth entry
-		for (UClothingAssetBase* const ClothingAsset : GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets())
-		{
-			if (ClothingAsset)
-			{
-				ClothingAsset->UpdateAllLODBiasMappings(this);
-			}
-		}
+		GetPartial<FSkinnedAssetExtension>().UpdateClothingLODBias();
 
 		// Invalidate the DDC, since the bias mappings are cached with the mesh sections, this needs to be done before the call to Build()
 		InvalidateDeriveDataCacheGUID();
@@ -1199,19 +1175,9 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		bHasToReregisterComponent = true;
 	}
 
-	if( GIsEditor &&
-		PropertyThatChanged &&
-		PropertyThatChanged->GetFName() == PhysicsAssetPropName )
+	if (GetPartial<FSkinnedAssetExtension>().OnPropertyChanged(PropertyChangedEvent))
 	{
-		RefreshSkelMeshOnPhysicsAssetChange(this);
-	}
-
-	if ( GIsEditor &&
-		 PropertyThatChanged &&
-		 PropertyThatChanged->GetFName() == FSkeletalMeshEngineData::GetEnablePerPolyCollisionMemberName()
-		)
-	{
-		GetPartial<FSkeletalMeshEngineData>().BuildPhysicsData();
+		bHasToReregisterComponent = true;
 	}
 
 	if (FProperty* MemberProperty = PropertyChangedEvent.MemberProperty)
@@ -1226,14 +1192,9 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		}
 	}
 		
-	if (PropertyThatChanged && PropertyThatChanged->GetFName() == FSkeletalMeshEngineData::GetPostProcessAnimBlueprintMemberName())
-	{
-		bHasToReregisterComponent = true;
-	}
-
 	if (bHasToReregisterComponent)
 	{
-		FScopedSkeletalMeshReregisterContexts ReregisterContext(this);
+		GetPartial<FSkinnedAssetExtension>().ReregisterComponents();
 	}
 
 	// Those are already handled by the Build method, no need to process those if Build() has been called.
@@ -1282,7 +1243,7 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	//The stack counter here should be 1 since the BlockRecursiveCallScope protection has the lock and it will be decrement to 0 when we get out of the function scope
+	//The stack counter here should be 1 since the scope exit above has the lock and it will be decrement to 0 when we get out of the function scope
 	check(PostEditChangeStackCounter == 1);
 }
 
@@ -1333,9 +1294,7 @@ void USkeletalMesh::PostEditUndo()
 
 	Super::PostEditUndo();
 	
-	{
-		FScopedSkeletalMeshReregisterContexts ReregisterContext(this);
-	}
+	GetPartial<FSkinnedAssetExtension>().ReregisterComponents();
 
 	RebuildMorphTargetIndexMap();
 
@@ -1396,23 +1355,8 @@ EDataValidationResult USkeletalMesh::IsDataValid(FDataValidationContext& Context
 	// Do not validate a cooked skeletal mesh asset.
 	if (GetPackage()->HasAnyPackageFlags(PKG_Cooked) == false)
 	{
-		const USkeleton* Skeleton = GetPartial<FSkeletalMeshEngineData>().GetSkeleton();
-		if (!Skeleton)
-		{
-			//We must have a valid skeleton
-			Context.AddError(LOCTEXT("SkeletalMeshValidation_NoSkeleton", "This skeletal mesh asset has no Skeleton. Skeletal mesh asset need a valid skeleton."));
-			ValidationResult = EDataValidationResult::Invalid;
-		}
-		else
-		{
-			//Validate if the skeleton is compatible with this skeletal mesh
-			if (!Skeleton->IsCompatibleMesh(this))
-			{
-				Context.AddError(FText::Format(LOCTEXT("SkeletalMeshValidation_IncompatibleSkeleton", "This skeletal mesh asset has an incompatible Skeleton '{0}'. Assign a compatible skeleton to this skeletal mesh asset."), FText::FromString(GetPathNameSafe(Skeleton))));
-				ValidationResult = EDataValidationResult::Invalid;
-			}
-		}
-		
+		ValidationResult = CombineDataValidationResults(ValidationResult, UE::CoreUObject::Partials::IsDataValid(*StaticClass(), *this, Context));
+
 		const int32 NumRealBones = GetRefSkeleton().GetRawBoneNum();
 		const TArray<FTransform>& RawRefBonePose = GetRefSkeleton().GetRawRefBonePose();
 
@@ -1721,39 +1665,11 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 		}
 	}
 
-	if ( Ar.IsLoading() && Ar.UEVer() < VER_UE4_ASSET_IMPORT_DATA_AS_JSON && !GetPartial<FSkeletalMeshEngineData>().GetAssetImportData())
-	{
-		// AssetImportData should always be valid
-		GetPartial<FSkeletalMeshEngineData>().SetAssetImportData(NewObject<UAssetImportData>(this, TEXT("AssetImportData")));
-	}
-	
-	// SourceFilePath and SourceFileTimestamp were moved into a subobject
-	if ( Ar.IsLoading() && Ar.UEVer() < VER_UE4_ADDED_FBX_ASSET_IMPORT_DATA && GetPartial<FSkeletalMeshEngineData>().GetAssetImportData())
-	{
-		// AssetImportData should always have been set up in the constructor where this is relevant
-		FAssetImportInfo Info;
-		Info.Insert(FAssetImportInfo::FSourceFile(SourceFilePath_DEPRECATED));
-		GetPartial<FSkeletalMeshEngineData>().GetAssetImportData()->SourceData = MoveTemp(Info);
-		
-		SourceFilePath_DEPRECATED = TEXT("");
-		SourceFileTimestamp_DEPRECATED = TEXT("");
-	}
+	GetPartial<FSkinnedAssetExtension>().SerializeLegacyEditorData(Ar);
 
-	if (Ar.UEVer() >= VER_UE4_APEX_CLOTH)
+	if (Ar.UEVer() >= VER_UE4_APEX_CLOTH && Ar.UEVer() < VER_UE4_REFERENCE_SKELETON_REFACTOR)
 	{
-		if(Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::NewClothingSystemAdded)
-		{
-			// Serialize non-UPROPERTY ApexClothingAsset data.
-			for (FClothingAssetData_Legacy& ClothingAsset : GetPartial<FSkeletalMeshEngineData>().GetClothingAssets_DEPRECATED())
-			{
-				Ar << ClothingAsset;
-			}
-		}
-
-		if (Ar.UEVer() < VER_UE4_REFERENCE_SKELETON_REFACTOR)
-		{
-			RebuildRefSkeletonNameToIndexMap();
-		}
+		RebuildRefSkeletonNameToIndexMap();
 	}
 
 	if ( Ar.IsLoading() && Ar.UEVer() < VER_UE4_MOVE_SKELETALMESH_SHADOWCASTING )
@@ -1763,15 +1679,6 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 		MoveDeprecatedShadowFlagToMaterials();
 	}
 
-	if (Ar.UEVer() < VER_UE4_SKELETON_ASSET_PROPERTY_TYPE_CHANGE)
-	{
-		GetPartial<FSkeletalMeshEngineData>().GetPreviewAttachedAssetContainer().SaveAttachedObjectsFromDeprecatedProperties();
-	}
-#endif
-
-	GetPartial<FSkinnedAssetExtension>().SerializeEnd(Ar);
-
-#if WITH_EDITORONLY_DATA
 	if (Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::RefactorMeshEditorMaterials)
 	{
 		MoveMaterialFlagsToSections();
@@ -1828,28 +1735,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 		}
 	}
 
-#if WITH_EDITOR
-	// Preload MeshClothingAssets because we call ConditionalPostLoad on them in our PostLoad. The PostLoad of these assets requires the data to actually have been loaded already
-	if (Ar.IsLoading() && !Ar.IsTransacting())
-	{
-		FSkeletalMeshEngineData& EngineData = GetPartial<FSkeletalMeshEngineData>();
-		for (UClothingAssetBase* MeshClothingAsset : EngineData.GetMeshClothingAssets())
-		{
-			if (MeshClothingAsset)
-			{
-				Ar.Preload(MeshClothingAsset);
-			}
-		}
-
-		for (UMorphTarget* LegacyMorphTarget : EngineData.MorphTargets_DEPRECATED)
-		{
-			if (LegacyMorphTarget)
-			{
-				Ar.Preload(LegacyMorphTarget);
-			}
-		}
-	}
-#endif //WITH_EDITOR
+	GetPartial<FSkinnedAssetExtension>().SerializeEnd(Ar);
 
 	if (Ar.IsLoading())
 	{
@@ -1950,7 +1836,7 @@ void USkeletalMesh::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::BeginBuildInternal);
 
 	// Unregister all instances of this component
-	Context.RecreateRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
+	Context.BuildScope = GetPartial<FSkinnedAssetExtension>().BeginBuild();
 
 	// Release the skeletal mesh's resources.
 	ReleaseResources();
@@ -3168,7 +3054,7 @@ static void SanitizeRecoveredLODModelSections(const USkeletalMesh& SkeletalMesh,
 	for (const TPair<int32, FSkelMeshSourceSectionUserData>& Pair : LODModel.UserSectionsData)
 	{
 		if (Pair.Key < 0
-			|| (Pair.Value.ClothingData.AssetGuid.IsValid() && SkeletalMesh.GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(Pair.Value.ClothingData.AssetGuid) == nullptr))
+			|| (Pair.Value.ClothingData.AssetGuid.IsValid() && SkeletalMesh.GetPartial<FSkinnedAssetExtension>().GetClothingAssetIndex(Pair.Value.ClothingData.AssetGuid) == INDEX_NONE))
 		{
 			bNeedsSanitize = true;
 			break;
@@ -3250,7 +3136,7 @@ static void SanitizeRecoveredLODModelSections(const USkeletalMesh& SkeletalMesh,
 
 	auto HasValidClothingAsset = [&SkeletalMesh](const FClothingSectionData& ClothingData) -> bool
 	{
-		return ClothingData.AssetGuid.IsValid() && SkeletalMesh.GetPartial<FSkeletalMeshEngineData>().GetClothingAsset(ClothingData.AssetGuid) != nullptr;
+		return ClothingData.AssetGuid.IsValid() && SkeletalMesh.GetPartial<FSkinnedAssetExtension>().GetClothingAssetIndex(ClothingData.AssetGuid) != INDEX_NONE;
 	};
 
 	// Build UserSectionsData in ascending 0..NumNewSections-1 order to match BuildSkeletalMesh / SyncronizeUserSectionsDataArray.
@@ -3347,7 +3233,7 @@ static void SanitizeRecoveredLODModelSections(const USkeletalMesh& SkeletalMesh,
 
 	// Representative sections become parents with 0..NumNewSections-1; collapsed duplicates and chunked children point to
 	// their representative parent with cleared cloth data so GetAllLodMeshClothingAssetBindings and
-	// AppendClothingRenderDataToDDCKey see exactly one binding per merged section.
+	// AppendDerivedDataKey see exactly one binding per merged section.
 	for (int32 SectionIndex = 0; SectionIndex < SectionNum; ++SectionIndex)
 	{
 		FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
@@ -3634,19 +3520,7 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
 
 	// Make sure the cloth assets have finished loading
-	// TODO: Remove all UObject PostLoad dependencies.
-	//       Even with these ConditionalPostLoad calls, the UObject PostLoads' order of execution cannot be guaranted.
-	//       E.g. in some instance it has been found that the SkeletalMesh EndLoad can trigger a ConditionalPostLoad
-	//       on the cloth assets even before reaching this point.
-	//       In these occurences, the cloth asset's RF_NeedsPostLoad flag is already cleared despite its PostLoad still
-	//       being un-executed, making the following block code ineffective.
-	for (UClothingAssetBase* MeshClothingAsset : GetPartial<FSkeletalMeshEngineData>().GetMeshClothingAssets())
-	{
-		if (MeshClothingAsset)
-		{
-			MeshClothingAsset->ConditionalPostLoad();
-		}
-	}
+	GetPartial<FSkinnedAssetExtension>().PostLoadClothing();
 
 	// Update the clothing asset dependencies, this is used to access the cloth skinned asset dependencies during the async build
 	CacheClothDependencies();
@@ -4128,39 +4002,7 @@ void USkeletalMesh::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context
 	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
 
 	//Make sure unused cloth are unbind
-	FSkeletalMeshEngineData& EngineData = GetPartial<FSkeletalMeshEngineData>();
-	if (EngineData.GetMeshClothingAssets().Num() > 0)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UnbindUnusedCloths);
-
-		TArray<UClothingAssetBase*> InUsedClothingAssets;
-		EngineData.GetClothingAssetsInUse(InUsedClothingAssets);
-		//Look if we have some cloth binding to unbind
-		for (UClothingAssetBase* MeshClothingAsset : EngineData.GetMeshClothingAssets())
-		{
-			if (MeshClothingAsset == nullptr)
-			{
-				continue;
-			}
-			bool bFound = false;
-			for (UClothingAssetBase* UsedMeshClothingAsset : InUsedClothingAssets)
-			{
-				if (UsedMeshClothingAsset->GetAssetGuid() == MeshClothingAsset->GetAssetGuid())
-				{
-					bFound = true;
-					break;
-				}
-			}
-			if (!bFound)
-			{
-				//No post edit change and no reregister, we just prevent the inner scope to call postedit change and reregister
-				FScopedSkeletalMeshPostEditChange ScopedPostEditChange(this, false, false);
-				//Make sure the asset is unbind, some old code path was allowing to have bind cloth asset not present in the imported model.
-				//The old inline reduction code was not rebinding the cloth asset nor unbind it.
-				MeshClothingAsset->UnbindFromSkeletalMesh(this, INDEX_NONE, INDEX_NONE);
-			}
-		}
-	}
+	GetPartial<FSkinnedAssetExtension>().UnbindUnusedClothing();
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -4301,7 +4143,7 @@ void USkeletalMesh::RebuildRefSkeletonNameToIndexMap()
 {
 	TArray<FBoneIndexType> DuplicateBones;
 	// Make sure we have no duplicate bones. Some content got corrupted somehow. :(
-	GetRefSkeleton().RemoveDuplicateBones(GetFName(), USkeleton::GetDerivedBones(GetPartial<FSkeletalMeshEngineData>().GetSkeleton()), DuplicateBones);
+	GetRefSkeleton().RemoveDuplicateBones(GetFName(), GetPartial<FSkinnedAssetExtension>().GetDerivedBones(), DuplicateBones);
 
 	// If we have removed any duplicate bones, we need to fix up any broken LODs as well.
 	// Each index is the one the bone had after the removals before it, so the lists have to be fixed up in the same order.
@@ -5022,17 +4864,6 @@ FString USkeletalMesh::GetDerivedDataKey()
 	check(RunningPlatform);
 
 	return BuildDerivedDataKey(RunningPlatform);
-}
-
-int32 USkeletalMesh::ValidatePreviewAttachedObjects()
-{
-	int32 NumBrokenAssets = GetPartial<FSkeletalMeshEngineData>().GetPreviewAttachedAssetContainer().ValidatePreviewAttachedObjects();
-
-	if (NumBrokenAssets > 0)
-	{
-		MarkPackageDirty();
-	}
-	return NumBrokenAssets;
 }
 
 #endif // #if WITH_EDITOR
