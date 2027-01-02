@@ -22,6 +22,7 @@
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Rendering/MorphTargetBuild.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODLoading.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"

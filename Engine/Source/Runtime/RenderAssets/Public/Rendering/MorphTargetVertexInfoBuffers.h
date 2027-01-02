@@ -3,14 +3,21 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Math/Vector4.h"
 #include "RenderResource.h"
 
+enum class ESkinVertexColorChannel : uint8;
 struct FMorphTargetLODModel;
+struct FSkelMeshRenderSection;
 
 #define UE_API RENDERASSETS_API
+
+/** r.SkinCache.RecomputeTangents: 0 recomputes no tangents on the GPU, 1 those of every section, 2 those of the sections that ask for it. */
+extern UE_API int32 GSkinCacheRecomputeTangents;
 
 /** A range of mesh vertices and how the morph deltas of these vertices store their tangents. */
 struct FMorphTargetVertexRange
@@ -24,6 +31,15 @@ struct FMorphTargetVertexRange
 	/** The GPU recomputes the tangents. When all tangents are encoded, its shader may skip the ones of these vertices. */
 	bool bCanSkipTangentsOnGPU = false;
 };
+
+namespace UE::MorphTargetBuild
+{
+	/** True when morph deltas in a section with these settings must keep their tangents, because r.SkinCache.RecomputeTangents doesn't recompute all of them. */
+	UE_API bool NeedsTangents(bool bRecomputeTangents, ESkinVertexColorChannel VertexMaskChannel);
+
+	/** The vertex ranges of the sections, with how to store their morph tangents. For FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming. */
+	UE_API TArray<FMorphTargetVertexRange, TInlineAllocator<16>> GetVertexRanges(TConstArrayView<FSkelMeshRenderSection> RenderSections);
+}
 
 class FMorphTargetVertexInfoBuffers : public FRenderResource
 {

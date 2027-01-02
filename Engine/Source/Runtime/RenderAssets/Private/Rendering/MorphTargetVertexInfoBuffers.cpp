@@ -10,6 +10,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "Rendering/MorphTargetData.h"
 #include "Rendering/MorphTargetVertexCodec.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "RHIResourceUtils.h"
 
 static int32 GUseGPUMorphTargets = 1;
@@ -21,6 +22,48 @@ static FAutoConsoleVariableRef CVarUseGPUMorphTargets(
 	TEXT(" 1: Enable GPU method (default)\n"),
 	ECVF_ReadOnly
 	);
+
+// The skin cache is in Engine, which binds what a change does to it (GPUSkinCache.cpp).
+int32 GSkinCacheRecomputeTangents = 2;
+static FAutoConsoleVariableRef CVarGPUSkinCacheRecomputeTangents(
+	TEXT("r.SkinCache.RecomputeTangents"),
+	GSkinCacheRecomputeTangents,
+	TEXT("This option enables recomputing the vertex tangents on the GPU.\n")
+	TEXT("Can be changed at runtime, requires both r.SkinCache.CompileShaders!=0, r.SkinCache.Mode=1, r.SkinCache.Allow=1 and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents\n")
+	TEXT(" 0: off\n")
+	TEXT(" 1: on, forces all skinned object to Recompute Tangents\n")
+	TEXT(" 2: on, only recompute tangents on skinned objects who ticked the Recompute Tangents checkbox(default)\n"),
+	ECVF_RenderThreadSafe
+);
+
+namespace UE::MorphTargetBuild
+{
+
+bool NeedsTangents(bool bRecomputeTangents, ESkinVertexColorChannel VertexMaskChannel)
+{
+	if (GSkinCacheRecomputeTangents > 0 && (bRecomputeTangents || GSkinCacheRecomputeTangents == 1))
+	{
+		return VertexMaskChannel != ESkinVertexColorChannel::None;
+	}
+	return true;
+}
+
+TArray<FMorphTargetVertexRange, TInlineAllocator<16>> GetVertexRanges(TConstArrayView<FSkelMeshRenderSection> RenderSections)
+{
+	TArray<FMorphTargetVertexRange, TInlineAllocator<16>> Ranges;
+	Ranges.Reserve(RenderSections.Num());
+	for (const FSkelMeshRenderSection& RenderSection : RenderSections)
+	{
+		FMorphTargetVertexRange& Range = Ranges.AddDefaulted_GetRef();
+		Range.FirstVertex = RenderSection.BaseVertexIndex;
+		Range.NumVertices = RenderSection.NumVertices;
+		Range.bNeedsTangents = NeedsTangents(RenderSection.bRecomputeTangent, RenderSection.RecomputeTangentsVertexMaskChannel);
+		Range.bCanSkipTangentsOnGPU = RenderSection.bRecomputeTangent && RenderSection.RecomputeTangentsVertexMaskChannel == ESkinVertexColorChannel::None;
+	}
+	return Ranges;
+}
+
+} // namespace UE::MorphTargetBuild
 
 FMorphTargetVertexInfoBuffers::FMorphTargetVertexInfoBuffers() = default;
 FMorphTargetVertexInfoBuffers::~FMorphTargetVertexInfoBuffers() = default;

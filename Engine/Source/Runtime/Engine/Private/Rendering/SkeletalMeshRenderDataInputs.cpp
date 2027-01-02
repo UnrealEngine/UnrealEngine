@@ -22,6 +22,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MeshLODCookDecisions.h"
 #include "Rendering/MorphTargetBuild.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "RenderUtils.h"
 #endif

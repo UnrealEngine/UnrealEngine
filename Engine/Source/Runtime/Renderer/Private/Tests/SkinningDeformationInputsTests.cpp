@@ -12,7 +12,6 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
-#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"

@@ -5,10 +5,13 @@
 
 #include "CoreTypes.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "HAL/IConsoleManager.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/ScopedCVar.h"
 #include "Rendering/MorphTargetData.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "TestHarness.h"
@@ -196,6 +199,56 @@ TEST_CASE("RenderAssets::MorphTargetBuffers::Vertex ranges decide which tangents
 		REQUIRE(MixedDeltas.Num() == 3);
 		CHECK(IsSameDelta(MixedDeltas[1], Mixed.Vertices[1]));
 		CHECK(!ReadFirstHeader(Buffers, 2).bCanSkipTangentsOnGPU);
+	}
+}
+
+// Catches: tangents dropped from a section whose tangents the GPU doesn't recompute, or only recomputes where the vertex color
+// says so, and a renamed variable or changed default, which changes what a cook keeps.
+TEST_CASE("RenderAssets::MorphTargetBuffers::Sections keep the tangents that the GPU doesn't recompute", "[RenderAssets][MorphTargetBuffers]")
+{
+	const TCHAR* VariableName = TEXT("r.SkinCache.RecomputeTangents");
+	IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(VariableName);
+	REQUIRE(Variable != nullptr);
+	CHECK(Variable->GetDefaultValue() == TEXT("2"));
+
+	// No recompute, recompute everywhere, recompute where the vertex color says so, and a color channel without recompute
+	TArray<FSkelMeshRenderSection> Sections;
+	Sections.SetNum(4);
+	for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+	{
+		FSkelMeshRenderSection& Section = Sections[SectionIndex];
+		Section.BaseVertexIndex = SectionIndex * 10;
+		Section.NumVertices = SectionIndex + 1;
+		Section.bRecomputeTangent = SectionIndex == 1 || SectionIndex == 2;
+		Section.RecomputeTangentsVertexMaskChannel = SectionIndex >= 2 ? ESkinVertexColorChannel::Green : ESkinVertexColorChannel::None;
+	}
+
+	struct FCase
+	{
+		int32 RecomputeTangents;
+		bool bNeedsTangents[4];
+	};
+	const FCase Cases[] = {
+		{ 0, { true, true, true, true } },
+		{ 1, { false, false, true, true } },
+		{ 2, { true, false, true, true } },
+	};
+	const bool bCanSkipTangentsOnGPU[4] = { false, true, false, false };
+
+	for (const FCase& Case : Cases)
+	{
+		CAPTURE(Case.RecomputeTangents);
+		const FScopedCVar<int32> RecomputeTangents(VariableName, Case.RecomputeTangents);
+		const TArray<FMorphTargetVertexRange, TInlineAllocator<16>> Ranges = UE::MorphTargetBuild::GetVertexRanges(Sections);
+		REQUIRE(Ranges.Num() == Sections.Num());
+		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+		{
+			CAPTURE(SectionIndex);
+			CHECK(Ranges[SectionIndex].FirstVertex == static_cast<uint32>(SectionIndex * 10));
+			CHECK(Ranges[SectionIndex].NumVertices == static_cast<uint32>(SectionIndex + 1));
+			CHECK(Ranges[SectionIndex].bNeedsTangents == Case.bNeedsTangents[SectionIndex]);
+			CHECK(Ranges[SectionIndex].bCanSkipTangentsOnGPU == bCanSkipTangentsOnGPU[SectionIndex]);
+		}
 	}
 }
 

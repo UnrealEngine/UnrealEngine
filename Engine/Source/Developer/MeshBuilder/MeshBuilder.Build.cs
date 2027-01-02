@@ -75,10 +75,10 @@ namespace UnrealBuildTool.Rules
 			}
 		}
 
-		// The tests build for the Windows target platform, in the process Tests/MeshBuilderTestSetup.cpp starts, and convert skeletal mesh import data to mesh descriptions
+		// The tests build for the Windows target platform, in the process Tests/MeshBuilderTestSetup.cpp starts, and convert skeletal mesh import data to mesh descriptions. EngineCore has the device profiles.
 		public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
 		{
-			TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "MainLoop", "RenderCooker", "SkeletalMeshDescription", "WindowsTargetPlatform"]);
+			TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "EngineCore", "MainLoop", "RenderCooker", "SkeletalMeshDescription", "WindowsTargetPlatform"]);
 		}
 	}
 }

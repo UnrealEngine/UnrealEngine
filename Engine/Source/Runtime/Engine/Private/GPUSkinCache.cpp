@@ -10,6 +10,7 @@ GPUSkinCache.cpp: Performs skinning on a compute shader into a buffer to avoid v
 #include "CanvasTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "MeshDrawShaderBindings.h"
@@ -124,19 +125,6 @@ static TAutoConsoleVariable<int32> CVarDefaultGPUSkinCacheBehavior(
 	TEXT("Default behavior if all skeletal meshes are included/excluded from the skin cache. If Support Ray Tracing is enabled on a mesh, will force inclusive behavior on that mesh.\n")
 	TEXT(" Exclusive ( 0): All skeletal meshes are excluded from the skin cache. Each must opt in individually.\n")
 	TEXT(" Inclusive ( 1): All skeletal meshes are included into the skin cache. Each must opt out individually. (default)"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { FGPUSkinCache::OnCVarUpdate(); }),
-	ECVF_RenderThreadSafe
-);
-
-int32 GSkinCacheRecomputeTangents = 2;
-static FAutoConsoleVariableRef CVarGPUSkinCacheRecomputeTangents(
-	TEXT("r.SkinCache.RecomputeTangents"),
-	GSkinCacheRecomputeTangents,
-	TEXT("This option enables recomputing the vertex tangents on the GPU.\n")
-	TEXT("Can be changed at runtime, requires both r.SkinCache.CompileShaders!=0, r.SkinCache.Mode=1, r.SkinCache.Allow=1 and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents\n")
-	TEXT(" 0: off\n")
-	TEXT(" 1: on, forces all skinned object to Recompute Tangents\n")
-	TEXT(" 2: on, only recompute tangents on skinned objects who ticked the Recompute Tangents checkbox(default)\n"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { FGPUSkinCache::OnCVarUpdate(); }),
 	ECVF_RenderThreadSafe
 );
@@ -2729,12 +2717,44 @@ void FGPUSkinCache::SetEntryGPUSkin(FGPUSkinCacheEntry* Entry, FSkeletalMeshObje
 	}
 }
 
-void FGPUSkinCache::OnCVarUpdate()
+static void WarnIfDuplicatedVerticesAreMissing()
 {
-	if (GSkinCacheRecomputeTangents == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
+	// GSkinCacheRecomputeTangents follows on the render thread
+	const IConsoleVariable* RecomputeTangents = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.RecomputeTangents"));
+	if (RecomputeTangents && RecomputeTangents->GetInt() == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
 	{
 		UE_LOGF(LogSkinCache, Warning, "r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1.");
 	}
+}
+
+static FDelegateHandle GSkinCacheRecomputeTangentsBinding;
+
+// r.SkinCache.RecomputeTangents lives in RenderAssets, which can't recreate components: the engine binds what its change does at module
+// start-up, before any component exists. The variable outlives the Engine module, so ShutdownSkinCacheCVarBindings unbinds it.
+void InitSkinCacheCVarBindings()
+{
+	IConsoleVariable* RecomputeTangents = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.RecomputeTangents"));
+	if (!GSkinCacheRecomputeTangentsBinding.IsValid()
+		&& ensureMsgf(RecomputeTangents, TEXT("r.SkinCache.RecomputeTangents not found, its changes won't update the skin cache")))
+	{
+		GSkinCacheRecomputeTangentsBinding = RecomputeTangents->OnChangedDelegate().AddLambda([](IConsoleVariable*) { FGPUSkinCache::OnCVarUpdate(); });
+		// A value set before the handler was bound did not reach it.
+		WarnIfDuplicatedVerticesAreMissing();
+	}
+}
+
+void ShutdownSkinCacheCVarBindings()
+{
+	if (IConsoleVariable* RecomputeTangents = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.RecomputeTangents")))
+	{
+		RecomputeTangents->OnChangedDelegate().Remove(GSkinCacheRecomputeTangentsBinding);
+	}
+	GSkinCacheRecomputeTangentsBinding.Reset();
+}
+
+void FGPUSkinCache::OnCVarUpdate()
+{
+	WarnIfDuplicatedVerticesAreMissing();
 
 	ENQUEUE_RENDER_COMMAND(DoEnableSkinCaching)(UE::RenderCommandPipe::SkeletalMesh, [](FRHICommandList& RHICmdList)
 	{

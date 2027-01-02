@@ -3,10 +3,8 @@
 
 #include "Rendering/MorphTargetBuild.h"
 
-#include "Rendering/MorphTargetData.h"
-#include "Rendering/SkeletalMeshLODRenderData.h"
-
 #if WITH_EDITOR
+
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -15,40 +13,15 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "PlatformInfo.h"
+#include "Rendering/MorphTargetData.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "RHIStrings.h"
 #include "Templates/SharedPointer.h"
-#endif
-
-extern int32 GSkinCacheRecomputeTangents;
 
 namespace UE::MorphTargetBuild
 {
 
-bool NeedsTangents(bool bRecomputeTangents, ESkinVertexColorChannel VertexMaskChannel)
-{
-	if (GSkinCacheRecomputeTangents > 0 && (bRecomputeTangents || GSkinCacheRecomputeTangents == 1))
-	{
-		return VertexMaskChannel != ESkinVertexColorChannel::None;
-	}
-	return true;
-}
-
-TArray<FMorphTargetVertexRange, TInlineAllocator<16>> GetVertexRanges(TConstArrayView<FSkelMeshRenderSection> RenderSections)
-{
-	TArray<FMorphTargetVertexRange, TInlineAllocator<16>> Ranges;
-	Ranges.Reserve(RenderSections.Num());
-	for (const FSkelMeshRenderSection& RenderSection : RenderSections)
-	{
-		FMorphTargetVertexRange& Range = Ranges.AddDefaulted_GetRef();
-		Range.FirstVertex = RenderSection.BaseVertexIndex;
-		Range.NumVertices = RenderSection.NumVertices;
-		Range.bNeedsTangents = NeedsTangents(RenderSection.bRecomputeTangent, RenderSection.RecomputeTangentsVertexMaskChannel);
-		Range.bCanSkipTangentsOnGPU = RenderSection.bRecomputeTangent && RenderSection.RecomputeTangentsVertexMaskChannel == ESkinVertexColorChannel::None;
-	}
-	return Ranges;
-}
-
-#if WITH_EDITOR
 void PopulateDeltas(
 	FMorphTargetLODModel& OutModel,
 	TConstArrayView<FMorphTargetDelta> Deltas,
@@ -275,6 +248,7 @@ EShaderPlatform GetCookTargetMorphShaderPlatform(const ITargetPlatform& Platform
 
 	return GMaxRHIShaderPlatform;
 }
-#endif // WITH_EDITOR
 
 }
+
+#endif // WITH_EDITOR

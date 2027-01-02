@@ -327,6 +327,8 @@ void InitStaticMeshQualityLevelCVarBindings();
 void ShutdownStaticMeshQualityLevelCVarBindings();
 void InitSkeletalMeshQualityLevelCVarBinding();
 void ShutdownSkeletalMeshQualityLevelCVarBinding();
+void InitSkinCacheCVarBindings();
+void ShutdownSkinCacheCVarBindings();
 
 namespace UE::Transaction
 {
@@ -382,6 +384,7 @@ void FEngineModule::StartupModule()
 	InitCustomDepth();
 	InitStaticMeshQualityLevelCVarBindings();
 	InitSkeletalMeshQualityLevelCVarBinding();
+	InitSkinCacheCVarBindings();
 	FSkeletalMeshUpdater::InitDynamicDataPoolEmptyMode();
 	InitPSOShaderPreloadCVarBindings();
 
@@ -495,6 +498,7 @@ void FEngineModule::ShutdownModule()
 
 	FSkeletalMeshUpdater::ShutdownDynamicDataPoolEmptyMode();
 	ShutdownPSOShaderPreloadCVarBindings();
+	ShutdownSkinCacheCVarBindings();
 	ShutdownStaticMeshQualityLevelCVarBindings();
 	ShutdownSkeletalMeshQualityLevelCVarBinding();
 

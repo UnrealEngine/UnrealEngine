@@ -16,7 +16,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
-#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshRenderData.h"

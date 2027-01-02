@@ -46,7 +46,6 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/AssetUserData.h"
 #include "Animation/NodeMappingContainer.h"
-#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshRenderDataInputs.h"
 #include "Rendering/SkeletalMeshVertexBuffer.h"

@@ -66,7 +66,7 @@
 #include "MuCO/SkeletonCompatibility.h"
 #include "Serialization/BulkData.h"
 
-#include "Rendering/MorphTargetBuild.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
 
 #include "MuR/AnimClass.h"
 #include "MuR/MutableMeshUVChannelInfo.h"

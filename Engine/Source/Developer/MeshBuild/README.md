@@ -26,6 +26,10 @@ import data and imported model of skeletal meshes. MeshBuilder, which builds the
   starts from, and reads the source models that old meshes saved instead. MeshBuilder's Tests/SkeletalMeshModelTests.cpp
   covers saving and loading. Engine's SkeletalMeshBuildDataTests.cpp and SoftSkinVertexTests.cpp cover the rest,
   including old versions.
+- `UE::MorphTargetBuild` (Rendering/MorphTargetBuild.h, editor only): fills a LOD's morph target from imported deltas, and
+  says which shader platform a cook target's morph targets are packed for and whether it needs their tangents on the CPU.
+  Which vertices keep their tangents is in RenderAssets (MorphTargetVertexInfoBuffers.h), because games pack morph targets
+  too. MeshBuilder's Tests/MorphTargetBuildTests.cpp covers it.
 - `UE::StaticMesh::PutMeshDescriptionCacheRecord` (StaticMeshDescriptionCache.h, editor only): the content-addressed
   cache record of a source model's committed mesh description, and the r.StaticMesh.PutMeshDescriptionInDDC console
   variable that turns it on.
@@ -113,7 +117,7 @@ FSkeletalMeshLODModel. It only forward-declares these types.
 ## Dependencies
 AnimationCore, Core, CoreUObject, MeshDescription, RenderAssets and StaticMeshDescription (public); MeshUtilitiesCommon,
 RawMesh, RenderCore, SkeletalMeshDescription, TargetPlatform, TraceLog, nvTriStrip and ForsythTriOptimizer (private); DerivedDataCache (public include
-path, private dependency in editor builds); EngineCore and RenderScene (private, in editor builds); DesktopPlatform (private include
+path, private dependency in editor builds); EngineCore, RenderScene and RHI (private, in editor builds); DesktopPlatform (private include
 path only). It doesn't depend on Engine or MeshBuilder. Engine depends on it publicly where editor-only data is built; MeshBuilder
 depends on it publicly, so game targets that reach MeshBuilder's include path see its headers too.
 The target platform settings and controls modules that hold an FStaticMeshLODSettings depend on it where they compile

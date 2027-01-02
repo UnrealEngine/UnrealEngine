@@ -12,6 +12,7 @@
 #include "Containers/Map.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "GPUSkinCache.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/Matrix.h"
@@ -20,7 +21,7 @@
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
 #include "Misc/AutomationTest.h"
-#include "Rendering/MorphTargetBuild.h"
+#include "Misc/ScopedCVar.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -49,6 +50,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "ReferenceSkeleton.h"
+#include "Rendering/MorphTargetBuild.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "ScopedTransaction.h"
@@ -74,7 +76,9 @@
 #include "UObject/UnrealType.h"
 #endif
 
-extern int32 GSkinCacheRecomputeTangents;
+// Defined in GPUSkinCache.cpp.
+void InitSkinCacheCVarBindings();
+void ShutdownSkinCacheCVarBindings();
 
 namespace UE::MorphTarget::Tests
 {
@@ -549,57 +553,35 @@ bool FMorphTargetCodecGpuCpuRoundTripTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-/** Verifies which section vertices keep morph tangents, and which ones the GPU may skip, for each value of r.SkinCache.RecomputeTangents. */
+/**
+ * r.SkinCache.RecomputeTangents lives in RenderAssets with no callback; the engine binds the one that updates the skin cache. It logs a
+ * warning for 1 when the duplicated vertices aren't stored.
+ */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FMorphTargetVertexRangesTest,
-	"System.Engine.SkinnedMesh.MorphTarget.VertexRanges",
+	FMorphTargetRecomputeTangentsCVarCallbackTest,
+	"System.Engine.SkinnedMesh.MorphTarget.RecomputeTangentsCVarCallback",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FMorphTargetVertexRangesTest::RunTest(const FString& Parameters)
+bool FMorphTargetRecomputeTangentsCVarCallbackTest::RunTest(const FString& Parameters)
 {
-	// No recompute, recompute everywhere, recompute where the vertex color says so, and a color channel without recompute
-	TArray<FSkelMeshRenderSection> Sections;
-	Sections.SetNum(4);
-	for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+	const TCHAR* VariableName = TEXT("r.SkinCache.RecomputeTangents");
+	if (GPUSkinCacheStoreDuplicatedVertices())
 	{
-		Sections[SectionIndex].BaseVertexIndex = SectionIndex * 10;
-		Sections[SectionIndex].NumVertices = SectionIndex + 1;
-		Sections[SectionIndex].bRecomputeTangent = SectionIndex == 1 || SectionIndex == 2;
-		Sections[SectionIndex].RecomputeTangentsVertexMaskChannel = SectionIndex >= 2 ? ESkinVertexColorChannel::Green : ESkinVertexColorChannel::None;
+		AddInfo(TEXT("Skipped: this project stores the duplicated vertices, so the callback doesn't log anything."));
+		return true;
+	}
+	if (IConsoleManager::Get().FindConsoleVariable(VariableName)->GetInt() == 1)
+	{
+		AddInfo(TEXT("Skipped: the variable is 1 already, so setting it to 1 is no change."));
+		return true;
 	}
 
-	struct FCase
-	{
-		int32 RecomputeTangents;
-		bool bNeedsTangents[4];
-	};
-	const FCase Cases[] = {
-		{ 0, { true, true, true, true } },
-		{ 1, { false, false, true, true } },
-		{ 2, { true, false, true, true } },
-	};
-	const bool bCanSkipTangentsOnGPU[4] = { false, true, false, false };
-
-	// The render thread reads the setting too
-	FlushRenderingCommands();
-	for (const FCase& Case : Cases)
-	{
-		const TGuardValue<int32> RecomputeTangentsGuard(GSkinCacheRecomputeTangents, Case.RecomputeTangents);
-		const TArray<FMorphTargetVertexRange, TInlineAllocator<16>> Ranges = UE::MorphTargetBuild::GetVertexRanges(Sections);
-		if (!TestEqual(TEXT("One range per section"), Ranges.Num(), Sections.Num()))
-		{
-			return false;
-		}
-		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
-		{
-			const FString What = FString::Printf(TEXT("r.SkinCache.RecomputeTangents %d, section %d: "), Case.RecomputeTangents, SectionIndex);
-			TestEqual(What + TEXT("first vertex"), Ranges[SectionIndex].FirstVertex, static_cast<uint32>(SectionIndex * 10));
-			TestEqual(What + TEXT("vertex count"), Ranges[SectionIndex].NumVertices, static_cast<uint32>(SectionIndex + 1));
-			TestEqual(What + TEXT("needs tangents"), Ranges[SectionIndex].bNeedsTangents, Case.bNeedsTangents[SectionIndex]);
-			TestEqual(What + TEXT("can skip tangents on the GPU"), Ranges[SectionIndex].bCanSkipTangentsOnGPU, bCanSkipTangentsOnGPU[SectionIndex]);
-		}
-	}
-
+	// Catches: changing the variable at runtime without recreating the skinned components, which keep their old tangents, and a value
+	// from a config file that no longer logs what is missing for it
+	AddExpectedMessagePlain(TEXT("r.SkinCache.RecomputeTangents is set to 1"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	const FScopedCVar<int32> RecomputeTangents(VariableName, 1); // the callback that was bound at start-up
+	ShutdownSkinCacheCVarBindings();
+	InitSkinCacheCVarBindings(); // a value that was set before the callback is bound
 	return true;
 }
 
@@ -1058,64 +1040,15 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 	return true;
 }
 
-/**
- * Verifies UE::MorphTargetBuild::PopulateDeltas (sorting, section attribution, stale-section reset)
- * and FAnimationRuntime::AppendActiveMorphTargets curve weight evaluation.
- */
+/** Verifies FAnimationRuntime::AppendActiveMorphTargets curve weight evaluation. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FMorphTargetPopulateDeltasAndCurveEvalTest,
-	"System.Engine.SkinnedMesh.MorphTarget.PopulateDeltasAndCurveEval",
+	FMorphTargetCurveEvalTest,
+	"System.Engine.SkinnedMesh.MorphTarget.CurveEval",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FMorphTargetPopulateDeltasAndCurveEvalTest::RunTest(const FString& Parameters)
+bool FMorphTargetCurveEvalTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MorphTarget::Tests;
-
-	TArray<FSkelMeshSection> Sections;
-	{
-		FSkelMeshSection& Section0 = Sections.AddDefaulted_GetRef();
-		Section0.BaseVertexIndex = 0;
-		Section0.NumVertices = 4;
-
-		FSkelMeshSection& Section1 = Sections.AddDefaulted_GetRef();
-		Section1.BaseVertexIndex = 4;
-		Section1.NumVertices = 4;
-	}
-
-	FMorphTargetLODModel LodModel;
-	LodModel.SectionIndices = { 0, 1 };
-
-	const FMorphTargetDelta UnsortedDeltas[] =
-	{
-		{ FVector3f(0.0f, 0.0f, 5.0f), FVector3f::ZeroVector, 6u },
-		{ FVector3f::ZeroVector, FVector3f::ZeroVector, 1u },
-		{ FVector3f(2.0f, 0.0f, 0.0f), FVector3f::ZeroVector, 4u },
-	};
-	UE::MorphTargetBuild::PopulateDeltas(LodModel, UnsortedDeltas, Sections, false, true);
-
-	TestEqual(TEXT("Threshold filtered out zero delta"), LodModel.Vertices.Num(), 2);
-	TestEqual(TEXT("NumVertices matches filtered delta count"), LodModel.NumVertices, 2);
-	TestTrue(TEXT("bGeneratedByEngine set"), LodModel.bGeneratedByEngine);
-	if (LodModel.Vertices.Num() == 2)
-	{
-		TestEqual(TEXT("Deltas sorted ascending by SourceIdx (first)"), LodModel.Vertices[0].SourceIdx, 4u);
-		TestEqual(TEXT("Deltas sorted ascending by SourceIdx (second)"), LodModel.Vertices[1].SourceIdx, 6u);
-	}
-	TestEqual(TEXT("Stale section 0 cleared and section 1 recorded"), LodModel.SectionIndices.Num(), 1);
-	if (LodModel.SectionIndices.Num() == 1)
-	{
-		TestEqual(TEXT("Section 1 recorded"), LodModel.SectionIndices[0], 1);
-	}
-
-	// Self-aliasing: repopulating from a view into LodModel.Vertices must remain valid and preserve NumBaseMeshVerts.
-	UE::MorphTargetBuild::PopulateDeltas(LodModel, LodModel.Vertices, Sections, false, false);
-	TestEqual(TEXT("Self-aliased PopulateDeltas preserves filtered vertex count"), LodModel.Vertices.Num(), 2);
-	TestEqual(TEXT("Self-aliased PopulateDeltas preserves NumBaseMeshVerts"), LodModel.NumBaseMeshVerts, 3);
-	if (LodModel.Vertices.Num() == 2)
-	{
-		TestEqual(TEXT("Self-aliased delta 0 SourceIdx preserved"), LodModel.Vertices[0].SourceIdx, 4u);
-		TestEqual(TEXT("Self-aliased delta 1 SourceIdx preserved"), LodModel.Vertices[1].SourceIdx, 6u);
-	}
 
 	USkeletalMesh* Mesh = MakeTwoLodMorphedMesh();
 	const int32 SmileIndex = Mesh->FindMorphTargetIndex(FName("Smile"));
