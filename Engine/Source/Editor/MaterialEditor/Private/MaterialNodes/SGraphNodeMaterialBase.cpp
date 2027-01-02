@@ -725,18 +725,22 @@ void SGraphNodeMaterialBase::CreateBelowPinControls(TSharedPtr<SVerticalBox> Mai
 						if (FMaterialShaderMap* ShaderMap = MaterialResource->GetGameThreadShaderMap())
 						{
 							const FSubstrateMaterialCompilationOutput& CompilationOutput = ShaderMap->GetSubstrateMaterialCompilationOutput();
-							MainBox->AddSlot()
-							.Padding(Settings->GetNonPinNodeBodyPadding())
-							.AutoHeight()
-							[
-								SNew(SHorizontalBox)
-								+SHorizontalBox::Slot()
-								.VAlign(VAlign_Center)
-								.HAlign(HAlign_Center)
-								[							
-									FSubstrateWidget::ProcessOperator(CompilationOutput, Guids)
-								]
-							];
+							// A material with too many operators to show has no root
+							if (CompilationOutput.RootOperatorIndex >= 0)
+							{
+								MainBox->AddSlot()
+								.Padding(Settings->GetNonPinNodeBodyPadding())
+								.AutoHeight()
+								[
+									SNew(SHorizontalBox)
+									+SHorizontalBox::Slot()
+									.VAlign(VAlign_Center)
+									.HAlign(HAlign_Center)
+									[
+										FSubstrateWidget::ProcessOperator(CompilationOutput, Guids)
+									]
+								];
+							}
 						}
 					}
 	

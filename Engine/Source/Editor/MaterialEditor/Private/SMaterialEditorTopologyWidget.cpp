@@ -149,10 +149,10 @@ void SMaterialEditorTopologyWidget::Tick(const FGeometry& AllottedGeometry, cons
 				}
 				else
 				{
-					// The tree does not looks sane so generate a visual error without crashing.
+					// The material is valid, but it has more operators than the compilation output can hold.
 					auto TreeError = SNew(SErrorText)
-						.ErrorText(LOCTEXT("TreeError", "Tree Error"))
-						.BackgroundColor(FSlateColor(EStyleColor::AccentRed));
+						.ErrorText(LOCTEXT("TreeTooLarge", "Too many Substrate operators to show the tree"))
+						.BackgroundColor(FSlateColor(EStyleColor::AccentOrange));
 					const TSharedRef<SWidget>& TreeErrorAsShared = TreeError->AsShared();
 					MaterialBox->SetContent(TreeErrorAsShared);
 				}

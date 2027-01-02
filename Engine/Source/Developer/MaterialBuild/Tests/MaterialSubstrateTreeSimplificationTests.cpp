@@ -260,6 +260,31 @@ TEST_CASE("MaterialBuild::SubstrateTree::Only operators that are not blended cou
 	}
 }
 
+// Catches: a tree with more operators than the editor's copy can hold writing past the end of that copy.
+TEST_CASE("MaterialBuild::SubstrateTree::A tree too large for the editor has no root to show", "[MaterialBuild][SubstrateTree]")
+{
+	FTree Tree;
+	static_assert(SUBSTRATE_COMPILATION_OUTPUT_MAX_OPERATOR == 24, "The trees below are built for this limit.");
+	SECTION("The limit is allowed")
+	{
+		const int32 Mix = Tree.MixOfSlabs(12);
+		const int32 Root = Tree.Operator(SUBSTRATE_OPERATOR_WEIGHT, Mix);
+		Tree[Root].bNodeRequestParameterBlending = true;
+		REQUIRE(Tree.Process());
+		CHECK(Tree.Output().RootOperatorIndex == Root);
+		CHECK(Tree.Output().Operators[Root].LeftIndex == Mix);
+	}
+	SECTION("One more has no root")
+	{
+		const int32 Root = Tree.MixOfSlabs(13);
+		Tree[Root].bNodeRequestParameterBlending = true;
+		REQUIRE(Tree.Process());
+		CHECK(Tree.Output().RootOperatorIndex == INDEX_NONE);
+	}
+	CHECK(Tree.Errors.IsEmpty());
+	CHECK(Tree.Output().SubstrateClosureCount == 1);
+}
+
 // Catches: an incomplete or unsupported graph reaching the shader compiler or a check, instead of an error that names the node.
 TEST_CASE("MaterialBuild::SubstrateTree::A tree that cannot be shaded is an error", "[MaterialBuild][SubstrateTree]")
 {

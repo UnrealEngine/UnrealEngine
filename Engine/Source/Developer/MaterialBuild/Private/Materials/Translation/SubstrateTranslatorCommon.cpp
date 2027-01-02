@@ -1606,16 +1606,17 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 
 				SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.bMaterialOutOfBudgetHasBeenSimplified |= !SubstrateSimplificationStatus.bMaterialFitsInMemoryBudget;
 
-				if (OperatorCount <= SUBSTRATE_COMPILATION_OUTPUT_MAX_OPERATOR)
+				// The editor shows this tree. One that doesn't fit has no root, so it is not shown.
+				FSubstrateMaterialCompilationOutput& Output = SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput;
+				const bool bOperatorsFit = SubstrateMaterialExpressionRegisteredOperators.Num() <= SUBSTRATE_COMPILATION_OUTPUT_MAX_OPERATOR;
+				if (bOperatorsFit)
 				{
-					int32 OperatorIndex = 0;
-					for (auto& It : SubstrateMaterialExpressionRegisteredOperators)
+					for (int32 OperatorIndex = 0; OperatorIndex < SubstrateMaterialExpressionRegisteredOperators.Num(); ++OperatorIndex)
 					{
-						SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.Operators[OperatorIndex] = SubstrateMaterialExpressionRegisteredOperators[OperatorIndex];
-						OperatorIndex++;
+						Output.Operators[OperatorIndex] = SubstrateMaterialExpressionRegisteredOperators[OperatorIndex];
 					}
 				}
-				SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.RootOperatorIndex = RootIndex;
+				Output.RootOperatorIndex = bOperatorsFit ? RootIndex : INDEX_NONE;
 #endif // EDITOR_ONLY
 			}
 		}
