@@ -22,6 +22,8 @@
 #include "Misc/Guid.h"
 #include "Templates/RefCounting.h"
 
+#define UE_API COOKER_API
+
 class FSocket;
 class ITargetPlatform;
 struct FProcHandle;
@@ -63,8 +65,8 @@ struct FAssignPackageExtraData
 class FCookWorkerServer : public FRefCountedObject
 {
 public:
-	FCookWorkerServer(FCookCoordinator& InCoordinator, int32 InProfileId, FWorkerId InWorkerId);
-	~FCookWorkerServer();
+	UE_API FCookWorkerServer(FCookCoordinator& InCoordinator, int32 InProfileId, FWorkerId InWorkerId);
+	UE_API ~FCookWorkerServer();
 
 	int32 GetProfileId() const { return ProfileId; }
 	FWorkerId GetWorkerId() const { return WorkerId; }
@@ -76,7 +78,7 @@ public:
 	/** Remove assignment of the package from local state and optionally from the connected Client. */
 	void AbortAssignment(FPackageData& PackageData, ECoordinatorThread TickThread,
 		int32 CurrentHeartbeat, ENotifyRemote NotifyRemote = ENotifyRemote::NotifyRemote);
-	void AbortAssignments(TConstArrayView<FPackageData*> PackageData, ECoordinatorThread TickThread,
+	UE_API void AbortAssignments(TConstArrayView<FPackageData*> PackageData, ECoordinatorThread TickThread,
 		int32 CurrentHeartbeat, ENotifyRemote NotifyRemote = ENotifyRemote::NotifyRemote);
 
 	/**
@@ -99,12 +101,15 @@ public:
 	 * after queued package assignments or other appended messages.
 	 */
 	void AppendMessage(const IMPCollectorMessage& Message, ECoordinatorThread TickThread);
-	void AppendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECoordinatorThread TickThread);
+	UE_API void AppendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECoordinatorThread TickThread);
 
 	/** Periodic Tick function to send and receive messages to the Client. */
-	void TickCommunication(ECoordinatorThread TickThread);
-	/** Called when the Cooker wants to send a heartbeat message to the Client. */
-	void SignalHeartbeat(ECoordinatorThread TickThread, int32 HeartbeatNumber);
+	UE_API void TickCommunication(ECoordinatorThread TickThread);
+	/**
+	 * Called when the Cooker wants to send a heartbeat message to the Client. If the Client has not connected yet, the
+	 * latest heartbeat is sent after it connects.
+	 */
+	UE_API void SignalHeartbeat(ECoordinatorThread TickThread, int32 HeartbeatNumber);
 	/** Called when the Server detects all packages are complete. Tell the CookWorker to flush messages and exit. */
 	void SignalCookComplete(ECoordinatorThread TickThread);
 	/**
@@ -116,11 +121,11 @@ public:
 	/** Is this done connecting and not yet shutting down? */
 	bool IsConnected() const;
 	/** Is this either shutting down or completed shutdown of its remote Client? */
-	bool IsShuttingDown() const;
+	UE_API bool IsShuttingDown() const;
 	/** Is this executing graceful shutdown and is waiting for the CookWorker to transfer remaining messages? */
 	bool IsFlushingBeforeShutdown() const;
 	/** Is this not yet or no longer connected to a remote Client? */
-	bool IsShutdownComplete() const;
+	UE_API bool IsShutdownComplete() const;
 	/** How many package assignments is the remote CookWorker supposed to save but hasn't yet? */
 	int32 NumAssignments() const;
 	/** Does this Server have any ReceivedMessages that need to be processed by the Scheduler thread? */
@@ -201,7 +206,7 @@ private:
 	void SendMessageInLock(const IMPCollectorMessage& Message);
 	void SendMessageInLock(UE::CompactBinaryTCP::FMarshalledMessage&& Message);
 	/** Send this into the given state. Update any state-dependent variables. */
-	void SendToState(EConnectStatus TargetStatus);
+	UE_API void SendToState(EConnectStatus TargetStatus);
 	/** Close the connection and connection resources to the remote process. Does not kill the process. */
 	void DetachFromRemoteProcess(EWorkerDetachType DetachType);
 	/** Report from the log of the crashed CookWorker. */
@@ -249,12 +254,16 @@ private:
 	int32 PackagesAssignedFenceMarker = 0;
 	int32 PackagesRetiredFenceMarker = 0;
 	int32 LastAbortHeartbeatNumber = -1;
+	/** The latest heartbeat signaled before the first SendPendingMessages of a connected worker sends it, or -1. */
+	int32 PendingHeartbeatNumber = -1;
 	double ConnectStartTimeSeconds = 0.;
 	double ConnectTestStartTimeSeconds = 0.;
 	FWorkerId WorkerId = FWorkerId::Invalid();
 	EConnectStatus ConnectStatus = EConnectStatus::Uninitialized;
 	bool bTerminateImmediately = false;
 	bool bNeedCrashDiagnostics = false;
+
+	friend class FCookWorkerServerTestAccess;
 };
 
 UE::CompactBinaryTCP::FMarshalledMessage MarshalToCompactBinaryTCP(const IMPCollectorMessage& Message);
@@ -541,15 +550,15 @@ private:
 struct FHeartbeatMessage : public IMPCollectorMessage
 {
 public:
-	FHeartbeatMessage(int32 InHeartbeatNumber=-1);
-	virtual void Write(FCbWriter& Writer) const override;
-	virtual bool TryRead(FCbObjectView Object) override;
+	UE_API FHeartbeatMessage(int32 InHeartbeatNumber=-1);
+	UE_API virtual void Write(FCbWriter& Writer) const override;
+	UE_API virtual bool TryRead(FCbObjectView Object) override;
 	virtual FGuid GetMessageType() const override { return MessageType; }
 	virtual const TCHAR* GetDebugName() const override { return TEXT("HeartbeatMessage"); }
 
 public:
 	int32 HeartbeatNumber;
-	static FGuid MessageType;
+	UE_API static FGuid MessageType;
 };
 
 class FPackageWriterMPCollector : public IMPCollector
@@ -588,3 +597,5 @@ public:
 };
 
 }
+
+#undef UE_API

@@ -98,8 +98,8 @@ class FCookCoordinator
 {
 public:
 
-	FCookCoordinator(FCookDirector& InCooker, int32 CookProcessCount, bool bInCookProcessCountSetByCommandLine);
-	~FCookCoordinator();
+	UE_API FCookCoordinator(FCookDirector& InCooker, int32 CookProcessCount, bool bInCookProcessCountSetByCommandLine);
+	UE_API ~FCookCoordinator();
 
 	bool IsMultiprocessAvailable() const;
 	/**

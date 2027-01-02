@@ -527,7 +527,17 @@ void FCookWorkerServer::SignalHeartbeat(ECoordinatorThread TickThread, int32 Hea
 
 	switch (ConnectStatus)
 	{
+	case EConnectStatus::Uninitialized: // Fall through
+	case EConnectStatus::WaitForConnect:
+		PendingHeartbeatNumber = HeartbeatNumber;
+		break;
 	case EConnectStatus::Connected:
+		if (PendingHeartbeatNumber != -1)
+		{
+			// SendPendingMessages has not run since the worker connected, and the heartbeat follows what it sends
+			PendingHeartbeatNumber = HeartbeatNumber;
+			break;
+		}
 		SendMessageInLock(FHeartbeatMessage(HeartbeatNumber));
 		break;
 	default:
@@ -672,17 +682,22 @@ void FCookWorkerServer::SendPendingMessages()
 	// the abort.
 	// Because we contractually are not allowed to send QueuedMessagesToSendAfterPackagesToAssign until after we have sent
 	// the assignment message, do not allow those to be sent out either.
-	if (LastAbortHeartbeatNumber >= 0 && LastReceivedHeartbeatNumber <= LastAbortHeartbeatNumber)
+	if (LastAbortHeartbeatNumber < 0 || LastReceivedHeartbeatNumber > LastAbortHeartbeatNumber)
 	{
-		return;
+		SendPendingPackages();
+		for (UE::CompactBinaryTCP::FMarshalledMessage& MarshalledMessage : QueuedMessagesToSendAfterPackagesToAssign)
+		{
+			UE::CompactBinaryTCP::QueueMessage(SendBuffer, MoveTemp(MarshalledMessage));
+		}
+		QueuedMessagesToSendAfterPackagesToAssign.Empty();
 	}
 
-	SendPendingPackages();
-	for (UE::CompactBinaryTCP::FMarshalledMessage& MarshalledMessage : QueuedMessagesToSendAfterPackagesToAssign)
+	// Not held back by an abort, because the abort is acknowledged by the reply to a heartbeat.
+	if (PendingHeartbeatNumber != -1)
 	{
-		UE::CompactBinaryTCP::QueueMessage(SendBuffer, MoveTemp(MarshalledMessage));
+		SendMessageInLock(FHeartbeatMessage(PendingHeartbeatNumber));
+		PendingHeartbeatNumber = -1;
 	}
-	QueuedMessagesToSendAfterPackagesToAssign.Empty();
 }
 
 void FCookWorkerServer::SendPendingPackages()
